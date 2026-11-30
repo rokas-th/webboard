@@ -286,7 +286,7 @@ describe("the + menu on iOS", () => {
 describe("a row id the host does not know", () => {
   it.each([
     ["+ New", "epic", 'NewItemMenu: the native menu chose "epic", which is no item kind', async () => <NewItemMenu label="+ New" className="button-primary" disabled={false} onPick={() => undefined} />],
-    ["More", "zoom-Y", 'MoreMenu: the native menu chose "zoom-Y", which is no row of the More menu', async () => <MoreMenu {...zoomProps()} />],
+    ["More", "zoom-X", 'MoreMenu: the native menu chose "zoom-X", which is no row of the More menu', async () => <MoreMenu {...zoomProps()} />],
     ["Plan menu", "print", 'PlanMenu: the native menu chose "print", which is no row of the Plan menu', async () => <PlanMenu {...(await planned())} open onOpenChange={() => undefined} onOpen={() => undefined} />],
   ] as const)("is a bad toast from the %s menu, never a silent no-op", async (name, id, message, host) => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -320,9 +320,13 @@ describe("the More menu on iOS", () => {
       [
         "Zoom",
         [
-          ["zoom-W", "Week", false],
-          ["zoom-M", "Month", true],
+          ["zoom-Y", "Year", false],
           ["zoom-Q", "Quarter", false],
+          ["zoom-2M", "2 months", false],
+          ["zoom-M", "Month", true],
+          ["zoom-2W", "2 weeks", false],
+          ["zoom-W", "Week", false],
+          ["zoom-D", "Days", false],
           ["zoom-F", "Fit", false],
         ],
       ],
@@ -346,6 +350,7 @@ describe("the More menu on iOS", () => {
 
   it.each([
     ["zoom-Q", "onZoom", ["Q"]],
+    ["zoom-2W", "onZoom", ["2W"]],
     ["today", "onToday", []],
     ["settings", "onSettings", []],
     ["plan", "onPlan", []],

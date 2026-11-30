@@ -175,9 +175,27 @@
   }
 }
 
-.seg-zoom button {
-  min-width: 36px;
-  padding: 4px 8px;
+.seg-zoom .zoom-step {
+  min-width: 28px;
+  padding: 4px 6px;
+  font: 15px/1 var(--prose);
+  letter-spacing: 0;
+}
+
+.seg-zoom .zoom-level {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 86px;
+  padding: 0 8px;
+  font: 600 10.5px var(--display);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--heading);
+}
+
+.seg-zoom .zoom-fit {
+  padding: 4px 10px;
 }
 
 .toolbar .kbd-button {
@@ -1473,6 +1491,10 @@ html[data-os="ios"] .seg-zoom {
 
 html[data-os="ios"] .seg-zoom button {
   min-width: 44px;
+}
+
+html[data-os="ios"] .seg-zoom .zoom-level {
+  display: none;
 }
 
 html[data-os="ios"][data-idiom="pad"] .toolbar .glyph-button {

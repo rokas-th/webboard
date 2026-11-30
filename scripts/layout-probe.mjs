@@ -54,6 +54,7 @@ const tierMin = (name) => {
 };
 const MEDIUM_MIN = tierMin("MEDIUM_MIN");
 const BOUNDARY_SPARE = 16;
+const IPAD_ZOOM_GAIN = 44;
 const ROOMY_MIN = tierMin("ROOMY_MIN");
 const constIn = (file, name, ts, pattern) => {
   const m = ts.match(new RegExp(`^export const ${name} = (${pattern});$`, "m"));
@@ -189,6 +190,7 @@ const within_ = (selector, box, n) => ({ within: [selector, box, n] });
 const fitLabels = (selector, box) => (selector === undefined ? { fitLabels: true } : { fitLabels: [selector, box] });
 const weekStart = (day) => ({ weekStart: day });
 const monthCut = () => ({ monthCut: true });
+const scaleClear = () => ({ scaleClear: true });
 const raise = (message) => ({ raise: message });
 const media = (kind) => ({ media: kind });
 const oneRow = (selector, n) => ({ oneRow: [selector, n] });
@@ -300,6 +302,16 @@ function states() {
     });
   });
   add("fit/labels", "mesa", { place: { view: "timeline", zoom: "F" }, actions: [viewExpect("timeline"), fitLabels(), monthCut()] });
+  const ZOOM_OUT_OFF = '.toolbar .seg-zoom .zoom-step[aria-label="Zoom out"]:disabled';
+  const ZOOM_IN_OFF = '.toolbar .seg-zoom .zoom-step[aria-label="Zoom in"]:disabled';
+  [
+    ["Y", "Year", [count(".tl-tick:not(:empty)", 0), count(ZOOM_OUT_OFF, 1), count(ZOOM_IN_OFF, 0)]],
+    ["2M", "2 months", []],
+    ["2W", "2 weeks", []],
+    ["D", "Days", [count(ZOOM_IN_OFF, 1), count(ZOOM_OUT_OFF, 0)]],
+  ].forEach(([zoom, name, extra]) => {
+    add(`timeline/zoom/${zoom}`, "mesa", { place: { view: "timeline", zoom }, actions: [viewExpect("timeline"), expect(".toolbar .zoom-level", name), ...extra, scaleClear()] });
+  });
   const DATE_SAMPLES = { iso: ["2026-11-06", "2026-11-03 – 2026-11-06"], dmy: ["6.11.2026", "3.11.2026 – 6.11.2026"] };
   Object.entries(DATE_SAMPLES).forEach(([format, [sample, span]]) => {
     const device = deviceWith({ dates: format });
@@ -1543,6 +1555,10 @@ function states() {
     add(`tabs-centred/${os}/board`, fixture, { ...board, sizes: "widest", actions: [...boardShown, centred(".seg-modes")] });
     add(`tabs-near-centre/${os}`, fixture, { sizes: "above-break-and-standard", actions: [...timeline, nearCentre(".seg-modes")] });
     add(`tabs-near-centre/${os}/board`, fixture, { ...board, sizes: "above-break-and-standard", actions: [...boardShown, nearCentre(".seg-modes")] });
+    const control = [viewExpect("timeline"), count(".toolbar .seg-zoom", 1), expect(".toolbar .zoom-level", "2 months"), unclipped(".seg-zoom .zoom-level"), oneLine(".toolbar")];
+    const twoMonths = { place: { view: "timeline", zoom: "2M" } };
+    add(`zoom-control/${os}`, fixture, { ...twoMonths, sizes: "standard-and-smallest", actions: control });
+    add(`zoom-control/${os}/widest`, fixture, { ...twoMonths, sizes: "widest", actions: [...control, centred(".seg-modes")] });
   });
   add("tabs-near-centre/offline", "sync-space", {
     sizes: "above-break-and-wide",
@@ -2748,9 +2764,13 @@ function states() {
     sizes: "ipad-narrow",
     actions: [viewExpect("timeline"), oneLine(".toolbar"), count(MORE, 1), count(".toolbar .seg-zoom", 0), none(".toolbar button", "Today"), count(".toolbar .chip-compact", 1), expect(".toolbar .seg-modes button", "Board"), ...oneRowBar],
   });
-  add("ipad-toolbar/roomy-min", "mesa-ios-pad", { sizes: "ipad-roomy-min", actions: [viewExpect("timeline"), count(MORE, 0), oneLine(".toolbar"), spare(".toolbar", BOUNDARY_SPARE, BOUNDARY_SPARE + 10)] });
-  add("ipad-toolbar/medium-min", "mesa-ios-pad", { sizes: "ipad-medium-min", actions: [viewExpect("timeline"), count(MORE, 1), count(".toolbar .seg-zoom", 1), oneLine(".toolbar"), spare(".toolbar", BOUNDARY_SPARE, BOUNDARY_SPARE + 10), count(".toolbar-start .sidebar-toggle", 1), style(".toolbar .chip-compact", "margin-left", "7px"), hitChrome("toolbar")] });
+  add("ipad-toolbar/roomy-min", "mesa-ios-pad", { sizes: "ipad-roomy-min", actions: [viewExpect("timeline"), count(MORE, 0), oneLine(".toolbar"), spare(".toolbar", BOUNDARY_SPARE, BOUNDARY_SPARE + 10 + IPAD_ZOOM_GAIN)] });
+  add("ipad-toolbar/medium-min", "mesa-ios-pad", { sizes: "ipad-medium-min", actions: [viewExpect("timeline"), count(MORE, 1), count(".toolbar .seg-zoom", 1), oneLine(".toolbar"), spare(".toolbar", BOUNDARY_SPARE, BOUNDARY_SPARE + 10 + IPAD_ZOOM_GAIN), count(".toolbar-start .sidebar-toggle", 1), style(".toolbar .chip-compact", "margin-left", "7px"), hitChrome("toolbar")] });
   add("ipad-toolbar/narrow-min", "mesa-ios-pad", { sizes: "ipad-narrow-min", actions: [viewExpect("timeline"), count(MORE, 1), count(".toolbar .seg-zoom", 0), oneLine(".toolbar"), spare(".toolbar", 0), count(".toolbar-start .sidebar-toggle", 0), style(".toolbar .chip-compact", "margin-left", "6px"), hitChrome("toolbar")] });
+  const zoomPlace = { place: { view: "timeline", zoom: "2M" } };
+  add("zoom-control/ipad-compact", "mesa-ios-pad", { ...zoomPlace, sizes: "ipad-roomy", actions: [viewExpect("timeline"), count(".toolbar .seg-zoom", 1), shown(".seg-zoom .zoom-level", 0), hitChrome("toolbar"), oneLine(".toolbar")] });
+  add("zoom-control/ipad-compact/medium", "mesa-ios-pad", { ...zoomPlace, sizes: "ipad-medium", actions: [viewExpect("timeline"), count(".toolbar .seg-zoom", 1), shown(".seg-zoom .zoom-level", 0), hitChrome("toolbar"), oneLine(".toolbar")] });
+  add("zoom-control/ipad-full", "mesa-ios-pad", { ...zoomPlace, sizes: "ipad-owner-landscape", panes: OUTLINE_CLOSED, actions: [viewExpect("timeline"), count(".toolbar .seg-zoom", 1), shown(".seg-zoom .zoom-level", 0), count(".toolbar.toolbar-tight", 0), ...oneRowBar] });
   add("ipad-toolbar/owner-landscape", "mesa-ios-pad", { sizes: "ipad-owner-landscape", panes: OUTLINE_CLOSED, actions: [...fullShell, ...oneRowBar, count(".pane-edge", 0)] });
   add("ipad-toolbar/overlay-open", "mesa-ios-pad", {
     sizes: "ipad-more-open",
@@ -2767,7 +2787,7 @@ function states() {
     actions: [...overlayOpened, click(SETTINGS_GEAR), ...sectionOn("General"), still(), count(`${TOGGLE}[aria-expanded="true"]`, 1), uncovered(`${SETTINGS_MODAL} .modal-head ${CONTROL}`)],
   });
   const MORE_ROWS = [
-    [0, ["Search…", "group Zoom", "Week ✓", "Month", "Quarter", "Fit", "Go to today", "Settings"]],
+    [0, ["Search…", "group Zoom", "Year", "Quarter", "2 months", "Month", "2 weeks", "Week ✓", "Days", "Fit", "Go to today", "Settings"]],
     [MEDIUM_MIN, ["Search…", "Settings"]],
   ];
   add("ipad-toolbar/more-open", "mesa-ios-pad", {
@@ -3253,7 +3273,7 @@ function states() {
     if (names.has(s.name)) throw new Error(`layout-probe: two states are named ${s.name}`);
     names.add(s.name);
     const last = s.actions[s.actions.length - 1];
-    if (last === undefined || (last.expect === undefined && last.count === undefined && last.loaded === undefined && last.shown === undefined && last.width === undefined && last.height === undefined && last.style === undefined && last.valued === undefined && last.ellipsed === undefined && last.unclipped === undefined && last.noOverhang === undefined && last.within === undefined && last.fitLabels === undefined && last.weekStart === undefined && last.monthCut === undefined && last.centred === undefined && last.nearCentre === undefined && last.edgeAt === undefined && last.oneLine === undefined && last.spare === undefined && last.hit44 === undefined && last.fontMin === undefined && last.kept === undefined && last.meets === undefined && last.centreOn === undefined && last.centredIn === undefined && last.centredAcross === undefined && last.corner === undefined && last.inWindow === undefined && last.uncovered === undefined && last.whole === undefined && last.nativeMenu === undefined && last.alerted === undefined && last.aligned === undefined && last.paged === undefined && last.tabBar === undefined && last.insetBy === undefined && last.placed === undefined && last.scrolledTo === undefined)) {
+    if (last === undefined || (last.expect === undefined && last.count === undefined && last.loaded === undefined && last.shown === undefined && last.width === undefined && last.height === undefined && last.style === undefined && last.valued === undefined && last.ellipsed === undefined && last.unclipped === undefined && last.noOverhang === undefined && last.within === undefined && last.fitLabels === undefined && last.weekStart === undefined && last.monthCut === undefined && last.scaleClear === undefined && last.centred === undefined && last.nearCentre === undefined && last.edgeAt === undefined && last.oneLine === undefined && last.spare === undefined && last.hit44 === undefined && last.fontMin === undefined && last.kept === undefined && last.meets === undefined && last.centreOn === undefined && last.centredIn === undefined && last.centredAcross === undefined && last.corner === undefined && last.inWindow === undefined && last.uncovered === undefined && last.whole === undefined && last.nativeMenu === undefined && last.alerted === undefined && last.aligned === undefined && last.paged === undefined && last.tabBar === undefined && last.insetBy === undefined && last.placed === undefined && last.scrolledTo === undefined)) {
       throw new Error(`layout-probe: state ${s.name} does not end with an expect`);
     }
   });
@@ -4013,6 +4033,14 @@ const MEASURE = String.raw`
     }
     return tops.length;
   }
+  function controlLines(el) {
+    if (!el.classList.contains("seg-zoom")) return textLines(el);
+    var kids = Array.prototype.slice.call(el.children).filter(rendered);
+    var box = el.getBoundingClientRect();
+    var mid = (box.top + box.bottom) / 2;
+    var offRow = kids.some(function (k) { var kr = k.getBoundingClientRect(); return kr.top > mid || kr.bottom < mid; });
+    return Math.max.apply(null, kids.map(textLines)) + (offRow ? 1 : 0);
+  }
   function toolbarControls() {
     var bar = document.querySelector(".toolbar");
     if (bar === null) return { found: false, controls: [], overlaps: [] };
@@ -4022,7 +4050,7 @@ const MEASURE = String.raw`
     });
     var controls = tops.map(function (el) {
       var r = el.getBoundingClientRect();
-      return { name: sel(el) + " " + JSON.stringify(el.textContent.trim().slice(0, 30)), lines: textLines(el), box: { top: r.top, bottom: r.bottom, left: r.left, right: r.right } };
+      return { name: sel(el) + " " + JSON.stringify(el.textContent.trim().slice(0, 30)), lines: controlLines(el), box: { top: r.top, bottom: r.bottom, left: r.left, right: r.right } };
     });
     var overlaps = [];
     for (var i = 0; i < controls.length; i++) {
@@ -4993,6 +5021,19 @@ window.__probeAct = function (a) {
       return r.width === 0 || r.left < b.left - 0.5 || r.right > b.right + 0.5 || r.top < b.top - 0.5 || r.bottom > b.bottom + 0.5;
     });
     if (outside.length > 0) return { fail: outside.length + " " + a.within[0] + " are empty or not inside their " + a.within[1] + ": " + outside.map(function (el) { return JSON.stringify(el.textContent); }).join(", ") };
+    return { ok: true };
+  }
+  if (a.scaleClear !== undefined) {
+    var scaleTicks = Array.prototype.slice.call(document.querySelectorAll(".tl-scale .tl-tick"));
+    var monthTexts = Array.prototype.slice.call(document.querySelectorAll(".tl-scale .tl-month-text"));
+    if (scaleTicks.length === 0 || monthTexts.length < 3) return { fail: "the scale shows " + scaleTicks.length + " ticks and " + monthTexts.length + " months, too few to check it is clear" };
+    var cutTicks = scaleTicks.filter(function (t) { return t.textContent !== "" && t.scrollWidth > t.clientWidth; });
+    if (cutTicks.length > 0) return { fail: cutTicks.length + " scale ticks cut their text, first " + JSON.stringify(cutTicks[0].textContent) + " (" + cutTicks[0].scrollWidth + " > " + cutTicks[0].clientWidth + " px)" };
+    var innerCut = monthTexts.slice(1, -1).filter(function (m) { return m.scrollWidth > m.clientWidth; });
+    if (innerCut.length > 0) return { fail: innerCut.length + " month labels between the first and the last are cut, first " + JSON.stringify(innerCut[0].textContent) + " (" + innerCut[0].scrollWidth + " > " + innerCut[0].clientWidth + " px)" };
+    var monthBoxes = monthTexts.map(function (m) { return m.getBoundingClientRect(); });
+    var overlapping = monthBoxes.slice(1).filter(function (bx, i) { return bx.left < monthBoxes[i].right - 0.5; });
+    if (overlapping.length > 0) return { fail: overlapping.length + " month labels overlap the one before them" };
     return { ok: true };
   }
   if (a.monthCut !== undefined) {

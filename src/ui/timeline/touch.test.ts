@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LONG_PRESS_MS, PINCH_RATIO, SLOP_PX, TouchGesture, type GestureEvent, type Handle, type Sample } from "./touch";
+import { LONG_PRESS_MS, PINCH_RATIO, SLOP_PX, TouchGesture, pinchLevel, type GestureEvent, type Handle, type Sample } from "./touch";
 
 interface Rig {
   g: TouchGesture;
@@ -138,31 +138,57 @@ describe("TouchGesture", () => {
     expect(r.out).toEqual([{ k: "pickup", item: "Review", handle: "body" }, { k: "cancel" }]);
   });
 
-  it("a pinch out zooms once towards W", () => {
+  it("pinchLevel steps at every factor of 1.4", () => {
+    expect([1, 1.39, 1.4, 1.95, 1.96, 1.4 ** 3, 1.4 ** 3 - 0.01].map(pinchLevel)).toEqual([0, 0, 1, 1, 2, 3, 2]);
+    expect([1 / 1.39, 1 / 1.4, 1 / 1.96, 0.5, 1 / 1.4 ** 3].map(pinchLevel)).toEqual([0, -1, -2, -2, -3]);
+    expect(() => pinchLevel(0)).toThrow("pinchLevel: a ratio of 0 is not a positive finite number");
+    expect(() => pinchLevel(Number.POSITIVE_INFINITY)).toThrow("pinchLevel: a ratio of Infinity is not a positive finite number");
+  });
+
+  it("a pinch out of 1.96 zooms in two steps at the fingers' midpoint, and moving back steps back", () => {
     const r = rig();
     r.out.push(...r.g.down(at(1, 0, 0), BODY));
     r.out.push(...r.g.down(at(2, 100, 10), null));
     expect(r.pending()).toBe(0);
-    r.out.push(...r.g.move(at(2, 160, 40)));
-    r.out.push(...r.g.move(at(2, 300, 80)));
-    r.out.push(...r.g.move(at(2, 100, 120)));
-    r.out.push(...r.g.move(at(2, 40, 160)));
-    r.out.push(...r.g.up(at(2, 40, 200), null));
-    r.out.push(...r.g.up(at(1, 0, 210), null));
-    expect(r.out).toEqual([{ k: "zoom", step: 1 }]);
+    r.out.push(...r.g.move(at(2, 139, 20)));
+    expect(r.out).toEqual([]);
+    r.out.push(...r.g.move(at(2, 196, 40)));
+    expect(r.out).toEqual([
+      { k: "zoom", step: 1, x: 98 },
+      { k: "zoom", step: 1, x: 98 },
+    ]);
+    r.out.push(...r.g.move(at(1, 56, 60)));
+    expect(r.out.slice(2)).toEqual([{ k: "zoom", step: -1, x: 126 }]);
+    r.out.push(...r.g.move(at(2, 156, 80)));
+    expect(r.out.slice(3)).toEqual([{ k: "zoom", step: -1, x: 106 }]);
+    r.out.push(...r.g.up(at(2, 156, 200), null));
+    r.out.push(...r.g.up(at(1, 56, 210), null));
+    expect(r.out.length).toBe(4);
   });
 
-  it("a pinch in zooms once towards Q", () => {
+  it("a pinch in keeps stepping out past each further factor of 1.4", () => {
     const r = rig();
     r.out.push(...r.g.down(at(1, 0, 0), null));
     r.out.push(...r.g.down(at(2, 100, 10), null));
     r.out.push(...r.g.move(at(2, 80, 40)));
     expect(r.out).toEqual([]);
     r.out.push(...r.g.move(at(2, 60, 80)));
+    expect(r.out).toEqual([{ k: "zoom", step: -1, x: 30 }]);
     r.out.push(...r.g.move(at(2, 10, 120)));
     r.out.push(...r.g.cancel(2));
     r.out.push(...r.g.up(at(1, 0, 210), null));
-    expect(r.out).toEqual([{ k: "zoom", step: -1 }]);
+    expect(r.out).toEqual([
+      { k: "zoom", step: -1, x: 30 },
+      ...Array.from({ length: 5 }, () => ({ k: "zoom", step: -1, x: 5 })),
+    ]);
+  });
+
+  it("two fingers brought onto one spot count as one pixel apart, so the steps stay finite", () => {
+    const r = rig();
+    r.out.push(...r.g.down(at(1, 0, 0), null));
+    r.out.push(...r.g.down(at(2, 100, 10), null));
+    r.out.push(...r.g.move(at(2, 0, 20)));
+    expect(r.out).toEqual(Array.from({ length: 13 }, () => ({ k: "zoom", step: -1, x: 0 })));
   });
 
   it("a new gesture starts clean after a pinch", () => {
@@ -189,7 +215,7 @@ describe("TouchGesture", () => {
     r.out.push(...r.g.down(at(1, 0, 0), BODY));
     r.out.push(...r.g.down(at(2, 100, 10), null));
     r.out.push(...r.g.move(at(2, 160, 40)));
-    expect(r.out).toEqual([{ k: "zoom", step: 1 }]);
+    expect(r.out).toEqual([{ k: "zoom", step: 1, x: 80 }]);
   });
 
   it("ignores pointers it does not track", () => {

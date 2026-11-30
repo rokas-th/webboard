@@ -51,7 +51,7 @@ const row = (id: string, title: string, checked = false): NativeMenuRow => ({ id
 
 function moreSections(p: Props): NativeMenuSection[] {
   const { zoom } = p;
-  const zooms: NativeMenuSection[] = zoom === null ? [] : [{ title: "Zoom", rows: ZOOMS.map((z) => row(`${ZOOM_ID}${z.zoom}`, z.row, z.zoom === zoom)) }];
+  const zooms: NativeMenuSection[] = zoom === null ? [] : [{ title: "Zoom", rows: ZOOMS.map((z) => row(`${ZOOM_ID}${z.zoom}`, z.name, z.zoom === zoom)) }];
   const rest = [...(p.onToday === null ? [] : [row("today", "Go to today")]), row("settings", "Settings"), ...(p.onPlan === null ? [] : [row("plan", "Plan")])];
   const search: NativeMenuSection[] = p.onSearch === null ? [] : [{ title: null, rows: [row("search", SEARCH_ROW)] }];
   const display: NativeMenuSection[] =

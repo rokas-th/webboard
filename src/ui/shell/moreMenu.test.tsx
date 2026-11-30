@@ -141,14 +141,14 @@ describe("the iPad toolbar tiers", () => {
     expect(inline()).toEqual(["Plan list", "Local only", "[Views]", "Undo", "Redo", "+ New", "More", "Inspector"]);
     expect([tab(BOARD).textContent, tab(BOARD).title]).toEqual(["Board", BOARD]);
     const m = await opened();
-    expect(rows(m)).toEqual(["Search…", "group Zoom", "Week", "Month", "Quarter", "Fit", "Go to today", "Settings"]);
-    expect(checks(m)).toEqual([true, false, false, false]);
+    expect(rows(m)).toEqual(["Search…", "group Zoom", "Year", "Quarter", "2 months", "Month", "2 weeks", "Week", "Days", "Fit", "Go to today", "Settings"]);
+    expect(checks(m)).toEqual([false, false, false, false, false, true, false, false]);
   });
 
   it("leads with Plans below 700 in the narrow tier", async () => {
     await at(600);
     expect(inline()).toEqual(["Plans", "Local only", "[Views]", "Undo", "Redo", "+ New", "More"]);
-    expect(rows(await opened())).toEqual(["Search…", "group Zoom", "Week", "Month", "Quarter", "Fit", "Go to today", "Settings", "Plan"]);
+    expect(rows(await opened())).toEqual(["Search…", "group Zoom", "Year", "Quarter", "2 months", "Month", "2 weeks", "Week", "Days", "Fit", "Go to today", "Settings", "Plan"]);
   });
 
   it("leaves out the zoom rows off the timeline, as the toolbar leaves out the zoom", async () => {
@@ -269,9 +269,13 @@ describe("the More menu", () => {
     gone();
     const again = await opened();
     expect(again.sections.filter((x) => x.title === "Zoom").flatMap((x) => x.rows.map((r) => [r.title, r.checked]))).toEqual([
-      ["Week", false],
-      ["Month", false],
+      ["Year", false],
       ["Quarter", true],
+      ["2 months", false],
+      ["Month", false],
+      ["2 weeks", false],
+      ["Week", false],
+      ["Days", false],
       ["Fit", false],
     ]);
   });

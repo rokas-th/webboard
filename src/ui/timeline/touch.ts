@@ -19,7 +19,7 @@ export type GestureEvent =
   | { k: "drag"; item: ItemId; handle: Handle; dx: number }
   | { k: "drop"; item: ItemId; handle: Handle; dx: number; target: ItemId | null }
   | { k: "cancel" }
-  | { k: "zoom"; step: 1 | -1 };
+  | { k: "zoom"; step: 1 | -1; x: number };
 
 type Hit = { item: ItemId; handle: Handle } | null;
 
@@ -28,7 +28,7 @@ type Mode =
   | { k: "pending"; pointer: number; from: Sample; hit: Hit }
   | { k: "scroll" }
   | { k: "held"; pointer: number; from: Sample; item: ItemId; handle: Handle }
-  | { k: "pinch"; a: number; b: number; base: number; zoomed: boolean }
+  | { k: "pinch"; a: number; b: number; base: number; level: number }
   | { k: "dead" };
 
 export interface TouchGestureOptions {
@@ -38,6 +38,14 @@ export interface TouchGestureOptions {
 }
 
 const distance = (a: { x: number; y: number }, b: { x: number; y: number }): number => Math.hypot(b.x - a.x, b.y - a.y);
+
+const STEP_EPSILON = 1e-9;
+
+export function pinchLevel(ratio: number): number {
+  if (!Number.isFinite(ratio) || ratio <= 0) throw new Error(`pinchLevel: a ratio of ${ratio} is not a positive finite number`);
+  const steps = Math.floor(Math.abs(Math.log(ratio)) / Math.log(PINCH_RATIO) + STEP_EPSILON);
+  return ratio < 1 && steps > 0 ? -steps : steps;
+}
 
 export class TouchGesture {
   private readonly opts: TouchGestureOptions;
@@ -61,7 +69,7 @@ export class TouchGesture {
       const first = [...this.at.values()][0];
       this.clearTimer();
       this.at.set(s.pointer, s);
-      this.mode = { k: "pinch", a: first.pointer, b: s.pointer, base: Math.max(1, distance(first, s)), zoomed: false };
+      this.mode = { k: "pinch", a: first.pointer, b: s.pointer, base: Math.max(1, distance(first, s)), level: 0 };
       return [];
     }
     this.at.set(s.pointer, s);
@@ -84,19 +92,16 @@ export class TouchGesture {
       return [];
     }
     if (m.k === "held") return s.pointer === m.pointer ? [{ k: "drag", item: m.item, handle: m.handle, dx: s.x - m.from.x }] : [];
-    if (m.k === "pinch" && !m.zoomed) {
+    if (m.k === "pinch") {
       const a = this.at.get(m.a);
       const b = this.at.get(m.b);
       if (a === undefined || b === undefined) throw new Error(`TouchGesture: pinch pointer ${m.a}/${m.b} is not tracked`);
-      const ratio = distance(a, b) / m.base;
-      if (ratio >= PINCH_RATIO) {
-        m.zoomed = true;
-        return [{ k: "zoom", step: 1 }];
-      }
-      if (ratio <= 1 / PINCH_RATIO) {
-        m.zoomed = true;
-        return [{ k: "zoom", step: -1 }];
-      }
+      const level = pinchLevel(Math.max(1, distance(a, b)) / m.base);
+      const change = level - m.level;
+      m.level = level;
+      const x = (a.x + b.x) / 2;
+      const step: 1 | -1 = change > 0 ? 1 : -1;
+      return Array.from({ length: Math.abs(change) }, () => ({ k: "zoom", step, x }));
     }
     return [];
   }

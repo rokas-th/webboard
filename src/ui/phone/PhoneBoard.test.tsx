@@ -48,6 +48,7 @@ const UI: UiState = {
   plan: null,
   view: "board",
   zoom: "W",
+  fitPpd: null,
   selected: null,
   collapsed: new Set(),
   baseline: null,

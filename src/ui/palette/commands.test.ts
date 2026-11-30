@@ -41,6 +41,7 @@ const UI: UiState = {
   plan: null,
   view: "timeline",
   zoom: "W",
+  fitPpd: null,
   selected: null,
   collapsed: new Set(),
   baseline: null,
@@ -155,12 +156,11 @@ describe("commands()", () => {
     const baseline = [...t.session.view().plan.baselines.keys()][0];
     const h = harness(t, { selected: "a" }, ["p2"]);
     const all = ids(h.ctx);
-    const keyed = ["palette", "undo", "redo", "new-task", "view-timeline", "view-board", "view-list", "nudge+1", "nudge-1", "nudge+5", "nudge-5", "resize+1", "resize-1", "resize+5", "resize-5", "trash", "today", "select-next", "select-prev", "duplicate", "print", "detail-modal", "detail-open", "rename"];
-    const more = ["new-milestone", "new-group", "zoom-W", "zoom-M", "zoom-Q", "zoom-F", `baseline-show:${baseline}`, "open-plan:p2", "new-plan", "calendar", "save-baseline", "go-first-conflict", "plan-settings", "settings", "about"];
+    const keyed = ["palette", "undo", "redo", "new-task", "view-timeline", "view-board", "view-list", "nudge+1", "nudge-1", "nudge+5", "nudge-5", "resize+1", "resize-1", "resize+5", "resize-5", "trash", "today", "select-next", "select-prev", "duplicate", "print", "detail-modal", "detail-open", "rename", "zoom-in", "zoom-out", "zoom-F"];
+    const more = ["new-milestone", "new-group", "zoom-Y", "zoom-Q", "zoom-2M", "zoom-M", "zoom-2W", "zoom-W", "zoom-D",`baseline-show:${baseline}`, "open-plan:p2", "new-plan", "calendar", "save-baseline", "go-first-conflict", "plan-settings", "settings", "about"];
     const goTo = ["g1", "a", "b", "one", "m", "u"].map((x) => `goto:${x}`);
     expect([...keyed, ...more, ...goTo].filter((x) => !all.includes(x))).toEqual([]);
-    expect(all.filter((x) => x === "close-dialog" || x === "deselect")).toEqual([]);
-    expect(all.filter((x) => x.startsWith("open-plan:"))).toEqual(["open-plan:p2"]);
+    expect(all.filter((x) => x === "close-dialog" || x === "deselect")).toEqual([]);    expect(all.filter((x) => x.startsWith("open-plan:"))).toEqual(["open-plan:p2"]);
     expect(new Set(all).size).toBe(all.length);
     const byId = new Map(commands(h.ctx).map((c) => [c.id, c]));
     expect([byId.get("new-group")?.label, byId.get("new-group")?.group]).toEqual(["New group", "Create"]);
@@ -314,10 +314,50 @@ describe("commands()", () => {
   it("switches views and zooms, and jumps to today", async () => {
     const t = await made(SMALL);
     const h = harness(t);
-    ["view-board", "view-list", "view-timeline", "zoom-Q"].forEach((id) => find(h.ctx, id).run());
+    ["view-board", "view-list", "view-timeline", "zoom-2M", "zoom-F"].forEach((id) => find(h.ctx, id).run());
     find(h.ctx, "today").run();
-    expect(h.setUi.mock.calls).toEqual([[{ view: "board" }], [{ view: "list" }], [{ view: "timeline" }], [{ view: "timeline", zoom: "Q" }]]);
+    expect(h.setUi.mock.calls).toEqual([[{ view: "board" }], [{ view: "list" }], [{ view: "timeline" }], [{ view: "timeline", zoom: "2M" }], [{ view: "timeline", zoom: "F" }]]);
     expect(h.reveal.mock.calls).toEqual([["today"]]);
+  });
+
+  it("lists the Zoom group in order: in, out, the seven steps by name, then Fit, with keys", async () => {
+    const t = await made(SMALL);
+    const h = harness(t, { zoom: "M" });
+    expect(commands(h.ctx).filter((c) => c.group === "Zoom").map((c) => [c.id, c.label, c.keys])).toEqual([
+      ["zoom-in", "Zoom in", "⌘="],
+      ["zoom-out", "Zoom out", "⌘−"],
+      ["zoom-Y", "Year", undefined],
+      ["zoom-Q", "Quarter", undefined],
+      ["zoom-2M", "2 months", undefined],
+      ["zoom-M", "Month", undefined],
+      ["zoom-2W", "2 weeks", undefined],
+      ["zoom-W", "Week", undefined],
+      ["zoom-D", "Days", undefined],
+      ["zoom-F", "Fit", "⌘0"],
+    ]);
+    const pc = { ...h.ctx, command: false };
+    expect(["zoom-in", "zoom-out", "zoom-F"].map((id) => find(pc, id).keys)).toEqual(["Ctrl =", "Ctrl −", "Ctrl 0"]);
+  });
+
+  it("Zoom in and out only on the timeline and only with a step left, with keys", async () => {
+    const t = await made(SMALL);
+    const zoomIds = (ui: Partial<UiState>): string[] => ids(harness(t, ui).ctx).filter((id) => id === "zoom-in" || id === "zoom-out");
+    expect(zoomIds({ zoom: "M" })).toEqual(["zoom-in", "zoom-out"]);
+    expect(zoomIds({ zoom: "D" })).toEqual(["zoom-out"]);
+    expect(zoomIds({ zoom: "Y" })).toEqual(["zoom-in"]);
+    expect(zoomIds({ zoom: "M", view: "board" })).toEqual([]);
+    expect(zoomIds({ zoom: "M", view: "list" })).toEqual([]);
+    expect(zoomIds({ zoom: "F", fitPpd: 2.5 })).toEqual(["zoom-in"]);
+    expect(zoomIds({ zoom: "F", fitPpd: 40 })).toEqual(["zoom-in", "zoom-out"]);
+    expect(zoomIds({ zoom: "F", fitPpd: null })).toEqual([]);
+    expect(ids(harness(t, { view: "board" }).ctx).filter((id) => id.startsWith("zoom-"))).toEqual(["zoom-Y", "zoom-Q", "zoom-2M", "zoom-M", "zoom-2W", "zoom-W", "zoom-D", "zoom-F"]);
+    const h = harness(t, { zoom: "M" });
+    find(h.ctx, "zoom-in").run();
+    find(h.ctx, "zoom-out").run();
+    const fit = harness(t, { zoom: "F", fitPpd: 40 });
+    find(fit.ctx, "zoom-in").run();
+    find(fit.ctx, "zoom-out").run();
+    expect([...h.setUi.mock.calls, ...fit.setUi.mock.calls]).toEqual([[{ zoom: "2W" }], [{ zoom: "2M" }], [{ zoom: "D" }], [{ zoom: "2W" }]]);
   });
 
   it("gives Jump to today the key T", async () => {
@@ -970,7 +1010,7 @@ describe("inspector and outline commands", () => {
     const toggle = vi.fn<() => void>();
     const c = find({ ...h.ctx, listMode: "sheet", outline: { open: true, toggle } }, "outline");
     expect([c.label, c.keys]).toEqual(["Hide the outline", "⌥⌘L"]);
-    expect(keyToCommand({ key: "¬", code: "KeyL", metaKey: true, ctrlKey: false, shiftKey: false, altKey: true }, { command: true, typing: false, dialog: false, selected: false, control: false, listMode: "sheet" })).toBe(c.id);
+    expect(keyToCommand({ key: "¬", code: "KeyL", metaKey: true, ctrlKey: false, shiftKey: false, altKey: true }, { command: true, typing: false, dialog: false, selected: false, control: false, listMode: "sheet", timeline: true })).toBe(c.id);
   });
 });
 

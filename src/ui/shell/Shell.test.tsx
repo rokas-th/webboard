@@ -218,7 +218,15 @@ describe("Shell on testSession(MESA_SEED)", () => {
       ["Board", "false"],
       ["List", "false"],
     ]);
-    expect(["W", "M", "Q"].map((z) => within(bar).getByRole("button", { name: z }).getAttribute("aria-pressed"))).toEqual(["true", "false", "false"]);
+    const zoom = within(bar).getByRole("group", { name: "Zoom" });
+    expect(
+      [...zoom.children].map((c) => [c.textContent, c.getAttribute("aria-label"), c instanceof HTMLButtonElement ? c.disabled : null, c.getAttribute("aria-pressed")]),
+    ).toEqual([
+      ["−", "Zoom out", false, null],
+      ["Week", null, null, null],
+      ["+", "Zoom in", false, null],
+      ["Fit", null, false, "false"],
+    ]);
     expect(within(bar).getByRole("button", { name: "⌘K" })).toBeTruthy();
     expect(within(bar).getByRole("button", { name: "Local only" })).toBeTruthy();
     const undo = within(bar).getByRole("button", { name: "Undo" });
@@ -746,7 +754,7 @@ describe("Shell on testSession(MESA_SEED)", () => {
     expect(toastTexts().filter((x) => x === PLACE_UNREADABLE)).toHaveLength(1);
     expect(toastNodes().find((n) => n.textContent === PLACE_UNREADABLE)?.className).toBe("toast bad");
     expect(screen.getByRole("tab", { name: "Timeline" }).getAttribute("aria-selected")).toBe("true");
-    expect(screen.getByRole("button", { name: "W" }).getAttribute("aria-pressed")).toBe("true");
+    expect(document.querySelector(".toolbar .zoom-level")?.textContent).toBe("Week");
     fireEvent.click(screen.getByRole("tab", { name: "List" }));
     const saved: unknown = JSON.parse(window.localStorage.getItem(PLACE_KEY) ?? "null");
     expect(saved).toEqual({ plan: t.session.view().plan.id, view: "list", zoom: "W", collapsed: [], sidebarOpen: true, sidebarWidth: null });
@@ -759,11 +767,34 @@ describe("Shell on testSession(MESA_SEED)", () => {
     render(withSync(ui));
     await settle();
     expect(toastTexts()).toEqual([]);
-    const fit = screen.getByRole("button", { name: "F" });
-    expect([fit.getAttribute("aria-pressed"), fit.title]).toEqual(["true", "Fit the whole plan"]);
+    const fit = screen.getByRole("button", { name: "Fit" });
+    expect([fit.getAttribute("aria-pressed"), fit.title, document.querySelector(".toolbar .zoom-level")?.textContent]).toEqual(["true", "Fit the whole plan (⌘0)", "Fit"]);
+    expect([lastUi().fitPpd === null, screen.getByRole<HTMLButtonElement>("button", { name: "Zoom in" }).disabled]).toEqual([false, false]);
     fireEvent.click(screen.getByRole("tab", { name: "List" }));
     const saved: unknown = JSON.parse(window.localStorage.getItem(PLACE_KEY) ?? "null");
     expect(saved).toEqual({ plan: t.session.view().plan.id, view: "list", zoom: "F", collapsed: [], sidebarOpen: true, sidebarWidth: null });
+  });
+
+  it("zooms by ⌘=, ⌘+, ⌘− and ⌘0 on the timeline, and passes a key through that has no zoom step left or is off the timeline", async () => {
+    const t = await made(MESA_SEED);
+    render(withSync(shellFor(t).ui));
+    await settle();
+    const level = (): string | null | undefined => document.querySelector(".toolbar .zoom-level")?.textContent;
+    const press = (key: string, shiftKey = false): boolean => {
+      let kept = true;
+      act(() => {
+        kept = fireEvent.keyDown(document.body, { key, code: key === "0" ? "Digit0" : "Equal", metaKey: true, shiftKey });
+      });
+      return !kept;
+    };
+    expect([press("="), level()]).toEqual([true, "Days"]);
+    expect([press("="), level()]).toEqual([false, "Days"]);
+    expect([press("-"), level()]).toEqual([true, "Week"]);
+    expect([press("-"), level()]).toEqual([true, "2 weeks"]);
+    expect([press("+", true), level()]).toEqual([true, "Week"]);
+    expect([press("0"), level(), lastUi().zoom]).toEqual([true, "Fit", "F"]);
+    fireEvent.click(screen.getByRole("tab", { name: "List" }));
+    expect([press("="), press("0"), lastUi().zoom]).toEqual([false, false, "F"]);
   });
 
   it("does not toast a missing webboard.place", async () => {

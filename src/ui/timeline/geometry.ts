@@ -4,15 +4,16 @@ import type { ItemId } from "../../domain/model";
 import type { PlanView } from "../../store/doc";
 import type { FixedZoom, Zoom } from "../state";
 
-export const PPD: Readonly<Record<FixedZoom, number>> = { W: 40, M: 16, Q: 6 };
+export const PPD: Readonly<Record<FixedZoom, number>> = { Y: 3, Q: 6, "2M": 10, M: 16, "2W": 26, W: 40, D: 64 };
 export const ROW = 34;
 export const LEAD = 160;
 export const FIT_MIN = 2;
 export const FIT_MAX = 40;
 export const DAY_TICKS_PPD = 28;
 export const WEEK_TICKS_PPD = 10;
+export const WEEK_NUMBER_PPD = 5;
 
-const FIXED: readonly FixedZoom[] = ["Q", "M", "W"];
+export const LADDER: readonly FixedZoom[] = ["Y", "Q", "2M", "M", "2W", "W", "D"];
 
 export const leadFor = (visible: number): number => Math.max(0, Math.min(LEAD, Math.floor(visible / 3)));
 
@@ -32,8 +33,14 @@ export function fitPpd(view: PlanView, visible: number): number {
 }
 
 export function pinched(ppd: number, step: 1 | -1): FixedZoom | null {
-  const next = step === 1 ? FIXED.find((z) => PPD[z] > ppd) : [...FIXED].reverse().find((z) => PPD[z] < ppd);
+  const next = step === 1 ? LADDER.find((z) => PPD[z] > ppd) : [...LADDER].reverse().find((z) => PPD[z] < ppd);
   return next ?? null;
+}
+
+export function nextZoom(zoom: Zoom, fitPpd: number | null, by: 1 | -1): FixedZoom | null {
+  if (zoom !== "F") return pinched(PPD[zoom], by);
+  if (fitPpd === null) throw new Error("Zoom: a step from Fit before the timeline measured it");
+  return pinched(fitPpd, by);
 }
 
 export interface Geometry {

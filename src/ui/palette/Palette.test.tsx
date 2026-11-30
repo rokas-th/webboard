@@ -388,9 +388,9 @@ describe("the palette list", () => {
     expect(uiNow()[0].view).toBe("board");
   });
 
-  it("caps the list at 40", () => {
+  it("caps the list at 46", () => {
     const many: Command[] = Array.from({ length: 50 }, (_, i) => ({ id: `goto:${i}`, group: "Go to", label: `Item ${i}`, run: () => undefined }));
-    expect(shownCommands(many, "item")).toHaveLength(40);
+    expect(shownCommands(many, "item")).toHaveLength(46);
     expect(shownCommands(many, "")).toEqual([]);
   });
 

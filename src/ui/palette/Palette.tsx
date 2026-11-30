@@ -3,7 +3,7 @@ import { useModalFocus } from "../common/Dialog";
 import { CloseButton, useOverlayEntry, useScrimPress } from "../common/dismiss";
 import type { Command } from "./commands";
 
-const LIMIT = 40;
+const LIMIT = 46;
 
 export function shownCommands(all: readonly Command[], query: string): Command[] {
   const q = query.trim().toLowerCase();

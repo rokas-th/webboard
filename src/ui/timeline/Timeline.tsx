@@ -9,18 +9,19 @@ import { EMPTY_PLAN } from "../copy";
 import { useRun } from "../run";
 import { planMatcher } from "../search/match";
 import { useUiValue, type Zoom } from "../state";
+import { readPlatform } from "../../platform";
 import { useDateStyle, useDevice } from "../DeviceProvider";
 import { PaneDivider } from "../shell/PaneDivider";
 import { PHONE_OUTLINE } from "../shell/paneLayout";
 import type { PaneState } from "../shell/panes";
 import { Chart, itemOf, rowAt, type DropGhost, type Point, type TempLink, type TouchHost } from "./Chart";
-import { fitSpan, geometry, leadFor, ROW, type Geometry } from "./geometry";
+import { fitSpan, geometry, leadFor, pinched, PPD, ROW, type Geometry } from "./geometry";
 import { gestureIntent, isClick, startIntent } from "./gesture";
 import { useDetail } from "../detail/DetailContext";
 import { Grid, type Marks, type Placed } from "./Grid";
 import { timelineRows, visibleRange } from "./rows";
 import { Scale } from "./Scale";
-import type { Handle } from "./touch";
+import { pinchLevel, type Handle } from "./touch";
 
 type Mode = "move" | "resize" | "start" | "link" | "select" | "blank";
 
@@ -109,6 +110,26 @@ interface Place {
   left: number;
 }
 
+const WHEEL_STEP = 40;
+const PINCH_HOLD_MS = 200;
+
+const wheelPx = (e: WheelEvent): number =>
+  e.deltaMode === WheelEvent.DOM_DELTA_PAGE ? Math.sign(e.deltaY) * WHEEL_STEP : e.deltaMode === WheelEvent.DOM_DELTA_LINE ? e.deltaY * WHEEL_STEP : e.deltaY;
+
+const overChart = (target: EventTarget | null): boolean => target instanceof Element && target.closest(".tl-chart, .tl-scale") !== null;
+
+const chartLeft = (scroller: HTMLElement): number => {
+  const chart = scroller.querySelector(".tl-chart");
+  if (chart === null) throw new Error("Timeline: no chart to zoom at");
+  return chart.getBoundingClientRect().left;
+};
+
+const gestureField = (e: Event, field: "scale" | "clientX"): number => {
+  const v: unknown = field in e ? Reflect.get(e, field) : undefined;
+  if (typeof v !== "number") throw new Error(`Timeline: a ${e.type} without a numeric ${field}`);
+  return v;
+};
+
 const isEmptyPlan = (view: PlanView, rows: number): boolean => rows === 0 && [...view.plan.items.values()].every((i) => i.trashed);
 
 const MODE: Readonly<Record<Handle, Mode>> = { body: "move", end: "resize", start: "start", link: "link" };
@@ -156,6 +177,8 @@ export function Timeline(p: { session: PlanSession; outline: OutlineControl; rea
   const scroller = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
   const place = useRef<Place | null>(null);
+  const anchor = useRef<number | null>(null);
+  const ppdNow = useRef(geo.ppd);
   const previewed = useRef<{ key: string; view: PlanView; label: string } | null>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [height, setHeight] = useState(0);
@@ -196,17 +219,105 @@ export function Timeline(p: { session: PlanSession; outline: OutlineControl; rea
   useLayoutEffect(() => {
     const el = scroller.current;
     if (el === null) throw new Error("Timeline: no scroller");
+    const pinned = anchor.current;
+    anchor.current = null;
     if (empty) return;
     const prev = place.current;
-    const lead = leadIn(el);
-    if (prev === null || prev.plan !== planId) el.scrollLeft = Math.max(0, fit ? geo.x(fitFirst) : geo.x(opening) - lead);
+    if (prev === null || prev.plan !== planId) el.scrollLeft = Math.max(0, fit ? geo.x(fitFirst) : geo.x(opening) - leadIn(el));
     else if (fit && (prev.zoom !== "F" || prev.origin !== geo.origin || prev.ppd !== geo.ppd)) el.scrollLeft = Math.max(0, geo.x(fitFirst));
     else if (prev.origin !== geo.origin || prev.ppd !== geo.ppd) {
-      const day = prev.origin + (prev.left + lead) / prev.ppd;
-      el.scrollLeft = Math.max(0, Math.round((day - geo.origin) * geo.ppd - lead));
+      const at = pinned ?? chartWidth(el) / 2;
+      const day = prev.origin + (prev.left + at) / prev.ppd;
+      el.scrollLeft = Math.max(0, Math.round((day - geo.origin) * geo.ppd - at));
     }
     place.current = { plan: planId, zoom: ui.zoom, origin: geo.origin, ppd: geo.ppd, left: el.scrollLeft };
   }, [planId, empty, geo, opening, fit, fitFirst, ui.zoom]);
+
+  useLayoutEffect(() => {
+    anchor.current = null;
+  });
+
+  useLayoutEffect(() => {
+    ppdNow.current = geo.ppd;
+  }, [geo.ppd]);
+
+  const fitNow = fit ? geo.ppd : null;
+  useLayoutEffect(() => {
+    if (ui.fitPpd !== fitNow) setUi({ fitPpd: fitNow });
+  }, [fitNow, ui.fitPpd, setUi]);
+  useEffect(() => () => setUi({ fitPpd: null }), [setUi]);
+
+  const zoomAt = useCallback(
+    (next: Zoom, x: number): void => {
+      const el = scroller.current;
+      if (el === null) throw new Error("Timeline: no scroller to zoom in");
+      anchor.current = x - el.scrollLeft;
+      setUi({ zoom: next });
+    },
+    [setUi],
+  );
+
+  useEffect(() => {
+    const el = scroller.current;
+    if (el === null) throw new Error("Timeline: no scroller");
+    const mac = readPlatform(window).os === "macos";
+    let sum = 0;
+    let pinch: { over: boolean; level: number; at: number } | null = null;
+    const step = (by: 1 | -1, clientX: number): void => {
+      const next = pinched(ppdNow.current, by);
+      if (next === null) return;
+      ppdNow.current = PPD[next];
+      zoomAt(next, clientX - chartLeft(el));
+    };
+    const steps = (n: number, clientX: number): void => {
+      const by: 1 | -1 = n > 0 ? 1 : -1;
+      Array.from({ length: Math.abs(n) }).forEach(() => step(by, clientX));
+    };
+    const onWheel = (e: WheelEvent): void => {
+      if (!(e.ctrlKey || e.metaKey) || !overChart(e.target)) return;
+      e.preventDefault();
+      if (pinch !== null && e.timeStamp - pinch.at < PINCH_HOLD_MS) return;
+      const delta = wheelPx(e);
+      sum = Math.sign(delta) !== 0 && Math.sign(delta) !== Math.sign(sum) ? delta : sum + delta;
+      const n = Math.trunc(sum / WHEEL_STEP);
+      sum -= n * WHEEL_STEP;
+      steps(-n, e.clientX);
+    };
+    const onGestureStart = (e: Event): void => {
+      pinch = { over: overChart(e.target), level: 0, at: e.timeStamp };
+      if (pinch.over) e.preventDefault();
+    };
+    const onGestureChange = (e: Event): void => {
+      if (pinch === null || !pinch.over) return;
+      e.preventDefault();
+      const level = pinchLevel(gestureField(e, "scale"));
+      const change = level - pinch.level;
+      pinch.level = level;
+      pinch.at = e.timeStamp;
+      steps(change, gestureField(e, "clientX"));
+    };
+    const onGestureEnd = (e: Event): void => {
+      if (pinch !== null && pinch.over) e.preventDefault();
+      pinch = null;
+    };
+    const onBlur = (): void => {
+      pinch = null;
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    if (mac) {
+      el.addEventListener("gesturestart", onGestureStart);
+      el.addEventListener("gesturechange", onGestureChange);
+      el.addEventListener("gestureend", onGestureEnd);
+      window.addEventListener("blur", onBlur);
+    }
+    return () => {
+      el.removeEventListener("wheel", onWheel);
+      el.removeEventListener("gesturestart", onGestureStart);
+      el.removeEventListener("gesturechange", onGestureChange);
+      el.removeEventListener("gestureend", onGestureEnd);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, [zoomAt]);
 
   const index = useMemo(() => new Map(rows.map((r, i) => [r.id, i] as const)), [rows]);
 
@@ -434,6 +545,7 @@ export function Timeline(p: { session: PlanSession; outline: OutlineControl; rea
                 outlineOpen={outline.open}
                 ui={ui}
                 setUi={setUi}
+                zoomAt={zoomAt}
                 mounted={mounted}
                 index={index}
                 range={[first, last]}

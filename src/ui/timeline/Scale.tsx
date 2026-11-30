@@ -1,7 +1,7 @@
 import { memo } from "react";
 import { toDay, toIso, weekday, yearOf, type Day, type WeekStart } from "../../domain/dates";
 import { WEEKDAYS } from "./dayText";
-import { DAY_TICKS_PPD, WEEK_TICKS_PPD, type Geometry } from "./geometry";
+import { DAY_TICKS_PPD, WEEK_NUMBER_PPD, WEEK_TICKS_PPD, type Geometry } from "./geometry";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
 
@@ -38,6 +38,9 @@ export const Scale = memo(function Scale(p: { geo: Geometry; today: Day; missing
       return { day: d, next: Math.min(nextMonth(y, m), last), y, m };
     });
   const tx = geo.x(p.today) + geo.ppd / 2;
+  const compact = geo.ppd < WEEK_NUMBER_PPD;
+  const monthText = (mo: Month): string => (compact && mo.m !== 1 && mo.day !== geo.origin ? MONTHS[mo.m - 1] : `${MONTHS[mo.m - 1]} ${mo.y}`);
+  const weekText = (week: number, d: Day): string => (compact ? "" : geo.ppd >= WEEK_TICKS_PPD ? `W${week} · ${dateOf(d)}` : String(week));
   return (
     <div className="tl-head">
       <div className="tl-corner">
@@ -59,9 +62,7 @@ export const Scale = memo(function Scale(p: { geo: Geometry; today: Day; missing
               style={{ left: geo.x(mo.day), width: geo.x(mo.next) - geo.x(mo.day) }}
               title={nodata ? nodataTitle(mo.y) : undefined}
             >
-              <span className="tl-month-text">
-                {MONTHS[mo.m - 1]} {mo.y}
-              </span>
+              <span className="tl-month-text">{monthText(mo)}</span>
             </div>
           );
         })}
@@ -81,7 +82,7 @@ export const Scale = memo(function Scale(p: { geo: Geometry; today: Day; missing
                 const week = isoWeek(mondayOf(d, geo.week));
                 return (
                   <div key={d} className="tl-tick" data-day={toIso(d)} style={{ left: geo.x(d), width: 7 * geo.ppd }}>
-                    {geo.ppd >= WEEK_TICKS_PPD ? `W${week} · ${dateOf(d)}` : week}
+                    {weekText(week, d)}
                   </div>
                 );
               })}

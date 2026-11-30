@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { toDay, toIso } from "../../domain/dates";
 import type { PlanSession } from "../../store/session";
 import { testSession } from "../../test/session";
-import { FIT_MAX, FIT_MIN, LEAD, PPD, ROW, fitPpd, geometry, leadFor, pinched } from "./geometry";
+import { FIT_MAX, FIT_MIN, LADDER, LEAD, PPD, ROW, WEEK_NUMBER_PPD, fitPpd, geometry, leadFor, nextZoom, pinched } from "./geometry";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
 
@@ -20,7 +20,10 @@ const viewOf = async (...a: Parameters<typeof testSession>) => {
 
 describe("geometry", () => {
   it("has the mockup's scale", () => {
-    expect(PPD).toEqual({ W: 40, M: 16, Q: 6 });
+    expect(PPD).toEqual({ Y: 3, Q: 6, "2M": 10, M: 16, "2W": 26, W: 40, D: 64 });
+    expect(LADDER).toEqual(["Y", "Q", "2M", "M", "2W", "W", "D"]);
+    expect(LADDER.map((z) => PPD[z])).toEqual([3, 6, 10, 16, 26, 40, 64]);
+    expect(WEEK_NUMBER_PPD).toBe(5);
     expect(ROW).toBe(34);
   });
 
@@ -104,9 +107,21 @@ describe("fit zoom", () => {
 });
 
 describe("pinched", () => {
-  it("steps to the next fixed zoom by px a day, from any ppd", () => {
-    expect([pinched(16, 1), pinched(16, -1), pinched(40, 1), pinched(6, -1)]).toEqual(["W", "Q", null, null]);
-    expect([pinched(12, 1), pinched(12, -1), pinched(2, 1), pinched(40, -1), pinched(30, 1)]).toEqual(["M", "Q", "Q", "M", "W"]);
+  it("steps to the nearest ladder step strictly above or below any ppd", () => {
+    expect([pinched(16, 1), pinched(16, -1), pinched(64, 1), pinched(3, -1), pinched(2, 1), pinched(40, -1)]).toEqual(["2W", "2M", null, null, "Y", "2W"]);
+    expect([pinched(12, 1), pinched(12, -1), pinched(100, -1), pinched(30, 1), pinched(3, 1), pinched(64, -1)]).toEqual(["M", "2M", "D", "W", "Q", "W"]);
+  });
+});
+
+describe("nextZoom", () => {
+  it("steps a fixed zoom along the ladder and stops at its ends", () => {
+    expect([nextZoom("W", null, 1), nextZoom("W", null, -1), nextZoom("D", null, 1), nextZoom("Y", null, -1), nextZoom("Y", 30, 1)]).toEqual(["D", "2W", null, null, "Q"]);
+  });
+
+  it("nextZoom from Fit goes to the nearest step and throws without a measure", () => {
+    expect([nextZoom("F", 40, 1), nextZoom("F", 40, -1), nextZoom("F", 2.5, -1), nextZoom("F", 2.5, 1), nextZoom("F", 16, 1)]).toEqual(["D", "2W", null, "Y", "2W"]);
+    expect(() => nextZoom("F", null, 1)).toThrow("Zoom: a step from Fit before the timeline measured it");
+    expect(() => nextZoom("F", null, -1)).toThrow("Zoom: a step from Fit before the timeline measured it");
   });
 });
 

@@ -415,7 +415,7 @@ describe('PhoneShell, data-form="phone"', () => {
     fire(chart, "move", 160, 400, 2);
     fire(chart, "up", 160, 400, 2);
     fire(chart, "up", 0, 400, 1);
-    expect(lastUi().zoom).toBe("W");
+    expect(lastUi().zoom).toBe("2W");
     expect(screen.queryByRole("dialog")).toBeNull();
     const bar = document.querySelector('[data-bar="Review"]');
     if (!(bar instanceof HTMLElement)) throw new Error("no Review bar");

@@ -354,26 +354,58 @@ describe("touch on the timeline bars", () => {
     expect(apply).not.toHaveBeenCalled();
   });
 
-  it("a pinch out zooms M to W, once, and applies nothing", async () => {
+  it("a pinch out zooms M to 2W at 1.4 and back as the fingers close, M to W at 1.96 in one move, and back in one move, and applies nothing", async () => {
     const t = await shown();
     const apply = vi.spyOn(t.session, "apply");
     act(() => uiNow()[1]({ zoom: "M" }));
     const y = rowY("Review") + 200;
     touch(chart(), "down", 100, y, 1);
     touch(chart(), "down", 200, y, 2);
-    touch(chart(), "move", 260, y, 2);
+    touch(chart(), "move", 239, y, 2);
+    expect(uiNow()[0].zoom).toBe("M");
+    touch(chart(), "move", 240, y, 2);
+    expect(uiNow()[0].zoom).toBe("2W");
+    touch(chart(), "move", 200, y, 2);
+    expect(uiNow()[0].zoom).toBe("M");
+    touch(chart(), "move", 296, y, 2);
     expect(uiNow()[0].zoom).toBe("W");
-    touch(chart(), "move", 500, y, 2);
-    touch(chart(), "up", 500, y, 2);
+    touch(chart(), "up", 296, y, 2);
     touch(chart(), "up", 100, y, 1);
     expect(uiNow()[0].zoom).toBe("W");
     touch(chart(), "down", 100, y, 1);
     touch(chart(), "down", 200, y, 2);
-    touch(chart(), "move", 300, y, 2);
-    touch(chart(), "up", 300, y, 2);
+    touch(chart(), "move", 100 + 100 / 1.96, y, 2);
+    touch(chart(), "up", 151, y, 2);
     touch(chart(), "up", 100, y, 1);
-    expect(uiNow()[0].zoom).toBe("W");
+    expect(uiNow()[0].zoom).toBe("M");
     expect(apply).not.toHaveBeenCalled();
+  });
+
+  it("a pinch keeps the date under the middle of the two fingers in place", async () => {
+    const t = await shown();
+    act(() => uiNow()[1]({ zoom: "M" }));
+    const scroll = one(".tl-scroll");
+    const grid = 300;
+    vi.spyOn(chart(), "getBoundingClientRect").mockImplementation(() => {
+      const left = grid - scroll.scrollLeft;
+      return { left, top: 0, right: left + 4000, bottom: 700, width: 4000, height: 700, x: left, y: 0, toJSON: () => ({}) };
+    });
+    act(() => {
+      scroll.scrollLeft = 1000;
+      fireEvent.scroll(scroll);
+    });
+    const y = rowY("Review") + 200;
+    touch(chart(), "down", 700, y, 1);
+    touch(chart(), "down", 800, y, 2);
+    touch(chart(), "move", 840, y, 2);
+    expect(uiNow()[0].zoom).toBe("2W");
+    const a = geometry(t.session.view(), "M", 1);
+    const b = geometry(t.session.view(), "2W", 1);
+    const at = (700 + 840) / 2 - grid;
+    const day = a.origin + (1000 + at) / a.ppd;
+    expect(scroll.scrollLeft).toBe(Math.round((day - b.origin) * b.ppd - at));
+    touch(chart(), "up", 840, y, 2);
+    touch(chart(), "up", 700, y, 1);
   });
 
   it("a pinch out at fit zooms to the next fixed zoom wider than the fit", async () => {
@@ -385,7 +417,7 @@ describe("touch on the timeline bars", () => {
     touch(chart(), "move", 260, y, 2);
     touch(chart(), "up", 260, y, 2);
     touch(chart(), "up", 100, y, 1);
-    expect(uiNow()[0].zoom).toBe("Q");
+    expect(uiNow()[0].zoom).toBe("Y");
   });
 
   it("touchmove is prevented only during a pickup", async () => {
@@ -423,7 +455,7 @@ describe("touch on the timeline bars", () => {
     touch(chart(), "down", 100, y, 1);
     touch(chart(), "down", 200, y, 2);
     touch(chart(), "move", 160, y, 2);
-    expect(uiNow()[0].zoom).toBe("M");
+    expect(uiNow()[0].zoom).toBe("2W");
     expect(apply).not.toHaveBeenCalled();
   });
 

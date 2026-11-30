@@ -13,7 +13,7 @@ import { SyncChip } from "./SyncChip";
 import { useSearchField, useToolbarTight } from "./toolbarFit";
 import { useFullscreen } from "./useFullscreen";
 import { SearchField, type SearchProps } from "../search/SearchField";
-import { ZOOMS } from "./zooms";
+import { ZoomControl } from "./ZoomControl";
 
 const TABS: readonly (readonly [ViewKind, string, string])[] = [
   ["timeline", "Timeline", "Timeline"],
@@ -188,6 +188,8 @@ function PlanControls(p: {
   session: PlanSession;
   readOnly: boolean;
   zoom: Zoom | null;
+  fitPpd: number | null;
+  command: boolean;
   onZoom(z: Zoom): void;
   onToday: (() => void) | null;
   glyphs: boolean;
@@ -196,22 +198,7 @@ function PlanControls(p: {
   const { zoom, onZoom, onToday } = p;
   return (
     <>
-      {zoom !== null && (
-        <div className="seg seg-zoom" aria-label="Zoom">
-          {ZOOMS.map((z) => (
-            <button
-              key={z.zoom}
-              type="button"
-              title={z.title}
-              aria-pressed={zoom === z.zoom}
-              className={zoom === z.zoom ? "active" : undefined}
-              onClick={() => onZoom(z.zoom)}
-            >
-              {z.zoom}
-            </button>
-          ))}
-        </div>
-      )}
+      {zoom !== null && <ZoomControl zoom={zoom} fitPpd={p.fitPpd} command={p.command} onZoom={onZoom} />}
       {onToday !== null && (
         <button type="button" title="Jump to today" onClick={onToday}>
           Today
@@ -294,7 +281,7 @@ export function Toolbar(p: ToolbarProps) {
       <div className="toolbar-group toolbar-end" data-tauri-drag-region>
         <span className="toolbar-spacer" />
         {p.session !== null && (
-          <PlanControls session={p.session} readOnly={p.readOnly} zoom={inline ? zoom : null} onZoom={zoomTo} onToday={inline ? goToday : null} glyphs={trimmed} />
+          <PlanControls session={p.session} readOnly={p.readOnly} zoom={inline ? zoom : null} fitPpd={p.ui.fitPpd} command={p.command} onZoom={zoomTo} onToday={inline ? goToday : null} glyphs={trimmed} />
         )}
         {!trimmed && display === null && (
           <button type="button" className="kbd-button" title="Command palette" onClick={() => p.onCommand("palette")}>

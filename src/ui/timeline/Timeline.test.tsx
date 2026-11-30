@@ -11,13 +11,14 @@ import { clearToasts } from "../common/Toast";
 import { EMPTY_PLAN } from "../copy";
 import { OpenChoice } from "../run";
 import { BareDetail } from "../../test/detail";
-import { UiContext, useUi, type UiState } from "../state";
+import { UiContext, useUi, type UiState, type Zoom } from "../state";
 import { geometry, leadFor } from "./geometry";
 import { Timeline, usePhoneOutline, type OutlineControl } from "./Timeline";
 import { withSync } from "../../test/withSync";
 import { seedPanesClosed } from "../../test/panes";
 import { PANES_KEY, parsePanes, type PaneState } from "../shell/panes";
 import { deviced } from "../../test/theme";
+import { LINUX, setPlatform } from "../../test/platform";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
 vi.mock("../state", async (importOriginal) => {
@@ -395,10 +396,8 @@ describe("shading on CH-ZH", () => {
     { name: "A", start: "2026-11-10", dur: 3 },
     { name: "B", start: "2026-12-21", dur: 2 },
   ];
-  const zoom = (z: string): void => {
-    act(() => {
-      fireEvent.click(within(one(".seg-zoom")).getByRole("button", { name: z }));
-    });
+  const zoom = (z: Zoom): void => {
+    act(() => uiNow()[1]({ zoom: z }));
   };
   const plain = (): HTMLElement[] => all(".tl-off").filter((e) => !e.classList.contains("hol") && !e.classList.contains("closure"));
 
@@ -449,25 +448,25 @@ describe("today and baselines", () => {
     expect(one(".tl-today").style.left).toBe(`${g.x(toDay("2026-11-10")) + 20}px`);
   });
 
-  it("scrolls to today on open and keeps the day at the lead-in on a zoom change", async () => {
+  it("scrolls to today on open and keeps the day in the middle of the chart on a zoom change", async () => {
     const t = await shown([{ name: "A", start: "2026-12-01", dur: 10 }], { today: "2026-12-07" });
     const scroll = one(".tl-scroll");
     const w = geometry(t.session.view(), "W", 1);
+    const middle = (1440 - 300) / 2;
     expect(scroll.scrollLeft).toBe(w.x(toDay("2026-12-07")) - 160);
     act(() => {
       scroll.scrollLeft = 1000;
       fireEvent.scroll(scroll);
     });
-    const day = w.origin + (1000 + 160) / w.ppd;
-    act(() => {
-      fireEvent.click(within(one(".seg-zoom")).getByRole("button", { name: "M" }));
-    });
+    const day = w.origin + (1000 + middle) / w.ppd;
+    act(() => uiNow()[1]({ zoom: "M" }));
     const m = geometry(t.session.view(), "M", 1);
-    expect(scroll.scrollLeft).toBe(Math.round((day - m.origin) * m.ppd - 160));
-    act(() => {
-      fireEvent.click(within(one(".seg-zoom")).getByRole("button", { name: "W" }));
-    });
-    expect(scroll.scrollLeft).toBe(1000);
+    const atM = Math.round((day - m.origin) * m.ppd - middle);
+    expect(scroll.scrollLeft).toBe(atM);
+    act(() => uiNow()[1]({ zoom: "W" }));
+    const back = m.origin + (atM + middle) / m.ppd;
+    expect(scroll.scrollLeft).toBe(Math.round((back - w.origin) * w.ppd - middle));
+    expect(Math.abs(scroll.scrollLeft - 1000)).toBeLessThanOrEqual(w.ppd / m.ppd / 2);
   });
 
   it("keeps the day at the lead-in when an earlier start moves the chart's origin", async () => {
@@ -493,15 +492,16 @@ describe("today and baselines", () => {
     expect(scroll.scrollLeft).toBe(400);
   });
 
-  it("shows the zoom switch only on the timeline, each button titled", async () => {
+  it("shows the zoom control only on the timeline, each button titled", async () => {
     await shown([{ name: "A", start: "2026-11-10", dur: 3 }]);
     const zoom = one(".seg-zoom");
-    expect(within(zoom).getAllByRole("button").map((b) => [b.textContent, b.title])).toEqual([
-      ["W", "Week"],
-      ["M", "Month"],
-      ["Q", "Quarter"],
-      ["F", "Fit the whole plan"],
+    expect([zoom.getAttribute("role"), zoom.getAttribute("aria-label")]).toEqual(["group", "Zoom"]);
+    expect(within(zoom).getAllByRole("button").map((b) => [b.textContent, b.getAttribute("aria-label"), b.title])).toEqual([
+      ["−", "Zoom out", "Zoom out (⌘−)"],
+      ["+", "Zoom in", "Zoom in (⌘=)"],
+      ["Fit", null, "Fit the whole plan (⌘0)"],
     ]);
+    expect(one(".zoom-level", zoom).textContent).toBe("Week");
     const bar = one(".toolbar");
     act(() => {
       fireEvent.click(within(bar).getByRole("tab", { name: "Board" }));
@@ -516,6 +516,37 @@ describe("today and baselines", () => {
       fireEvent.click(within(bar).getByRole("tab", { name: "Timeline" }));
     });
     expect(document.querySelectorAll(".seg-zoom").length).toBe(1);
+  });
+
+  it("steps one rung per press of the control, disables a step with none left, and leaves Fit alone while it is on", async () => {
+    await shown([{ name: "A", start: "2026-11-10", dur: 3 }]);
+    const control = one(".seg-zoom");
+    const zoomIn = within(control).getByRole<HTMLButtonElement>("button", { name: "Zoom in" });
+    const zoomOut = within(control).getByRole<HTMLButtonElement>("button", { name: "Zoom out" });
+    const fitButton = within(control).getByRole("button", { name: "Fit" });
+    const state = (): [string, string | null, boolean, boolean] => [uiNow()[0].zoom, one(".zoom-level", control).textContent, zoomIn.disabled, zoomOut.disabled];
+    const press = (b: HTMLElement): void => {
+      act(() => {
+        fireEvent.click(b);
+      });
+    };
+    press(zoomIn);
+    expect(state()).toEqual(["D", "Days", true, false]);
+    press(zoomIn);
+    expect(state()).toEqual(["D", "Days", true, false]);
+    [1, 2, 3, 4, 5].forEach(() => press(zoomOut));
+    expect(state()).toEqual(["Q", "Quarter", false, false]);
+    press(zoomOut);
+    expect(state()).toEqual(["Y", "Year", false, true]);
+    press(fitButton);
+    const fitted = uiNow()[0];
+    expect([fitted.zoom, fitted.fitPpd]).toEqual(["F", 40]);
+    expect(state()).toEqual(["F", "Fit", false, false]);
+    const renders = vi.mocked(useUi).mock.results.length;
+    press(fitButton);
+    expect([vi.mocked(useUi).mock.results.length, uiNow()[0].zoom]).toEqual([renders, "F"]);
+    press(zoomOut);
+    expect(state()).toEqual(["2W", "2 weeks", false, false]);
   });
 
   it("opens a plan that lies wholly after today at its first start, and still jumps to today by the toolbar and by T", async () => {
@@ -1194,7 +1225,7 @@ describe("fit zoom", () => {
   const FIRST = toDay("2026-12-01") - 7;
   const fit = (): void => {
     act(() => {
-      fireEvent.click(within(one(".seg-zoom")).getByRole("button", { name: "F" }));
+      fireEvent.click(within(one(".seg-zoom")).getByRole("button", { name: "Fit" }));
     });
   };
   const resized: (() => void)[] = [];
@@ -1221,13 +1252,15 @@ describe("fit zoom", () => {
     resized.splice(0);
   });
 
-  it("sits after W, M and Q, fits the plan's days to the visible chart and scrolls to a week before its first start", async () => {
+  it("sits after minus, the level and plus, fits the plan's days to the visible chart and scrolls to a week before its first start", async () => {
     widths.scroll = 300 + 640;
     const t = await shown(SEED, { today: "2026-11-10" });
-    const buttons = within(one(".seg-zoom")).getAllByRole("button");
-    expect(buttons.map((b) => b.textContent)).toEqual(["W", "M", "Q", "F"]);
-    expect(buttons[3].title).toBe("Fit the whole plan");
+    const control = one(".seg-zoom");
+    expect([...control.children].map((c) => c.textContent)).toEqual(["−", "Week", "+", "Fit"]);
+    const button = within(control).getByRole("button", { name: "Fit" });
+    expect([button.title, button.getAttribute("aria-pressed")]).toEqual(["Fit the whole plan (⌘0)", "false"]);
     fit();
+    expect([button.getAttribute("aria-pressed"), button.classList.contains("active"), one(".zoom-level", control).textContent]).toEqual(["true", true, "Fit"]);
     expect(uiNow()[0].zoom).toBe("F");
     const g = geometry(t.session.view(), "F", 1, 640);
     expect(g.ppd).toBe(20);
@@ -1253,9 +1286,7 @@ describe("fit zoom", () => {
     expect(narrow.ppd).toBe(6);
     expect(barOf("a").style.left).toBe(`${narrow.x(toDay("2026-12-01"))}px`);
     expect(ticks().every((s) => /^\d+$/.test(s))).toBe(true);
-    act(() => {
-      fireEvent.click(within(one(".seg-zoom")).getByRole("button", { name: "W" }));
-    });
+    act(() => uiNow()[1]({ zoom: "W" }));
     resize(300 + 900);
     expect(barOf("a").style.left).toBe(`${geometry(t.session.view(), "W", 1).x(toDay("2026-12-01"))}px`);
   });
@@ -1389,7 +1420,7 @@ describe("the outline", () => {
     widths.scroll = 300 + 640;
     const t = await shown(SEED, { today: "2026-11-10" });
     act(() => {
-      fireEvent.click(within(one(".seg-zoom")).getByRole("button", { name: "F" }));
+      fireEvent.click(within(one(".seg-zoom")).getByRole("button", { name: "Fit" }));
     });
     const FIRST = toDay("2026-12-01") - 7;
     const before = geometry(t.session.view(), "F", 1, 640);
@@ -1576,5 +1607,206 @@ describe("search on the Timeline", () => {
     await settle();
     act(() => uiNow()[1]({ query: "pour" }));
     expect(dimmed(".tl-row", "row")).toEqual(["a", "m", "r"]);
+  });
+});
+
+describe("zoom by wheel and pinch", () => {
+  const SEED: SeedItem[] = [{ name: "A", start: "2026-12-01", dur: 10 }];
+  const GRID = 300;
+
+  const opened = async (): Promise<{ t: TestSession; scroll: HTMLElement; chart: HTMLElement }> => {
+    const t = await shown(SEED, { today: "2026-12-07" });
+    const scroll = one(".tl-scroll");
+    const chart = one(".tl-chart");
+    vi.spyOn(chart, "getBoundingClientRect").mockImplementation(() => rect(GRID - scroll.scrollLeft));
+    act(() => {
+      scroll.scrollLeft = 1000;
+      fireEvent.scroll(scroll);
+    });
+    return { t, scroll, chart };
+  };
+
+  const wheel = (el: Element, init: WheelEventInit): WheelEvent => {
+    const e = new WheelEvent("wheel", { bubbles: true, cancelable: true, ...init });
+    act(() => {
+      el.dispatchEvent(e);
+    });
+    return e;
+  };
+
+  const gesture = (el: Element, type: "gesturestart" | "gesturechange" | "gestureend", fields: { scale?: number; clientX?: number; timeStamp?: number }): Event => {
+    const e = new Event(type, { bubbles: true, cancelable: true });
+    Object.entries(fields).forEach(([k, v]) => Object.defineProperty(e, k, { value: v }));
+    act(() => {
+      el.dispatchEvent(e);
+    });
+    return e;
+  };
+
+  const kept = (t: TestSession, from: "W" | "M", to: "D" | "W" | "2W" | "M" | "2M", clientX: number): number => {
+    const a = geometry(t.session.view(), from, 1);
+    const b = geometry(t.session.view(), to, 1);
+    const at = clientX - GRID;
+    const day = a.origin + (1000 + at) / a.ppd;
+    return Math.round((day - b.origin) * b.ppd - at);
+  };
+
+  afterEach(() => setPlatform({ os: "macos", idiom: null }));
+
+  it("Ctrl+wheel of -40 over the chart steps in once, keeps the pointer's date, and is prevented", async () => {
+    const { t, scroll, chart } = await opened();
+    const e = wheel(chart, { deltaY: -40, ctrlKey: true, clientX: 800 });
+    expect(e.defaultPrevented).toBe(true);
+    expect(uiNow()[0].zoom).toBe("D");
+    expect(scroll.scrollLeft).toBe(kept(t, "W", "D", 800));
+  });
+
+  it("⌘+wheel over the scale counts too, and a line counts 40 px", async () => {
+    const { chart } = await opened();
+    const e = wheel(one(".tl-scale"), { deltaY: 1, deltaMode: WheelEvent.DOM_DELTA_LINE, metaKey: true, clientX: 700 });
+    expect(e.defaultPrevented).toBe(true);
+    expect(uiNow()[0].zoom).toBe("2W");
+    wheel(chart, { deltaY: 1, deltaMode: WheelEvent.DOM_DELTA_PAGE, metaKey: true, clientX: 700 });
+    expect(uiNow()[0].zoom).toBe("M");
+  });
+
+  it("-39 does nothing yet, a change of sign drops it, and +120 takes three steps out at the pointer", async () => {
+    const { t, scroll, chart } = await opened();
+    expect(wheel(chart, { deltaY: -39, ctrlKey: true, clientX: 800 }).defaultPrevented).toBe(true);
+    expect([uiNow()[0].zoom, scroll.scrollLeft]).toEqual(["W", 1000]);
+    wheel(chart, { deltaY: 120, ctrlKey: true, clientX: 400 });
+    expect(uiNow()[0].zoom).toBe("2M");
+    expect(scroll.scrollLeft).toBe(kept(t, "W", "2M", 400));
+    expect(scroll.scrollLeft).toBeGreaterThan(0);
+    wheel(chart, { deltaY: 20, ctrlKey: true, clientX: 900 });
+    wheel(chart, { deltaY: 20, ctrlKey: true, clientX: 900 });
+    expect(uiNow()[0].zoom).toBe("Q");
+  });
+
+  it("leaves a wheel without a modifier, or one over the task column, alone", async () => {
+    const { scroll, chart } = await opened();
+    expect(wheel(chart, { deltaY: -400, clientX: 800 }).defaultPrevented).toBe(false);
+    expect(wheel(one(".tl-grid"), { deltaY: -400, ctrlKey: true, clientX: 100 }).defaultPrevented).toBe(false);
+    expect([uiNow()[0].zoom, scroll.scrollLeft]).toEqual(["W", 1000]);
+  });
+
+  it("stops at the end of the ladder and keeps the wheel prevented", async () => {
+    const { chart } = await opened();
+    wheel(chart, { deltaY: -200, ctrlKey: true, clientX: 800 });
+    expect(uiNow()[0].zoom).toBe("D");
+    expect(wheel(chart, { deltaY: -80, ctrlKey: true, clientX: 800 }).defaultPrevented).toBe(true);
+    expect(uiNow()[0].zoom).toBe("D");
+  });
+
+  it("on macOS a gesturechange of 1.96 over the chart takes two steps at clientX, back as it closes, and holds off the wheel", async () => {
+    const { t, scroll, chart } = await opened();
+    act(() => uiNow()[1]({ zoom: "M" }));
+    act(() => {
+      scroll.scrollLeft = 1000;
+      fireEvent.scroll(scroll);
+    });
+    expect(gesture(chart, "gesturestart", { scale: 1, clientX: 760 }).defaultPrevented).toBe(true);
+    expect(gesture(chart, "gesturechange", { scale: 1.96, clientX: 760 }).defaultPrevented).toBe(true);
+    expect(uiNow()[0].zoom).toBe("W");
+    expect(scroll.scrollLeft).toBe(kept(t, "M", "W", 760));
+    expect(wheel(chart, { deltaY: -400, ctrlKey: true, clientX: 760 }).defaultPrevented).toBe(true);
+    expect(uiNow()[0].zoom).toBe("W");
+    gesture(chart, "gesturechange", { scale: 1.4, clientX: 760 });
+    expect(uiNow()[0].zoom).toBe("2W");
+    expect(gesture(chart, "gestureend", { scale: 1.4, clientX: 760 }).defaultPrevented).toBe(true);
+    wheel(chart, { deltaY: -40, ctrlKey: true, clientX: 760 });
+    expect(uiNow()[0].zoom).toBe("W");
+  });
+
+  it("on macOS a gesture that begins over the task column is left alone", async () => {
+    await opened();
+    const grid = one(".tl-grid");
+    expect(gesture(grid, "gesturestart", { scale: 1, clientX: 100 }).defaultPrevented).toBe(false);
+    expect(gesture(grid, "gesturechange", { scale: 3, clientX: 100 }).defaultPrevented).toBe(false);
+    expect(gesture(grid, "gestureend", { scale: 3, clientX: 100 }).defaultPrevented).toBe(false);
+    expect(uiNow()[0].zoom).toBe("W");
+  });
+
+  it("on macOS a gesturechange without a scale is an error", async () => {
+    const { chart } = await opened();
+    const seen: string[] = [];
+    const onError = (e: ErrorEvent): void => {
+      e.preventDefault();
+      seen.push(e.error instanceof Error ? e.error.message : String(e.error));
+    };
+    window.addEventListener("error", onError);
+    gesture(chart, "gesturestart", { scale: 1, clientX: 760 });
+    gesture(chart, "gesturechange", { clientX: 760 });
+    gesture(chart, "gesturechange", { scale: 1.96 });
+    window.removeEventListener("error", onError);
+    expect(seen).toEqual(["Timeline: a gesturechange without a numeric scale", "Timeline: a gesturechange without a numeric clientX"]);
+  });
+
+  it("on macOS a gesture cut off by a window blur no longer holds off the wheel", async () => {
+    const { chart } = await opened();
+    gesture(chart, "gesturestart", { scale: 1, clientX: 760 });
+    act(() => {
+      window.dispatchEvent(new Event("blur"));
+    });
+    expect(wheel(chart, { deltaY: -40, metaKey: true, clientX: 760 }).defaultPrevented).toBe(true);
+    expect(uiNow()[0].zoom).toBe("D");
+  });
+
+  it("on macOS a gesture with no event for 200 ms no longer holds off the wheel", async () => {
+    const { chart } = await opened();
+    const start = gesture(chart, "gesturestart", { scale: 1, clientX: 760 });
+    const late = (dt: number): WheelEvent => {
+      const e = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -40, metaKey: true, clientX: 760 });
+      Object.defineProperty(e, "timeStamp", { value: start.timeStamp + dt });
+      act(() => {
+        chart.dispatchEvent(e);
+      });
+      return e;
+    };
+    expect(late(199).defaultPrevented).toBe(true);
+    expect(uiNow()[0].zoom).toBe("W");
+    expect(late(200).defaultPrevented).toBe(true);
+    expect(uiNow()[0].zoom).toBe("D");
+  });
+
+  it("drops a pointer anchor whose steps cancelled out before a render, so the next toolbar zoom keeps the middle", async () => {
+    const { t, scroll, chart } = await opened();
+    act(() => {
+      chart.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -40, ctrlKey: true, clientX: 800 }));
+      chart.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 40, ctrlKey: true, clientX: 800 }));
+    });
+    expect([uiNow()[0].zoom, scroll.scrollLeft]).toEqual(["W", 1000]);
+    act(() => uiNow()[1]({ zoom: "M" }));
+    expect(scroll.scrollLeft).toBe(kept(t, "W", "M", GRID + (1440 - 300) / 2));
+  });
+
+  it("off macOS no gesture reacts", async () => {
+    setPlatform(LINUX);
+    const { chart } = await opened();
+    expect(gesture(chart, "gesturestart", { scale: 1, clientX: 760 }).defaultPrevented).toBe(false);
+    expect(gesture(chart, "gesturechange", { scale: 1.96, clientX: 760 }).defaultPrevented).toBe(false);
+    expect(uiNow()[0].zoom).toBe("W");
+    wheel(chart, { deltaY: -40, ctrlKey: true, clientX: 800 });
+    expect(uiNow()[0].zoom).toBe("D");
+  });
+
+  it("publishes the Fit's px a day in ui.fitPpd, and null after leaving it", async () => {
+    widths.scroll = 300 + 640;
+    const t = await shown(SEED, { today: "2026-11-10" });
+    expect(uiNow()[0].fitPpd).toBeNull();
+    act(() => {
+      fireEvent.click(within(one(".seg-zoom")).getByRole("button", { name: "Fit" }));
+    });
+    expect(uiNow()[0].fitPpd).toBe(geometry(t.session.view(), "F", 1, 640).ppd);
+    act(() => uiNow()[1]({ zoom: "M" }));
+    expect(uiNow()[0].fitPpd).toBeNull();
+    act(() => {
+      fireEvent.click(within(one(".seg-zoom")).getByRole("button", { name: "Fit" }));
+    });
+    expect(uiNow()[0].fitPpd).not.toBeNull();
+    act(() => {
+      fireEvent.click(within(one(".toolbar")).getByRole("tab", { name: "Board" }));
+    });
+    expect([uiNow()[0].zoom, uiNow()[0].fitPpd]).toEqual(["F", null]);
   });
 });

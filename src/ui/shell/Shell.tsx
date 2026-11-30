@@ -587,7 +587,7 @@ function WideBody(p: ShellProps & { listMode: WideMode; tier: ToolbarTier | null
       const typing = isTyping(e.target, e.key);
       const modals = [...document.querySelectorAll(`[aria-modal="true"]${NOT_A_PANE_OVERLAY}`)];
       const dialog = c.ui.dialog !== null || modals.length > 0;
-      const id = keyToCommand(e, { command: c.command, typing, dialog, selected: c.ui.selected !== null, control: isControl(e.target), listMode: c.listMode });
+      const id = keyToCommand(e, { command: c.command, typing, dialog, selected: c.ui.selected !== null, control: isControl(e.target), listMode: c.listMode, timeline: c.session !== null && c.ui.view === "timeline" });
       if (id === null || !drawerPasses(drawerRef.current, dialog, id)) return;
       if (id === "settings") {
         const quiet = c.ui.dialog === null || c.ui.dialog.t === "item";

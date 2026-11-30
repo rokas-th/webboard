@@ -5,7 +5,7 @@ const codeOf = (key: string): string => (/^[a-z]$/i.test(key) ? `Key${key.toUppe
 
 const k = (key: string, o: Partial<KeyInput> = {}): KeyInput => ({ key, code: codeOf(key), metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, ...o });
 
-const MAC: KeyState = { command: true, typing: false, dialog: false, selected: false, control: false, listMode: "column" };
+const MAC: KeyState = { command: true, typing: false, dialog: false, selected: false, control: false, listMode: "column", timeline: true };
 const PC: KeyState = { ...MAC, command: false };
 
 describe("keyToCommand on macOS", () => {
@@ -140,6 +140,29 @@ describe("keyToCommand on macOS", () => {
     expect(["Enter", " "].map((key) => keyToCommand(k(key), MAC))).toEqual([null, null]);
     expect(keyToCommand(k("1", { metaKey: true }), MAC)).toBeNull();
     expect(keyToCommand(k("n", { altKey: true }), MAC)).toBeNull();
+  });
+});
+
+describe("keyToCommand: zoom", () => {
+  const NONE = [null, null, null, null, null, null];
+  const zoomKeys = (s: KeyState, mod: Partial<KeyInput>): (string | null)[] =>
+    [k("=", mod), k("+", { ...mod, shiftKey: true }), k("-", mod), k("0", mod), k("+", { ...mod, code: "Digit1", shiftKey: true }), k("=", { ...mod, shiftKey: true })].map((e) => keyToCommand(e, s));
+
+  it("⌘= ⌘+ ⌘− ⌘0 by the produced character, Shift allowed, only on the timeline, never while typing or in a dialog", () => {
+    expect(zoomKeys(MAC, { metaKey: true })).toEqual(["zoom-in", "zoom-in", "zoom-out", "zoom-F", "zoom-in", "zoom-in"]);
+    expect(zoomKeys({ ...MAC, timeline: false }, { metaKey: true })).toEqual(NONE);
+    expect(zoomKeys({ ...MAC, typing: true }, { metaKey: true })).toEqual(NONE);
+    expect(zoomKeys({ ...MAC, dialog: true }, { metaKey: true })).toEqual(NONE);
+    expect(zoomKeys(MAC, { ctrlKey: true })).toEqual(NONE);
+    expect(zoomKeys(MAC, {})).toEqual(NONE);
+    expect(keyToCommand(k("=", { metaKey: true, altKey: true }), MAC)).toBeNull();
+    expect(keyToCommand(k("9", { metaKey: true }), MAC)).toBeNull();
+  });
+
+  it("Ctrl off the Mac", () => {
+    expect(zoomKeys(PC, { ctrlKey: true })).toEqual(["zoom-in", "zoom-in", "zoom-out", "zoom-F", "zoom-in", "zoom-in"]);
+    expect(zoomKeys(PC, { metaKey: true })).toEqual(NONE);
+    expect(zoomKeys({ ...PC, timeline: false }, { ctrlKey: true })).toEqual(NONE);
   });
 });
 

@@ -131,3 +131,25 @@ describe("the Columns ask", () => {
     expect([result.current[0].columnsAsk, window.localStorage.getItem(PLACE_KEY)]).toEqual([2, "untouched"]);
   });
 });
+
+describe("the zoom ladder", () => {
+  it("accepts exactly the eight zoom ids", () => {
+    const read = (zoom: unknown) => parsePlace(JSON.stringify({ ...OLD, zoom }), "timeline")?.zoom ?? null;
+    expect(["Y", "Q", "2M", "M", "2W", "W", "D", "F"].map(read)).toEqual(["Y", "Q", "2M", "M", "2W", "W", "D", "F"]);
+    expect(["X", "w", "2m", "", 2, null].map(read)).toEqual([null, null, null, null, null, null]);
+    window.localStorage.setItem(PLACE_KEY, JSON.stringify({ ...OLD, zoom: "X" }));
+    const { result } = renderHook(() => useUi("timeline"));
+    expect([result.current[0].zoom, result.current[0].plan]).toEqual(["W", null]);
+  });
+
+  it("never stores fitPpd", () => {
+    const { result } = renderHook(() => useUi("timeline"));
+    expect(result.current[0].fitPpd).toBeNull();
+    act(() => result.current[1]({ plan: "p1", zoom: "F", fitPpd: 12.5 }));
+    expect(result.current[0].fitPpd).toBe(12.5);
+    expect(JSON.parse(window.localStorage.getItem(PLACE_KEY) ?? "null")).toEqual({ plan: "p1", view: "timeline", zoom: "F", collapsed: [], sidebarOpen: true, sidebarWidth: null });
+    window.localStorage.setItem(PLACE_KEY, "untouched");
+    act(() => result.current[1]({ fitPpd: 7 }));
+    expect([result.current[0].fitPpd, window.localStorage.getItem(PLACE_KEY)]).toEqual([7, "untouched"]);
+  });
+});

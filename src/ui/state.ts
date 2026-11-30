@@ -4,7 +4,7 @@ import type { PlanListing } from "../store/registry";
 import { toast } from "./common/Toast";
 
 export type ViewKind = "timeline" | "board" | "list";
-export type FixedZoom = "W" | "M" | "Q";
+export type FixedZoom = "Y" | "Q" | "2M" | "M" | "2W" | "W" | "D";
 export type Zoom = FixedZoom | "F";
 
 export type SyncPane = "setup" | "join" | "pair" | "devices";
@@ -21,6 +21,7 @@ export interface UiState {
   plan: PlanId | null;
   view: ViewKind;
   zoom: Zoom;
+  fitPpd: number | null;
   selected: ItemId | null;
   collapsed: ReadonlySet<ItemId>;
   baseline: BaselineId | null;
@@ -44,7 +45,7 @@ export const NO_PLAN_KEY = "webboard.no-plan";
 export const PLACE_UNREADABLE = "Saved view settings could not be read; they were reset.";
 
 const VIEWS: readonly string[] = ["timeline", "board", "list"];
-const ZOOMS: readonly string[] = ["W", "M", "Q", "F"];
+const ZOOMS: readonly string[] = ["Y", "Q", "2M", "M", "2W", "W", "D", "F"];
 
 const isView = (v: unknown): v is ViewKind => typeof v === "string" && VIEWS.includes(v);
 const isZoom = (v: unknown): v is Zoom => typeof v === "string" && ZOOMS.includes(v);
@@ -55,6 +56,7 @@ const DEFAULTS: UiState = {
   plan: null,
   view: "timeline",
   zoom: "W",
+  fitPpd: null,
   selected: null,
   collapsed: new Set(),
   baseline: null,

@@ -25,6 +25,7 @@ const UI: UiState = {
   plan: null,
   view: "timeline",
   zoom: "W",
+  fitPpd: null,
   selected: "a",
   collapsed: new Set(),
   baseline: null,

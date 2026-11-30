@@ -8,7 +8,7 @@ import type { PlanView } from "../../store/doc";
 import type { Matcher } from "../search/match";
 import type { SetUi, UiState, Zoom } from "../state";
 import { useDetail } from "../detail/DetailContext";
-import { pinched, ROW, WEEK_TICKS_PPD, type Geometry } from "./geometry";
+import { pinched, PPD, ROW, WEEK_TICKS_PPD, type Geometry } from "./geometry";
 import type { Marks, Placed } from "./Grid";
 import { linkPath, type End } from "./linkPath";
 import { dayLabel } from "./dayText";
@@ -81,6 +81,7 @@ interface ChartProps {
   outlineOpen: boolean;
   ui: UiState;
   setUi: SetUi;
+  zoomAt(next: Zoom, x: number): void;
   mounted: readonly Placed[];
   index: ReadonlyMap<ItemId, number>;
   range: readonly [number, number];
@@ -161,10 +162,15 @@ function useTouch(p: ChartProps): {
     throw new Error("Timeline: a touch reset before the chart mounted");
   });
   const allowPickup = !p.readOnly;
-  const { setUi, touch } = p;
+  const { setUi, touch, zoomAt } = p;
   const { press } = useDetail();
   const lifted = useRef<{ x: number; y: number } | null>(null);
   const ppd = p.geo.ppd;
+  const ppdNow = useRef(ppd);
+
+  useLayoutEffect(() => {
+    ppdNow.current = ppd;
+  }, [ppd]);
 
   const live = (): TouchGesture => {
     const g = gesture.current;
@@ -183,8 +189,10 @@ function useTouch(p: ChartProps): {
     handle.current = (events) =>
       events.forEach((ev) => {
         if (ev.k === "zoom") {
-          const next = pinched(ppd, ev.step);
-          if (next !== null) setUi({ zoom: next });
+          const next = pinched(ppdNow.current, ev.step);
+          if (next === null) return;
+          ppdNow.current = PPD[next];
+          zoomAt(next, ev.x);
         } else if (ev.k === "cancel") {
           picked.current = null;
           touch.clear();

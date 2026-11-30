@@ -12,6 +12,7 @@ import { countedConflicts, goToFirstPatch } from "../choices/HeadCounts";
 import { baselineDefault } from "../panel/Baselines";
 import { placeStep } from "../panel/placeStep";
 import { exportFlow, importFlow } from "../shell/fileFlows";
+import { ZOOMS, zoomKeys, zoomStep } from "../shell/zooms";
 import type { PlanListMode } from "../shell/planListMode";
 import { readBoardPrefs } from "../board/prefs";
 import { readListPrefs } from "../list/prefs";
@@ -76,13 +77,6 @@ const VIEWS: readonly (readonly [ViewKind, string, string])[] = [
   ["timeline", "Timeline", "1"],
   ["board", "Board", "2"],
   ["list", "List", "3"],
-];
-
-const ZOOMS: readonly (readonly [Zoom, string])[] = [
-  ["W", "Week"],
-  ["M", "Month"],
-  ["Q", "Quarter"],
-  ["F", "Fit"],
 ];
 
 const STEPS: readonly number[] = [1, -1, 5, -5];
@@ -229,6 +223,22 @@ function settingsAt(ctx: CommandCtx, section: SettingsSection): void {
   ctx.setUi({ settings: section });
 }
 
+function zoomCommands(ctx: CommandCtx): Command[] {
+  const keys = zoomKeys(ctx.command);
+  const step = (id: string, label: string, by: 1 | -1, k: string): Command[] => {
+    const next = ctx.ui.view === "timeline" ? zoomStep(ctx.ui.zoom, ctx.ui.fitPpd, by) : null;
+    return next === null ? [] : [{ id, group: "Zoom", label, keys: k, run: () => ctx.setUi({ zoom: next }) }];
+  };
+  const to = (z: Zoom, label: string): Command => ({
+    id: `zoom-${z}`,
+    group: "Zoom",
+    label,
+    ...(z === "F" ? { keys: keys.fit } : {}),
+    run: () => ctx.setUi({ view: "timeline", zoom: z }),
+  });
+  return [...step("zoom-in", "Zoom in", 1, keys.in), ...step("zoom-out", "Zoom out", -1, keys.out), ...ZOOMS.map((z) => to(z.zoom, z.name))];
+}
+
 function settingsRootAt(ctx: CommandCtx, section: SettingsSection): void {
   ctx.theme.preview(null);
   ctx.setUi({ settings: section, settingsRoot: true });
@@ -248,7 +258,7 @@ function planCommands(ctx: CommandCtx, session: PlanSession): Command[] {
     run: () => newItem(ctx, session, run, kind),
   });
   const views = VIEWS.map(([kind, label, keys]): Command => ({ id: `view-${kind}`, group: "View", label, keys, run: () => ctx.setUi({ view: kind }) }));
-  const zooms = ZOOMS.map(([z, label]): Command => ({ id: `zoom-${z}`, group: "Zoom", label, run: () => ctx.setUi({ view: "timeline", zoom: z }) }));
+  const zooms = zoomCommands(ctx);
   const baselines = [...view.plan.baselines.values()].map(
     (b): Command => ({
       id: `baseline-show:${b.id}`,

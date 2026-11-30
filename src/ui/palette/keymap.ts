@@ -9,9 +9,12 @@ export interface KeyState {
   selected: boolean;
   control: boolean;
   listMode: PlanListMode;
+  timeline: boolean;
 }
 
 const VIEWS: Readonly<Record<string, string>> = { "1": "view-timeline", "2": "view-board", "3": "view-list" };
+
+const ZOOM_KEYS: Readonly<Record<string, string>> = { "=": "zoom-in", "+": "zoom-in", "-": "zoom-out", "0": "zoom-F" };
 
 const ARROWS: Readonly<Record<string, number>> = { ArrowRight: 1, ArrowLeft: -1 };
 
@@ -64,6 +67,8 @@ function modified(e: KeyInput, s: KeyState): string | null {
   if (key === "p" && !e.shiftKey) return "print";
   if (key === "f" && !e.shiftKey) return "find";
   if (s.typing) return null;
+  const zoom = ZOOM_KEYS[e.key];
+  if (zoom !== undefined) return s.timeline ? zoom : null;
   if (e.key === "ArrowDown" && !e.shiftKey) return s.selected ? "detail-open" : null;
   if (key === "b" && !e.shiftKey) return panesShown(s) ? "sidebar" : null;
   if (key === "d" && !e.shiftKey) return s.selected ? "duplicate" : null;

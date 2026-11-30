@@ -853,6 +853,7 @@ describe("People in the phone Settings sheet", () => {
     plan: null,
     view: "timeline",
     zoom: "W",
+    fitPpd: null,
     selected: null,
     collapsed: new Set(),
     baseline: null,

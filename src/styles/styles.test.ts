@@ -680,6 +680,11 @@ describe("the Cyberdeck look", () => {
     expect(sheet.rules.filter((r) => r.selector.includes("resizer")).map((r) => r.selector)).toEqual([]);
   });
 
+  it("hides the zoom level on every iOS form and nowhere else", () => {
+    const hiding = sheet.rules.filter((r) => r.selector.includes(".zoom-level") && r.decls["display"] === "none").map((r) => [r.selector, r.conditions.length]);
+    expect(hiding).toEqual([['html[data-os="ios"] .seg-zoom .zoom-level', 0]]);
+  });
+
   it("gives the list drawer a 20 pt leading edge strip that leaves vertical panning to the page", () => {
     const edge = Object.assign({}, ...sheet.rules.filter((r) => r.selector === ".list-edge" && r.conditions.length === 0).map((r) => r.decls));
     expect([edge["left"], edge["top"], edge["bottom"], edge["width"], edge["touch-action"], edge["z-index"]]).toEqual(["0", "0", "0", "calc(20px + env(safe-area-inset-left))", "pan-y", "20"]);
