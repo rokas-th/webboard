@@ -128,7 +128,7 @@ describe("the plan list overlay on an iPad at 700-1179", () => {
   it("leads the toolbar with the Plan list button, closed, in place of the Plans button", async () => {
     await shown(await made());
     const start = document.querySelector(".toolbar-start");
-    expect(start?.firstElementChild).toBe(toggle());
+    expect(start?.querySelector("button")).toBe(toggle());
     const b = toggle();
     expect([b.className, b.getAttribute("aria-expanded"), b.getAttribute("aria-controls"), b.title]).toEqual(["icon-button sidebar-toggle", "false", "plan-list", "Show the plan list (⌘B)"]);
     expect(within(bar()).queryByRole("button", { name: "Plans" })).toBeNull();
@@ -629,7 +629,8 @@ describe("the leading edge swipe on an iPad in drawer mode", () => {
     setPlatform(LINUX);
     setScreen(1100, 800);
     await shown(await made(), { device: { deviceId: "pc", name: "PC", platform: "linux" } });
-    expect(toggle().getAttribute("aria-expanded")).toBe("false");
+    expect(within(bar()).queryByRole("button", { name: "Plan list" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Plan list" }).getAttribute("aria-expanded")).toBe("false");
     expect(document.querySelector(".list-edge")).toBeNull();
   });
 });
@@ -758,10 +759,41 @@ describe("PaneOverlay's scrim pairing", () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     expect(() =>
       render(
-        <PaneOverlay kind="plan" label="Plans" open button={{ current: null }} width={320} onClose={vi.fn()} onScrimPress={() => false} onFocusDropped={vi.fn()}>
+        <PaneOverlay kind="plan" label="Plans" open button={{ current: null }} width={320} inset={0} onClose={vi.fn()} onScrimPress={() => false} onFocusDropped={vi.fn()}>
           <p>list</p>
         </PaneOverlay>,
       ),
     ).toThrow("PaneOverlay: only the inspector drawer pairs scrim presses, not the plan one");
+  });
+});
+
+describe("PaneOverlay's opener button", () => {
+  const drawer = (open: boolean) => (
+    <PaneOverlay kind="plan" label="Plans" open={open} button={{ current: null }} width={320} inset={0} onClose={vi.fn()} onFocusDropped={vi.fn()}>
+      <button type="button">inside</button>
+    </PaneOverlay>
+  );
+
+  it("names the opener button in the page, not the toolbar, when Tab finds none", () => {
+    render(drawer(true));
+    const thrown: unknown[] = [];
+    const onError = (e: ErrorEvent): void => {
+      thrown.push(e.error);
+      e.preventDefault();
+    };
+    window.addEventListener("error", onError);
+    try {
+      fireEvent.keyDown(document, { key: "Tab" });
+    } finally {
+      window.removeEventListener("error", onError);
+    }
+    expect(thrown.map((e) => (e instanceof Error ? e.message : String(e)))).toEqual(["PaneOverlay: open with no opener button in the page"]);
+  });
+
+  it("names the opener button in the page, not the toolbar, when it closes with focus inside and nothing to take it", () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { rerender } = render(drawer(true));
+    screen.getByRole("button", { name: "inside" }).focus();
+    expect(() => rerender(drawer(false))).toThrow("PaneOverlay: closed with no opener button in the page to take focus back");
   });
 });

@@ -59,7 +59,7 @@ const bar = (): HTMLElement => {
   return el;
 };
 
-const toggle = (): HTMLElement => within(bar()).getByRole("button", { name: "Inspector" });
+const toggle = (): HTMLElement => screen.getByRole("button", { name: "Inspector" });
 
 const slot = (): HTMLElement | null => document.querySelector<HTMLElement>(".slot-panel#inspector");
 
@@ -92,12 +92,12 @@ const option = (label: string): Element => {
 };
 
 describe("the inspector column", () => {
-  it("is the last toolbar control, expanded and controlling the column, and hides and shows the column", async () => {
+  it("is the edge button on the inspector's border, expanded and controlling the column, and hides and shows the column", async () => {
     await shown();
-    const end = bar().querySelector(".toolbar-end");
-    expect(end?.lastElementChild).toBe(toggle());
+    expect(toggle().closest('[data-pane-edge-host="inspector"]')).not.toBeNull();
+    expect(bar().contains(toggle())).toBe(false);
     expect([toggle().className, toggle().getAttribute("aria-expanded"), toggle().getAttribute("aria-controls"), toggle().title]).toEqual([
-      "icon-button inspector-toggle",
+      "pane-edge",
       "true",
       "inspector",
       "Hide the inspector (⌥⌘I)",
@@ -239,7 +239,7 @@ describe("the inspector column", () => {
   });
 
   it.each<readonly [string, () => void]>([
-    ["the toolbar button", () => fireEvent.click(toggle())],
+    ["the edge button", () => fireEvent.click(toggle())],
     [
       "a snap-close drag",
       () => {
@@ -297,7 +297,7 @@ describe("the pane budget in the shell", () => {
     await shown({ closed: [] });
     expect(screen.queryByRole("navigation", { name: "Plans" })).toBeNull();
     expect(slot()).not.toBeNull();
-    const list = within(bar()).getByRole("button", { name: "Plan list" });
+    const list = screen.getByRole("button", { name: "Plan list" });
     expect(list.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(list);
     const plans = screen.getByRole("dialog", { name: "Plans" });
@@ -311,7 +311,7 @@ describe("the pane budget in the shell", () => {
 
   it("mirrors the desk list into the saved place on every commit", async () => {
     await shown();
-    fireEvent.click(within(bar()).getByRole("button", { name: "Plan list" }));
+    fireEvent.click(screen.getByRole("button", { name: "Plan list" }));
     const place = (): unknown => JSON.parse(window.localStorage.getItem(PLACE_KEY) ?? "null");
     expect(place()).toMatchObject({ sidebarOpen: false, sidebarWidth: null });
     expect(stored().desk.list).toEqual({ open: false, w: null });

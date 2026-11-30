@@ -42,6 +42,10 @@ const UIKIT = {
   tabbar_set: null,
 };
 
+const FULLSCREEN = "plugin:window|is_fullscreen";
+
+const offMac = (ipc: Fixture["ipc"]): Fixture["ipc"] => Object.fromEntries(Object.entries(ipc).filter(([cmd]) => cmd !== FULLSCREEN));
+
 const fixture = (name: string): Fixture => {
   const f = FIXTURES[name];
   if (f === undefined) throw new Error(`no fixture ${name}`);
@@ -222,6 +226,7 @@ describe("layout fixtures", () => {
       "mesa-defaults-ios-pad",
       "mesa-defaults-ios-phone",
       "mesa-discard-ios-phone",
+      "mesa-fullscreen",
       "mesa-ios-pad",
       "mesa-ios-phone",
       "mesa-linux",
@@ -367,7 +372,7 @@ describe("layout fixtures", () => {
     const mac = fixture("mesa");
     const linux = fixture("mesa-linux");
     expect(linux.docs).toEqual(mac.docs);
-    expect(linux.ipc).toEqual({ ...mac.ipc, device_info: { deviceId: "linux", platform: "linux" } });
+    expect(linux.ipc).toEqual({ ...offMac(mac.ipc), device_info: { deviceId: "linux", platform: "linux" } });
     expect(mac.ipc.device_info).toEqual({ deviceId: "mac", platform: "macos" });
   });
 
@@ -377,8 +382,8 @@ describe("layout fixtures", () => {
     const pad = fixture("mesa-ios-pad");
     expect(phone.docs).toEqual(mac.docs);
     expect(pad.docs).toEqual(mac.docs);
-    expect(phone.ipc).toEqual({ ...mac.ipc, device_info: { deviceId: "iphone", platform: "ios" }, ...UIKIT });
-    expect(pad.ipc).toEqual({ ...mac.ipc, device_info: { deviceId: "ipad", platform: "ios" }, ...UIKIT });
+    expect(phone.ipc).toEqual({ ...offMac(mac.ipc), device_info: { deviceId: "iphone", platform: "ios" }, ...UIKIT });
+    expect(pad.ipc).toEqual({ ...offMac(mac.ipc), device_info: { deviceId: "ipad", platform: "ios" }, ...UIKIT });
     expect(phone.platform).toEqual({ os: "ios", idiom: "phone" });
     expect(pad.platform).toEqual({ os: "ios", idiom: "pad" });
   });
@@ -391,13 +396,13 @@ describe("layout fixtures", () => {
     ["unreadable-ios-phone", "unreadable", "iphone", { os: "ios", idiom: "phone" }],
   ] as const)("%s is the %s fixture on iOS", (name, of, deviceId, platform) => {
     expect(fixture(name).docs).toEqual(fixture(of).docs);
-    expect(fixture(name).ipc).toEqual({ ...fixture(of).ipc, device_info: { deviceId, platform: "ios" }, ...UIKIT });
+    expect(fixture(name).ipc).toEqual({ ...offMac(fixture(of).ipc), device_info: { deviceId, platform: "ios" }, ...UIKIT });
     expect(fixture(name).platform).toEqual(platform);
   });
 
   it("phone-status-ios is the phone-status fixture on an iPhone", () => {
     expect(fixture("phone-status-ios").docs).toEqual(fixture("phone-status").docs);
-    expect(fixture("phone-status-ios").ipc).toEqual({ ...fixture("phone-status").ipc, device_info: { deviceId: "iphone", platform: "ios" }, ...UIKIT });
+    expect(fixture("phone-status-ios").ipc).toEqual({ ...offMac(fixture("phone-status").ipc), device_info: { deviceId: "iphone", platform: "ios" }, ...UIKIT });
     expect(fixture("phone-status-ios").platform).toEqual({ os: "ios", idiom: "phone" });
   });
 
@@ -421,6 +426,16 @@ describe("layout fixtures", () => {
       expect([name, answered]).toEqual([name, f.platform.os === "ios" ? Object.keys(UIKIT) : []]);
     });
     expect(Object.values(FIXTURES).filter((f) => f.platform.os === "ios")).toHaveLength(16);
+  });
+
+  it("only macOS fixtures answer is_fullscreen; only mesa-fullscreen says true", () => {
+    Object.entries(FIXTURES).forEach(([name, f]) => {
+      expect([name, FULLSCREEN in f.ipc]).toEqual([name, f.platform.os === "macos"]);
+      if (f.platform.os === "macos") expect([name, ipcOf(f, FULLSCREEN)]).toEqual([name, name === "mesa-fullscreen"]);
+    });
+    expect(fixture("mesa-fullscreen").docs).toEqual(fixture("mesa").docs);
+    expect(fixture("mesa-fullscreen").platform).toEqual({ os: "macos", idiom: null });
+    expect(fixture("mesa-fullscreen").ipc).toEqual({ ...fixture("mesa").ipc, [FULLSCREEN]: true });
   });
 
   it("every fixture carries a platform global its device_info agrees with", () => {
@@ -550,10 +565,10 @@ describe("layout fixtures", () => {
       ["Done", 2],
     ]);
     expect(fixture("mesa-steps-ios-pad").docs).toEqual(f.docs);
-    expect(fixture("mesa-steps-ios-pad").ipc).toEqual({ ...f.ipc, device_info: { deviceId: "ipad", platform: "ios" }, ...UIKIT });
+    expect(fixture("mesa-steps-ios-pad").ipc).toEqual({ ...offMac(f.ipc), device_info: { deviceId: "ipad", platform: "ios" }, ...UIKIT });
     expect(fixture("mesa-steps-ios-pad").platform).toEqual({ os: "ios", idiom: "pad" });
     expect(fixture("mesa-steps-ios-phone").docs).toEqual(f.docs);
-    expect(fixture("mesa-steps-ios-phone").ipc).toEqual({ ...f.ipc, device_info: { deviceId: "iphone", platform: "ios" }, ...UIKIT });
+    expect(fixture("mesa-steps-ios-phone").ipc).toEqual({ ...offMac(f.ipc), device_info: { deviceId: "iphone", platform: "ios" }, ...UIKIT });
     expect(fixture("mesa-steps-ios-phone").platform).toEqual({ os: "ios", idiom: "phone" });
   });
 
@@ -582,10 +597,10 @@ describe("layout fixtures", () => {
     const open = board.columns.filter((c) => c.step === null || !c.step.completes).flatMap((c) => c.items.map((i) => i.id));
     expect(["t2", "t3", "t4"].filter((id) => !open.includes(id))).toEqual([]);
     expect(fixture("mesa-people-ios-pad").docs).toEqual(f.docs);
-    expect(fixture("mesa-people-ios-pad").ipc).toEqual({ ...f.ipc, device_info: { deviceId: "ipad", platform: "ios" }, ...UIKIT });
+    expect(fixture("mesa-people-ios-pad").ipc).toEqual({ ...offMac(f.ipc), device_info: { deviceId: "ipad", platform: "ios" }, ...UIKIT });
     expect(fixture("mesa-people-ios-pad").platform).toEqual({ os: "ios", idiom: "pad" });
     expect(fixture("mesa-people-ios-phone").docs).toEqual(f.docs);
-    expect(fixture("mesa-people-ios-phone").ipc).toEqual({ ...f.ipc, device_info: { deviceId: "iphone", platform: "ios" }, ...UIKIT });
+    expect(fixture("mesa-people-ios-phone").ipc).toEqual({ ...offMac(f.ipc), device_info: { deviceId: "iphone", platform: "ios" }, ...UIKIT });
     expect(fixture("mesa-people-ios-phone").platform).toEqual({ os: "ios", idiom: "phone" });
   });
 
@@ -608,10 +623,10 @@ describe("layout fixtures", () => {
       gone: [{ field: "who", id: "dana", name: "Dana Lee", why: "removed" }],
     });
     expect(fixture("mesa-defaults-ios-pad").docs).toEqual(f.docs);
-    expect(fixture("mesa-defaults-ios-pad").ipc).toEqual({ ...f.ipc, device_info: { deviceId: "ipad", platform: "ios" }, ...UIKIT });
+    expect(fixture("mesa-defaults-ios-pad").ipc).toEqual({ ...offMac(f.ipc), device_info: { deviceId: "ipad", platform: "ios" }, ...UIKIT });
     expect(fixture("mesa-defaults-ios-pad").platform).toEqual({ os: "ios", idiom: "pad" });
     expect(fixture("mesa-defaults-ios-phone").docs).toEqual(f.docs);
-    expect(fixture("mesa-defaults-ios-phone").ipc).toEqual({ ...f.ipc, device_info: { deviceId: "iphone", platform: "ios" }, ...UIKIT });
+    expect(fixture("mesa-defaults-ios-phone").ipc).toEqual({ ...offMac(f.ipc), device_info: { deviceId: "iphone", platform: "ios" }, ...UIKIT });
     expect(fixture("mesa-defaults-ios-phone").platform).toEqual({ os: "ios", idiom: "phone" });
   });
 

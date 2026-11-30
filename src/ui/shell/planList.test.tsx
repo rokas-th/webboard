@@ -65,7 +65,7 @@ const shown = async (t: TestSession, o: { over?: Partial<Registry>; updates?: Up
   await settle();
 };
 
-const toggle = (): HTMLElement => within(document.querySelector("header.toolbar") ?? document.body).getByRole("button", { name: "Plan list" });
+const toggle = (): HTMLElement => screen.getByRole("button", { name: "Plan list" });
 
 const list = (): HTMLElement | null => screen.queryByRole("navigation", { name: "Plans" });
 
@@ -96,21 +96,15 @@ const press = (target: Element, key: string, o: { meta?: boolean; ctrl?: boolean
 const ON_LINUX: Partial<Registry> = { device: { deviceId: "pc", name: "PC", platform: "linux" } };
 
 describe("the plan list toggle (full form)", () => {
-  it("is the first control in the toolbar, labelled, expanded and controlling the list", async () => {
+  it("is the edge button on the list's border, labelled, expanded and controlling the list, and not in the toolbar", async () => {
     await shown(await made());
-    const start = document.querySelector(".toolbar-start");
-    expect(start?.firstElementChild).toBe(toggle());
     const b = toggle();
+    expect(b.closest('[data-pane-edge-host="list"]')).not.toBeNull();
+    expect(document.querySelector("header.toolbar")?.contains(b)).toBe(false);
     const nav = list();
     expect(nav).not.toBeNull();
-    expect([b.className, b.getAttribute("aria-expanded"), b.getAttribute("aria-controls"), b.title]).toEqual([
-      "icon-button sidebar-toggle",
-      "true",
-      nav?.id,
-      "Hide the plan list (⌘B)",
-    ]);
+    expect([b.className, b.getAttribute("aria-expanded"), b.getAttribute("aria-controls"), b.title]).toEqual(["pane-edge", "true", nav?.id, "Hide the plan list (⌘B)"]);
     expect(b.hasAttribute("data-attention")).toBe(false);
-    expect(b.querySelector("svg .sidebar-toggle-fill")).not.toBeNull();
   });
 
   it("hides and shows the list, keeps focus on itself and saves the choice", async () => {
@@ -121,7 +115,6 @@ describe("the plan list toggle (full form)", () => {
     expect(list()).toBeNull();
     expect(screen.queryByRole("separator", { name: "Resize the plan list" })).toBeNull();
     expect([toggle().getAttribute("aria-expanded"), toggle().title]).toEqual(["false", "Show the plan list (⌘B)"]);
-    expect(toggle().querySelector("svg .sidebar-toggle-fill")).toBeNull();
     expect(document.activeElement).toBe(toggle());
     expect(savedField("sidebarOpen")).toBe(false);
     fireEvent.click(toggle());

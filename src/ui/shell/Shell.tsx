@@ -60,7 +60,9 @@ import { FILES_STAY, PlanFailed, ReloadButton } from "./PlanFailed";
 import { PlanHead } from "./PlanHead";
 import { PlanMenu } from "./PlanMenu";
 import { PaneDivider } from "./PaneDivider";
-import { PANE_LIMITS, paneLayout } from "./paneLayout";
+import { PaneEdge, returnFocus } from "./PaneEdge";
+import { usePaneEdgeReveal } from "./paneEdgeReveal";
+import { PANE_LIMITS, paneLayout, RAIL } from "./paneLayout";
 import { paneDevice, usePanes, type PaneDevice, type PaneKey, type PaneSet, type PaneState } from "./panes";
 import { NOT_A_PANE_OVERLAY, PaneOverlay } from "./PlanOverlay";
 import { useShellShape, type PlanListMode, type ToolbarTier } from "./planListMode";
@@ -268,8 +270,17 @@ function WideBody(p: ShellProps & { listMode: WideMode; tier: ToolbarTier | null
 
   const timeline = session !== null && ui.view === "timeline";
   const inspectorHolds = session !== null;
+  const edges = device === "desk" && listMode === "column";
+  usePaneEdgeReveal(appBody, edges);
   const layoutOf = (set: PaneSet, hidden: boolean = modalHidesInspector) =>
-    paneLayout({ window: size.w, base: listMode, timeline, panes: inspectorHolds && !hidden ? set : { ...set, inspector: { ...set.inspector, open: false } }, listDefault });
+    paneLayout({
+      window: size.w,
+      base: listMode,
+      timeline,
+      panes: inspectorHolds && !hidden ? set : { ...set, inspector: { ...set.inspector, open: false } },
+      listDefault,
+      rails: { list: edges, inspector: edges && session !== null && !hidden },
+    });
   const layout = layoutOf(panes);
   const listDrawer = drawerAsked === "list" && layout.list.mode === "overlay";
   const inspectorDrawer = drawerAsked === "inspector" && layout.inspector.mode === "overlay" && session !== null;
@@ -728,7 +739,7 @@ function WideBody(p: ShellProps & { listMode: WideMode; tier: ToolbarTier | null
     if (column === null) throw new Error("Shell: the column X was pressed, but the column's detail is not in the page");
     if (!flushSync(() => commitFocus(column, "The inspector"))) return;
     const button = inspectorButton.current;
-    if (button === null) throw new Error("Shell: the inspector column closed, but the toolbar has no Inspector button to take focus");
+    if (button === null) throw new Error("Shell: the inspector column closed, but no Inspector button is in the page to take focus");
     commitPane("inspector", { open: false, w: panes.inspector.w });
     button.focus();
   };
@@ -785,7 +796,7 @@ function WideBody(p: ShellProps & { listMode: WideMode; tier: ToolbarTier | null
     if (listShown || !focusLeftList.current) return;
     focusLeftList.current = false;
     const button = sidebarButton.current;
-    if (button === null) throw new Error("Shell: focus left the plan list, but the toolbar has no plan list button to take it");
+    if (button === null) throw new Error("Shell: focus left the plan list, but no Plan list button is in the page to take it");
     button.focus();
   }, [listShown]);
   const listSlotMode = layout.list.mode;
@@ -797,12 +808,14 @@ function WideBody(p: ShellProps & { listMode: WideMode; tier: ToolbarTier | null
     if (itemModal) return;
     const toInspector = dropped === "inspector" && inspectorButtonShown;
     const button = toInspector ? inspectorButton.current : sidebarButton.current;
-    if (button === null) throw new Error(`Shell: the ${dropped} drawer left with focus, but the toolbar has no ${toInspector ? "Inspector" : "plan list"} button to take it`);
-    button.focus();
+    if (button === null) throw new Error(`Shell: the ${dropped} drawer left with focus, but no ${toInspector ? "Inspector" : "Plan list"} button is in the page to take it`);
+    returnFocus(button);
   }, [listMode, listSlotMode, inspectorMode, inspectorButtonShown, itemModal]);
   const attention = listAttention({ open: listOpen, plans, failures: registry.failures(), selected: sel, update: updateState });
-  const sidebarToggle = sheetBase ? null : { open: listOpen, attention, button: sidebarButton, onToggle: () => togglePane("list") };
-  const inspectorToggle = sheetBase ? null : { open: inspectorOpen, button: inspectorButton, onToggle: () => togglePane("inspector") };
+  const sidebarToggle = sheetBase || edges ? null : { open: listOpen, attention, button: sidebarButton, onToggle: () => togglePane("list") };
+  const inspectorToggle = sheetBase || edges ? null : { open: inspectorOpen, button: inspectorButton, onToggle: () => togglePane("inspector") };
+  const listSide = edges && layout.list.mode === "column" ? "column" : layout.rails.list ? "rail" : null;
+  const inspectorSide = edges && inspectorColumn !== null ? "column" : layout.rails.inspector ? "rail" : null;
   const bodyStyle: CSSProperties = {
     ...(listColumn !== null && panes.list.w !== null ? { "--sidebar-w": `${listColumn}px` } : {}),
     ...(inspectorColumn !== null && panes.inspector.w !== null ? { "--panel-w": `${inspectorColumn}px` } : {}),
@@ -856,6 +869,9 @@ function WideBody(p: ShellProps & { listMode: WideMode; tier: ToolbarTier | null
         />
         <div ref={appBody} className="app-body" style={bodyStyle}>
           {listEdge && <ListEdge onOpen={() => setDrawerAsked("list")} />}
+          {listSide !== null && (
+            <PaneEdge side="list" state={listSide} open={listOpen} drawer={listDrawer} attention={attention} command={command} button={sidebarButton} onToggle={() => togglePane("list")} />
+          )}
           {listColumn !== null && (
             <ShownList
               onFocusOut={() => {
@@ -921,6 +937,9 @@ function WideBody(p: ShellProps & { listMode: WideMode; tier: ToolbarTier | null
               </div>
             </>
           )}
+          {inspectorSide !== null && (
+            <PaneEdge side="inspector" state={inspectorSide} open={inspectorOpen} drawer={inspectorDrawer} attention={false} command={command} button={inspectorButton} onToggle={() => togglePane("inspector")} />
+          )}
           {listDrawerW !== null && (
             <PaneOverlay
               kind="plan"
@@ -928,6 +947,7 @@ function WideBody(p: ShellProps & { listMode: WideMode; tier: ToolbarTier | null
               open={listDrawer}
               button={sidebarButton}
               width={listDrawerW}
+              inset={listSide === "rail" ? RAIL : 0}
               onClose={closeDrawer}
               onFocusDropped={() => {
                 drawerDroppedFocus.current = "list";
@@ -943,6 +963,7 @@ function WideBody(p: ShellProps & { listMode: WideMode; tier: ToolbarTier | null
               open={inspectorDrawer}
               button={inspectorButton}
               width={inspectorDrawerW}
+              inset={inspectorSide === "rail" ? RAIL : 0}
               onClose={closeInspectorDrawer}
               onScrimPress={scrimPress}
               onFocusDropped={() => {

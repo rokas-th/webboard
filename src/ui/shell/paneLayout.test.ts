@@ -4,12 +4,14 @@ import {
   DRAWER_SHARE,
   PANE_LIMITS,
   PHONE_OUTLINE,
+  RAIL,
   SNAP,
   paneLayout,
   paneMax,
   paneWidthForKey,
   type PaneBase,
   type PaneLayout,
+  type PaneRails,
 } from "./paneLayout";
 import type { PaneSet, PaneState } from "./panes";
 
@@ -18,14 +20,53 @@ const ALL_OPEN: PaneSet = { list: OPEN, outline: OPEN, inspector: OPEN };
 
 const listDefaultAt = (window: number): number => (window <= 1240 ? 236 : 284);
 
-const at = (window: number, panes: PaneSet = ALL_OPEN, timeline = true, base: PaneBase = "column"): PaneLayout =>
-  paneLayout({ window, base, timeline, panes, listDefault: listDefaultAt(window) });
+const NO_RAILS: PaneRails = { list: false, inspector: false };
+const RAILS: PaneRails = { list: true, inspector: true };
+const CLOSED: PaneState = { open: false, w: null };
+
+const at = (window: number, panes: PaneSet = ALL_OPEN, timeline = true, base: PaneBase = "column", rails: PaneRails = NO_RAILS): PaneLayout =>
+  paneLayout({ window, base, timeline, panes, listDefault: listDefaultAt(window), rails });
+
+const railed = (window: number, panes: PaneSet = ALL_OPEN, timeline = true): PaneLayout => at(window, panes, timeline, "column", RAILS);
+
+const chartsBelowMin = (rails: PaneRails): number[] => {
+  const widths = Array.from({ length: 90 }, (_, i) => 1024 + i * 10);
+  const sets: readonly PaneSet[] = [ALL_OPEN, { ...ALL_OPEN, inspector: { open: true, w: 640 } }, { ...ALL_OPEN, list: CLOSED }, { ...ALL_OPEN, inspector: CLOSED }];
+  return widths
+    .flatMap((w) => sets.map((p) => at(w, p, true, "column", rails)))
+    .map((l) => l.content - (l.outline.open ? l.outline.w : 0))
+    .filter((c) => c < CONTENT_MIN);
+};
+
+const forcedYields = (rails: PaneRails): string[] => {
+  const stored: readonly PaneSet[] = [
+    ALL_OPEN,
+    { list: { open: true, w: 260 }, outline: { open: true, w: 220 }, inspector: { open: true, w: 330 } },
+    { list: { open: true, w: 200 }, outline: { open: false, w: null }, inspector: { open: true, w: 300 } },
+    { list: { open: true, w: null }, outline: { open: true, w: 400 }, inspector: { open: false, w: null } },
+    { list: { open: true, w: 240 }, outline: { open: true, w: 700 }, inspector: { open: true, w: 320 } },
+    { list: { open: false, w: 240 }, outline: { open: true, w: 300 }, inspector: { open: true, w: 360 } },
+  ];
+  const cases = Array.from({ length: 46 }, (_, i) => 1024 + i * 20).flatMap((w) => stored.flatMap((p) => [true, false].map((timeline) => ({ w, p, timeline }))));
+  return cases.flatMap(({ w, p, timeline }) => {
+    const before = at(w, p, timeline, "column", rails);
+    const tries: readonly (readonly [string, PaneSet])[] = [
+      ["list", before.list.mode === "column" ? { ...p, list: { open: true, w: before.caps.list } } : p],
+      ["inspector", before.inspector.mode === "column" ? { ...p, inspector: { open: true, w: before.caps.inspector } } : p],
+      ["outline", { ...p, outline: { open: p.outline.open, w: before.caps.outline } }],
+    ];
+    return tries
+      .map(([key, next]) => ({ key, after: at(w, next, timeline, "column", rails) }))
+      .filter(({ after }) => after.list.mode !== before.list.mode || after.inspector.mode !== before.inspector.mode)
+      .map(({ key }) => `${w} ${timeline ? "timeline" : "board"} ${key}`);
+  });
+};
 
 const modes = (l: PaneLayout): readonly [string, string] => [l.list.mode, l.inspector.mode];
 
 describe("the pane numbers", () => {
   it("hold the design's limits", () => {
-    expect([CONTENT_MIN, SNAP, DRAWER_SHARE, PHONE_OUTLINE]).toEqual([480, 48, 0.85, 132]);
+    expect([CONTENT_MIN, SNAP, DRAWER_SHARE, PHONE_OUTLINE, RAIL]).toEqual([480, 48, 0.85, 132, 9]);
     expect(PANE_LIMITS).toEqual({ list: { min: 200 }, outline: { min: 160, def: 300 }, inspector: { min: 300, def: 360 } });
   });
 
@@ -136,6 +177,11 @@ describe("paneLayout in the column base", () => {
     expect(chart.filter((c) => c < CONTENT_MIN)).toEqual([]);
   });
 
+  it("keeps the chart at 480 or more on every desk width with rails", () => {
+    expect(chartsBelowMin(RAILS)).toEqual([]);
+    expect(chartsBelowMin(NO_RAILS)).toEqual([]);
+  });
+
   it("caps never force a yield", () => {
     const stored: readonly PaneSet[] = [
       ALL_OPEN,
@@ -160,11 +206,28 @@ describe("paneLayout in the column base", () => {
     expect(broken).toEqual([]);
   });
 
+  it("caps never force a yield with rails", () => {
+    expect(forcedYields(RAILS)).toEqual([]);
+  });
+
   it("caps stop a divider where the next pixel would yield", () => {
     const l = at(1440);
     expect(l.caps).toEqual({ list: 1440 - 361 - 300 - 481, inspector: 1440 - 285 - 300 - 481, outline: Math.min(Math.floor(794 / 2), 794 - 480) });
     expect(at(1440, { ...ALL_OPEN, list: { open: true, w: l.caps.list + 1 } }).list.mode).toBe("overlay");
     expect(at(1440, { ...ALL_OPEN, inspector: { open: true, w: l.caps.inspector + 1 } }).list.mode).toBe("overlay");
+  });
+
+  it("caps stop a divider where the next pixel would yield, with the other side's rail", () => {
+    const listOnly: PaneSet = { ...ALL_OPEN, inspector: CLOSED };
+    const l = railed(1200, listOnly);
+    expect(l.caps.list).toBe(1200 - RAIL - 300 - 481);
+    expect(railed(1200, { ...listOnly, list: { open: true, w: l.caps.list } }).list.mode).toBe("column");
+    expect(railed(1200, { ...listOnly, list: { open: true, w: l.caps.list + 1 } }).list.mode).toBe("overlay");
+    const inspectorOnly: PaneSet = { ...ALL_OPEN, list: CLOSED };
+    const r = railed(1024, inspectorOnly);
+    expect(r.caps.inspector).toBe(1024 - RAIL - 160 - 481);
+    expect(railed(1024, { ...inspectorOnly, inspector: { open: true, w: r.caps.inspector } }).inspector.mode).toBe("column");
+    expect(railed(1024, { ...inspectorOnly, inspector: { open: true, w: r.caps.inspector + 1 } }).inspector.mode).toBe("overlay");
   });
 
   it("caps never go below a pane's minimum", () => {
@@ -173,6 +236,72 @@ describe("paneLayout in the column base", () => {
     expect(l.caps.inspector).toBeGreaterThanOrEqual(300);
     expect(l.caps.outline).toBeGreaterThanOrEqual(160);
     expect(at(1920, ALL_OPEN, false).caps).toEqual({ list: 480, inspector: 640, outline: Math.min(Math.floor((1920 - 285 - 361) / 2), 1920 - 285 - 361 - 480) });
+  });
+});
+
+describe("paneLayout with rails", () => {
+  it("shows no rails when none are asked, and none beside a column", () => {
+    expect(at(1440).rails).toEqual(NO_RAILS);
+    expect(at(1440, { list: CLOSED, outline: OPEN, inspector: CLOSED }).rails).toEqual(NO_RAILS);
+    const l = railed(1440);
+    expect(modes(l)).toEqual(["column", "column"]);
+    expect(l.rails).toEqual(NO_RAILS);
+    expect(l.content).toBe(1440 - 285 - 361);
+  });
+
+  it("a closed pane keeps a 9 px rail, counted out of the content", () => {
+    const l = railed(1440, { list: CLOSED, outline: OPEN, inspector: CLOSED });
+    expect(modes(l)).toEqual(["closed", "closed"]);
+    expect(l.rails).toEqual(RAILS);
+    expect(l.content).toBe(1440 - 2 * RAIL);
+    const one = railed(1440, { ...ALL_OPEN, list: CLOSED });
+    expect(one.rails).toEqual({ list: true, inspector: false });
+    expect(one.content).toBe(1440 - RAIL - 361);
+  });
+
+  it("a list waiting as a drawer keeps a rail, so the outline gives 9 px at 1024 and 1100 and the inspector stays a column", () => {
+    const wide = railed(1180);
+    expect(modes(wide)).toEqual(["overlay", "column"]);
+    expect(wide.rails).toEqual({ list: true, inspector: false });
+    expect(wide.content).toBe(1180 - RAIL - 361);
+    expect(wide.outline).toEqual({ open: true, w: 300, squeezed: false });
+    const l = railed(1024);
+    expect(modes(l)).toEqual(["overlay", "column"]);
+    expect(l.content).toBe(1024 - RAIL - 361);
+    expect(l.outline).toEqual({ open: true, w: 174, squeezed: true });
+    expect(l.content - PANE_LIMITS.outline.min).toBeGreaterThanOrEqual(CONTENT_MIN);
+    expect(railed(1100).outline.w).toBe(at(1100).outline.w - RAIL);
+  });
+
+  it("an inspector waiting as a drawer keeps its rail", () => {
+    const l = railed(1024, { ...ALL_OPEN, inspector: { open: true, w: 900 } });
+    expect(modes(l)).toEqual(["overlay", "overlay"]);
+    expect(l.rails).toEqual(RAILS);
+    expect(l.content).toBe(1024 - 2 * RAIL);
+  });
+
+  it("shows no inspector rail when the inspector is not asked for one", () => {
+    const l = at(1440, { ...ALL_OPEN, inspector: CLOSED }, true, "column", { list: true, inspector: false });
+    expect(l.rails).toEqual(NO_RAILS);
+    expect(l.content).toBe(1440 - 285);
+    const closed = at(1440, { list: CLOSED, outline: OPEN, inspector: CLOSED }, true, "column", { list: true, inspector: false });
+    expect(closed.rails).toEqual({ list: true, inspector: false });
+    expect(closed.content).toBe(1440 - RAIL);
+  });
+
+  it("counts the other side's rail in the caps", () => {
+    const listOnly: PaneSet = { ...ALL_OPEN, inspector: CLOSED };
+    expect(railed(1200, listOnly).caps.list).toBe(at(1200, listOnly).caps.list - RAIL);
+    const inspectorOnly: PaneSet = { ...ALL_OPEN, list: CLOSED };
+    expect(railed(1024, inspectorOnly).caps.inspector).toBe(at(1024, inspectorOnly).caps.inspector - RAIL);
+    expect(railed(1440, { list: CLOSED, outline: OPEN, inspector: CLOSED }).caps.outline).toBe(Math.min(Math.floor((1440 - 18) / 2), 1440 - 18 - 480));
+  });
+
+  it("throws on rails outside the column base", () => {
+    expect(() => at(834, ALL_OPEN, true, "overlay", RAILS)).toThrow("pane: rails exist only in the column base, not overlay");
+    expect(() => at(820, ALL_OPEN, true, "sheet", { list: false, inspector: true })).toThrow("pane: rails exist only in the column base, not sheet");
+    expect(at(834, ALL_OPEN, true, "overlay").rails).toEqual(NO_RAILS);
+    expect(at(820, ALL_OPEN, true, "sheet").rails).toEqual(NO_RAILS);
   });
 });
 

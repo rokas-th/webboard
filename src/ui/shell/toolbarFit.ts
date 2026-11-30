@@ -39,6 +39,14 @@ export function toolbarFit(bar: Element): { need: number; room: number } | null 
   };
 }
 
+function onPadded(bar: HTMLElement, check: () => void): () => void {
+  const onEnd = (e: TransitionEvent): void => {
+    if (e.propertyName === "padding-left") check();
+  };
+  bar.addEventListener("transitionend", onEnd);
+  return () => bar.removeEventListener("transitionend", onEnd);
+}
+
 export function useToolbarTight(ref: RefObject<HTMLElement | null>): boolean {
   const [tight, setTight] = useState(false);
   useLayoutEffect(() => {
@@ -51,7 +59,11 @@ export function useToolbarTight(ref: RefObject<HTMLElement | null>): boolean {
     check();
     const observer = new ResizeObserver(check);
     [bar, ...Array.from(bar.querySelectorAll(".toolbar-group > *, .seg-modes"))].forEach((el) => observer.observe(el));
-    return () => observer.disconnect();
+    const unpad = onPadded(bar, check);
+    return () => {
+      observer.disconnect();
+      unpad();
+    };
   });
   return tight;
 }
@@ -136,7 +148,11 @@ export function useSearchField(ref: RefObject<HTMLElement | null>, allowed: bool
     check();
     const observer = new ResizeObserver(check);
     [bar, ...Array.from(bar.querySelectorAll(".toolbar-group > *, .seg-modes"))].forEach((el) => observer.observe(el));
-    return () => observer.disconnect();
+    const unpad = onPadded(bar, check);
+    return () => {
+      observer.disconnect();
+      unpad();
+    };
   });
   return field;
 }

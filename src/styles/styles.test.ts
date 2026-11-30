@@ -294,6 +294,9 @@ describe("the Cyberdeck look", () => {
       ".search-field .search-glass": ".search-field",
       ".search-field .search-count": ".search-field",
       ".list-edge": ".app-body",
+      '.pane-edge-host[data-state="column"]': ".app-body",
+      ".pane-edge": ".pane-edge-host",
+      '.pane-edge[data-attention="true"]::after': ".pane-edge",
       ".switch-track::after": ".switch-track",
       ".plan-overlay-layer": ".app-body",
       ".plan-overlay-scrim": ".plan-overlay-layer",
@@ -518,6 +521,127 @@ describe("the Cyberdeck look", () => {
     expect(plain(".toolbar")["padding"]).toBe("0 24px");
     expect(plain(".toolbar.toolbar-mac")["padding-left"]).toBe("96px");
     expect(sheet.rules.filter((r) => r.decls["padding"]?.includes("96px") === true || r.decls["padding-left"] === "96px").map((r) => r.selector)).toEqual([".toolbar.toolbar-mac"]);
+  });
+
+  it("drops the traffic-light inset to Linux's 24 px in macOS full screen, easing over 250 ms only when motion is welcome", () => {
+    const plain = (sel: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 0).map((r) => r.decls));
+    const wide = (sel: string): Decls =>
+      Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 1 && r.conditions[0] === "@media not all and (max-width: 1240px)").map((r) => r.decls));
+    expect(plain(".toolbar.toolbar-mac.toolbar-fullscreen")["padding-left"]).toBe("24px");
+    expect(wide(".toolbar.toolbar-mac")["padding-left"]).toBe("24px");
+    expect(wide(".toolbar-mac.toolbar-fullscreen .toolbar-start")["padding-left"]).toBe("0");
+    const eased = sheet.rules.filter((r) => r.selector.includes("toolbar-mac") && r.decls["transition"] !== undefined).map((r) => [r.selector, r.decls["transition"], r.conditions]);
+    const ease = "padding-left 250ms cubic-bezier(0.2, 0.7, 0.2, 1)";
+    expect(eased).toEqual([
+      [".toolbar.toolbar-mac", ease, ["@media (prefers-reduced-motion: no-preference)"]],
+      [".toolbar-mac .toolbar-start", ease, ["@media (prefers-reduced-motion: no-preference)"]],
+    ]);
+  });
+
+  it("puts the brand first: a 22 px mark and a two-tone wordmark, hidden as a whole only in the iOS compact form", () => {
+    const plain = (sel: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 0).map((r) => r.decls));
+    const brand = plain(".brand");
+    expect([brand["display"], brand["align-items"], brand["gap"], brand["flex-shrink"], brand["pointer-events"]]).toEqual(["flex", "center", "8px", "0", "none"]);
+    const mark = plain(".brand-mark");
+    expect([mark["display"], mark["width"], mark["height"]]).toEqual(["block", "22px", "22px"]);
+    expect(plain(".wordmark")["color"]).toBe("var(--text)");
+    const board = plain(".wordmark b");
+    expect([board["color"], board["font-weight"]]).toEqual(["var(--cyan)", "600"]);
+    expect(sheet.rules.filter((r) => /\.brand(?![\w-])/.test(r.selector) && r.decls["display"] === "none").map((r) => [r.selector, r.conditions])).toEqual([
+      ['html[data-os="ios"][data-form="compact"] .brand', []],
+    ]);
+    expect(sheet.rules.filter((r) => r.selector.includes(".brand-mark") && r.decls["display"] === "none")).toEqual([]);
+  });
+
+  it("draws the pane edge buttons and rails from the panes' variables and the tokens", () => {
+    const plain = (sel: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 0).map((r) => r.decls));
+    const hovering = (sel: string): Decls =>
+      Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 1 && r.conditions[0] === "@media (hover: hover)").map((r) => r.decls));
+    const fill = "color-mix(in srgb, var(--panel-2) 50%, var(--line))";
+    const column = plain('.pane-edge-host[data-state="column"]');
+    expect([column["position"], column["top"], column["bottom"], column["width"], column["z-index"]]).toEqual(["absolute", "0", "0", "0", "11"]);
+    expect(plain('.pane-edge-host[data-pane-edge-host="list"][data-state="column"]')["left"]).toBe("var(--sidebar-w)");
+    expect(plain('.pane-edge-host[data-pane-edge-host="inspector"][data-state="column"]')["right"]).toBe("var(--panel-w)");
+    const rail = plain('.pane-edge-host[data-state="rail"]');
+    expect([rail["flex"], rail["width"], rail["box-sizing"], rail["background"], rail["cursor"]]).toEqual(["0 0 9px", "9px", "border-box", "var(--panel)", "pointer"]);
+    expect(plain('.pane-edge-host[data-pane-edge-host="list"][data-state="rail"]')["border-right"]).toBe("1px solid var(--line)");
+    expect(plain('.pane-edge-host[data-pane-edge-host="inspector"][data-state="rail"]')["border-left"]).toBe("1px solid var(--line)");
+    expect(hovering('.pane-edge-host[data-state="rail"]:hover')["background"]).toBe("var(--panel-2)");
+    const button = plain(".pane-edge");
+    expect([button["position"], button["top"], button["display"], button["place-items"], button["padding"], button["border"], button["color"], button["background"], button["transition"]]).toEqual([
+      "absolute",
+      "50%",
+      "grid",
+      "center",
+      "0",
+      "1px solid var(--line)",
+      "var(--dim)",
+      fill,
+      "none",
+    ]);
+    const big = plain('.pane-edge-host[data-state="column"] .pane-edge');
+    expect([big["width"], big["height"], big["margin-top"], big["border-radius"], big["box-shadow"]]).toEqual(["22px", "44px", "-22px", "6px", "0 4px 14px rgba(var(--shadow-rgb), 0.6)"]);
+    expect(plain('.pane-edge-host[data-pane-edge-host="list"][data-state="column"] .pane-edge')["left"]).toBe("-11px");
+    expect(plain('.pane-edge-host[data-pane-edge-host="inspector"][data-state="column"] .pane-edge')["right"]).toBe("-11px");
+    expect(plain('.pane-edge-host[data-state="column"] .pane-edge svg')["width"]).toBe("10px");
+    const tab = plain('.pane-edge-host[data-state="rail"] .pane-edge');
+    expect([tab["width"], tab["height"], tab["margin-top"], tab["box-shadow"]]).toEqual(["15px", "36px", "-18px", "none"]);
+    expect(plain('.pane-edge-host[data-state="rail"] .pane-edge svg')["width"]).toBe("9px");
+    const listTab = plain('.pane-edge-host[data-pane-edge-host="list"][data-state="rail"] .pane-edge');
+    expect([listTab["left"], listTab["border-left"], listTab["border-radius"]]).toEqual(["0", "0", "0 5px 5px 0"]);
+    const inspectorTab = plain('.pane-edge-host[data-pane-edge-host="inspector"][data-state="rail"] .pane-edge');
+    expect([inspectorTab["right"], inspectorTab["border-right"], inspectorTab["border-radius"]]).toEqual(["0", "0", "5px 0 0 5px"]);
+    [".pane-edge:hover:not(:disabled)", '.pane-edge-host[data-state="rail"]:hover .pane-edge'].forEach((sel) => {
+      const lit = hovering(sel);
+      expect([sel, lit["color"], lit["border-color"], lit["background"]]).toEqual([sel, "var(--cyan)", "var(--cyan)", fill]);
+    });
+    const focus = plain(".pane-edge:focus-visible");
+    expect([focus["outline"], focus["color"], focus["border-color"]]).toEqual(["none", "var(--cyan)", "var(--cyan)"]);
+    const dot = plain('.pane-edge[data-attention="true"]::after');
+    expect([dot["position"], dot["top"], dot["right"], dot["width"], dot["height"], dot["background"]]).toEqual(["absolute", "3px", "3px", "6px", "6px", "var(--amber)"]);
+  });
+
+  it("hides the column edge buttons at rest, shows them near the line, on focus and without hover, hides them while a divider drags, and fades only when motion is welcome", () => {
+    const under = (sel: string, conditions: readonly string[]): Decls =>
+      Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.join(" | ") === conditions.join(" | ")).map((r) => r.decls));
+    const shownOf = (d: Decls): readonly (string | undefined)[] => [d["opacity"], d["pointer-events"]];
+    const COLUMN = '.pane-edge-host[data-state="column"] .pane-edge';
+    expect(shownOf(under(COLUMN, []))).toEqual(["0", "none"]);
+    [
+      '.pane-edge-host[data-state="column"][data-near="true"] .pane-edge',
+      '.pane-edge-host[data-state="column"] .pane-edge:focus-visible',
+      '.pane-edge-host[data-state="column"] .pane-edge[data-focus-return="true"]',
+    ].forEach((sel) => {
+      expect([sel, ...shownOf(under(sel, []))]).toEqual([sel, "1", "auto"]);
+    });
+    const returned = under('.pane-edge[data-focus-return="true"]', []);
+    expect([returned["outline"], returned["color"], returned["border-color"]]).toEqual(["none", "var(--cyan)", "var(--cyan)"]);
+    expect(shownOf(under(COLUMN, ["@media not all and (hover: hover)"]))).toEqual(["1", "auto"]);
+    [
+      'html.sidebar-dragging .pane-edge-host[data-state="column"] .pane-edge',
+      'html.inspector-dragging .pane-edge-host[data-state="column"] .pane-edge',
+      'html.outline-dragging .pane-edge-host[data-state="column"] .pane-edge',
+    ].forEach((sel) => {
+      expect([sel, ...shownOf(under(sel, []))]).toEqual([sel, "0", "none"]);
+    });
+    expect(sheet.rules.filter((r) => r.selector.includes(".pane-edge") && r.decls["opacity"] !== undefined && r.selector.includes('[data-state="rail"]'))).toEqual([]);
+    const faded = sheet.rules.filter((r) => r.selector.includes(".pane-edge") && r.decls["transition"] !== undefined).map((r) => [r.selector, r.decls["transition"], r.conditions]);
+    expect(faded).toEqual([
+      [".pane-edge", "none", []],
+      [".pane-edge", "opacity 150ms ease-out, color 150ms ease-out, border-color 150ms ease-out", ["@media (prefers-reduced-motion: no-preference)"]],
+    ]);
+  });
+
+  it("lifts a rail above its open drawer, sets the drawers past a rail, and keeps the timeline's layers below the desk's pane edges", () => {
+    const plain = (sel: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 0).map((r) => r.decls));
+    const layer = plain(".plan-overlay-layer")["z-index"];
+    expect([layer, plain('.pane-edge-host[data-drawer="open"]')["z-index"]]).toEqual(["30", "31"]);
+    expect([plain(".plan-overlay")["left"], plain(".inspector-overlay")["right"]]).toEqual(["var(--drawer-inset)", "var(--drawer-inset)"]);
+    expect(sheet.rules.filter((r) => r.decls["isolation"] !== undefined && r.selector.includes(".tl-frame")).map((r) => [r.selector, r.decls["isolation"], r.conditions])).toEqual([
+      [".tl-frame", "isolate", []],
+      ['html[data-os="ios"] .tl-frame', "auto", []],
+    ]);
+    expect([plain(".outline-strip")["z-index"], plain('.pane-edge-host[data-state="column"]')["z-index"], plain('.pane-edge-host[data-state="rail"]')["z-index"]]).toEqual(["21", "11", "11"]);
   });
 
   it("tightens the toolbar below 1240 px and hides the wordmark only in the compact form", () => {

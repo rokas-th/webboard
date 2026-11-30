@@ -5,6 +5,11 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
+  isolation: isolate;
+}
+
+html[data-os="ios"] .tl-frame {
+  isolation: auto;
 }
 
 .tl-frame > [data-pane-divider="outline"] {

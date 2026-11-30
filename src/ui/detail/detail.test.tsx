@@ -73,7 +73,7 @@ const bar = (): HTMLElement => {
   return el;
 };
 
-const toggle = (): HTMLElement => within(bar()).getByRole("button", { name: "Inspector" });
+const toggle = (): HTMLElement => screen.getByRole("button", { name: "Inspector" });
 
 const slot = (): HTMLElement | null => document.querySelector<HTMLElement>(".slot-panel#inspector");
 
@@ -205,7 +205,7 @@ describe("the inspector's detail", () => {
     expect([slot()?.querySelector("[data-detail]")?.getAttribute("data-detail-item"), stored().desk.inspector.open]).toEqual(["t4", true]);
   });
 
-  it("column X commits the focused field first and hands focus to the toolbar's Inspector button", async () => {
+  it("column X commits the focused field first and hands focus to the inspector's edge button", async () => {
     const t = await shown();
     fireEvent.click(screen.getAllByText(PICKED)[0]);
     const name = nameIn(one("#inspector [data-detail]"));
@@ -315,7 +315,7 @@ describe("the item modal", () => {
     const m = modal();
     if (m === null) throw new Error("no item modal");
     expect([m.className, m.getAttribute("aria-label"), modalDetail().dataset.detailItem, slot(), stored().desk.inspector.open]).toEqual(["modal modal-item", PICKED, "t3", null, true]);
-    expect(toggle().getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("button", { name: "Inspector" })).toBeNull();
     const back = within(modalDetail()).getByRole("button", { name: "Back to the inspector" });
     expect([back.title, m.querySelectorAll(".modal-head .modal-close").length, modalDetail().querySelectorAll(".inspector-close").length]).toEqual(["Back to the inspector (Space)", 1, 0]);
     fireEvent.click(back);

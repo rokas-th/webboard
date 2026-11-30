@@ -204,11 +204,13 @@ const fontMin = (selector, px) => ({ fontMin: [selector, px] });
 const keep = (selector) => ({ keep: selector });
 const kept = (selector) => ({ kept: selector });
 const meets = (selector, side, other, otherSide) => ({ meets: [selector, side, other, otherSide] });
+const centreOn = (selector, other, axis) => ({ centreOn: [selector, other, axis] });
 const centredIn = (selector) => ({ centredIn: selector });
 const centredAcross = (selector, box) => ({ centredAcross: [selector, box] });
 const corner = (selector, box, at, gap) => ({ corner: [selector, box, at, gap] });
 const inWindow = (selector) => ({ inWindow: selector });
 const uncovered = (selector) => ({ uncovered: selector });
+const whole = (selector) => ({ whole: selector });
 const still = () => ({ still: true });
 const paged = (page, o) => ({ paged: [page, o !== undefined && o.barMoved === true] });
 const asked = (titles) => ({ nativeMenu: titles });
@@ -1509,6 +1511,28 @@ function states() {
     actions: [viewExpect("timeline"), expect("header.toolbar .wordmark", "WebBoard"), count(".toolbar-mac", 0)],
   });
   [
+    ["mac", "mesa", 96],
+    ["linux", "mesa-linux", 24],
+  ].forEach(([os, fixture, inset]) => {
+    add(`brand/${os}`, fixture, {
+      sizes: "standard-and-smallest",
+      actions: [
+        viewExpect("timeline"),
+        count(".toolbar-start > .brand:first-child", 1),
+        width(".toolbar .brand-mark", 22, 22),
+        height(".toolbar .brand-mark", 22, 22),
+        expect("header.toolbar .brand .wordmark", "WebBoard"),
+        expect("header.toolbar .brand .wordmark b", "Board"),
+        edgeAt(".toolbar .brand", "left", inset),
+        oneLine(".toolbar"),
+      ],
+    });
+  });
+  add("brand/ipad-compact", "mesa-ios-pad", { sizes: "ipad-portraits", actions: [viewExpect("timeline"), count(".toolbar-start > .brand:first-child", 1), shown(".toolbar .brand", 0)] });
+  const fullscreen = [viewExpect("timeline"), count(".toolbar.toolbar-mac.toolbar-fullscreen", 1), still(), edgeAt(".toolbar .brand", "left", 24), oneLine(".toolbar")];
+  add("fullscreen/mac", "mesa-fullscreen", { sizes: "fullscreen-mac", actions: fullscreen });
+  add("fullscreen/mac/centred", "mesa-fullscreen", { sizes: "widest", actions: [...fullscreen, centred(".seg-modes")] });
+  [
     ["mac", "mesa"],
     ["linux", "mesa-linux"],
   ].forEach(([os, fixture]) => {
@@ -2108,9 +2132,9 @@ function states() {
       within_(".converted-dropped li", '[role="dialog"]', 7),
     ],
   });
-  const TOGGLE = '.toolbar button[aria-label="Plan list"]';
+  const TOGGLE = 'button[aria-label="Plan list"]';
   const hiddenPlace = { view: "timeline", zoom: "W", sidebarOpen: false };
-  const hiddenList = [viewExpect("timeline"), count(".sidebar", 0), count(".sidebar-resizer", 0), count(".plan-overlay-layer", 0), count(`${TOGGLE}[aria-expanded="false"]`, 1), oneLine(".toolbar"), edgeAt(".main", "left", 0)];
+  const hiddenList = [viewExpect("timeline"), count(".sidebar", 0), count(".sidebar-resizer", 0), count(".plan-overlay-layer", 0), count(`${TOGGLE}[aria-expanded="false"]`, 1), oneLine(".toolbar"), edgeAt(".main", "left", 9)];
   add("plan-list/hidden", "mesa", { place: hiddenPlace, panes: OUTLINE_CLOSED, sizes: "full-all", actions: hiddenList });
   [
     ["mac", "mesa"],
@@ -2130,7 +2154,7 @@ function states() {
       click(TOGGLE),
       count(".sidebar", 0),
       count(`${TOGGLE}[aria-expanded="false"]`, 1),
-      edgeAt(".main", "left", 0),
+      edgeAt(".main", "left", 9),
       click(TOGGLE),
       count(`${TOGGLE}[aria-expanded="true"]`, 1),
       expect(".sidebar"),
@@ -2150,7 +2174,7 @@ function states() {
     width(".sidebar", size, size),
     expect(`.sidebar-resizer[aria-valuenow="${size}"]`),
     count(".slot-panel", 0),
-    edgeAt(".main", "right", "window"),
+    meets(".main", "right", '[data-pane-edge-host="inspector"]', "left"),
     edgeAt(".sidebar", "left", 0),
     oneLine(".toolbar"),
   ];
@@ -2182,7 +2206,7 @@ function states() {
   add("platform/macos", "mesa", { sizes: "standard", actions: [viewExpect("timeline"), ...stamped("macos", null)] });
   add("platform/linux", "mesa-linux", { sizes: "standard", actions: [viewExpect("timeline"), ...stamped("linux", null)] });
   add("platform/ipad-11-portrait", "mesa-ios-pad", { sizes: "ipad-11-portrait", actions: [viewExpect("timeline"), count(`${TOGGLE}[aria-expanded="false"]`, 1), none(".toolbar button", "Plans"), count(".sidebar", 0), ...stamped("ios", "pad")] });
-  add("platform/ipad-11-landscape", "mesa-ios-pad", { sizes: "ipad-11-landscape", panes: OUTLINE_CLOSED, actions: [...fullShell, ...stamped("ios", "pad")] });
+  add("platform/ipad-11-landscape", "mesa-ios-pad", { sizes: "ipad-11-landscape", panes: OUTLINE_CLOSED, actions: [...fullShell, ...stamped("ios", "pad"), count(".pane-edge", 0)] });
   add("platform/iphone-landscape", "mesa-ios-phone", { sizes: "phone-landscape", actions: [expect(".phone-head button", "Plans"), ...stamped("ios", "phone")] });
   const FIELDS = '.sheet input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]), .sheet select, .sheet textarea';
   const phoneItemSheet = [click(".phone-list .prow"), expect('.sheet[role="dialog"] [data-detail="sheet"] .detail-body')];
@@ -2713,7 +2737,7 @@ function states() {
     actions: [viewExpect("timeline"), click('.plan-head button[aria-label="Plan menu"]'), asked(PLAN_ROWS)],
   });
   const MORE = '.toolbar button[aria-label="More"]';
-  const INSPECTOR_TOGGLE = '.toolbar button[aria-label="Inspector"]';
+  const INSPECTOR_TOGGLE = 'button[aria-label="Inspector"]';
   const oneRowBar = [oneLine(".toolbar"), hitChrome("toolbar")];
   add("ipad-toolbar/roomy", "mesa-ios-pad", { sizes: "ipad-roomy", actions: [viewExpect("timeline"), oneLine(".toolbar"), count(MORE, 0), count(".toolbar .seg-zoom", 1), expect(".toolbar .sync-chip-text"), expect('.toolbar button[aria-label="Settings"]'), ...oneRowBar] });
   add("ipad-toolbar/medium", "mesa-ios-pad", {
@@ -2727,7 +2751,7 @@ function states() {
   add("ipad-toolbar/roomy-min", "mesa-ios-pad", { sizes: "ipad-roomy-min", actions: [viewExpect("timeline"), count(MORE, 0), oneLine(".toolbar"), spare(".toolbar", BOUNDARY_SPARE, BOUNDARY_SPARE + 10)] });
   add("ipad-toolbar/medium-min", "mesa-ios-pad", { sizes: "ipad-medium-min", actions: [viewExpect("timeline"), count(MORE, 1), count(".toolbar .seg-zoom", 1), oneLine(".toolbar"), spare(".toolbar", BOUNDARY_SPARE, BOUNDARY_SPARE + 10), count(".toolbar-start .sidebar-toggle", 1), style(".toolbar .chip-compact", "margin-left", "7px"), hitChrome("toolbar")] });
   add("ipad-toolbar/narrow-min", "mesa-ios-pad", { sizes: "ipad-narrow-min", actions: [viewExpect("timeline"), count(MORE, 1), count(".toolbar .seg-zoom", 0), oneLine(".toolbar"), spare(".toolbar", 0), count(".toolbar-start .sidebar-toggle", 0), style(".toolbar .chip-compact", "margin-left", "6px"), hitChrome("toolbar")] });
-  add("ipad-toolbar/owner-landscape", "mesa-ios-pad", { sizes: "ipad-owner-landscape", panes: OUTLINE_CLOSED, actions: [...fullShell, ...oneRowBar] });
+  add("ipad-toolbar/owner-landscape", "mesa-ios-pad", { sizes: "ipad-owner-landscape", panes: OUTLINE_CLOSED, actions: [...fullShell, ...oneRowBar, count(".pane-edge", 0)] });
   add("ipad-toolbar/overlay-open", "mesa-ios-pad", {
     sizes: "ipad-more-open",
     dialog: true,
@@ -2856,10 +2880,10 @@ function states() {
     dialog: true,
     actions: [viewExpect("timeline"), click(".toolbar button", "Plans"), expect('.sheet[role="dialog"] .sheet-title', "Plans"), count(".plan-overlay-layer", 0), style(".sheet", "border-bottom-width", "0px"), edgeAt(".sheet", "bottom", 1194)],
   });
-  const PANE_TOGGLE = '.toolbar button[aria-label="Inspector"]';
+  const PANE_TOGGLE = 'button[aria-label="Inspector"]';
   [
-    [1024, false, 183],
-    [1100, false, 259],
+    [1024, false, 174],
+    [1100, false, 250],
     [1180, false, 300],
     [1280, false, 300],
     [1440, true, 300],
@@ -2880,7 +2904,108 @@ function states() {
   });
   add("panes/budget-linux-1024", "mesa-linux", {
     sizes: "panes-1024",
-    actions: [viewExpect("timeline"), count(".sidebar", 0), width(".slot-panel", 360, 360), chart(480), oneLine(".toolbar"), width(".tl-grid", 183, 183)],
+    actions: [viewExpect("timeline"), count(".sidebar", 0), width(".slot-panel", 360, 360), chart(480), oneLine(".toolbar"), width(".tl-grid", 174, 174)],
+  });
+  const LIST_EDGE = '[data-pane-edge="list"]';
+  const INSPECTOR_EDGE = '[data-pane-edge="inspector"]';
+  const LIST_HOST = '[data-pane-edge-host="list"]';
+  const INSPECTOR_HOST = '[data-pane-edge-host="inspector"]';
+  const chevronsCentred = [
+    centreOn(`${LIST_EDGE} svg`, LIST_EDGE, "x"),
+    centreOn(`${LIST_EDGE} svg`, LIST_EDGE, "y"),
+    centreOn(`${INSPECTOR_EDGE} svg`, INSPECTOR_EDGE, "x"),
+    centreOn(`${INSPECTOR_EDGE} svg`, INSPECTOR_EDGE, "y"),
+  ];
+  [
+    ["mac", "mesa"],
+    ["linux", "mesa-linux"],
+  ].forEach(([os, fixture]) => {
+    add(`pane-edge/rest/${os}`, fixture, {
+      sizes: "panes-1440",
+      panes: OUTLINE_CLOSED,
+      actions: [
+        viewExpect("timeline"),
+        count(".pane-edge", 2),
+        count('.toolbar button[aria-label="Plan list"], .toolbar button[aria-label="Inspector"]', 0),
+        count(`${LIST_HOST}[data-state="column"]`, 1),
+        count(`${INSPECTOR_HOST}[data-state="column"]`, 1),
+        width(LIST_EDGE, 22, 22),
+        height(LIST_EDGE, 44, 44),
+        width(INSPECTOR_EDGE, 22, 22),
+        height(INSPECTOR_EDGE, 44, 44),
+        centreOn(LIST_EDGE, '[data-pane-divider="list"]', "x"),
+        centreOn(INSPECTOR_EDGE, '[data-pane-divider="inspector"]', "x"),
+        centreOn(LIST_EDGE, ".app-body", "y"),
+        centreOn(INSPECTOR_EDGE, ".app-body", "y"),
+        ...chevronsCentred,
+        style(LIST_EDGE, "opacity", "0"),
+        style(INSPECTOR_EDGE, "opacity", "0"),
+        style(LIST_EDGE, "pointer-events", "none"),
+        oneLine(".toolbar"),
+      ],
+    });
+  });
+  add("pane-edge/focus", "mesa", {
+    sizes: "panes-1440",
+    panes: OUTLINE_CLOSED,
+    actions: [
+      viewExpect("timeline"),
+      count(`${LIST_HOST}[data-state="column"]`, 1),
+      key("Tab", "Tab"),
+      focus(LIST_EDGE),
+      still(),
+      focusOn(`${LIST_EDGE}:focus-visible`),
+      style(LIST_EDGE, "opacity", "1"),
+      style(LIST_EDGE, "pointer-events", "auto"),
+      style(LIST_EDGE, "border-top-color", "rgb(36, 224, 255)"),
+      style(LIST_EDGE, "color", "rgb(36, 224, 255)"),
+      style(INSPECTOR_EDGE, "opacity", "0"),
+      whole(LIST_EDGE),
+    ],
+  });
+  add("pane-edge/rails", "mesa", {
+    sizes: "panes-1440-and-smallest",
+    panes: { closed: ["outline", "list", "inspector"] },
+    actions: [
+      viewExpect("timeline"),
+      count(".sidebar", 0),
+      count(".slot-panel", 0),
+      count(`${LIST_HOST}[data-state="rail"]`, 1),
+      count(`${INSPECTOR_HOST}[data-state="rail"]`, 1),
+      width(LIST_HOST, 9, 9),
+      width(INSPECTOR_HOST, 9, 9),
+      edgeAt(".main", "left", 9),
+      meets(".main", "right", INSPECTOR_HOST, "left"),
+      width(LIST_EDGE, 15, 15),
+      height(LIST_EDGE, 36, 36),
+      width(INSPECTOR_EDGE, 15, 15),
+      height(INSPECTOR_EDGE, 36, 36),
+      edgeAt(LIST_EDGE, "left", 0),
+      edgeAt(INSPECTOR_EDGE, "right", "window"),
+      inWindow(".pane-edge"),
+      whole(".pane-edge"),
+      centreOn(LIST_EDGE, ".app-body", "y"),
+      centreOn(INSPECTOR_EDGE, ".app-body", "y"),
+      ...chevronsCentred,
+      oneLine(".toolbar"),
+    ],
+  });
+  add("pane-edge/drawer", "mesa", {
+    sizes: "panes-1180",
+    dialog: true,
+    actions: [
+      viewExpect("timeline"),
+      count(".sidebar", 0),
+      count(`${LIST_HOST}[data-state="rail"]`, 1),
+      click(LIST_EDGE),
+      still(),
+      count(`${LIST_EDGE}[aria-expanded="true"]`, 1),
+      count(`${LIST_HOST}[data-drawer="open"]`, 1),
+      inWindow(".plan-overlay"),
+      meets(".plan-overlay", "left", LIST_HOST, "right"),
+      uncovered(LIST_EDGE),
+      whole(LIST_EDGE),
+    ],
   });
   add("panes/board-1180", "mesa", {
     place: { view: "board", zoom: "W" },
@@ -2890,7 +3015,7 @@ function states() {
   add("panes/inspector-collapsed", "mesa", {
     sizes: "panes-1440",
     panes: { closed: ["outline", "inspector"] },
-    actions: [viewExpect("timeline"), count(".slot-panel", 0), count(".inspector-resizer", 0), count(`${PANE_TOGGLE}[aria-expanded="false"]`, 1), edgeAt(".main", "right", "window"), oneLine(".toolbar")],
+    actions: [viewExpect("timeline"), count(".slot-panel", 0), count(".inspector-resizer", 0), count(`${PANE_TOGGLE}[aria-expanded="false"]`, 1), meets(".main", "right", '[data-pane-edge-host="inspector"]', "left"), oneLine(".toolbar")],
   });
   add("panes/inspector-reveal", "mesa", {
     sizes: "panes-1440",
@@ -2905,7 +3030,7 @@ function states() {
       click(".slot-panel .inspector-close"),
       count(".slot-panel", 0),
       count(".tl-row.selected", 1),
-      edgeAt(".main", "right", "window"),
+      meets(".main", "right", '[data-pane-edge-host="inspector"]', "left"),
     ],
   });
   [
@@ -3128,7 +3253,7 @@ function states() {
     if (names.has(s.name)) throw new Error(`layout-probe: two states are named ${s.name}`);
     names.add(s.name);
     const last = s.actions[s.actions.length - 1];
-    if (last === undefined || (last.expect === undefined && last.count === undefined && last.loaded === undefined && last.shown === undefined && last.width === undefined && last.height === undefined && last.style === undefined && last.valued === undefined && last.ellipsed === undefined && last.unclipped === undefined && last.noOverhang === undefined && last.within === undefined && last.fitLabels === undefined && last.weekStart === undefined && last.monthCut === undefined && last.centred === undefined && last.nearCentre === undefined && last.edgeAt === undefined && last.oneLine === undefined && last.spare === undefined && last.hit44 === undefined && last.fontMin === undefined && last.kept === undefined && last.meets === undefined && last.centredIn === undefined && last.centredAcross === undefined && last.corner === undefined && last.inWindow === undefined && last.uncovered === undefined && last.nativeMenu === undefined && last.alerted === undefined && last.aligned === undefined && last.paged === undefined && last.tabBar === undefined && last.insetBy === undefined && last.placed === undefined && last.scrolledTo === undefined)) {
+    if (last === undefined || (last.expect === undefined && last.count === undefined && last.loaded === undefined && last.shown === undefined && last.width === undefined && last.height === undefined && last.style === undefined && last.valued === undefined && last.ellipsed === undefined && last.unclipped === undefined && last.noOverhang === undefined && last.within === undefined && last.fitLabels === undefined && last.weekStart === undefined && last.monthCut === undefined && last.centred === undefined && last.nearCentre === undefined && last.edgeAt === undefined && last.oneLine === undefined && last.spare === undefined && last.hit44 === undefined && last.fontMin === undefined && last.kept === undefined && last.meets === undefined && last.centreOn === undefined && last.centredIn === undefined && last.centredAcross === undefined && last.corner === undefined && last.inWindow === undefined && last.uncovered === undefined && last.whole === undefined && last.nativeMenu === undefined && last.alerted === undefined && last.aligned === undefined && last.paged === undefined && last.tabBar === undefined && last.insetBy === undefined && last.placed === undefined && last.scrolledTo === undefined)) {
       throw new Error(`layout-probe: state ${s.name} does not end with an expect`);
     }
   });
@@ -3145,6 +3270,8 @@ const SIZES = {
   widest: ["1920x1080"],
   "above-break-and-standard": namesOf([...BREAK_EDGE, ...ABOVE_BREAK, DESKTOP[1]]),
   "above-break-and-wide": namesOf([...BREAK_EDGE, ...ABOVE_BREAK, DESKTOP[1], DESKTOP[2]]),
+  "standard-and-smallest": namesOf([DESKTOP[1], DESKTOP[0]]),
+  "fullscreen-mac": namesOf([DESKTOP[2], ...BREAK_EDGE, ...ABOVE_BREAK, DESKTOP[1], DESKTOP[0]]),
   phone: namesOf(PHONE),
   portrait: namesOf(PORTRAIT),
   landscape: namesOf(LANDSCAPE),
@@ -3191,6 +3318,7 @@ const SIZES = {
   "panes-1180": ["1180x760"],
   "panes-1280": ["1280x800"],
   "panes-1440": ["1440x920"],
+  "panes-1440-and-smallest": ["1440x920", "1180x760"],
   "ipad-700": namesOf([IPAD_WINDOWS[0]]),
   "mac-compact": namesOf([...PORTRAIT, ...SHEET_DESK]),
   "desk-toolbar": namesOf([...DESKTOP, ...BREAK_EDGE, ...ABOVE_BREAK, ...COMPACT_DESK]),
@@ -3888,7 +4016,7 @@ const MEASURE = String.raw`
   function toolbarControls() {
     var bar = document.querySelector(".toolbar");
     if (bar === null) return { found: false, controls: [], overlaps: [] };
-    var picked = Array.prototype.slice.call(bar.querySelectorAll("button, .seg, .wordmark")).filter(rendered);
+    var picked = Array.prototype.slice.call(bar.querySelectorAll("button, .seg, .brand-mark, .wordmark")).filter(rendered);
     var tops = picked.filter(function (el) {
       return !picked.some(function (other) { return other !== el && other.contains(el); });
     });
@@ -4572,6 +4700,18 @@ window.__probeAct = function (a) {
     if (Math.abs(meetGot - meetWant) > 0.5) return { fail: a.meets[0] + " has its " + a.meets[1] + " edge at " + tenth(meetGot) + " px, not at " + a.meets[2] + "'s " + a.meets[3] + " edge, " + tenth(meetWant) + " px" };
     return { ok: true };
   }
+  if (a.centreOn !== undefined) {
+    if (a.centreOn[2] !== "x" && a.centreOn[2] !== "y") throw new Error("centreOn: no axis " + a.centreOn[2]);
+    var onA = firstShown(a.centreOn[0]);
+    var onB = firstShown(a.centreOn[1]);
+    if (onA === undefined || onB === undefined) return { fail: "no " + (onA === undefined ? a.centreOn[0] : a.centreOn[1]) + " on screen to measure" };
+    var onRa = onA.getBoundingClientRect();
+    var onRb = onB.getBoundingClientRect();
+    var onMid = function (r) { return a.centreOn[2] === "x" ? (r.left + r.right) / 2 : (r.top + r.bottom) / 2; };
+    var onOff = onMid(onRa) - onMid(onRb);
+    if (Math.abs(onOff) > 0.5) return { fail: a.centreOn[0] + " has its " + a.centreOn[2] + " centre " + tenth(onOff) + " px from " + a.centreOn[1] + "'s" };
+    return { ok: true };
+  }
   if (a.corner !== undefined) {
     var kEl = firstShown(a.corner[0]);
     if (kEl === undefined) return { fail: "no " + a.corner[0] + " on screen to measure" };
@@ -4634,8 +4774,30 @@ window.__probeAct = function (a) {
     if (winBad.length > 0) return { fail: a.inWindow + ": " + winBad.slice(0, 6).join("; ") };
     return { ok: true };
   }
+  if (a.whole !== undefined) {
+    var wholeEls = Array.prototype.slice.call(document.querySelectorAll(a.whole)).filter(onScreen);
+    if (wholeEls.length === 0) return { fail: "no " + a.whole + " on screen to hit" };
+    var wholeBad = [];
+    wholeEls.forEach(function (el) {
+      var r = el.getBoundingClientRect();
+      var points = [
+        ["centre", (r.left + r.right) / 2, (r.top + r.bottom) / 2],
+        ["top-left", r.left + 2, r.top + 2],
+        ["top-right", r.right - 2, r.top + 2],
+        ["bottom-left", r.left + 2, r.bottom - 2],
+        ["bottom-right", r.right - 2, r.bottom - 2],
+      ];
+      points.forEach(function (p) {
+        var front = document.elementFromPoint(p[1], p[2]);
+        if (front !== null && (front === el || el.contains(front))) return;
+        wholeBad.push(JSON.stringify((el.getAttribute("aria-label") || el.textContent.trim()).slice(0, 20)) + " " + p[0] + " at " + tenth(p[1]) + "," + tenth(p[2]) + " hits " + (front === null ? "nothing" : front.tagName.toLowerCase() + (front.classList.length > 0 ? "." + front.classList[0] : "")));
+      });
+    });
+    if (wholeBad.length > 0) return { fail: a.whole + " is not whole under the pointer: " + wholeBad.slice(0, 6).join("; ") };
+    return { ok: true };
+  }
   if (a.uncovered !== undefined) {
-    var covEls = Array.prototype.slice.call(document.querySelectorAll(a.uncovered)).filter(onScreen);
+    var covEls =Array.prototype.slice.call(document.querySelectorAll(a.uncovered)).filter(onScreen);
     if (covEls.length === 0) return { fail: "no " + a.uncovered + " on screen to check" };
     var covBad = covEls.filter(function (el) {
       var r = el.getBoundingClientRect();
@@ -4672,7 +4834,7 @@ window.__probeAct = function (a) {
   if (a.oneLine !== undefined) {
     var lineBar = document.querySelector(a.oneLine);
     if (lineBar === null || !onScreen(lineBar)) return { fail: "no " + a.oneLine + " on screen" };
-    var lineCtls = Array.prototype.slice.call(lineBar.querySelectorAll("button, .seg, .wordmark")).filter(onScreen);
+    var lineCtls = Array.prototype.slice.call(lineBar.querySelectorAll("button, .seg, .brand-mark, .wordmark")).filter(onScreen);
     var lineTop = lineCtls.filter(function (el) { return !lineCtls.some(function (other) { return other !== el && other.contains(el); }); });
     if (lineTop.length < 2) return { fail: a.oneLine + " shows " + lineTop.length + " controls, too few to tell a row" };
     var mids = lineTop.map(function (el) { var r0 = el.getBoundingClientRect(); return (r0.top + r0.bottom) / 2; });
@@ -4693,7 +4855,7 @@ window.__probeAct = function (a) {
     if (bar === null) return { fail: "no .toolbar to measure " + tabSel + " in" };
     var tabsEl = bar.querySelector(tabSel);
     if (tabsEl === null || !onScreen(tabsEl)) return { fail: "no " + tabSel + " on screen in the toolbar" };
-    var pickedCtl = Array.prototype.slice.call(bar.querySelectorAll("button, .seg, .wordmark, .search-field")).filter(onScreen);
+    var pickedCtl = Array.prototype.slice.call(bar.querySelectorAll("button, .seg, .brand-mark, .wordmark, .search-field")).filter(onScreen);
     var ctls = pickedCtl.filter(function (el) { return !pickedCtl.some(function (other) { return other !== el && other.contains(el); }); });
     var at = ctls.indexOf(tabsEl);
     var prevEl = ctls[at - 1];

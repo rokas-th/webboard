@@ -36,6 +36,7 @@ export interface PaneOverlayProps {
   open: boolean;
   button: RefObject<HTMLButtonElement | null>;
   width: number;
+  inset: number;
   onClose(): void;
   onScrimPress?(x: number, y: number, at: number): boolean;
   onFocusDropped(): void;
@@ -102,7 +103,7 @@ export function PaneOverlay(p: PaneOverlayProps) {
     const active = document.activeElement;
     const root = panel.current;
     const lost = active === null || active === document.body || (root !== null && root.contains(active));
-    if (lost) mounted(p.button.current, "closed with no toolbar button to take focus back").focus();
+    if (lost) mounted(p.button.current, "closed with no opener button in the page to take focus back").focus();
   }, [p.open, p.button]);
 
   useEffect(() => {
@@ -110,7 +111,7 @@ export function PaneOverlay(p: PaneOverlayProps) {
     const onKey = (e: KeyboardEvent): void => {
       if (e.defaultPrevented) return;
       const root = mounted(panel.current, "open without its panel");
-      const button = mounted(p.button.current, "open with no toolbar button");
+      const button = mounted(p.button.current, "open with no opener button in the page");
       const active = document.activeElement;
       const modal = active === null ? null : active.closest('[aria-modal="true"]');
       if (modal !== null && modal !== root) return;
@@ -172,7 +173,7 @@ export function PaneOverlay(p: PaneOverlayProps) {
         aria-modal="true"
         aria-label={p.label}
         tabIndex={-1}
-        style={{ "--drawer-w": `${p.width}px` }}
+        style={{ "--drawer-w": `${p.width}px`, "--drawer-inset": `${p.inset}px` }}
         onTransitionEnd={onEnd}
       >
         <div className="drawer-head">

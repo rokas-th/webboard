@@ -6,10 +6,12 @@ import type { UiState, ViewKind, Zoom } from "../state";
 import { NewItemMenu } from "../common/NewItemMenu";
 import { DISPLAY_OPTIONS, useDisplayMenu, type DisplayMenu } from "./display";
 import { MoreMenu } from "./MoreMenu";
+import { paneTitle } from "./paneTitle";
 import type { ToolbarTier } from "./planListMode";
 import { INSPECTOR_ID, PLAN_LIST_ID } from "./Sidebar";
 import { SyncChip } from "./SyncChip";
 import { useSearchField, useToolbarTight } from "./toolbarFit";
+import { useFullscreen } from "./useFullscreen";
 import { SearchField, type SearchProps } from "../search/SearchField";
 import { ZOOMS } from "./zooms";
 
@@ -95,7 +97,7 @@ export interface SidebarToggle {
 }
 
 function SidebarButton(p: SidebarToggle & { command: boolean }) {
-  const title = `${p.open ? "Hide" : "Show"} the plan list (${p.command ? "⌘B" : "Ctrl B"})${p.attention ? " · needs attention" : ""}`;
+  const title = paneTitle("list", p.open, p.command, p.attention);
   return (
     <button
       ref={p.button}
@@ -124,7 +126,7 @@ export interface InspectorToggle {
 }
 
 function InspectorButton(p: InspectorToggle & { command: boolean }) {
-  const title = `${p.open ? "Hide" : "Show"} the inspector (${p.command ? "⌥⌘I" : "Ctrl Alt I"})`;
+  const title = paneTitle("inspector", p.open, p.command, false);
   return (
     <button
       ref={p.button}
@@ -241,7 +243,8 @@ function PlanControls(p: {
 export function Toolbar(p: ToolbarProps) {
   const bar = useRef<HTMLElement>(null);
   const tight = useToolbarTight(bar);
-  const className = ["toolbar", ...(p.mac ? ["toolbar-mac"] : []), ...(tight ? ["toolbar-tight"] : [])].join(" ");
+  const fullscreen = useFullscreen(p.mac);
+  const className = ["toolbar", ...(p.mac ? ["toolbar-mac"] : []), ...(p.mac && fullscreen ? ["toolbar-fullscreen"] : []), ...(tight ? ["toolbar-tight"] : [])].join(" ");
   const tier = p.tier;
   const trimmed = tier !== null;
   const folded = tier === "medium" || tier === "narrow";
@@ -275,13 +278,16 @@ export function Toolbar(p: ToolbarProps) {
   return (
     <header ref={bar} className={className} data-tauri-drag-region>
       <div className="toolbar-group toolbar-start" data-tauri-drag-region>
+        <span className="brand">
+          <img className="brand-mark" src="/logo-mark.svg" alt="" width={22} height={22} draggable={false} />
+          <span className="wordmark">Web<b>Board</b></span>
+        </span>
         {p.sidebar !== null && <SidebarButton {...p.sidebar} command={p.command} />}
         {p.sidebar === null && p.compact !== null && (
           <button ref={p.compact.button} type="button" onClick={p.compact.onPlans}>
             Plans
           </button>
         )}
-        <span className="wordmark">WebBoard</span>
         <SyncChip compact={folded} />
       </div>
       {p.session !== null && <ViewTabs ui={p.ui} setUi={p.setUi} short={folded} />}

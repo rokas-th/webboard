@@ -215,7 +215,38 @@ type CloseHandler = (event: { preventDefault(): void }) => void | Promise<void>;
 
 const closeHandlers = new Set<CloseHandler>();
 
-export const windowState: { destroyed: number; destroyFailure: Error | null } = { destroyed: 0, destroyFailure: null };
+export const windowState: {
+  destroyed: number;
+  destroyFailure: Error | null;
+  fullscreen: boolean;
+  fullscreenReads: number;
+  fullscreenFailure: Error | null;
+  resizeListenFailure: Error | null;
+} = { destroyed: 0, destroyFailure: null, fullscreen: false, fullscreenReads: 0, fullscreenFailure: null, resizeListenFailure: null };
+
+const resizeHandlers = new Set<() => void>();
+
+function isFullscreen(): Promise<boolean> {
+  windowState.fullscreenReads += 1;
+  if (windowState.fullscreenFailure !== null) return Promise.reject(windowState.fullscreenFailure);
+  return Promise.resolve(windowState.fullscreen);
+}
+
+function onResized(handler: () => void): Promise<() => void> {
+  if (windowState.resizeListenFailure !== null) return Promise.reject(windowState.resizeListenFailure);
+  resizeHandlers.add(handler);
+  return Promise.resolve(() => {
+    resizeHandlers.delete(handler);
+  });
+}
+
+export function resizeWindow(): void {
+  [...resizeHandlers].forEach((handler) => handler());
+}
+
+export function resizeListenerCount(): number {
+  return resizeHandlers.size;
+}
 
 function destroy(): Promise<void> {
   if (windowState.destroyFailure !== null) return Promise.reject(windowState.destroyFailure);
@@ -228,7 +259,8 @@ export function getCurrentWindow() {
     startDragging: () => Promise.resolve(),
     startResizeDragging: () => Promise.resolve(),
     isMaximized: () => Promise.resolve(false),
-    onResized: () => Promise.resolve(() => {}),
+    isFullscreen,
+    onResized,
     minimize: () => Promise.resolve(),
     toggleMaximize: () => Promise.resolve(),
     close: () => Promise.resolve(),
@@ -268,6 +300,11 @@ export function resetTauri(answers: Record<string, Answer>): void {
   closeHandlers.clear();
   windowState.destroyed = 0;
   windowState.destroyFailure = null;
+  windowState.fullscreen = false;
+  windowState.fullscreenReads = 0;
+  windowState.fullscreenFailure = null;
+  windowState.resizeListenFailure = null;
+  resizeHandlers.clear();
   holds.clear();
   tabBar.ids = null;
   tauri.calls.length = 0;

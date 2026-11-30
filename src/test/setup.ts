@@ -8,6 +8,8 @@ vi.mock("../theme/apply", async (importOriginal) => {
   return { ...real, paintNative: vi.fn(async () => undefined), zoomNative: vi.fn(async () => undefined) };
 });
 
+vi.mock("@tauri-apps/api/window", () => import("./tauriMock"));
+
 class TestPointerEvent extends MouseEvent {
   readonly pointerId: number;
   readonly pointerType: string;
