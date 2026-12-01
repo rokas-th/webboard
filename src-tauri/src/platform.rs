@@ -24,11 +24,13 @@ fn idiom_named(raw: isize) -> Result<&'static str, String> {
 struct Global<'a> {
     os: &'a str,
     idiom: Option<&'a str>,
+    updates: &'a str,
 }
 
-fn script(os: &str, idiom: Option<&str>) -> String {
-    let value = serde_json::to_string(&Global { os, idiom })
-        .unwrap_or_else(|e| panic!("the platform global {os}/{idiom:?} did not serialise: {e}"));
+fn script(os: &str, idiom: Option<&str>, updates: &str) -> String {
+    let value = serde_json::to_string(&Global { os, idiom, updates }).unwrap_or_else(|e| {
+        panic!("the platform global {os}/{idiom:?}/{updates} did not serialise: {e}")
+    });
     format!(
         "Object.defineProperty(window, \"__WEBBOARD_PLATFORM__\", {{ value: Object.freeze({value}), enumerable: true }});"
     )
@@ -47,26 +49,66 @@ fn idiom() -> Result<Option<&'static str>, String> {
     Ok(None)
 }
 
+#[cfg(any(target_os = "ios", all(target_os = "macos", feature = "store")))]
+fn updates() -> &'static str {
+    "store"
+}
+
+#[cfg(not(any(target_os = "ios", all(target_os = "macos", feature = "store"))))]
+fn updates() -> &'static str {
+    "self"
+}
+
 pub(crate) fn stamp<R: tauri::Runtime>() -> Result<tauri::plugin::TauriPlugin<R>, String> {
     Ok(tauri::plugin::Builder::new("webboard-platform")
-        .js_init_script(script(crate::commands::device::PLATFORM, idiom()?))
+        .js_init_script(script(
+            crate::commands::device::PLATFORM,
+            idiom()?,
+            updates(),
+        ))
         .build())
 }
 
 #[cfg(all(test, not(target_os = "ios")))]
 mod tests {
-    use super::{idiom_named, script};
+    use super::{idiom_named, script, updates};
 
     #[test]
     fn the_script_freezes_the_platform_global() {
         assert_eq!(
-            script("macos", None),
-            r#"Object.defineProperty(window, "__WEBBOARD_PLATFORM__", { value: Object.freeze({"os":"macos","idiom":null}), enumerable: true });"#
+            script("macos", None, "self"),
+            r#"Object.defineProperty(window, "__WEBBOARD_PLATFORM__", { value: Object.freeze({"os":"macos","idiom":null,"updates":"self"}), enumerable: true });"#
         );
         assert_eq!(
-            script("ios", Some("pad")),
-            r#"Object.defineProperty(window, "__WEBBOARD_PLATFORM__", { value: Object.freeze({"os":"ios","idiom":"pad"}), enumerable: true });"#
+            script("macos", None, "store"),
+            r#"Object.defineProperty(window, "__WEBBOARD_PLATFORM__", { value: Object.freeze({"os":"macos","idiom":null,"updates":"store"}), enumerable: true });"#
         );
+        assert_eq!(
+            script("linux", None, "self"),
+            r#"Object.defineProperty(window, "__WEBBOARD_PLATFORM__", { value: Object.freeze({"os":"linux","idiom":null,"updates":"self"}), enumerable: true });"#
+        );
+        assert_eq!(
+            script("ios", Some("pad"), "store"),
+            r#"Object.defineProperty(window, "__WEBBOARD_PLATFORM__", { value: Object.freeze({"os":"ios","idiom":"pad","updates":"store"}), enumerable: true });"#
+        );
+    }
+
+    #[cfg(all(target_os = "macos", not(feature = "store")))]
+    #[test]
+    fn the_direct_mac_build_updates_itself() {
+        assert_eq!(updates(), "self");
+    }
+
+    #[cfg(all(target_os = "macos", feature = "store"))]
+    #[test]
+    fn the_store_mac_build_is_updated_by_the_store() {
+        assert_eq!(updates(), "store");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_linux_build_updates_itself() {
+        assert_eq!(updates(), "self");
     }
 
     #[test]

@@ -238,6 +238,7 @@ describe("layout fixtures", () => {
       "mesa-steps",
       "mesa-steps-ios-pad",
       "mesa-steps-ios-phone",
+      "mesa-store",
       "mesa-tabbar-failed-ios-phone",
       "phone-choice",
       "phone-plans",
@@ -280,10 +281,10 @@ describe("layout fixtures", () => {
     expect(Object.entries(FIXTURES).filter(([, f]) => f.ipc["plugin:webview|set_webview_zoom"] !== null).map(([name]) => name)).toEqual([]);
   });
 
-  it("answers the update check in every state with no update, except the update states, which are the mesa plan", () => {
+  it("answers the update check in every state with no update, except the update states, which are the mesa plan, and mesa-store, which answers no updater call", () => {
     const UPDATE_STATES = ["update-available", "update-check-failed", "update-downloading"];
     Object.entries(FIXTURES)
-      .filter(([name]) => !UPDATE_STATES.includes(name))
+      .filter(([name]) => !UPDATE_STATES.includes(name) && name !== "mesa-store")
       .forEach(([name, f]) => {
         expect(f.ipc["plugin:updater|check"], name).toBeNull();
         expect("plugin:updater|download_and_install" in f.ipc, name).toBe(false);
@@ -386,16 +387,16 @@ describe("layout fixtures", () => {
     expect(pad.docs).toEqual(mac.docs);
     expect(phone.ipc).toEqual({ ...offMac(mac.ipc), device_info: { deviceId: "iphone", platform: "ios" }, ...UIKIT });
     expect(pad.ipc).toEqual({ ...offMac(mac.ipc), device_info: { deviceId: "ipad", platform: "ios" }, ...UIKIT });
-    expect(phone.platform).toEqual({ os: "ios", idiom: "phone" });
-    expect(pad.platform).toEqual({ os: "ios", idiom: "pad" });
+    expect(phone.platform).toEqual({ os: "ios", idiom: "phone", updates: "store" });
+    expect(pad.platform).toEqual({ os: "ios", idiom: "pad", updates: "store" });
   });
 
   it.each([
-    ["phone-removed-banner-ios", "phone-removed-banner", "iphone", { os: "ios", idiom: "phone" }],
-    ["sync-removed-ios-pad", "sync-removed", "ipad", { os: "ios", idiom: "pad" }],
-    ["choices-ios-pad", "choices", "ipad", { os: "ios", idiom: "pad" }],
-    ["unreadable-ios-pad", "unreadable", "ipad", { os: "ios", idiom: "pad" }],
-    ["unreadable-ios-phone", "unreadable", "iphone", { os: "ios", idiom: "phone" }],
+    ["phone-removed-banner-ios", "phone-removed-banner", "iphone", { os: "ios", idiom: "phone", updates: "store" }],
+    ["sync-removed-ios-pad", "sync-removed", "ipad", { os: "ios", idiom: "pad", updates: "store" }],
+    ["choices-ios-pad", "choices", "ipad", { os: "ios", idiom: "pad", updates: "store" }],
+    ["unreadable-ios-pad", "unreadable", "ipad", { os: "ios", idiom: "pad", updates: "store" }],
+    ["unreadable-ios-phone", "unreadable", "iphone", { os: "ios", idiom: "phone", updates: "store" }],
   ] as const)("%s is the %s fixture on iOS", (name, of, deviceId, platform) => {
     expect(fixture(name).docs).toEqual(fixture(of).docs);
     expect(fixture(name).ipc).toEqual({ ...offMac(fixture(of).ipc), device_info: { deviceId, platform: "ios" }, ...UIKIT });
@@ -405,19 +406,19 @@ describe("layout fixtures", () => {
   it("phone-status-ios is the phone-status fixture on an iPhone", () => {
     expect(fixture("phone-status-ios").docs).toEqual(fixture("phone-status").docs);
     expect(fixture("phone-status-ios").ipc).toEqual({ ...offMac(fixture("phone-status").ipc), device_info: { deviceId: "iphone", platform: "ios" }, ...UIKIT });
-    expect(fixture("phone-status-ios").platform).toEqual({ os: "ios", idiom: "phone" });
+    expect(fixture("phone-status-ios").platform).toEqual({ os: "ios", idiom: "phone", updates: "store" });
   });
 
   it("mesa-discard-ios-phone is mesa on the iPhone, with UIKit answering Discard to the discard ask", () => {
     expect(fixture("mesa-discard-ios-phone").docs).toEqual(fixture("mesa-ios-phone").docs);
-    expect(fixture("mesa-discard-ios-phone").platform).toEqual({ os: "ios", idiom: "phone" });
+    expect(fixture("mesa-discard-ios-phone").platform).toEqual({ os: "ios", idiom: "phone", updates: "store" });
     expect(fixture("mesa-discard-ios-phone").ipc).toEqual({ ...fixture("mesa-ios-phone").ipc, alert_ask: "confirm" });
     expect(fixture("mesa-ios-phone").ipc.alert_ask).toBe("cancel");
   });
 
   it("mesa-tabbar-failed-ios-phone is mesa on the iPhone, with UIKit refusing the tab bar for a missing system image", () => {
     expect(fixture("mesa-tabbar-failed-ios-phone").docs).toEqual(fixture("mesa-ios-phone").docs);
-    expect(fixture("mesa-tabbar-failed-ios-phone").platform).toEqual({ os: "ios", idiom: "phone" });
+    expect(fixture("mesa-tabbar-failed-ios-phone").platform).toEqual({ os: "ios", idiom: "phone", updates: "store" });
     expect(fixture("mesa-tabbar-failed-ios-phone").ipc).toEqual({ ...fixture("mesa-ios-phone").ipc, tabbar_install: { __reject: TABBAR_NO_IMAGE } });
     expect(TABBAR_NO_IMAGE).toEqual({ code: "tabbar.no_image", message: "The system image calendar.day.timeline.left does not exist." });
   });
@@ -436,19 +437,33 @@ describe("layout fixtures", () => {
       if (f.platform.os === "macos") expect([name, ipcOf(f, FULLSCREEN)]).toEqual([name, name === "mesa-fullscreen"]);
     });
     expect(fixture("mesa-fullscreen").docs).toEqual(fixture("mesa").docs);
-    expect(fixture("mesa-fullscreen").platform).toEqual({ os: "macos", idiom: null });
+    expect(fixture("mesa-fullscreen").platform).toEqual({ os: "macos", idiom: null, updates: "self" });
     expect(fixture("mesa-fullscreen").ipc).toEqual({ ...fixture("mesa").ipc, [FULLSCREEN]: true });
   });
 
   it("every fixture carries a platform global its device_info agrees with", () => {
-    expect(fixture("mesa").platform).toEqual({ os: "macos", idiom: null });
-    expect(fixture("empty").platform).toEqual({ os: "macos", idiom: null });
-    expect(fixture("mesa-linux").platform).toEqual({ os: "linux", idiom: null });
+    expect(fixture("mesa").platform).toEqual({ os: "macos", idiom: null, updates: "self" });
+    expect(fixture("empty").platform).toEqual({ os: "macos", idiom: null, updates: "self" });
+    expect(fixture("mesa-linux").platform).toEqual({ os: "linux", idiom: null, updates: "self" });
     Object.entries(FIXTURES).forEach(([name, f]) => {
       expect([name, parsePlatform(Object.freeze({ ...f.platform }))]).toEqual([name, f.platform]);
       const device = ipcOf(f, "device_info");
       expect([name, isRecord(device) ? device.platform : device]).toEqual([name, f.platform.os]);
     });
+  });
+
+  it("every fixture updates itself on macOS and Linux and through a store on iOS, except mesa-store, the mesa plan on a Mac a store updates", () => {
+    Object.entries(FIXTURES).forEach(([name, f]) => {
+      const want = f.platform.os === "ios" || name === "mesa-store" ? "store" : "self";
+      expect([name, f.platform.updates]).toEqual([name, want]);
+    });
+    expect(Object.entries(FIXTURES).filter(([, f]) => f.platform.os === "macos" && f.platform.updates === "store").map(([name]) => name)).toEqual(["mesa-store"]);
+    expect(fixture("mesa-store").platform).toEqual({ os: "macos", idiom: null, updates: "store" });
+    expect(fixture("mesa-store").docs).toEqual(fixture("mesa").docs);
+    const updaterOrProcess = (cmd: string) => cmd.startsWith("plugin:updater|") || cmd.startsWith("plugin:process|");
+    expect(Object.keys(fixture("mesa-store").ipc).filter(updaterOrProcess)).toEqual([]);
+    expect(Object.keys(fixture("mesa").ipc).filter(updaterOrProcess)).toEqual(["plugin:updater|check"]);
+    expect(fixture("mesa-store").ipc).toEqual(Object.fromEntries(Object.entries(fixture("mesa").ipc).filter(([cmd]) => !updaterOrProcess(cmd))));
   });
 
   it("frames every doc as store_load with flags 0 and lastSeq the entry count", () => {
@@ -524,7 +539,7 @@ describe("layout fixtures", () => {
     const f = fixture("empty");
     expect(fixture("empty-ios-phone").docs).toEqual(f.docs);
     expect(fixture("empty-ios-phone").ipc).toEqual({ ...offMac(f.ipc), device_info: { deviceId: "iphone", platform: "ios" }, ...UIKIT });
-    expect(fixture("empty-ios-phone").platform).toEqual({ os: "ios", idiom: "phone" });
+    expect(fixture("empty-ios-phone").platform).toEqual({ os: "ios", idiom: "phone", updates: "store" });
   });
 
   it("empty has no plan and blank-plan has one with no items", () => {
@@ -575,10 +590,10 @@ describe("layout fixtures", () => {
     ]);
     expect(fixture("mesa-steps-ios-pad").docs).toEqual(f.docs);
     expect(fixture("mesa-steps-ios-pad").ipc).toEqual({ ...offMac(f.ipc), device_info: { deviceId: "ipad", platform: "ios" }, ...UIKIT });
-    expect(fixture("mesa-steps-ios-pad").platform).toEqual({ os: "ios", idiom: "pad" });
+    expect(fixture("mesa-steps-ios-pad").platform).toEqual({ os: "ios", idiom: "pad", updates: "store" });
     expect(fixture("mesa-steps-ios-phone").docs).toEqual(f.docs);
     expect(fixture("mesa-steps-ios-phone").ipc).toEqual({ ...offMac(f.ipc), device_info: { deviceId: "iphone", platform: "ios" }, ...UIKIT });
-    expect(fixture("mesa-steps-ios-phone").platform).toEqual({ os: "ios", idiom: "phone" });
+    expect(fixture("mesa-steps-ios-phone").platform).toEqual({ os: "ios", idiom: "phone", updates: "store" });
   });
 
   it("mesa-people is mesa plus three actions that add four people, assign three open cards and remove Dana Lee, who stays on t4 as a former person", () => {
@@ -607,10 +622,10 @@ describe("layout fixtures", () => {
     expect(["t2", "t3", "t4"].filter((id) => !open.includes(id))).toEqual([]);
     expect(fixture("mesa-people-ios-pad").docs).toEqual(f.docs);
     expect(fixture("mesa-people-ios-pad").ipc).toEqual({ ...offMac(f.ipc), device_info: { deviceId: "ipad", platform: "ios" }, ...UIKIT });
-    expect(fixture("mesa-people-ios-pad").platform).toEqual({ os: "ios", idiom: "pad" });
+    expect(fixture("mesa-people-ios-pad").platform).toEqual({ os: "ios", idiom: "pad", updates: "store" });
     expect(fixture("mesa-people-ios-phone").docs).toEqual(f.docs);
     expect(fixture("mesa-people-ios-phone").ipc).toEqual({ ...offMac(f.ipc), device_info: { deviceId: "iphone", platform: "ios" }, ...UIKIT });
-    expect(fixture("mesa-people-ios-phone").platform).toEqual({ os: "ios", idiom: "phone" });
+    expect(fixture("mesa-people-ios-phone").platform).toEqual({ os: "ios", idiom: "phone", updates: "store" });
   });
 
   it("mesa-defaults is mesa-people plus one action that stores defaults of 5 days, undated, the removed Dana Lee, Commission and the first open step", () => {
@@ -633,10 +648,10 @@ describe("layout fixtures", () => {
     });
     expect(fixture("mesa-defaults-ios-pad").docs).toEqual(f.docs);
     expect(fixture("mesa-defaults-ios-pad").ipc).toEqual({ ...offMac(f.ipc), device_info: { deviceId: "ipad", platform: "ios" }, ...UIKIT });
-    expect(fixture("mesa-defaults-ios-pad").platform).toEqual({ os: "ios", idiom: "pad" });
+    expect(fixture("mesa-defaults-ios-pad").platform).toEqual({ os: "ios", idiom: "pad", updates: "store" });
     expect(fixture("mesa-defaults-ios-phone").docs).toEqual(f.docs);
     expect(fixture("mesa-defaults-ios-phone").ipc).toEqual({ ...offMac(f.ipc), device_info: { deviceId: "iphone", platform: "ios" }, ...UIKIT });
-    expect(fixture("mesa-defaults-ios-phone").platform).toEqual({ os: "ios", idiom: "phone" });
+    expect(fixture("mesa-defaults-ios-phone").platform).toEqual({ os: "ios", idiom: "phone", updates: "store" });
   });
 
   it("scale holds 1,000 items and 2,000 links with nothing pending", () => {

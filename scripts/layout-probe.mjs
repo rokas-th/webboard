@@ -1853,6 +1853,20 @@ function states() {
     clip: [UPDATE_DOWNLOADING],
     actions: [viewExpect("timeline"), click(".sidebar .update-line button", "Install and restart"), expect(".sidebar .update-line .update-status", UPDATE_DOWNLOADING)],
   });
+  add("update/store", "mesa-store", {
+    panes: OUTLINE_CLOSED,
+    dialog: true,
+    actions: [
+      viewExpect("timeline"),
+      expect(".sidebar"),
+      count(".update-line", 0),
+      key("k", "KeyK", 4),
+      expect('.palette[role="dialog"]'),
+      expect(".palette-item .palette-label", "About WebBoard"),
+      none(".palette-item .palette-label", "Check for updates"),
+      count(".update-line", 0),
+    ],
+  });
   const planSheet = [click(".toolbar button", "Plan"), expect('.sheet[role="dialog"] .sheet-title', "Plan"), expect(".sheet .panel h2", "Plan")];
   add("phone/list", "mesa", {
     place: listPlace,

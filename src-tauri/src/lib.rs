@@ -1,10 +1,17 @@
+#[cfg(all(feature = "store", not(target_os = "macos")))]
+compile_error!("the store feature builds the Mac App Store app only");
+
 mod commands;
 mod keychain;
 #[cfg(target_os = "macos")]
 pub mod menu;
 mod platform;
 
-#[cfg(all(not(debug_assertions), any(target_os = "macos", target_os = "linux")))]
+#[cfg(all(
+    not(debug_assertions),
+    any(target_os = "macos", target_os = "linux"),
+    not(feature = "store")
+))]
 fn raise_running_window(app: &tauri::AppHandle) -> tauri::Result<()> {
     use tauri::Manager;
     let window = app
@@ -15,7 +22,11 @@ fn raise_running_window(app: &tauri::AppHandle) -> tauri::Result<()> {
     window.set_focus()
 }
 
-#[cfg(all(not(debug_assertions), any(target_os = "macos", target_os = "linux")))]
+#[cfg(all(
+    not(debug_assertions),
+    any(target_os = "macos", target_os = "linux"),
+    not(feature = "store")
+))]
 fn single_instance_guard() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri_plugin_single_instance::init(|app, _argv, _cwd| {
         if let Err(e) = raise_running_window(app) {
@@ -124,7 +135,11 @@ pub fn run() {
 
     let builder = tauri::Builder::default();
 
-    #[cfg(all(not(debug_assertions), any(target_os = "macos", target_os = "linux")))]
+    #[cfg(all(
+        not(debug_assertions),
+        any(target_os = "macos", target_os = "linux"),
+        not(feature = "store")
+    ))]
     let builder = builder.plugin(single_instance_guard());
 
     #[cfg(target_os = "macos")]
@@ -132,7 +147,7 @@ pub fn run() {
         .menu(menu::app_menu)
         .on_menu_event(menu::on_menu_event);
 
-    #[cfg(desktop)]
+    #[cfg(all(desktop, not(feature = "store")))]
     let builder = builder
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init());
@@ -231,6 +246,27 @@ mod tests {
             .0
     }
 
+    fn attribute_above(text: &str, at: usize, what: &str) -> String {
+        let start = text[..at]
+            .rfind("#[")
+            .unwrap_or_else(|| panic!("{what} carries no attribute at all"));
+        let (attr, between) = text[start..at]
+            .split_once("]\n")
+            .unwrap_or_else(|| panic!("{what} follows an unclosed attribute"));
+        assert!(
+            !between.contains(';') && !between.contains('}'),
+            "{what} carries no attribute of its own; the nearest one belongs to an earlier item:\n{attr}]"
+        );
+        format!(
+            "{}]",
+            attr.split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .replace("( ", "(")
+                .replace(" )", ")")
+        )
+    }
+
     #[test]
     fn the_second_process_guard_is_the_first_plugin_and_never_in_a_debug_build() {
         let body = run_body();
@@ -258,11 +294,7 @@ mod tests {
              silently moves the guard last."
         );
 
-        let attr = body[..guard]
-            .lines()
-            .rev()
-            .find(|line| line.trim_start().starts_with("#["))
-            .expect("the guard's registration carries no attribute at all");
+        let attr = attribute_above(body, guard, "the guard's registration");
         assert!(
             attr.contains("not(debug_assertions)"),
             "the guard is registered without not(debug_assertions):\n{attr}\n\
@@ -730,14 +762,20 @@ mod tests {
 
     #[test]
     fn the_desktop_capabilities_let_the_theme_paint_the_window_background() {
-        let granted =
-            plain_permissions(include_str!("../capabilities/default.json"), "default.json");
-        BACKGROUND_PERMISSIONS.iter().for_each(|needed| {
-            assert!(
-                granted.iter().any(|p| p == needed),
-                "capabilities/default.json does not grant {needed}, so paintNative is refused and \
-                 every theme change toasts 'Window colour could not be set': {granted:?}"
-            )
+        [
+            (include_str!("../capabilities/default.json"), "default.json"),
+            (include_str!("../capabilities/store.json"), "store.json"),
+        ]
+        .iter()
+        .for_each(|(json, file)| {
+            let granted = plain_permissions(json, file);
+            BACKGROUND_PERMISSIONS.iter().for_each(|needed| {
+                assert!(
+                    granted.iter().any(|p| p == needed),
+                    "capabilities/{file} does not grant {needed}, so paintNative is refused and \
+                     every theme change toasts 'Window colour could not be set': {granted:?}"
+                )
+            });
         });
     }
 
@@ -746,6 +784,7 @@ mod tests {
         [
             (include_str!("../capabilities/default.json"), "default.json"),
             (include_str!("../capabilities/ios.json"), "ios.json"),
+            (include_str!("../capabilities/store.json"), "store.json"),
         ]
         .iter()
         .for_each(|(json, file)| {
@@ -795,7 +834,9 @@ mod tests {
                         serde_json::Value::String(id) => id.clone(),
                         other => other["identifier"]
                             .as_str()
-                            .unwrap_or_else(|| panic!("capabilities/{file} grants {other} without an identifier"))
+                            .unwrap_or_else(|| {
+                                panic!("capabilities/{file} grants {other} without an identifier")
+                            })
                             .to_string(),
                     })
                     .filter(|id| id.starts_with("dialog:") || id.starts_with("fs:"))
@@ -815,8 +856,10 @@ mod tests {
         )));
         let names: Vec<&str> = files.iter().map(|(file, _)| file.as_str()).collect();
         assert!(
-            ["default.json", "ios.json"].iter().all(|known| names.contains(known)),
-            "capabilities/ does not hold default.json and ios.json: {names:?}"
+            ["default.json", "ios.json", "store.json"]
+                .iter()
+                .all(|known| names.contains(known)),
+            "capabilities/ does not hold default.json, ios.json and store.json: {names:?}"
         );
         files.iter().for_each(|(file, granted)| {
             assert!(
@@ -911,6 +954,290 @@ mod tests {
         );
     }
 
+    const SELF_UPDATING: &str = "#[cfg(all(desktop, not(feature = \"store\")))]";
+    const GUARDED: &str = "#[cfg(all(not(debug_assertions), any(target_os = \"macos\", target_os = \"linux\"), not(feature = \"store\")))]";
+
+    fn update_registration_attr() -> String {
+        let body = run_body();
+        let updater = body
+            .find(".plugin(tauri_plugin_updater::Builder::new().build())")
+            .expect("run() does not register the updater plugin");
+        attribute_above(body, updater, "the updater's registration")
+    }
+
+    fn guard_registration_attr() -> String {
+        let body = run_body();
+        let guard = body
+            .find(".plugin(single_instance_guard())")
+            .expect("run() does not register the second-process guard at all");
+        attribute_above(body, guard, "the guard's registration")
+    }
+
+    #[test]
+    fn the_update_plugins_and_the_guard_are_left_out_of_the_store_build_and_nothing_else() {
+        assert_eq!(
+            update_registration_attr(),
+            SELF_UPDATING,
+            "the update plugins are not registered under {SELF_UPDATING}"
+        );
+        assert_eq!(
+            guard_registration_attr(),
+            GUARDED,
+            "the second-process guard is not registered under {GUARDED}"
+        );
+        ["fn raise_running_window", "fn single_instance_guard"]
+            .into_iter()
+            .for_each(|item| {
+                let at = source_above_these_tests()
+                    .find(item)
+                    .unwrap_or_else(|| panic!("lib.rs does not define {item}"));
+                let attr = attribute_above(source_above_these_tests(), at, item);
+                assert_eq!(attr, GUARDED, "{item} is compiled under {attr}");
+            });
+        const MANIFEST: &str = include_str!("../Cargo.toml");
+        assert!(
+            MANIFEST
+                .lines()
+                .filter(|l| l.starts_with("tauri-plugin-updater")
+                    || l.starts_with("tauri-plugin-process")
+                    || l.starts_with("tauri-plugin-single-instance"))
+                .all(|l| !l.contains("optional")),
+            "an update or guard plugin became optional, so a capability naming it no longer resolves in the direct build"
+        );
+        assert!(
+            MANIFEST.contains("\n[features]\nprobe = []\nstore = []\n"),
+            "src-tauri/Cargo.toml does not declare the store feature as store = []"
+        );
+    }
+
+    #[cfg(not(feature = "store"))]
+    #[test]
+    fn the_direct_build_registers_the_update_plugins_and_the_guard_under_cfgs_without_the_store_feature(
+    ) {
+        assert_eq!(update_registration_attr(), SELF_UPDATING);
+        assert_eq!(guard_registration_attr(), GUARDED);
+    }
+
+    #[cfg(feature = "store")]
+    #[test]
+    fn the_store_build_registers_the_update_plugins_and_the_guard_only_under_cfgs_it_turns_off_and_grants_neither(
+    ) {
+        assert_eq!(update_registration_attr(), SELF_UPDATING);
+        assert_eq!(guard_registration_attr(), GUARDED);
+        let granted = plain_permissions(include_str!("../capabilities/store.json"), "store.json");
+        ["updater:default", "process:allow-restart"]
+            .into_iter()
+            .for_each(|grant| {
+                assert!(
+                    !granted.iter().any(|p| p.starts_with(grant.split(':').next().unwrap_or(grant))),
+                    "capabilities/store.json grants {grant} or another permission of its plugin: {granted:?}"
+                )
+            });
+    }
+
+    #[test]
+    fn the_store_feature_does_not_compile_off_macos() {
+        assert!(
+            source_above_these_tests().contains(
+                "#[cfg(all(feature = \"store\", not(target_os = \"macos\")))]\ncompile_error!(\"the store feature builds the Mac App Store app only\");\n"
+            ),
+            "lib.rs lets the store feature compile on a platform other than macOS, where the page would be told to update itself without the updater plugin"
+        );
+    }
+
+    mod store_build {
+        include!("../store_build.rs");
+    }
+
+    const OVERLAY_WITHOUT_FEATURE: &str = "tauri.store.conf.json is merged into this build, but the store feature is off: the sandboxed app would register the updater, the process and the single-instance plugins. Build with --features store.";
+    const FEATURE_WITHOUT_OVERLAY: &str = "the store feature is on in a release build without --config src-tauri/tauri.store.conf.json: the app would have no sandbox entitlements and would load default.json.";
+
+    #[test]
+    fn a_half_store_build_is_refused_at_build_time() {
+        use store_build::check;
+        const STORE: &str = include_str!("../tauri.store.conf.json");
+        const DEV: &str = r#"{"build":{"devUrl":"http://localhost:1420"}}"#;
+        assert_eq!(check(false, true, None), Ok(()));
+        assert_eq!(check(false, false, None), Ok(()));
+        assert_eq!(check(false, true, Some(DEV)), Ok(()));
+        assert_eq!(check(true, true, Some(STORE)), Ok(()));
+        assert_eq!(check(true, false, Some(STORE)), Ok(()));
+        assert_eq!(check(true, false, None), Ok(()));
+        assert_eq!(
+            check(false, true, Some(STORE)),
+            Err(OVERLAY_WITHOUT_FEATURE.to_string())
+        );
+        assert_eq!(
+            check(false, false, Some(STORE)),
+            Err(OVERLAY_WITHOUT_FEATURE.to_string())
+        );
+        assert_eq!(
+            check(true, true, None),
+            Err(FEATURE_WITHOUT_OVERLAY.to_string())
+        );
+        assert_eq!(
+            check(true, true, Some(DEV)),
+            Err(FEATURE_WITHOUT_OVERLAY.to_string())
+        );
+        let e = check(true, true, Some("not json")).unwrap_err();
+        assert!(e.starts_with("TAURI_CONFIG is not JSON: "), "{e}");
+    }
+
+    #[test]
+    fn the_build_script_runs_the_store_check_before_tauri_build() {
+        const BUILD: &str = include_str!("../build.rs");
+        assert!(
+            BUILD.starts_with("mod store_build;\n"),
+            "build.rs does not include store_build.rs"
+        );
+        let check = BUILD
+            .find("store_build::check(")
+            .expect("build.rs never calls store_build::check");
+        let tauri = BUILD
+            .find("tauri_build::build()")
+            .expect("build.rs never calls tauri_build::build");
+        assert!(
+            check < tauri,
+            "build.rs runs tauri_build before the store check"
+        );
+        ["CARGO_FEATURE_STORE", "PROFILE", "TAURI_CONFIG"]
+            .into_iter()
+            .for_each(|var| {
+                assert!(
+                    BUILD.contains(&format!("\"{var}\"")),
+                    "build.rs does not read {var}"
+                )
+            });
+    }
+
+    fn json_file(text: &str, file: &str) -> serde_json::Value {
+        serde_json::from_str(text).unwrap_or_else(|e| panic!("{file} is not JSON: {e}"))
+    }
+
+    #[test]
+    fn the_store_capability_is_the_desktop_one_without_the_updater_and_the_restart() {
+        let default = json_file(
+            include_str!("../capabilities/default.json"),
+            "capabilities/default.json",
+        );
+        let store = json_file(
+            include_str!("../capabilities/store.json"),
+            "capabilities/store.json",
+        );
+        let removed = ["updater:default", "process:allow-restart"];
+        let permissions = default["permissions"]
+            .as_array()
+            .expect("capabilities/default.json has a permissions array");
+        assert!(
+            removed
+                .iter()
+                .all(|r| permissions.iter().any(|p| p.as_str() == Some(r))),
+            "capabilities/default.json no longer grants {removed:?}: {permissions:?}"
+        );
+        let mut expected = default.clone();
+        expected["identifier"] = serde_json::json!("store");
+        expected["platforms"] = serde_json::json!(["macOS"]);
+        expected["permissions"] = permissions
+            .iter()
+            .filter(|p| !removed.iter().any(|r| p.as_str() == Some(r)))
+            .cloned()
+            .collect();
+        assert_eq!(store, expected);
+        assert_eq!(store["windows"], serde_json::json!(["main"]));
+    }
+
+    #[test]
+    fn the_store_overlay_holds_exactly_the_store_settings() {
+        let overlay = json_file(
+            include_str!("../tauri.store.conf.json"),
+            "tauri.store.conf.json",
+        );
+        assert_eq!(
+            overlay,
+            serde_json::json!({
+                "app": { "security": { "capabilities": ["store"] } },
+                "plugins": { "updater": null },
+                "bundle": {
+                    "targets": ["app"],
+                    "macOS": {
+                        "entitlements": "./Entitlements.store.plist",
+                        "minimumSystemVersion": "15.0"
+                    }
+                }
+            })
+        );
+        assert!(
+            overlay["plugins"]
+                .as_object()
+                .is_some_and(|plugins| plugins.contains_key("updater")),
+            "tauri.store.conf.json does not name plugins.updater, so the merge keeps the update endpoint and key"
+        );
+    }
+
+    fn plist_pairs(text: &str, file: &str) -> Vec<(String, String)> {
+        let body = text
+            .split_once("<plist version=\"1.0\">\n<dict>\n")
+            .and_then(|(head, rest)| {
+                head.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
+                    .then_some(rest)
+            })
+            .and_then(|rest| rest.strip_suffix("</dict>\n</plist>\n"))
+            .unwrap_or_else(|| panic!("{file} is not one plist dictionary"));
+        body.split("<key>")
+            .skip(1)
+            .map(|entry| {
+                let (key, rest) = entry
+                    .split_once("</key>")
+                    .unwrap_or_else(|| panic!("{file} has an unclosed key: {entry}"));
+                let value = rest.trim();
+                let value = match value {
+                    "<true/>" => "true".to_string(),
+                    "<false/>" => "false".to_string(),
+                    other => other
+                        .strip_prefix("<string>")
+                        .and_then(|s| s.strip_suffix("</string>"))
+                        .unwrap_or_else(|| panic!("{file} gives {key} the value {other}"))
+                        .to_string(),
+                };
+                (key.to_string(), value)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_store_entitlements_are_exactly_the_six() {
+        assert_eq!(
+            plist_pairs(
+                include_str!("../Entitlements.store.plist"),
+                "Entitlements.store.plist"
+            ),
+            [
+                ("com.apple.security.app-sandbox", "true"),
+                (
+                    "com.apple.application-identifier",
+                    "8UQXKX376Z.org.rokass.webboard"
+                ),
+                ("com.apple.developer.team-identifier", "8UQXKX376Z"),
+                ("com.apple.security.network.client", "true"),
+                ("com.apple.security.files.user-selected.read-write", "true"),
+                ("com.apple.security.print", "true"),
+            ]
+            .map(|(key, value)| (key.to_string(), value.to_string()))
+        );
+    }
+
+    #[test]
+    fn the_mac_info_plist_declares_exempt_encryption_only() {
+        assert_eq!(
+            plist_pairs(include_str!("../Info.plist"), "Info.plist"),
+            [(
+                "ITSAppUsesNonExemptEncryption".to_string(),
+                "false".to_string()
+            )]
+        );
+    }
+
+    #[cfg(not(feature = "store"))]
     #[test]
     fn the_update_plugins_are_registered_and_permitted_on_the_desktops_only() {
         let body = run_body();
@@ -927,13 +1254,13 @@ mod tests {
             .expect("the updater is registered without a cfg");
         assert_eq!(
             attr.trim(),
-            "#[cfg(desktop)]",
-            "the update plugins are registered under {attr}, not #[cfg(desktop)]"
+            SELF_UPDATING,
+            "the update plugins are registered under {attr}, not {SELF_UPDATING}"
         );
         let statement = body[updater..].split_once(';').map_or("", |(head, _)| head);
         assert!(
             updater < process && statement.contains(".plugin(tauri_plugin_process::init())"),
-            "the process plugin is not registered in the same #[cfg(desktop)] statement as the updater"
+            "the process plugin is not registered in the same {SELF_UPDATING} statement as the updater"
         );
 
         let caps: serde_json::Value =

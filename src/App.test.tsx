@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App, { REBUILD_LIST_LINE, RESET_SETTINGS_LINE, foreignFolderLine } from "./App";
 import { AppError } from "./services/ipc";
 import { check as checkUpdate, restart, type FoundUpdate } from "./services/updates";
-import type { InstallProgress } from "./store/updates";
+import { createUpdates, type InstallProgress } from "./store/updates";
 import { SyncManager } from "./sync/manager";
 import { Registry } from "./store/registry";
 import { seededStore } from "./test/shell";
@@ -13,7 +13,7 @@ import { closeListenerCount, requestWindowClose, resetTauri, tauri, windowState 
 import { Dialog } from "./ui/common/Dialog";
 import { clearToasts, Toasts } from "./ui/common/Toast";
 import { PLACE_KEY } from "./ui/state";
-import { IPAD, IPHONE, setPlatform } from "./test/platform";
+import { IPAD, IPHONE, MAC_STORE, setPlatform } from "./test/platform";
 import { setScreen } from "./test/setup";
 
 vi.mock("@tauri-apps/api/core", () => import("./test/tauriMock"));
@@ -22,10 +22,15 @@ vi.mock("./services/updates", () => ({
   check: vi.fn(async () => null),
   restart: vi.fn(async () => undefined),
 }));
+vi.mock("./store/updates", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./store/updates")>();
+  return { ...real, createUpdates: vi.fn(real.createUpdates) };
+});
 
 beforeEach(() => {
   window.localStorage.clear();
   resetTauri({});
+  vi.mocked(createUpdates).mockClear();
   vi.mocked(checkUpdate).mockReset().mockResolvedValue(null);
   vi.mocked(restart).mockReset().mockResolvedValue(undefined);
 });
@@ -433,6 +438,54 @@ describe("updates", () => {
     expect(palette).not.toBeNull();
     expect(palette?.textContent).toContain("About WebBoard");
     expect(palette?.textContent).not.toContain("Check for updates");
+  });
+
+  const openSettings = async (): Promise<HTMLElement> => {
+    fireEvent.keyDown(window, { key: ",", code: "Comma", metaKey: true });
+    await settle();
+    return screen.getByRole("dialog", { name: "General" });
+  };
+
+  it("a Mac build that updates itself makes one update store, checks, and shows the line, the command and the Updates row", async () => {
+    await seededStore(["Alpha"]);
+    spyOpen();
+    render(themed(<App />));
+    await settle();
+    expect(createUpdates).toHaveBeenCalledTimes(1);
+    expect(checkUpdate).toHaveBeenCalledTimes(1);
+    expect(document.querySelectorAll(".update-line")).toHaveLength(1);
+    fireEvent.keyDown(window, { key: "k", code: "KeyK", metaKey: true });
+    await settle();
+    expect(document.querySelector(".palette")?.textContent).toContain("Check for updates");
+    fireEvent.keyDown(window, { key: "Escape", code: "Escape" });
+    await settle();
+    const general = await openSettings();
+    expect(general.querySelector('[data-settings-row="general.updates"] .update-line')).not.toBeNull();
+  });
+
+  it("a Mac build a store updates makes no update store, never checks, and has no update line, command or Updates row", async () => {
+    setPlatform(MAC_STORE);
+    await seededStore(["Alpha"]);
+    spyOpen();
+    render(themed(<App />));
+    await settle();
+    expect(toolbar()).not.toBeNull();
+    expect(createUpdates).not.toHaveBeenCalled();
+    expect(checkUpdate).not.toHaveBeenCalled();
+    expect(document.querySelector(".update-line")).toBeNull();
+    fireEvent.keyDown(window, { key: "k", code: "KeyK", metaKey: true });
+    await settle();
+    const palette = document.querySelector(".palette");
+    expect(palette?.textContent).toContain("About WebBoard");
+    expect(palette?.textContent).not.toContain("Check for updates");
+    expect(palette?.textContent).not.toContain("Install update and restart");
+    fireEvent.keyDown(window, { key: "Escape", code: "Escape" });
+    await settle();
+    const general = await openSettings();
+    expect(general.querySelector('[data-settings-row="general.device"]')).not.toBeNull();
+    expect(general.querySelector('[data-settings-row="general.updates"]')).toBeNull();
+    expect(document.querySelector(".update-line")).toBeNull();
+    expect(checkUpdate).not.toHaveBeenCalled();
   });
 
   it("Install and restart installs, then stops sync and closes the registry, then restarts", async () => {

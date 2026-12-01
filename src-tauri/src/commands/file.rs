@@ -88,6 +88,25 @@ fn raw_body(request: &Request<'_>, cmd: &str) -> Result<Vec<u8>> {
     }
 }
 
+#[cfg(feature = "store")]
+fn write_file(path: &Path, bytes: &[u8]) -> Result<()> {
+    use std::io::Write;
+    let mut file = fs::File::create(path)
+        .map_err(|e| io(format!("Could not write {}: {e}.", path.display())))?;
+    filled(path, file.write_all(bytes).and_then(|()| file.sync_all()))
+}
+
+#[cfg(feature = "store")]
+fn filled(path: &Path, outcome: std::io::Result<()>) -> Result<()> {
+    outcome.map_err(|e| {
+        io(format!(
+            "Could not write {}: {e}. The file there may now be incomplete.",
+            path.display()
+        ))
+    })
+}
+
+#[cfg(not(feature = "store"))]
 fn write_file(path: &Path, bytes: &[u8]) -> Result<()> {
     let fail = |e: std::io::Error| io(format!("Could not write {}: {e}.", path.display()));
     let (dir, name) = match (path.parent(), path.file_name().and_then(|n| n.to_str())) {
@@ -181,6 +200,23 @@ fn utf8_name(path: &Path) -> Result<String> {
         .ok_or_else(|| io("The chosen file name is not UTF-8."))
 }
 
+#[cfg(all(feature = "store", any(desktop, test)))]
+fn only_the_picked_file(picked: &Path, path: &Path, format: Format) -> Result<()> {
+    if path == picked {
+        return Ok(());
+    }
+    let ext = format.extension();
+    Err(io(format!(
+        "Could not write {}: the panel lets WebBoard write this file only, and its name does not end in .{ext}. Export again and keep the .{ext} ending.",
+        picked.display()
+    )))
+}
+
+#[cfg(all(not(feature = "store"), any(desktop, test)))]
+fn only_the_picked_file(_picked: &Path, _path: &Path, _format: Format) -> Result<()> {
+    Ok(())
+}
+
 #[cfg(any(desktop, test))]
 fn export_with(
     name: &str,
@@ -194,6 +230,7 @@ fn export_with(
     };
     let picked = picked_path(picked)?;
     let path = with_extension(picked.clone(), format)?;
+    only_the_picked_file(&picked, &path, format)?;
     let file = utf8_name(&path)?;
     let taken = path != picked
         && path
@@ -513,6 +550,7 @@ mod tests {
         assert!(names(tmp.path()).is_empty());
     }
 
+    #[cfg(not(feature = "store"))]
     #[test]
     fn export_writes_under_the_name_with_the_extension_and_answers_it() {
         let tmp = TempDir::new().unwrap();
@@ -536,6 +574,7 @@ mod tests {
         );
     }
 
+    #[cfg(not(feature = "store"))]
     #[test]
     fn export_asks_about_the_corrected_name_and_a_no_writes_nothing() {
         let tmp = TempDir::new().unwrap();
@@ -594,6 +633,7 @@ mod tests {
         );
     }
 
+    #[cfg(not(feature = "store"))]
     #[test]
     fn export_replaces_after_yes() {
         let tmp = TempDir::new().unwrap();
@@ -618,6 +658,7 @@ mod tests {
         );
     }
 
+    #[cfg(not(feature = "store"))]
     #[test]
     fn export_writes_nothing_after_no() {
         let tmp = TempDir::new().unwrap();
@@ -637,6 +678,7 @@ mod tests {
         );
     }
 
+    #[cfg(not(feature = "store"))]
     #[test]
     fn export_keeps_the_old_file_when_it_fails() {
         let tmp = TempDir::new().unwrap();
@@ -659,6 +701,184 @@ mod tests {
             e.message
         );
         assert_eq!(fs::read(&path).unwrap(), b"old plan");
+    }
+
+    fn read_only(dir: &Path) {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o555)).unwrap();
+    }
+
+    fn writable(dir: &Path) {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[cfg(not(feature = "store"))]
+    #[test]
+    fn the_direct_build_writes_beside_the_file_so_a_read_only_folder_refuses_it() {
+        let tmp = TempDir::new().unwrap();
+        let path = tmp.path().join("Plan.webboard");
+        fs::write(&path, b"old plan").unwrap();
+        read_only(tmp.path());
+        let result = write_file(&path, b"new plan");
+        writable(tmp.path());
+        let e = result.unwrap_err();
+        assert_eq!(e.code, "file.io");
+        assert!(
+            e.message
+                .starts_with(&format!("Could not write {}: ", path.display())),
+            "{}",
+            e.message
+        );
+        assert_eq!(fs::read(&path).unwrap(), b"old plan");
+        assert_eq!(names(tmp.path()), ["Plan.webboard"]);
+    }
+
+    #[cfg(not(feature = "store"))]
+    #[test]
+    fn the_direct_build_swaps_the_file_and_leaves_no_tmp() {
+        let tmp = TempDir::new().unwrap();
+        let path = tmp.path().join("Plan.webboard");
+        fs::write(&path, b"a much longer old plan").unwrap();
+        write_file(&path, b"new plan").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"new plan");
+        assert_eq!(names(tmp.path()), ["Plan.webboard"]);
+    }
+
+    #[cfg(feature = "store")]
+    #[test]
+    fn the_store_build_writes_a_new_file_and_leaves_no_tmp() {
+        let tmp = TempDir::new().unwrap();
+        let path = tmp.path().join("Plan.webboard");
+        write_file(&path, b"new plan").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"new plan");
+        assert_eq!(names(tmp.path()), ["Plan.webboard"]);
+    }
+
+    #[cfg(feature = "store")]
+    #[test]
+    fn the_store_build_replaces_the_whole_content_of_an_existing_file() {
+        let tmp = TempDir::new().unwrap();
+        let path = tmp.path().join("Plan.webboard");
+        fs::write(&path, b"a much longer old plan").unwrap();
+        write_file(&path, b"new plan").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"new plan");
+        assert_eq!(names(tmp.path()), ["Plan.webboard"]);
+    }
+
+    #[cfg(feature = "store")]
+    #[test]
+    fn the_store_build_writes_the_picked_file_inside_a_read_only_folder() {
+        let tmp = TempDir::new().unwrap();
+        let path = tmp.path().join("Plan.webboard");
+        fs::write(&path, b"a much longer old plan").unwrap();
+        read_only(tmp.path());
+        let probe = fs::File::create(tmp.path().join("probe"));
+        if probe.is_ok() {
+            writable(tmp.path());
+        }
+        assert!(
+            probe.is_err(),
+            "the 0o555 folder still lets a file be created, so this test proves nothing"
+        );
+        let result = write_file(&path, b"new plan");
+        writable(tmp.path());
+        assert_eq!(result, Ok(()));
+        assert_eq!(fs::read(&path).unwrap(), b"new plan");
+        assert_eq!(names(tmp.path()), ["Plan.webboard"]);
+    }
+
+    #[cfg(feature = "store")]
+    #[test]
+    fn the_store_build_refuses_a_picked_name_without_the_extension_and_writes_nothing() {
+        [
+            ("Bridge", Format::Webboard, "webboard"),
+            ("Bridge.", Format::Webboard, "webboard"),
+            ("Bridge.webboard.", Format::Webboard, "webboard"),
+            ("Bridge List", Format::Csv, "csv"),
+            ("Bridge Milestones.csv", Format::Ics, "ics"),
+            ("WebBoard backup 2026-11-23", Format::Zip, "zip"),
+        ]
+        .into_iter()
+        .for_each(|(picked, format, ext)| {
+            let tmp = TempDir::new().unwrap();
+            fs::write(tmp.path().join(format!("Bridge.{ext}")), b"old plan").unwrap();
+            let answer = export_with(
+                "Bridge",
+                format,
+                b"new plan",
+                |_| Some(in_dir(tmp.path(), picked)),
+                never_asked,
+            );
+            assert_eq!(
+                answer,
+                Err(CommandError::new(
+                    "file.io",
+                    format!(
+                        "Could not write {}: the panel lets WebBoard write this file only, and its name does not end in .{ext}. Export again and keep the .{ext} ending.",
+                        tmp.path().join(picked).display()
+                    )
+                )),
+                "{picked}"
+            );
+            assert_eq!(names(tmp.path()), [format!("Bridge.{ext}")], "{picked}");
+            assert_eq!(
+                fs::read(tmp.path().join(format!("Bridge.{ext}"))).unwrap(),
+                b"old plan",
+                "{picked}"
+            );
+        });
+    }
+
+    #[cfg(feature = "store")]
+    #[test]
+    fn the_store_build_writes_a_picked_name_that_keeps_its_extension_in_any_case() {
+        let tmp = TempDir::new().unwrap();
+        let answer = export_with(
+            "Bridge.webboard",
+            Format::Webboard,
+            b"new plan",
+            |_| Some(in_dir(tmp.path(), "Bridge.WEBBOARD")),
+            never_asked,
+        );
+        assert_eq!(answer, Ok(Some("Bridge.WEBBOARD".to_string())));
+        assert_eq!(names(tmp.path()), ["Bridge.WEBBOARD"]);
+        assert_eq!(
+            fs::read(tmp.path().join("Bridge.WEBBOARD")).unwrap(),
+            b"new plan"
+        );
+    }
+
+    #[cfg(feature = "store")]
+    #[test]
+    fn the_store_build_names_a_file_it_cannot_write() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = TempDir::new().unwrap();
+        let path = tmp.path().join("Plan.webboard");
+        fs::write(&path, b"old plan").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).unwrap();
+        let e = write_file(&path, b"new plan").unwrap_err();
+        assert_eq!(e.code, "file.io");
+        assert!(
+            e.message
+                .starts_with(&format!("Could not write {}: ", path.display())),
+            "{}",
+            e.message
+        );
+        assert_eq!(fs::read(&path).unwrap(), b"old plan");
+    }
+
+    #[cfg(feature = "store")]
+    #[test]
+    fn the_store_build_says_when_a_started_write_may_have_left_the_file_incomplete() {
+        let path = Path::new("/Users/someone/Plan.webboard");
+        let e = filled(path, Err(std::io::Error::other("no space left"))).unwrap_err();
+        assert_eq!(e.code, "file.io");
+        assert_eq!(
+            e.message,
+            "Could not write /Users/someone/Plan.webboard: no space left. The file there may now be incomplete."
+        );
+        assert_eq!(filled(path, Ok(())), Ok(()));
     }
 
     #[test]
@@ -902,6 +1122,7 @@ mod tests {
         });
     }
 
+    #[cfg(not(feature = "store"))]
     #[test]
     fn a_csv_export_writes_under_the_csv_name() {
         let tmp = TempDir::new().unwrap();
@@ -947,11 +1168,16 @@ mod tests {
     }
 
     #[test]
-    fn a_zip_export_writes_under_the_zip_name() {
+    fn a_zip_export_is_named_with_the_zip_extension() {
         assert_eq!(
             export_name("WebBoard backup 2026-11-23", Format::Zip).unwrap(),
             "WebBoard backup 2026-11-23.zip"
         );
+    }
+
+    #[cfg(not(feature = "store"))]
+    #[test]
+    fn a_zip_export_writes_under_the_zip_name() {
         let tmp = TempDir::new().unwrap();
         let answer = export_with(
             "WebBoard backup 2026-11-23.zip",

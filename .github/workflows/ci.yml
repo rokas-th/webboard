@@ -83,6 +83,10 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace --no-fail-fast
       - if: runner.os == 'macOS'
+        run: cargo clippy -p webboard --all-targets --features store -- -D warnings
+      - if: runner.os == 'macOS'
+        run: cargo test -p webboard --features store --no-fail-fast
+      - if: runner.os == 'macOS'
         run: rustup target add aarch64-apple-ios-sim
       - if: runner.os == 'macOS'
         run: cargo clippy -p webboard --target aarch64-apple-ios-sim -- -D warnings

@@ -81,14 +81,14 @@ describe("ProbeApp", () => {
   });
 
   it("reports the injected platform global in its ready line", async () => {
-    setPlatform({ os: "ios", idiom: "pad" });
+    setPlatform({ os: "ios", idiom: "pad", updates: "store" });
     mount();
     await settle();
-    expect(logged()[0]).toMatch(/^ready \{"userAgent":.*"platform":\{"os":"ios","idiom":"pad"\}\}$/);
+    expect(logged()[0]).toMatch(/^ready \{"userAgent":.*"platform":\{"os":"ios","idiom":"pad","updates":"store"\}\}$/);
   });
 
   it("on iOS asks the probe alert by itself and logs its answer", async () => {
-    setPlatform({ os: "ios", idiom: "pad" });
+    setPlatform({ os: "ios", idiom: "pad", updates: "store" });
     tauri.answers.alert_ask = () => "confirm";
     mount();
     await settle();
@@ -99,7 +99,7 @@ describe("ProbeApp", () => {
   });
 
   it("on iOS logs a failed probe alert as a bad line", async () => {
-    setPlatform({ os: "ios", idiom: "phone" });
+    setPlatform({ os: "ios", idiom: "phone", updates: "store" });
     tauri.answers.alert_ask = () => {
       throw { code: "alert.no_controller", message: "no controller" };
     };
@@ -111,7 +111,7 @@ describe("ProbeApp", () => {
   });
 
   it("on iOS shows and dismisses the probe menu after the haptic and before the alert, logging both ends", async () => {
-    setPlatform({ os: "ios", idiom: "pad" });
+    setPlatform({ os: "ios", idiom: "pad", updates: "store" });
     tauri.answers.alert_ask = () => "cancel";
     mount();
     await settle();
@@ -125,7 +125,7 @@ describe("ProbeApp", () => {
   });
 
   it("on iOS logs a refused probe menu as a bad line and still asks the alert", async () => {
-    setPlatform({ os: "ios", idiom: "phone" });
+    setPlatform({ os: "ios", idiom: "phone", updates: "store" });
     tauri.answers.alert_ask = () => "cancel";
     tauri.answers.menu_show = () => {
       throw { code: "menu.not_shown", message: "not shown" };
@@ -140,7 +140,7 @@ describe("ProbeApp", () => {
   });
 
   it("on the iPhone installs the tab bar after the haptic and before the menu and the alert, then logs each geometry and pick", async () => {
-    setPlatform({ os: "ios", idiom: "phone" });
+    setPlatform({ os: "ios", idiom: "phone", updates: "store" });
     tauri.answers.alert_ask = () => "cancel";
     mount();
     await settle();
@@ -160,7 +160,7 @@ describe("ProbeApp", () => {
   });
 
   it("on the iPad logs the tab bar as skipped between the haptic and the alert and sends no tabbar call", async () => {
-    setPlatform({ os: "ios", idiom: "pad" });
+    setPlatform({ os: "ios", idiom: "pad", updates: "store" });
     tauri.answers.alert_ask = () => "cancel";
     mount();
     await settle();
@@ -173,7 +173,7 @@ describe("ProbeApp", () => {
   });
 
   it("on the iPhone logs a refused tab bar install as a bad line with its code and still shows the menu and asks the alert", async () => {
-    setPlatform({ os: "ios", idiom: "phone" });
+    setPlatform({ os: "ios", idiom: "phone", updates: "store" });
     tauri.answers.alert_ask = () => "cancel";
     tauri.answers.tabbar_install = () => {
       throw { code: "tabbar.no_image", message: "The system image calendar.day.timeline.left does not exist." };
@@ -189,7 +189,7 @@ describe("ProbeApp", () => {
   });
 
   it("on iOS sets the dark appearance and plays the selection haptic before it asks the alert", async () => {
-    setPlatform({ os: "ios", idiom: "pad" });
+    setPlatform({ os: "ios", idiom: "pad", updates: "store" });
     tauri.answers.alert_ask = () => "cancel";
     mount();
     await settle();
@@ -203,7 +203,7 @@ describe("ProbeApp", () => {
   });
 
   it("on iOS sends the haptic only after the appearance answered, and asks the alert only after the haptic answered", async () => {
-    setPlatform({ os: "ios", idiom: "pad" });
+    setPlatform({ os: "ios", idiom: "pad", updates: "store" });
     tauri.answers.alert_ask = () => "cancel";
     const appearance = hold("appearance_set");
     const played = hold("haptic");
@@ -224,7 +224,7 @@ describe("ProbeApp", () => {
   });
 
   it("on iOS logs a failed appearance or haptic as a bad line", async () => {
-    setPlatform({ os: "ios", idiom: "phone" });
+    setPlatform({ os: "ios", idiom: "phone", updates: "store" });
     tauri.answers.alert_ask = () => "cancel";
     tauri.answers.appearance_set = () => {
       throw { code: "appearance.no_controller", message: "no controller" };

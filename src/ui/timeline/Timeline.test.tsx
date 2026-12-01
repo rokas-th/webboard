@@ -1651,7 +1651,7 @@ describe("zoom by wheel and pinch", () => {
     return Math.round((day - b.origin) * b.ppd - at);
   };
 
-  afterEach(() => setPlatform({ os: "macos", idiom: null }));
+  afterEach(() => setPlatform({ os: "macos", idiom: null, updates: "self" }));
 
   it("Ctrl+wheel of -40 over the chart steps in once, keeps the pointer's date, and is prevented", async () => {
     const { t, scroll, chart } = await opened();

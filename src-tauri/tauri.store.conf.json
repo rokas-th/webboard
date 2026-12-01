@@ -1,0 +1,17 @@
+{
+  "app": {
+    "security": {
+      "capabilities": ["store"]
+    }
+  },
+  "plugins": {
+    "updater": null
+  },
+  "bundle": {
+    "targets": ["app"],
+    "macOS": {
+      "entitlements": "./Entitlements.store.plist",
+      "minimumSystemVersion": "15.0"
+    }
+  }
+}

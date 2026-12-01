@@ -22,7 +22,7 @@ WebBoard is a project planner for macOS, Linux and iPhone/iPad, with a timeline,
 - Fifteen built-in themes, your own themes from five seed colours with a readability check, and following the system's light or dark mode. Printing of the plan as a table of items (start, end, days, status, dependencies) on macOS and Linux.
 - Desktop and iPad: the plan list, the timeline's outline and the inspector are resizable panes in a wide window (1024 px on desktop, 1180 px on iPad); a narrower iPad shows the plan list and inspector as drawers or sheets.
 - iPhone: its own layout with one view at a time. The Board pages through steps and moves a card through a touch-and-hold menu; the Timeline is read-only (tap to open, pinch to zoom); the List has search and one sort and group menu. Settings is a sheet of pushed pages. There is no command palette on the phone, and no printing on iPhone or iPad.
-- Signed in-app updates for the macOS and Linux builds; the iOS build has no updater.
+- Signed in-app updates for the macOS and Linux builds; the iOS build has no updater, and neither has a macOS build made with the `store` feature.
 - `npm run gantt:wbx -- <in.gantt> [<out.webboard>] [--name "<plan name>"]` converts a `.gantt` JSON file into a `.webboard` plan file.
 
 ## Not yet

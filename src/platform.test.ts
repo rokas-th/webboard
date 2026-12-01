@@ -16,10 +16,11 @@ const STYLES = import.meta.glob<string>("/src/styles/*.css", { query: "?raw", im
 
 describe("parsePlatform", () => {
   it.each<Platform>([
-    { os: "macos", idiom: null },
-    { os: "linux", idiom: null },
-    { os: "ios", idiom: "phone" },
-    { os: "ios", idiom: "pad" },
+    { os: "macos", idiom: null, updates: "self" },
+    { os: "macos", idiom: null, updates: "store" },
+    { os: "linux", idiom: null, updates: "self" },
+    { os: "ios", idiom: "phone", updates: "store" },
+    { os: "ios", idiom: "pad", updates: "store" },
   ])("accepts %o", (value) => {
     expect(parsePlatform(Object.freeze({ ...value }))).toEqual(value);
   });
@@ -42,6 +43,13 @@ describe("parsePlatform", () => {
     ["ios without an idiom", Object.freeze({ os: "ios", idiom: null }), "window.__WEBBOARD_PLATFORM__.idiom is null on ios, not phone or pad"],
     ["ios with an unknown idiom", Object.freeze({ os: "ios", idiom: "tv" }), 'window.__WEBBOARD_PLATFORM__.idiom is "tv" on ios, not phone or pad'],
     ["an idiom off ios", Object.freeze({ os: "macos", idiom: "pad" }), 'window.__WEBBOARD_PLATFORM__.idiom is "pad" on macos, where it must be null'],
+    ["without updates", Object.freeze({ os: "macos", idiom: null }), "window.__WEBBOARD_PLATFORM__ has no updates"],
+    ["an iPad without updates", Object.freeze({ os: "ios", idiom: "pad" }), "window.__WEBBOARD_PLATFORM__ has no updates"],
+    ["an unknown updates", Object.freeze({ os: "macos", idiom: null, updates: "never" }), 'window.__WEBBOARD_PLATFORM__.updates is "never", not one of self, store'],
+    ["an updates of the wrong type", Object.freeze({ os: "linux", idiom: null, updates: null }), "window.__WEBBOARD_PLATFORM__.updates is null, not one of self, store"],
+    ["ios that updates itself", Object.freeze({ os: "ios", idiom: "phone", updates: "self" }), 'window.__WEBBOARD_PLATFORM__.updates is "self" on ios, where it must be store'],
+    ["linux updated by a store", Object.freeze({ os: "linux", idiom: null, updates: "store" }), 'window.__WEBBOARD_PLATFORM__.updates is "store" on linux, where it must be self'],
+    ["complete but with an extra key", Object.freeze({ os: "macos", idiom: null, updates: "store", store: "mac" }), "window.__WEBBOARD_PLATFORM__ carries an unknown key: store"],
   ])("refuses a global that is %s and names the fault", (_, raw, message) => {
     expect(() => parsePlatform(raw)).toThrow(message);
   });
@@ -58,15 +66,20 @@ describe("shortcutsUseCommand", () => {
 });
 
 describe("readPlatform", () => {
-  afterEach(() => setPlatform({ os: "macos", idiom: null }));
+  afterEach(() => setPlatform({ os: "macos", idiom: null, updates: "self" }));
 
   it("reads the global the test setup provides", () => {
-    expect(readPlatform(window)).toEqual({ os: "macos", idiom: null });
+    expect(readPlatform(window)).toEqual({ os: "macos", idiom: null, updates: "self" });
   });
 
   it("reads an iPad's global", () => {
-    setPlatform({ os: "ios", idiom: "pad" });
-    expect(readPlatform(window)).toEqual({ os: "ios", idiom: "pad" });
+    setPlatform({ os: "ios", idiom: "pad", updates: "store" });
+    expect(readPlatform(window)).toEqual({ os: "ios", idiom: "pad", updates: "store" });
+  });
+
+  it("reads a Mac build a store updates", () => {
+    setPlatform({ os: "macos", idiom: null, updates: "store" });
+    expect(readPlatform(window)).toEqual({ os: "macos", idiom: null, updates: "store" });
   });
 
   it("throws when the global is absent instead of guessing", () => {
@@ -84,19 +97,19 @@ describe("stampPlatform", () => {
 
   it("stamps the os and leaves the idiom off a desktop", () => {
     html.dataset.idiom = "stale";
-    stampPlatform(html, { os: "linux", idiom: null });
+    stampPlatform(html, { os: "linux", idiom: null, updates: "self" });
     expect(html.getAttribute("data-os")).toBe("linux");
     expect(html.hasAttribute("data-idiom")).toBe(false);
   });
 
   it("stamps the os and the idiom on an iPhone", () => {
-    stampPlatform(html, { os: "ios", idiom: "phone" });
+    stampPlatform(html, { os: "ios", idiom: "phone", updates: "store" });
     expect(html.getAttribute("data-os")).toBe("ios");
     expect(html.getAttribute("data-idiom")).toBe("phone");
   });
 
   it("stamps the idiom on an iPad", () => {
-    stampPlatform(html, { os: "ios", idiom: "pad" });
+    stampPlatform(html, { os: "ios", idiom: "pad", updates: "store" });
     expect(html.getAttribute("data-idiom")).toBe("pad");
   });
 });

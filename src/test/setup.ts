@@ -62,13 +62,13 @@ export function setScreen(w: number, h: number): void {
 }
 
 installMatchMedia();
-setPlatform({ os: "macos", idiom: null });
+setPlatform({ os: "macos", idiom: null, updates: "self" });
 
 beforeEach(async () => {
   (await import("../services/haptics")).resetHaptics();
   (await import("../services/nativeMenu")).resetNativeMenus();
   (await import("../services/tabBar")).resetTabBar();
-  setPlatform({ os: "macos", idiom: null });
+  setPlatform({ os: "macos", idiom: null, updates: "self" });
   scrollIntoView.mockClear();
   scrollTo.mockClear();
   document.documentElement.style.setProperty("--sidebar-w", "284px");

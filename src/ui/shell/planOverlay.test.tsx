@@ -738,7 +738,7 @@ describe("the iPad toolbar below 1180", () => {
 describe("other platforms at the same width", () => {
   it("keep the Plans button and the sheet on macOS and Linux at 834", async () => {
     for (const [platform, device] of [
-      [{ os: "macos", idiom: null }, "macos"],
+      [{ os: "macos", idiom: null, updates: "self" }, "macos"],
       [LINUX, "linux"],
     ] as const) {
       setPlatform(platform);

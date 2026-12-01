@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { readPlatform } from "./platform";
 import { systemClock } from "./services/clock";
 import { AppError, call } from "./services/ipc";
 import * as updater from "./services/updates";
@@ -75,7 +76,7 @@ export default function App() {
             return registry.close();
           },
         };
-        if (!made.current && registry.device.platform !== "ios") {
+        if (!made.current && readPlatform(window).updates === "self") {
           made.current = true;
           setUpdates(makeUpdates());
         }
