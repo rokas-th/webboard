@@ -955,6 +955,7 @@ describe("import of a .gantt file", () => {
       name: "Fixture Plan",
       counts: { groups: 1, tasks: 2, milestones: 1, links: 2, notes: 1, people: 0, assignments: 0 },
       dropped: expect.arrayContaining(["TaskID on 4 items", "color on 4 items", "advanced.workTime"]),
+      trimmed: { items: 0, people: 0 },
     });
     const session = await reg.session(imported.planId);
     const plan = session.view().plan;

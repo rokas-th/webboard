@@ -477,6 +477,17 @@ describe("the Cyberdeck look", () => {
     expect(of(".phone-head")["gap"]).toBe("6px");
     expect(of('html[data-os="ios"] .phone-head .phone-glyph')["margin-left"]).toBe("2px");
     expect(of('html[data-os="ios"] .phone-head .sync-chip')["margin"]).toBe("0 2px");
+    const pushed = 'html[data-os="ios"] .phone-head > button:first-child + .sync-chip';
+    expect(of(pushed)).toEqual({ "margin-left": "auto" });
+    const order = sheet.rules.map((r) => r.selector);
+    expect(order.lastIndexOf(pushed)).toBeGreaterThan(order.lastIndexOf('html[data-os="ios"] .phone-head .sync-chip'));
+  });
+
+  it("stacks the phone's no-plan actions in one 280 px column of 44 px rows", () => {
+    const of = (sel: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 0).map((r) => r.decls));
+    expect(of(".phone .empty-actions")).toEqual({ "flex-direction": "column", "align-items": "stretch", width: "min(100%, 280px)" });
+    expect(of(".phone .empty-actions button")).toEqual({ "min-height": "44px" });
+    expect(of(".empty-actions")["flex-direction"]).toBeUndefined();
   });
 
   it("sizes the shared modal at 520 px and the wide calendar modal at 600 px", () => {

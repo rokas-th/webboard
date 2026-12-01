@@ -273,6 +273,16 @@ html[data-form="phone"] .tl-row .days {
   display: none;
 }
 
+.phone .empty-actions {
+  flex-direction: column;
+  align-items: stretch;
+  width: min(100%, 280px);
+}
+
+.phone .empty-actions button {
+  min-height: 44px;
+}
+
 .phone .empty-state > .entry-bad,
 .plans-new > .entry-bad {
   font-size: 12px;
@@ -452,6 +462,10 @@ html[data-os="ios"] .phone-head .phone-glyph {
 
 html[data-os="ios"] .phone-head .sync-chip {
   margin: 0 2px;
+}
+
+html[data-os="ios"] .phone-head > button:first-child + .sync-chip {
+  margin-left: auto;
 }
 
 html[data-os="ios"] .plans-new {

@@ -694,6 +694,11 @@ const GANTT_PEOPLE_SOURCE = {
   ],
 };
 
+const GANTT_TRIMMED_SOURCE = {
+  ...GANTT_SOURCE,
+  data: GANTT_SOURCE.data.map((g) => ({ ...g, subtasks: g.subtasks.map((t) => (t.TaskName === "Build" ? { ...t, TaskName: "Build " } : t)) })),
+};
+
 function picked(name, file) {
   const encoded = Buffer.from(name, "utf8");
   const length = Buffer.alloc(4);
@@ -744,8 +749,10 @@ export function buildFixtures() {
   const removed = inSpace(mesaOnMac, true);
   const phoneRemoved = inSpace(mesaOnMac, true, [PLAN_IDS.mesa]);
   const status = withStatusYears(fixtureOf([{ id: PLAN_IDS.status, name: LONG.plan, log: statusLog() }]));
+  const empty = fixtureOf([]);
   const fixtures = {
-    empty: fixtureOf([]),
+    empty,
+    "empty-ios-phone": onIosPhone(empty),
     example: firstStart(),
     "all-trashed": fixtureOf([mesa(mesaLog("mesaT"))], { trashed: true }),
     "blank-plan": fixtureOf([{ id: PLAN_IDS.blank, name: "Blank plan", log: blankLog() }]),
@@ -789,6 +796,7 @@ export function buildFixtures() {
     "sync-local": syncLocal(),
     converted: converted(GANTT_SOURCE),
     "converted-people": converted(GANTT_PEOPLE_SOURCE),
+    "converted-trimmed": converted(GANTT_TRIMMED_SOURCE),
     "sync-receiving": inSpace(unreadable, false),
     "sync-removed": removed,
     "sync-removed-ios-pad": onIosPad(removed),

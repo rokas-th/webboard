@@ -49,8 +49,10 @@ export interface GanttCounts {
 
 export interface Resource {
   name: string;
+  raw: string;
   id: string | null;
   unit: boolean;
+  trimmed: boolean;
 }
 
 export interface Pred {
@@ -71,11 +73,17 @@ export interface Leaf {
 export interface Source {
   id: number;
   name: string;
+  trimmed: boolean;
   note: string;
   resources: readonly Resource[];
   coloured: boolean;
   parent: number | null;
   leaf: Leaf | null;
+}
+
+export interface GanttTrimmed {
+  items: number;
+  people: number;
 }
 
 export interface GanttCheck {
@@ -92,6 +100,7 @@ export interface GanttPlan {
   bytes: Uint8Array;
   counts: GanttCounts;
   dropped: readonly string[];
+  trimmed: GanttTrimmed;
   check: GanttCheck;
 }
 
@@ -100,6 +109,7 @@ export interface GanttReport {
   name: string;
   counts: GanttCounts;
   dropped: readonly string[];
+  trimmed: GanttTrimmed;
 }
 
 export const BASELINE_NAME = "Imported plan";
@@ -189,14 +199,17 @@ const wholeNumber = (where: string, field: string, v: unknown, min: number, max 
   return v;
 };
 
-const checkedName = (where: string, field: string, v: unknown): string => {
-  const s = textOf(where, field, v);
+const decodedName = (where: string, field: string, s: string): string => {
   try {
     return nameCodec.dec(s);
   } catch (e) {
     throw fail(where, `${field} cannot be a WebBoard name (${e instanceof Error ? e.message : String(e)})`);
   }
 };
+
+const edgeTrimmed = (s: string): string => (/[\n\r]/.test(s) ? s : s.trim());
+
+const checkedName = (where: string, field: string, v: unknown): string => decodedName(where, field, textOf(where, field, v));
 
 const formatter = (tz: string): Intl.DateTimeFormat => {
   try {
@@ -335,9 +348,10 @@ const parseResources = (where: string, v: unknown): Resource[] =>
     const field = `resources[${i}]`;
     const r = recordOf(`${where} ${field}`, x);
     onlyKeys(r, RESOURCE_KEYS, (k) => fail(where, `unknown field ${field}.${k}`));
-    const name = textOf(where, `${field}.resourceName`, r.resourceName);
-    if (name.trim() === "") throw fail(where, `${field}.resourceName is blank`);
-    return { name, id: resourceIdOf(where, field, r), unit: "unit" in r };
+    const raw = textOf(where, `${field}.resourceName`, r.resourceName);
+    if (raw.trim() === "") throw fail(where, `${field}.resourceName is blank`);
+    const name = edgeTrimmed(raw);
+    return { name, raw, id: resourceIdOf(where, field, r), unit: "unit" in r, trimmed: name !== raw };
   });
 
 const resourceIdOf = (where: string, field: string, r: Raw): string | null => {
@@ -350,12 +364,23 @@ const resourceIdOf = (where: string, field: string, r: Raw): string | null => {
 const groupedBy = (pairs: readonly (readonly [string, string])[]): ReadonlyMap<string, readonly string[]> =>
   new Map([...new Set(pairs.map(([k]) => k))].map((k): [string, string[]] => [k, [...new Set(pairs.filter(([x]) => x === k).map(([, v]) => v))]]));
 
+const TRIM_NOTE = "once spaces at the start or end are removed";
+
+const spellingsOf = (named: readonly Resource[]): string => [...new Set(named.map((r) => show(r.raw)))].join(", ");
+
+const spelledAs = (named: readonly Resource[]): string => (named.some((r) => r.trimmed) ? ` ${TRIM_NOTE} (${spellingsOf(named)})` : "");
+
 const checkIdentities = (resources: readonly Resource[]): void => {
   const pairs = resources.flatMap((r): [string, string][] => (r.id === null ? [] : [[r.id, r.name]]));
   const renamed = [...groupedBy(pairs)].find(([, names]) => names.length > 1);
   if (renamed !== undefined) throw new GanttError(`The .gantt file gives resourceId ${renamed[0]} the names ${renamed[1].map(show).join(" and ")}`);
   const split = [...groupedBy(pairs.map(([id, n]) => [n, id]))].find(([, ids]) => ids.length > 1);
-  if (split !== undefined) throw new GanttError(`The .gantt file has two resources named ${show(split[0])} (${split[1].join(", ")})`);
+  if (split === undefined) return;
+  const named = resources.filter((r) => r.id !== null && r.name === split[0]);
+  const listed = named.some((r) => r.trimmed)
+    ? `${TRIM_NOTE} (${split[1].map((id) => `${id} ${spellingsOf(named.filter((r) => r.id === id))}`).join(", ")})`
+    : `(${split[1].join(", ")})`;
+  throw new GanttError(`The .gantt file has two resources named ${show(split[0])} ${listed}`);
 };
 
 const noteOf = (where: string, info: unknown): string => (info === undefined || info === null ? "" : infoToText(textOf(where, "info", info), `${where} info`));
@@ -368,7 +393,7 @@ const checkPersonName = (where: string, field: string, name: string): void => {
 const checkAssignable = (where: string, resources: readonly Resource[]): void => {
   resources.forEach((r, i) => checkPersonName(where, `resources[${i}].resourceName`, r.name));
   const twice = resources.find((r, i) => resources.findIndex((q) => q.name === r.name) !== i);
-  if (twice !== undefined) throw fail(where, `resources names ${show(twice.name)} twice`);
+  if (twice !== undefined) throw fail(where, `resources names ${show(twice.name)} twice${spelledAs(resources.filter((r) => r.name === twice.name))}`);
   if (resources.length > MAX_ASSIGNEES) throw fail(where, `has ${resources.length} resources; WebBoard assigns at most ${MAX_ASSIGNEES} people to an item`);
 };
 
@@ -397,11 +422,13 @@ const flatten = (data: readonly unknown[], parent: number | null, tz: string, se
     onlyKeys(t, TASK_KEYS, (k) => fail(where, `unknown field ${k}`));
     const subtasks = t.subtasks === undefined ? [] : listOf(where, "subtasks", t.subtasks);
     const resources = parseResources(where, t.resources);
-    const name = checkedName(where, "TaskName", t.TaskName);
+    const rawName = textOf(where, "TaskName", t.TaskName);
+    const name = decodedName(where, "TaskName", edgeTrimmed(rawName));
     if (subtasks.length === 0) checkAssignable(where, resources);
     const node: Source = {
       id,
       name,
+      trimmed: name !== rawName,
       note: noteOf(where, t.info),
       resources,
       coloured: t.color !== undefined && t.color !== null,
@@ -502,13 +529,24 @@ export const countsText = (c: GanttCounts): string =>
     ...(c.people > 0 ? [plural(c.people, "person", "people"), plural(c.assignments, "assignment")] : []),
   ].join(", ");
 
+export const trimmedText = (t: GanttTrimmed): string | null => {
+  const parts = [...(t.items === 0 ? [] : [plural(t.items, "item name")]), ...(t.people === 0 ? [] : [plural(t.people, "person name")])];
+  return parts.length === 0 ? null : parts.join(" and ");
+};
+
+const trimmedOf = (sources: readonly Source[]): GanttTrimmed => ({
+  items: sources.filter((s) => s.trimmed).length,
+  people: new Set(sources.filter((s) => s.leaf !== null).flatMap((s) => s.resources.filter((r) => r.trimmed).map((r) => r.name))).size,
+});
+
 const peopleFrom = (sources: readonly Source[], idOf: (task: number) => ItemId): People => {
   const leaves = sources.filter((s) => s.leaf !== null);
   const names = [...new Set(leaves.flatMap((s) => s.resources.map((r) => r.name)))];
   const clash = names.find((n, i) => names.findIndex((m) => personNameKey(m) === personNameKey(n)) !== i);
   if (clash !== undefined) {
     const first = names.find((m) => personNameKey(m) === personNameKey(clash));
-    throw new GanttError(`The .gantt file names resources ${show(first)} and ${show(clash)}, which WebBoard would show as one person`);
+    const named = leaves.flatMap((s) => s.resources).filter((r) => r.name === first || r.name === clash);
+    throw new GanttError(`The .gantt file names resources ${show(first)} and ${show(clash)}${spelledAs(named)}, which WebBoard would show as one person`);
   }
   const orders = generateNKeysBetween(null, null, names.length);
   const ids = new Map(names.map((n): [string, PersonId] => [n, newId()]));
@@ -697,6 +735,7 @@ export function convertGantt(a: { text: string; fileName: string; name?: string;
     bytes: encode(plan, action, newNotes, notes, a.now),
     counts: countsOf(plan, notes),
     dropped: droppedOf(parsed),
+    trimmed: trimmedOf(sources),
     check,
   };
 }
@@ -736,7 +775,7 @@ export function importGantt(a: { bytes: Uint8Array; fileName: string; dev: Devic
   const g = convertGantt({ text: textOfBytes(a.bytes), fileName: a.fileName, dev: a.dev, ses: a.ses, now: a.now });
   const result = ownReadBack(() => buildImport(g.bytes, a.fileName, a.dev, a.ses, a.now));
   const counts = checkImported(result, g);
-  return { result, report: { fileName: a.fileName, name: g.plan.name, counts, dropped: g.dropped } };
+  return { result, report: { fileName: a.fileName, name: g.plan.name, counts, dropped: g.dropped, trimmed: g.trimmed } };
 }
 
 function checkImported(r: ImportResult, g: GanttPlan): GanttCounts {

@@ -350,6 +350,20 @@ test("kept passes a box that stayed and names the edges of one that moved", asyn
   assert.equal((await act('<div class="j">J</div>', { kept: ".j" })).fail, ".j was never kept");
 });
 
+test("trailsIn passes a control at its box's content edge less its gap, clear of the one before, and fails one off the edge, touching it, out of the box or missing", async () => {
+  const body = (left, chip) =>
+    `<header class="h" style="position: absolute; left: 20px; top: 10px; width: 300px; height: 40px; padding: 0 12px; border-right: 3px solid black"><button class="p" style="position: absolute; left: ${left}px; top: 0; width: 60px; height: 30px; margin: 0">Plans</button><button class="c" style="position: absolute; left: ${chip}px; top: 0; width: 36px; height: 30px; margin: 0">C</button></header>`;
+  const spec = { trailsIn: [".c", ".h", 2, ".p"] };
+  assert.deepEqual(await act(body(12, 274), spec), { ok: true });
+  assert.deepEqual(await act(body(12, 275), spec), { ok: true });
+  assert.equal((await act(body(12, 80), spec)).fail, ".c has its right edge at 136 px, not at its .h's content edge less 2 px, 330 px");
+  assert.equal((await act(body(220, 274), spec)).fail, ".c touches .p: its left edge at 294 px, .p's right edge at 300 px");
+  assert.equal((await act(body(214, 274), spec)).fail, ".c touches .p: its left edge at 294 px, .p's right edge at 294 px");
+  assert.equal((await act('<button class="c">C</button><button class="p">P</button>', spec)).fail, ".c is not inside a .h");
+  assert.equal((await act('<header class="h"><button class="c">C</button></header>', spec)).fail, "no .p on screen to measure");
+  assert.equal((await act("<p>x</p>", spec)).fail, "no .c on screen to measure");
+});
+
 test("meets passes edges that touch and fails a gap", async () => {
   const body = (top) => `<div class="a" style="position: absolute; left: 0; top: 0; width: 100px; height: 40px">A</div><div class="b" style="position: absolute; left: 0; top: ${top}px; width: 100px; height: 40px">B</div>`;
   assert.deepEqual(await act(body(40), { meets: [".b", "top", ".a", "bottom"] }), { ok: true });

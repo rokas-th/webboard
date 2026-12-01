@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { countsText, type GanttReport } from "../../import/gantt";
+import { countsText, trimmedText, type GanttReport } from "../../import/gantt";
 import { Dialog } from "../common/Dialog";
 import { Sheet } from "../common/Sheet";
 
@@ -46,10 +46,12 @@ const subscribe = (cb: () => void): (() => void) => {
 const snapshot = (): Shown | null => shown;
 
 function ReportText(p: { report: GanttReport }) {
+  const trimmed = trimmedText(p.report.trimmed);
   return (
     <>
       <p>{`Plan “${p.report.name}” from ${p.report.fileName}`}</p>
       <p>{countsText(p.report.counts)}</p>
+      {trimmed === null ? null : <p className="converted-trimmed">{`Spaces removed at the start or end of ${trimmed}`}</p>}
       <p>Not carried over:</p>
       <ul className="converted-dropped">
         {p.report.dropped.map((d) => (

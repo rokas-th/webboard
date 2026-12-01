@@ -152,7 +152,7 @@ function decoded(f: Fixture, doc: string) {
   return { ydoc, actions, log, plan, cs, held: heldItems(cs, plan) };
 }
 
-const DEVICE_NAMES: Readonly<Record<string, string>> = { "mesa-linux": "Linux", "mesa-ios-phone": "iPhone", "mesa-discard-ios-phone": "iPhone", "mesa-tabbar-failed-ios-phone": "iPhone", "mesa-ios-pad": "iPad", "mesa-steps-ios-pad": "iPad", "mesa-steps-ios-phone": "iPhone", "mesa-people-ios-pad": "iPad", "mesa-people-ios-phone": "iPhone", "mesa-defaults-ios-pad": "iPad", "mesa-defaults-ios-phone": "iPhone", "phone-status-ios": "iPhone", "phone-removed-banner-ios": "iPhone", "sync-removed-ios-pad": "iPad", "choices-ios-pad": "iPad", "unreadable-ios-pad": "iPad", "unreadable-ios-phone": "iPhone" };
+const DEVICE_NAMES: Readonly<Record<string, string>> = { "mesa-linux": "Linux", "mesa-ios-phone": "iPhone", "mesa-discard-ios-phone": "iPhone", "mesa-tabbar-failed-ios-phone": "iPhone", "mesa-ios-pad": "iPad", "mesa-steps-ios-pad": "iPad", "mesa-steps-ios-phone": "iPhone", "mesa-people-ios-pad": "iPad", "mesa-people-ios-phone": "iPhone", "mesa-defaults-ios-pad": "iPad", "mesa-defaults-ios-phone": "iPhone", "phone-status-ios": "iPhone", "phone-removed-banner-ios": "iPhone", "sync-removed-ios-pad": "iPad", "choices-ios-pad": "iPad", "unreadable-ios-pad": "iPad", "unreadable-ios-phone": "iPhone", "empty-ios-phone": "iPhone" };
 
 const openRegistries: Registry[] = [];
 
@@ -218,7 +218,9 @@ describe("layout fixtures", () => {
       "choices-ios-pad",
       "converted",
       "converted-people",
+      "converted-trimmed",
       "empty",
+      "empty-ios-phone",
       "example",
       "long-names",
       "mesa",
@@ -425,7 +427,7 @@ describe("layout fixtures", () => {
       const answered = Object.keys(f.ipc).filter((cmd) => cmd in UIKIT);
       expect([name, answered]).toEqual([name, f.platform.os === "ios" ? Object.keys(UIKIT) : []]);
     });
-    expect(Object.values(FIXTURES).filter((f) => f.platform.os === "ios")).toHaveLength(16);
+    expect(Object.values(FIXTURES).filter((f) => f.platform.os === "ios")).toHaveLength(17);
   });
 
   it("only macOS fixtures answer is_fullscreen; only mesa-fullscreen says true", () => {
@@ -516,6 +518,13 @@ describe("layout fixtures", () => {
     const registry = await Registry.open({ clock: fixedClock("2026-11-09") });
     openRegistries.push(registry);
     expect(registry.plans().map((p) => ({ name: p.name, trashed: p.trashed }))).toEqual([{ name: "MESA 1.0", trashed: true }]);
+  });
+
+  it("empty-ios-phone is empty on the iPhone", () => {
+    const f = fixture("empty");
+    expect(fixture("empty-ios-phone").docs).toEqual(f.docs);
+    expect(fixture("empty-ios-phone").ipc).toEqual({ ...offMac(f.ipc), device_info: { deviceId: "iphone", platform: "ios" }, ...UIKIT });
+    expect(fixture("empty-ios-phone").platform).toEqual({ os: "ios", idiom: "phone" });
   });
 
   it("empty has no plan and blank-plan has one with no items", () => {

@@ -207,6 +207,7 @@ const keep = (selector) => ({ keep: selector });
 const kept = (selector) => ({ kept: selector });
 const meets = (selector, side, other, otherSide) => ({ meets: [selector, side, other, otherSide] });
 const centreOn = (selector, other, axis) => ({ centreOn: [selector, other, axis] });
+const trailsIn = (selector, box, gap, before) => ({ trailsIn: [selector, box, gap, before] });
 const centredIn = (selector) => ({ centredIn: selector });
 const centredAcross = (selector, box) => ({ centredAcross: [selector, box] });
 const corner = (selector, box, at, gap) => ({ corner: [selector, box, at, gap] });
@@ -2134,6 +2135,19 @@ function states() {
       style(".converted-dropped", "list-style-type", "none"),
       style(".converted-dropped", "padding-left", "10px"),
       within_(".converted-dropped li", ".converted-dropped", 5),
+      count(".converted-trimmed", 0),
+    ],
+  });
+  add("converted-report/trimmed", "converted-trimmed", {
+    place: null,
+    sizes: "desktop-and-compact",
+    dialog: true,
+    actions: [
+      click(".empty-state button", "Import plan…"),
+      expect('[role="dialog"] p', `Plan “Probe plan” from ${CONVERTED_FILE}`),
+      expect('[role="dialog"] p.converted-trimmed', "Spaces removed at the start or end of 1 item name"),
+      count(".converted-trimmed", 1),
+      within_(".converted-trimmed", '[role="dialog"]', 1),
     ],
   });
   add("converted-report/people", "converted-people", {
@@ -2146,6 +2160,7 @@ function states() {
       expect('[role="dialog"] p', "1 group, 2 tasks, 1 milestone, 2 links, 1 note, 2 people, 3 assignments"),
       count(".converted-dropped li", 7),
       within_(".converted-dropped li", '[role="dialog"]', 7),
+      count(".converted-trimmed", 0),
     ],
   });
   const TOGGLE = 'button[aria-label="Plan list"]';
@@ -2520,6 +2535,24 @@ function states() {
     ],
   });
   add("ios44/phone-landscape/plan", "mesa-ios-phone", { sizes: "phone-landscape", actions: [expect(".phone-head button", "Plans"), hitChrome("phoneBars")] });
+  const PLANS_FIRST = ".phone-head > button:first-child";
+  const noPlanHead = [
+    expect(PLANS_FIRST, "Plans"),
+    count(".phone-plan-name", 0),
+    count(".phone-head > *", 2),
+    count('.phone-head > button.sync-chip.chip-compact[aria-label="Local only"]', 1),
+    edgeAt(PLANS_FIRST, "left", 12),
+    trailsIn(".phone-head > .sync-chip", ".phone-head", 2, PLANS_FIRST),
+    count(".empty-actions button", 5),
+    style(".empty-actions", "flex-direction", "column"),
+    width(".empty-actions", 280, 280),
+    width(".empty-actions button", 280, 280),
+    height(".empty-actions button", 44, 44),
+    within_(".empty-actions button", ".empty-state", 5),
+    hitChrome("phoneBars"),
+  ];
+  add("ios44/phone/no-plan", "empty-ios-phone", { place: null, sizes: "phone", actions: noPlanHead });
+  add("ios44/phone-landscape/no-plan", "empty-ios-phone", { place: null, sizes: "phone-landscape", actions: noPlanHead });
   add("ios44/phone/status-strip", "phone-status-ios", { sizes: "phone", actions: [expect(".phone-status .status-strip .status-text", STATUS_FIRST), hitChrome("phoneBars", "phoneStatus")] });
   add("ios44/pad-landscape/dialog", "mesa-ios-pad", {
     sizes: "ipad-11-landscape",
@@ -3273,7 +3306,7 @@ function states() {
     if (names.has(s.name)) throw new Error(`layout-probe: two states are named ${s.name}`);
     names.add(s.name);
     const last = s.actions[s.actions.length - 1];
-    if (last === undefined || (last.expect === undefined && last.count === undefined && last.loaded === undefined && last.shown === undefined && last.width === undefined && last.height === undefined && last.style === undefined && last.valued === undefined && last.ellipsed === undefined && last.unclipped === undefined && last.noOverhang === undefined && last.within === undefined && last.fitLabels === undefined && last.weekStart === undefined && last.monthCut === undefined && last.scaleClear === undefined && last.centred === undefined && last.nearCentre === undefined && last.edgeAt === undefined && last.oneLine === undefined && last.spare === undefined && last.hit44 === undefined && last.fontMin === undefined && last.kept === undefined && last.meets === undefined && last.centreOn === undefined && last.centredIn === undefined && last.centredAcross === undefined && last.corner === undefined && last.inWindow === undefined && last.uncovered === undefined && last.whole === undefined && last.nativeMenu === undefined && last.alerted === undefined && last.aligned === undefined && last.paged === undefined && last.tabBar === undefined && last.insetBy === undefined && last.placed === undefined && last.scrolledTo === undefined)) {
+    if (last === undefined || (last.expect === undefined && last.count === undefined && last.loaded === undefined && last.shown === undefined && last.width === undefined && last.height === undefined && last.style === undefined && last.valued === undefined && last.ellipsed === undefined && last.unclipped === undefined && last.noOverhang === undefined && last.within === undefined && last.fitLabels === undefined && last.weekStart === undefined && last.monthCut === undefined && last.scaleClear === undefined && last.centred === undefined && last.nearCentre === undefined && last.edgeAt === undefined && last.oneLine === undefined && last.spare === undefined && last.hit44 === undefined && last.fontMin === undefined && last.kept === undefined && last.meets === undefined && last.centreOn === undefined && last.trailsIn === undefined && last.centredIn === undefined && last.centredAcross === undefined && last.corner === undefined && last.inWindow === undefined && last.uncovered === undefined && last.whole === undefined && last.nativeMenu === undefined && last.alerted === undefined && last.aligned === undefined && last.paged === undefined && last.tabBar === undefined && last.insetBy === undefined && last.placed === undefined && last.scrolledTo === undefined)) {
       throw new Error(`layout-probe: state ${s.name} does not end with an expect`);
     }
   });
@@ -4726,6 +4759,21 @@ window.__probeAct = function (a) {
     var meetGot = meetA.getBoundingClientRect()[a.meets[1]];
     var meetWant = meetB.getBoundingClientRect()[a.meets[3]];
     if (Math.abs(meetGot - meetWant) > 0.5) return { fail: a.meets[0] + " has its " + a.meets[1] + " edge at " + tenth(meetGot) + " px, not at " + a.meets[2] + "'s " + a.meets[3] + " edge, " + tenth(meetWant) + " px" };
+    return { ok: true };
+  }
+  if (a.trailsIn !== undefined) {
+    var trEl = firstShown(a.trailsIn[0]);
+    if (trEl === undefined) return { fail: "no " + a.trailsIn[0] + " on screen to measure" };
+    var trBox = trEl.parentElement === null ? null : trEl.parentElement.closest(a.trailsIn[1]);
+    if (trBox === null) return { fail: a.trailsIn[0] + " is not inside a " + a.trailsIn[1] };
+    var trBefore = firstShown(a.trailsIn[3]);
+    if (trBefore === undefined) return { fail: "no " + a.trailsIn[3] + " on screen to measure" };
+    var trCss = getComputedStyle(trBox);
+    var trWant = trBox.getBoundingClientRect().right - parseFloat(trCss.borderRightWidth) - parseFloat(trCss.paddingRight) - a.trailsIn[2];
+    var trR = trEl.getBoundingClientRect();
+    if (Math.abs(trR.right - trWant) > 1) return { fail: a.trailsIn[0] + " has its right edge at " + tenth(trR.right) + " px, not at its " + a.trailsIn[1] + "'s content edge less " + a.trailsIn[2] + " px, " + tenth(trWant) + " px" };
+    var trPrev = trBefore.getBoundingClientRect().right;
+    if (trR.left - trPrev <= 0.5) return { fail: a.trailsIn[0] + " touches " + a.trailsIn[3] + ": its left edge at " + tenth(trR.left) + " px, " + a.trailsIn[3] + "'s right edge at " + tenth(trPrev) + " px" };
     return { ok: true };
   }
   if (a.centreOn !== undefined) {

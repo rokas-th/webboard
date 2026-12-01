@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
-import { convertGantt, countsText, GanttError, readBack } from "../src/import/gantt.ts";
+import { convertGantt, countsText, GanttError, readBack, trimmedText } from "../src/import/gantt.ts";
 import { newId } from "../src/log/ids.ts";
 import { writeNew } from "./write-new.mjs";
 
@@ -35,6 +35,8 @@ function main() {
   writeNew(output, g.bytes, (written) => readBack(written, basename(output), g));
   console.log(`Plan: ${g.plan.name}`);
   console.log(`Counts: ${countsText(g.counts)}`);
+  const trimmed = trimmedText(g.trimmed);
+  if (trimmed !== null) console.log(`Trimmed: spaces at the start or end of ${trimmed}`);
   console.log(
     "Fidelity: every task and milestone shows the .gantt file's start, end and status, in the converted plan and in the written file read back; nothing unscheduled, held or in conflict",
   );

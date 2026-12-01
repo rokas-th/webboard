@@ -5,7 +5,7 @@ import { LogState } from "../log/state";
 import { childrenOf, projectPlan } from "../plan/project";
 import { planRules } from "../plan/rules";
 import { buildImport } from "../store/file";
-import { convertGantt, countsText, defaultPlanName, GanttError, htmlToText, importGantt, infoToText, localDate, readBack, standardOffset, type GanttPlan } from "./gantt";
+import { convertGantt, countsText, defaultPlanName, GanttError, htmlToText, importGantt, infoToText, localDate, readBack, standardOffset, trimmedText, type GanttPlan } from "./gantt";
 
 vi.mock("@tauri-apps/api/core", () => import("../test/tauriMock"));
 
@@ -294,6 +294,84 @@ describe("convertGantt", () => {
   });
 });
 
+describe("convertGantt trims names", () => {
+  const OUT = "Fixture Plan 20260901.webboard";
+
+  it("trims the names of a group, a task and a milestone and counts them", () => {
+    const g = convert(source(patched({ 1: { TaskName: " Phase A" }, 3: { TaskName: "Build " }, 4: { TaskName: "  Review  " } })));
+    const plan = project(g);
+    expect([...g.plan.items.values()].map((i) => i.name)).toEqual(["Phase A", "Design", "Build", "Review", "Phase B", "Parallel", "Sub", "Late", "Back"]);
+    expect(byName(plan, "Phase A").kind).toBe("group");
+    expect(byName(plan, "Build").kind).toBe("task");
+    expect(byName(plan, "Review").kind).toBe("milestone");
+    expect(g.trimmed).toEqual({ items: 3, people: 0 });
+    expect(readBack(g.bytes, OUT, g)).toEqual(g.counts);
+  });
+
+  it("makes one person of a resource spelled with and without a trailing space under one resourceId", () => {
+    const g = convert(source(mutate(3, { resources: [{ resourceId: "r1", resourceName: "Lab " }] })));
+    const plan = project(g);
+    const people = peopleOf(plan);
+    expect(people.map((p) => p.name)).toEqual(["Lab", "QA"]);
+    const [lab] = people;
+    expect(plan.people.assignees.get(byName(plan, "Design").id)).toContain(lab.id);
+    expect(plan.people.assignees.get(byName(plan, "Build").id)).toEqual([lab.id]);
+    expect(g.trimmed).toEqual({ items: 0, people: 1 });
+    expect(readBack(g.bytes, OUT, g)).toEqual(g.counts);
+  });
+
+  it("counts no person for a resource trimmed only on a group or only in the top-level list, and drops the trimmed name", () => {
+    const g = convert(source(patched({ 1: named("Lab ") }), {}, { resources: [{ resourceId: "r1", resourceName: " Lab" }, { resourceName: " Board " }] }));
+    expect(g.trimmed).toEqual({ items: 0, people: 0 });
+    expect(g.dropped).toContain('resources on 1 group (WebBoard assigns people to tasks and milestones only): "Phase A" has "Lab"');
+    expect(g.dropped).toContain('the top-level resources list (2 entries; on no task or milestone: "Board")');
+  });
+
+  it("still refuses a name that is empty after trimming, and a line break inside a name", () => {
+    expect(() => convert(source(mutate(3, { TaskName: "   " })))).toThrow(/^Task 3: TaskName cannot be a WebBoard name \(name: name is empty\)$/);
+    expect(() => convert(source(mutate(3, { resources: [{ resourceId: "r1", resourceName: "   " }] })))).toThrow(/^Task 3: resources\[0\]\.resourceName is blank$/);
+    expect(() => convert(source(mutate(3, { TaskName: "Bu\nild" })))).toThrow(/^Task 3: TaskName cannot be a WebBoard name \(name: name holds a line break: "Bu\\nild"\)$/);
+  });
+
+  it("trims a tab at the end of a name and counts it", () => {
+    const g = convert(source(mutate(3, { TaskName: "Build\t" })));
+    expect(byName(project(g), "Build").kind).toBe("task");
+    expect(g.trimmed).toEqual({ items: 1, people: 0 });
+  });
+
+  it("still refuses a line break at the start or end of a name with today's message", () => {
+    expect(() => convert(source(mutate(3, { TaskName: "Build\n" })))).toThrow(/^Task 3: TaskName cannot be a WebBoard name \(name: name holds a line break: "Build\\n"\)$/);
+    expect(() => convert(source(mutate(3, { TaskName: "\r\nBuild" })))).toThrow(/^Task 3: TaskName cannot be a WebBoard name \(name: name holds a line break: "\\r\\nBuild"\)$/);
+    expect(() => convert(source(mutate(3, named("Lab\r\n"))))).toThrow(
+      /^Task 3: resources\[0\]\.resourceName cannot be a WebBoard person name \(pp: n holds a line break: "Lab\\r\\n"\)$/,
+    );
+  });
+
+  it("quotes both spellings when trimming gives two resourceIds one name", () =>
+    expect(() => convert(source(mutate(3, { resources: [{ resourceId: "r9", resourceName: "Lab " }] })))).toThrow(
+      /^The \.gantt file has two resources named "Lab" once spaces at the start or end are removed \("r1" "Lab", "r9" "Lab "\)$/,
+    ));
+
+  it("quotes both spellings when trimming names one resource twice on a task", () =>
+    expect(() => convert(source(mutate(3, named("Lab ", "Lab"))))).toThrow(/^Task 3: resources names "Lab" twice once spaces at the start or end are removed \("Lab ", "Lab"\)$/));
+
+  it("quotes the spellings when trimmed names would show as one person", () =>
+    expect(() => convert(source(mutate(3, named("lab "))))).toThrow(
+      /^The \.gantt file names resources "Lab" and "lab" once spaces at the start or end are removed \("Lab", "lab "\), which WebBoard would show as one person$/,
+    ));
+
+  it("reports nothing trimmed for a file with nothing to trim", () => {
+    expect(convert().trimmed).toEqual({ items: 0, people: 0 });
+  });
+});
+
+describe("trimmedText", () => {
+  it("is null when nothing was trimmed", () => expect(trimmedText({ items: 0, people: 0 })).toBeNull());
+  it("names one item name in the singular", () => expect(trimmedText({ items: 1, people: 0 })).toBe("1 item name"));
+  it("names person names alone", () => expect(trimmedText({ items: 0, people: 2 })).toBe("2 person names"));
+  it("joins both with and", () => expect(trimmedText({ items: 5, people: 1 })).toBe("5 item names and 1 person name"));
+});
+
 describe("countsText", () => {
   const base = { groups: 1, tasks: 2, milestones: 1, links: 1, notes: 0, people: 0, assignments: 0 };
   it("leaves people out when there are none", () => expect(countsText(base)).toBe("1 group, 2 tasks, 1 milestone, 1 link, 0 notes"));
@@ -444,7 +522,7 @@ describe("convertGantt refuses what it cannot map", () => {
   it("a top-level field it does not know", () => refuses(source(tasks(), {}, { calendars: [] }), /unknown top-level field calendars/));
   it("an advanced field it does not know", () => refuses(source(tasks(), { exceptions: [] }), /unknown field advanced\.exceptions/));
   it("a project start date", () => refuses(source(tasks(), {}, { projectStartDate: "2026-09-01T06:00:00.000Z" }), /projectStartDate/));
-  it("a task name WebBoard cannot hold", () => refuses(source(mutate(3, { TaskName: " Build" })), /Task 3: TaskName/));
+  it("a task name WebBoard cannot hold", () => refuses(source(mutate(3, { TaskName: "Bu\nild" })), /Task 3: TaskName/));
   it("text that is not JSON", () => expect(() => convertGantt({ text: "{", fileName: FILE, dev: "d", ses: "s", now: 0 })).toThrow(/not JSON/));
   it("a plan name WebBoard cannot hold", () => expect(() => convert(source(), FILE, "")).toThrow(/plan name/));
   it("a project end date", () => refuses(source(tasks(), {}, { projectEndDate: "2026-12-01T06:00:00.000Z" }), /projectEndDate: is set/));
@@ -453,7 +531,7 @@ describe("convertGantt refuses what it cannot map", () => {
   it("a blank resourceName", () =>
     refuses(source(mutate(3, { resources: [{ resourceId: "r1", resourceName: "  " }] })), /Task 3: resources\[0\]\.resourceName is blank/));
   it("a resourceName WebBoard cannot hold as a person name", () =>
-    ganttRefuses(source(mutate(3, named("Lab "))), /^Task 3: resources\[0\]\.resourceName cannot be a WebBoard person name \(pp: n has spaces at its start or end: "Lab "\)$/));
+    ganttRefuses(source(mutate(3, named("La\nb"))), /^Task 3: resources\[0\]\.resourceName cannot be a WebBoard person name \(pp: n holds a line break: "La\\nb"\)$/));
   it("a resourceName longer than 64 characters", () =>
     ganttRefuses(source(mutate(3, named("Lab", "x".repeat(65)))), /^Task 3: resources\[1\]\.resourceName cannot be a WebBoard person name \(pp: n is longer than 64 characters\)$/));
   it("the same resource twice on one task", () => ganttRefuses(source(mutate(3, named("Lab", "QA", "Lab"))), /^Task 3: resources names "Lab" twice$/));
@@ -673,7 +751,7 @@ describe("importGantt", () => {
   it("imports the converted plan and reports its name, counts and every dropped field", () => {
     const { result, report } = run(bytesOf(source()));
     const g = convert();
-    expect(report).toEqual({ fileName: FILE, name: "Fixture Plan", counts: g.counts, dropped: g.dropped });
+    expect(report).toEqual({ fileName: FILE, name: "Fixture Plan", counts: g.counts, dropped: g.dropped, trimmed: { items: 0, people: 0 } });
     expect(result.action.lbl).toBe(`Imported from ${FILE}`);
     expect(result.action.dev).toBe("dev-G");
     const log = new LogState(planRules);
@@ -682,6 +760,11 @@ describe("importGantt", () => {
     expect([...plan.items.values()].map((i) => i.name).sort()).toEqual([...g.plan.items.values()].map((i) => i.name).sort());
     expect(plan.links.size).toBe(g.plan.links.size);
     expect([...result.notes.values()].filter((t) => t !== "").sort()).toEqual([...g.notes.values()].sort());
+  });
+
+  it("reports the names it trimmed", () => {
+    const { report } = run(bytesOf(source(patched({ 3: { TaskName: "Build ", resources: [{ resourceId: "r2", resourceName: " QA" }] } }))));
+    expect(report.trimmed).toEqual({ items: 1, people: 1 });
   });
 
   it("refuses bytes that are not UTF-8 with a GanttError", () => {
