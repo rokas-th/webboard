@@ -79,7 +79,7 @@ describe("device prefs", () => {
   });
 
   it("boots: loads the prefs and shows their look, or writes why it could not start into the root and throws", () => {
-    const mac = { os: "macos", idiom: null, updates: "self" } as const;
+    const mac = { os: "macos", idiom: null, updates: "self", glass: "none" } as const;
     const root = document.createElement("div");
     const shown: unknown[] = [];
     saveDevice(window.localStorage, FULL);
@@ -102,10 +102,10 @@ describe("device prefs", () => {
   });
 
   it("caps the look per platform", () => {
-    const mac = { os: "macos", idiom: null, updates: "self" } as const;
-    const linux = { os: "linux", idiom: null, updates: "self" } as const;
-    const pad = { os: "ios", idiom: "pad", updates: "store" } as const;
-    const phone = { os: "ios", idiom: "phone", updates: "store" } as const;
+    const mac = { os: "macos", idiom: null, updates: "self", glass: "none" } as const;
+    const linux = { os: "linux", idiom: null, updates: "self", glass: "none" } as const;
+    const pad = { os: "ios", idiom: "pad", updates: "store", glass: "none" } as const;
+    const phone = { os: "ios", idiom: "phone", updates: "store", glass: "none" } as const;
     const small = { ...FULL, density: "compact", text: "small", glow: "reduced" } as const;
     expect([lookOf(small, mac), lookOf(small, linux)]).toEqual([
       { density: "compact", text: "small", glow: "reduced" },

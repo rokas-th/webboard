@@ -2,6 +2,8 @@
 compile_error!("the store feature builds the Mac App Store app only");
 
 mod commands;
+#[cfg(target_os = "macos")]
+mod glass;
 mod keychain;
 #[cfg(target_os = "macos")]
 pub mod menu;
@@ -127,6 +129,22 @@ fn manage_services<R: tauri::Runtime, M: tauri::Manager<R>>(
     }
 }
 
+#[cfg(target_os = "macos")]
+fn attach_glass(app: &tauri::App, backend: &'static str) -> &'static str {
+    use tauri::Manager;
+    let Some(window) = app.get_webview_window("main") else {
+        eprintln!("glass: WebBoard has no main window to put the {backend} glass behind; WebBoard runs flat");
+        return glass::NONE;
+    };
+    match glass::attach(&window, backend) {
+        Ok(()) => backend,
+        Err(e) => {
+            eprintln!("glass: the {backend} glass did not attach: {e}; WebBoard runs flat");
+            glass::NONE
+        }
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg(not(target_vendor = "apple"))]
@@ -152,14 +170,17 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init());
 
-    let stamp = platform::stamp()
+    let glass = platform::glass();
+    let stamp = platform::stamp(glass)
         .unwrap_or_else(|e| panic!("WebBoard could not tell which device it runs on: {e}"));
 
     builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(stamp)
-        .setup(|app| {
+        .setup(move |app| {
             use tauri::Manager;
+            #[cfg(target_os = "macos")]
+            app.manage(glass::Attached(attach_glass(app, glass)));
             let built = services(
                 app.path().app_data_dir(),
                 #[cfg(target_os = "ios")]
@@ -184,6 +205,8 @@ pub fn run() {
             commands::file::plan_import,
             #[cfg(target_os = "macos")]
             commands::print::print_window,
+            #[cfg(target_os = "macos")]
+            glass::glass_attached,
             commands::settings::settings_read,
             commands::settings::settings_write,
             commands::settings::settings_reset,
@@ -408,7 +431,7 @@ mod tests {
     fn setup_itself_never_fails() {
         let body = run_body();
         let setup = body
-            .split_once(".setup(|app| {")
+            .split_once(".setup(move |app| {")
             .expect("run() has a setup hook")
             .1
             .split_once(".invoke_handler(")
@@ -418,12 +441,41 @@ mod tests {
             !setup.contains('?'),
             "the setup hook still returns early with ?, so a failure panics in tauri before any window exists:\n{setup}"
         );
+        let glass = include_str!("glass.rs")
+            .split_once("#[cfg(test)]")
+            .expect("glass.rs has a test module")
+            .0;
+        let helpers = ["fn attach_glass(", "fn manage_services<", "fn services("].map(|item| {
+            let from = source_above_these_tests()
+                .split_once(item)
+                .unwrap_or_else(|| panic!("lib.rs does not define {item}"))
+                .1;
+            (
+                item,
+                from.split_once("\n}\n")
+                    .unwrap_or_else(|| panic!("{item} has no body"))
+                    .0,
+            )
+        });
+        [("the setup hook", setup), ("glass.rs", glass)]
+            .into_iter()
+            .chain(helpers)
+            .for_each(|(what, text)| {
+                ["panic!", ".unwrap()", ".expect(", "unreachable!", "todo!"]
+                    .into_iter()
+                    .for_each(|crash| {
+                        assert!(
+                            !text.contains(crash),
+                            "{what} can crash the launch with {crash}, inside the setup hook where it aborts before any window exists:\n{text}"
+                        )
+                    })
+            });
     }
 
     #[test]
     fn run_injects_the_platform_global_on_every_platform() {
         let body = run_body();
-        let at = body.find("platform::stamp()").expect(
+        let at = body.find("platform::stamp(glass)").expect(
             "run() does not register platform::stamp, so the page finds no __WEBBOARD_PLATFORM__ and refuses to start",
         );
         let line_above = body[..at]
@@ -435,10 +487,148 @@ mod tests {
             !line_above.trim_start().starts_with("#["),
             "platform::stamp is registered under {line_above}, but every platform needs the global"
         );
-        assert_eq!(body.matches("platform::stamp()").count(), 1);
+        assert_eq!(body.matches("platform::stamp(").count(), 1);
         assert!(
             body.contains(".plugin(stamp)"),
             "run() builds platform::stamp but does not register it as a plugin"
+        );
+    }
+
+    #[test]
+    fn run_attaches_on_the_mac_only_the_glass_it_told_the_page_about() {
+        let body = run_body();
+        let decided = body
+            .find("let glass = platform::glass();")
+            .expect("run() does not decide the glass before it stamps the platform");
+        let stamped = body
+            .find("platform::stamp(glass)")
+            .expect("run() does not stamp the glass it decided");
+        assert!(decided < stamped);
+        let attach = body
+            .find("app.manage(glass::Attached(attach_glass(app, glass)));")
+            .expect("the setup hook does not attach the glass it stamped and keep what attached");
+        let attr = body[..attach]
+            .lines()
+            .rev()
+            .find(|line| !line.trim().is_empty())
+            .unwrap_or_default();
+        assert_eq!(
+            attr.trim(),
+            "#[cfg(target_os = \"macos\")]",
+            "the glass is attached outside a macOS-only cfg"
+        );
+        assert_eq!(body.matches("attach_glass(").count(), 1);
+        let command = body
+            .find("glass::glass_attached,")
+            .expect("run() does not offer the page the glass that attached");
+        assert_eq!(
+            attribute_above(body, command, "glass_attached"),
+            "#[cfg(target_os = \"macos\")]"
+        );
+        let helper = source_above_these_tests()
+            .split_once("fn attach_glass(")
+            .expect("lib.rs defines attach_glass")
+            .1
+            .split_once("\n}\n")
+            .expect("attach_glass has a body")
+            .0;
+        assert_eq!(
+            helper.matches("glass::NONE").count(),
+            2,
+            "attach_glass does not fall back to none both without a window and after a failed attach:\n{helper}"
+        );
+        assert_eq!(
+            helper.matches("eprintln!(").count(),
+            2,
+            "attach_glass does not log why the glass did not attach:\n{helper}"
+        );
+        let modules = LIB
+            .split_once("#[cfg_attr(mobile, tauri::mobile_entry_point)]")
+            .expect("run() is defined")
+            .0;
+        assert!(
+            modules.contains("#[cfg(target_os = \"macos\")]\nmod glass;"),
+            "glass.rs is compiled off macOS"
+        );
+    }
+
+    fn main_window(json: &str, file: &str) -> serde_json::Value {
+        let conf: serde_json::Value =
+            serde_json::from_str(json).unwrap_or_else(|e| panic!("{file} is not JSON: {e}"));
+        let windows = conf["app"]["windows"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{file} has no app.windows array"));
+        assert_eq!(
+            windows.len(),
+            1,
+            "{file} declares more than the main window"
+        );
+        assert_eq!(windows[0]["label"].as_str(), Some("main"));
+        windows[0].clone()
+    }
+
+    #[test]
+    fn only_the_mac_window_is_transparent_and_it_paints_no_ground() {
+        let base = main_window(include_str!("../tauri.conf.json"), "tauri.conf.json");
+        let mac = main_window(
+            include_str!("../tauri.macos.conf.json"),
+            "tauri.macos.conf.json",
+        );
+        let linux = main_window(
+            include_str!("../tauri.linux.conf.json"),
+            "tauri.linux.conf.json",
+        );
+        assert_eq!(base["transparent"].as_bool(), Some(false));
+        assert_eq!(linux["transparent"].as_bool(), Some(false));
+        assert_eq!(mac["transparent"].as_bool(), Some(true));
+        assert!(
+            mac.get("backgroundColor").is_none(),
+            "tauri.macos.conf.json sets backgroundColor, so tao paints the transparent window opaque"
+        );
+        let mut expected = base.clone();
+        let fields = expected
+            .as_object_mut()
+            .expect("the main window is an object");
+        fields.remove("backgroundColor");
+        fields.insert("transparent".to_string(), serde_json::Value::Bool(true));
+        assert_eq!(
+            mac, expected,
+            "the Mac window differs from tauri.conf.json's in more than transparency and the ground"
+        );
+    }
+
+    #[test]
+    fn the_store_build_keeps_the_mac_window() {
+        let store: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.store.conf.json"))
+                .expect("tauri.store.conf.json is JSON");
+        assert!(
+            store["app"].get("windows").is_none(),
+            "tauri.store.conf.json replaces the window list, so the store app loses the glass window"
+        );
+    }
+
+    #[test]
+    fn the_desktop_capabilities_let_the_glass_follow_the_theme() {
+        [
+            (include_str!("../capabilities/default.json"), "default.json"),
+            (include_str!("../capabilities/store.json"), "store.json"),
+        ]
+        .iter()
+        .for_each(|(json, file)| {
+            assert!(
+                plain_permissions(json, file)
+                    .iter()
+                    .any(|p| p == "core:window:allow-set-theme"),
+                "capabilities/{file} does not grant core:window:allow-set-theme, so the glass \
+                 follows the system instead of the shown theme"
+            )
+        });
+        assert!(
+            !plain_permissions(include_str!("../capabilities/ios.json"), "ios.json")
+                .iter()
+                .any(|p| p == "core:window:allow-set-theme"),
+            "capabilities/ios.json grants core:window:allow-set-theme, which iOS never uses"
         );
     }
 

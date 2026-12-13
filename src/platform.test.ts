@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { parsePlatform, readPlatform, shortcutsUseCommand, stampPlatform, type Platform } from "./platform";
+import { attachedGlass, parsePlatform, readGlass, readPlatform, shortcutsUseCommand, stampGlass, stampPlatform, type Platform } from "./platform";
 import { setPlatform } from "./test/platform";
 
 const STAMP_SELECTOR = /\[\s*data-(?:os|idiom)\b[^\]]*\]/g;
@@ -16,11 +16,13 @@ const STYLES = import.meta.glob<string>("/src/styles/*.css", { query: "?raw", im
 
 describe("parsePlatform", () => {
   it.each<Platform>([
-    { os: "macos", idiom: null, updates: "self" },
-    { os: "macos", idiom: null, updates: "store" },
-    { os: "linux", idiom: null, updates: "self" },
-    { os: "ios", idiom: "phone", updates: "store" },
-    { os: "ios", idiom: "pad", updates: "store" },
+    { os: "macos", idiom: null, updates: "self", glass: "none" },
+    { os: "macos", idiom: null, updates: "store", glass: "none" },
+    { os: "linux", idiom: null, updates: "self", glass: "none" },
+    { os: "ios", idiom: "phone", updates: "store", glass: "none" },
+    { os: "ios", idiom: "pad", updates: "store", glass: "none" },
+    { os: "macos", idiom: null, updates: "self", glass: "liquid" },
+    { os: "macos", idiom: null, updates: "store", glass: "vibrancy" },
   ])("accepts %o", (value) => {
     expect(parsePlatform(Object.freeze({ ...value }))).toEqual(value);
   });
@@ -45,11 +47,18 @@ describe("parsePlatform", () => {
     ["an idiom off ios", Object.freeze({ os: "macos", idiom: "pad" }), 'window.__WEBBOARD_PLATFORM__.idiom is "pad" on macos, where it must be null'],
     ["without updates", Object.freeze({ os: "macos", idiom: null }), "window.__WEBBOARD_PLATFORM__ has no updates"],
     ["an iPad without updates", Object.freeze({ os: "ios", idiom: "pad" }), "window.__WEBBOARD_PLATFORM__ has no updates"],
+    ["a Mac without glass", Object.freeze({ os: "macos", idiom: null, updates: "self" }), "window.__WEBBOARD_PLATFORM__ has no glass"],
+    ["linux without glass", Object.freeze({ os: "linux", idiom: null, updates: "self" }), "window.__WEBBOARD_PLATFORM__ has no glass"],
+    ["an iPhone without glass", Object.freeze({ os: "ios", idiom: "phone", updates: "store" }), "window.__WEBBOARD_PLATFORM__ has no glass"],
     ["an unknown updates", Object.freeze({ os: "macos", idiom: null, updates: "never" }), 'window.__WEBBOARD_PLATFORM__.updates is "never", not one of self, store'],
     ["an updates of the wrong type", Object.freeze({ os: "linux", idiom: null, updates: null }), "window.__WEBBOARD_PLATFORM__.updates is null, not one of self, store"],
-    ["ios that updates itself", Object.freeze({ os: "ios", idiom: "phone", updates: "self" }), 'window.__WEBBOARD_PLATFORM__.updates is "self" on ios, where it must be store'],
-    ["linux updated by a store", Object.freeze({ os: "linux", idiom: null, updates: "store" }), 'window.__WEBBOARD_PLATFORM__.updates is "store" on linux, where it must be self'],
+    ["ios that updates itself", Object.freeze({ os: "ios", idiom: "phone", updates: "self", glass: "none" }), 'window.__WEBBOARD_PLATFORM__.updates is "self" on ios, where it must be store'],
+    ["linux updated by a store", Object.freeze({ os: "linux", idiom: null, updates: "store", glass: "none" }), 'window.__WEBBOARD_PLATFORM__.updates is "store" on linux, where it must be self'],
     ["complete but with an extra key", Object.freeze({ os: "macos", idiom: null, updates: "store", store: "mac" }), "window.__WEBBOARD_PLATFORM__ carries an unknown key: store"],
+    ["an unknown glass", Object.freeze({ os: "macos", idiom: null, updates: "self", glass: "blur" }), 'window.__WEBBOARD_PLATFORM__.glass is "blur", not one of liquid, vibrancy, none'],
+    ["a glass of the wrong type", Object.freeze({ os: "macos", idiom: null, updates: "self", glass: null }), "window.__WEBBOARD_PLATFORM__.glass is null, not one of liquid, vibrancy, none"],
+    ["linux with glass", Object.freeze({ os: "linux", idiom: null, updates: "self", glass: "liquid" }), 'window.__WEBBOARD_PLATFORM__.glass is "liquid" on linux, where it must be none'],
+    ["ios with glass", Object.freeze({ os: "ios", idiom: "pad", updates: "store", glass: "vibrancy" }), 'window.__WEBBOARD_PLATFORM__.glass is "vibrancy" on ios, where it must be none'],
   ])("refuses a global that is %s and names the fault", (_, raw, message) => {
     expect(() => parsePlatform(raw)).toThrow(message);
   });
@@ -66,25 +75,132 @@ describe("shortcutsUseCommand", () => {
 });
 
 describe("readPlatform", () => {
-  afterEach(() => setPlatform({ os: "macos", idiom: null, updates: "self" }));
+  afterEach(() => setPlatform({ os: "macos", idiom: null, updates: "self", glass: "none" }));
 
   it("reads the global the test setup provides", () => {
-    expect(readPlatform(window)).toEqual({ os: "macos", idiom: null, updates: "self" });
+    expect(readPlatform(window)).toEqual({ os: "macos", idiom: null, updates: "self", glass: "none" });
   });
 
   it("reads an iPad's global", () => {
-    setPlatform({ os: "ios", idiom: "pad", updates: "store" });
-    expect(readPlatform(window)).toEqual({ os: "ios", idiom: "pad", updates: "store" });
+    setPlatform({ os: "ios", idiom: "pad", updates: "store", glass: "none" });
+    expect(readPlatform(window)).toEqual({ os: "ios", idiom: "pad", updates: "store", glass: "none" });
   });
 
   it("reads a Mac build a store updates", () => {
-    setPlatform({ os: "macos", idiom: null, updates: "store" });
-    expect(readPlatform(window)).toEqual({ os: "macos", idiom: null, updates: "store" });
+    setPlatform({ os: "macos", idiom: null, updates: "store", glass: "none" });
+    expect(readPlatform(window)).toEqual({ os: "macos", idiom: null, updates: "store", glass: "none" });
   });
 
   it("throws when the global is absent instead of guessing", () => {
     Reflect.deleteProperty(window, "__WEBBOARD_PLATFORM__");
     expect(() => readPlatform(window)).toThrow("window.__WEBBOARD_PLATFORM__ is missing");
+  });
+});
+
+describe("readGlass", () => {
+  const html = document.documentElement;
+  afterEach(() => setPlatform({ os: "macos", idiom: null, updates: "self", glass: "none" }));
+
+  it("reads the glass stamped after the shell confirmed it", () => {
+    setPlatform({ os: "macos", idiom: null, updates: "store", glass: "vibrancy" });
+    expect(readGlass(window)).toBe("vibrancy");
+  });
+
+  it("reads none when the shell confirmed that the promised glass did not attach", () => {
+    setPlatform({ os: "macos", idiom: null, updates: "self", glass: "liquid" });
+    stampGlass(html, "none");
+    expect(readGlass(window)).toBe("none");
+  });
+
+  it("is none in a page without the platform global", () => {
+    Reflect.deleteProperty(window, "__WEBBOARD_PLATFORM__");
+    delete html.dataset.glass;
+    expect(readGlass(window)).toBe("none");
+  });
+
+  it("refuses to answer before the glass is stamped instead of guessing", () => {
+    delete html.dataset.glass;
+    expect(() => readGlass(window)).toThrow("data-glass is not stamped: the window glass was read before WebBoard confirmed which one attached");
+  });
+
+  it("refuses a stamp that names no glass", () => {
+    html.dataset.glass = "blur";
+    expect(() => readGlass(window)).toThrow('data-glass is "blur", not one of liquid, vibrancy, none');
+  });
+
+  it("still refuses a malformed global", () => {
+    Object.defineProperty(window, "__WEBBOARD_PLATFORM__", { configurable: true, writable: true, value: Object.freeze({ os: "linux", idiom: null, updates: "self", glass: "liquid" }) });
+    expect(() => readGlass(window)).toThrow('window.__WEBBOARD_PLATFORM__.glass is "liquid" on linux, where it must be none');
+  });
+
+  it("refuses a global without the glass key instead of reading none", () => {
+    Object.defineProperty(window, "__WEBBOARD_PLATFORM__", { configurable: true, writable: true, value: Object.freeze({ os: "macos", idiom: null, updates: "self" }) });
+    expect(() => readGlass(window)).toThrow("window.__WEBBOARD_PLATFORM__ has no glass");
+  });
+});
+
+describe("attachedGlass", () => {
+  const asked = (answer: unknown): { ask: () => Promise<unknown>; calls: () => number } => {
+    let n = 0;
+    return {
+      ask: async () => {
+        n += 1;
+        return answer;
+      },
+      calls: () => n,
+    };
+  };
+
+  it("asks the shell which glass attached when the global promised one", async () => {
+    const shell = asked("liquid");
+    await expect(attachedGlass({ os: "macos", idiom: null, updates: "self", glass: "liquid" }, shell.ask)).resolves.toBe("liquid");
+    expect(shell.calls()).toBe(1);
+  });
+
+  it("answers none when the promised glass did not attach", async () => {
+    await expect(attachedGlass({ os: "macos", idiom: null, updates: "store", glass: "vibrancy" }, asked("none").ask)).resolves.toBe("none");
+  });
+
+  it.each<Platform>([
+    { os: "macos", idiom: null, updates: "self", glass: "none" },
+    { os: "linux", idiom: null, updates: "self", glass: "none" },
+    { os: "ios", idiom: "pad", updates: "store", glass: "none" },
+  ])("does not ask the shell on $os without glass", async (p) => {
+    const shell = asked("liquid");
+    await expect(attachedGlass(p, shell.ask)).resolves.toBe("none");
+    expect(shell.calls()).toBe(0);
+  });
+
+  it.each<[unknown, string]>([
+    ["vibrancy", 'the shell attached "vibrancy" as the window glass, but window.__WEBBOARD_PLATFORM__.glass promised liquid or none'],
+    ["blur", 'the shell attached "blur" as the window glass, but window.__WEBBOARD_PLATFORM__.glass promised liquid or none'],
+    [null, "the shell attached null as the window glass, but window.__WEBBOARD_PLATFORM__.glass promised liquid or none"],
+  ])("refuses an answer of %o that breaks the promise", async (answer, message) => {
+    await expect(attachedGlass({ os: "macos", idiom: null, updates: "self", glass: "liquid" }, asked(answer).ask)).rejects.toThrow(message);
+  });
+
+  it("lets a failed question through", async () => {
+    const ask = async (): Promise<unknown> => {
+      throw new Error("glass_attached: not allowed");
+    };
+    await expect(attachedGlass({ os: "macos", idiom: null, updates: "self", glass: "liquid" }, ask)).rejects.toThrow("glass_attached: not allowed");
+  });
+});
+
+describe("stampGlass", () => {
+  const html = document.documentElement;
+  afterEach(() => setPlatform({ os: "macos", idiom: null, updates: "self", glass: "none" }));
+
+  it.each(["liquid", "vibrancy", "none"] as const)("stamps %s", (glass) => {
+    delete html.dataset.glass;
+    stampGlass(html, glass);
+    expect(html.getAttribute("data-glass")).toBe(glass);
+  });
+
+  it("leaves data-glass absent until the glass is confirmed, so the page starts opaque", () => {
+    delete html.dataset.glass;
+    stampPlatform(html, { os: "macos", idiom: null, updates: "self", glass: "liquid" });
+    expect(html.hasAttribute("data-glass")).toBe(false);
   });
 });
 
@@ -97,19 +213,19 @@ describe("stampPlatform", () => {
 
   it("stamps the os and leaves the idiom off a desktop", () => {
     html.dataset.idiom = "stale";
-    stampPlatform(html, { os: "linux", idiom: null, updates: "self" });
+    stampPlatform(html, { os: "linux", idiom: null, updates: "self", glass: "none" });
     expect(html.getAttribute("data-os")).toBe("linux");
     expect(html.hasAttribute("data-idiom")).toBe(false);
   });
 
   it("stamps the os and the idiom on an iPhone", () => {
-    stampPlatform(html, { os: "ios", idiom: "phone", updates: "store" });
+    stampPlatform(html, { os: "ios", idiom: "phone", updates: "store", glass: "none" });
     expect(html.getAttribute("data-os")).toBe("ios");
     expect(html.getAttribute("data-idiom")).toBe("phone");
   });
 
   it("stamps the idiom on an iPad", () => {
-    stampPlatform(html, { os: "ios", idiom: "pad", updates: "store" });
+    stampPlatform(html, { os: "ios", idiom: "pad", updates: "store", glass: "none" });
     expect(html.getAttribute("data-idiom")).toBe("pad");
   });
 });

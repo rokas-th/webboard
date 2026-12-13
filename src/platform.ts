@@ -1,11 +1,12 @@
 export type Os = "macos" | "linux" | "ios";
 export type Idiom = "phone" | "pad";
 export type Updates = "self" | "store";
+export type Glass = "liquid" | "vibrancy" | "none";
 
 export type Platform =
-  | { os: "macos"; idiom: null; updates: Updates }
-  | { os: "linux"; idiom: null; updates: "self" }
-  | { os: "ios"; idiom: Idiom; updates: "store" };
+  | { os: "macos"; idiom: null; updates: Updates; glass: Glass }
+  | { os: "linux"; idiom: null; updates: "self"; glass: "none" }
+  | { os: "ios"; idiom: Idiom; updates: "store"; glass: "none" };
 
 declare global {
   interface Window {
@@ -16,7 +17,8 @@ declare global {
 const GLOBAL = "window.__WEBBOARD_PLATFORM__";
 const OSES: readonly Os[] = ["macos", "linux", "ios"];
 const UPDATES: readonly Updates[] = ["self", "store"];
-const KEYS = ["os", "idiom", "updates"];
+const GLASSES: readonly Glass[] = ["liquid", "vibrancy", "none"];
+const KEYS = ["os", "idiom", "updates", "glass"];
 
 const shown = (v: unknown): string => {
   if (v === undefined) return "undefined";
@@ -33,12 +35,26 @@ const kindOf = (v: unknown): string => {
 
 const isOs = (v: unknown): v is Os => OSES.some((os) => os === v);
 const isUpdates = (v: unknown): v is Updates => UPDATES.some((u) => u === v);
+const isGlass = (v: unknown): v is Glass => GLASSES.some((g) => g === v);
 
 function updatesOf(raw: object): Updates {
   if (!("updates" in raw)) throw new Error(`${GLOBAL} has no updates`);
   const { updates } = raw;
   if (!isUpdates(updates)) throw new Error(`${GLOBAL}.updates is ${shown(updates)}, not one of ${UPDATES.join(", ")}`);
   return updates;
+}
+
+function glassIn(raw: object): Glass {
+  if (!("glass" in raw)) throw new Error(`${GLOBAL} has no glass`);
+  const { glass } = raw;
+  if (!isGlass(glass)) throw new Error(`${GLOBAL}.glass is ${shown(glass)}, not one of ${GLASSES.join(", ")}`);
+  return glass;
+}
+
+function flat(raw: object, os: Os): "none" {
+  const glass = glassIn(raw);
+  if (glass !== "none") throw new Error(`${GLOBAL}.glass is ${shown(glass)} on ${os}, where it must be none`);
+  return glass;
 }
 
 const wrongUpdates = (updates: Updates, os: Os, must: Updates): Error => new Error(`${GLOBAL}.updates is ${shown(updates)} on ${os}, where it must be ${must}`);
@@ -57,13 +73,13 @@ export function parsePlatform(raw: unknown): Platform {
     if (idiom !== "phone" && idiom !== "pad") throw new Error(`${GLOBAL}.idiom is ${shown(idiom)} on ios, not phone or pad`);
     const updates = updatesOf(raw);
     if (updates !== "store") throw wrongUpdates(updates, os, "store");
-    return { os, idiom, updates };
+    return { os, idiom, updates, glass: flat(raw, os) };
   }
   if (idiom !== null) throw new Error(`${GLOBAL}.idiom is ${shown(idiom)} on ${os}, where it must be null`);
   const updates = updatesOf(raw);
-  if (os === "macos") return { os, idiom, updates };
+  if (os === "macos") return { os, idiom, updates, glass: glassIn(raw) };
   if (updates !== "self") throw wrongUpdates(updates, os, "self");
-  return { os, idiom, updates };
+  return { os, idiom, updates, glass: flat(raw, os) };
 }
 
 export const shortcutsUseCommand = (os: Os): boolean => os === "macos" || os === "ios";
@@ -72,8 +88,28 @@ export function readPlatform(w: Window): Platform {
   return parsePlatform(w.__WEBBOARD_PLATFORM__);
 }
 
+export async function attachedGlass(p: Platform, ask: () => Promise<unknown>): Promise<Glass> {
+  if (p.glass === "none") return "none";
+  const attached = await ask();
+  if (isGlass(attached) && (attached === p.glass || attached === "none")) return attached;
+  throw new Error(`the shell attached ${shown(attached)} as the window glass, but ${GLOBAL}.glass promised ${p.glass} or none`);
+}
+
+export function readGlass(w: Window): Glass {
+  if (w.__WEBBOARD_PLATFORM__ === undefined) return "none";
+  readPlatform(w);
+  const stamped = w.document.documentElement.dataset.glass;
+  if (stamped === undefined) throw new Error("data-glass is not stamped: the window glass was read before WebBoard confirmed which one attached");
+  if (!isGlass(stamped)) throw new Error(`data-glass is ${shown(stamped)}, not one of ${GLASSES.join(", ")}`);
+  return stamped;
+}
+
 export function stampPlatform(html: HTMLElement, p: Platform): void {
   html.dataset.os = p.os;
   if (p.idiom === null) delete html.dataset.idiom;
   else html.dataset.idiom = p.idiom;
+}
+
+export function stampGlass(html: HTMLElement, glass: Glass): void {
+  html.dataset.glass = glass;
 }

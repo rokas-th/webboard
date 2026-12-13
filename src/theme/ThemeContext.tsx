@@ -1,6 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { readPlatform } from "../platform";
-import { setNativeScheme } from "../services/appearance";
+import { setNativeScheme, usesNativeScheme } from "../services/appearance";
 import { AppError } from "../services/ipc";
 import { detailsOf, messageOf } from "../ui/common/errorText";
 import { toast } from "../ui/common/Toast";
@@ -212,7 +211,7 @@ export function useNativeScheme(): void {
   const want = useContext(SchemeContext);
   if (want === null) throw new Error("useNativeScheme needs a ThemeProvider");
   useEffect(() => {
-    if (readPlatform(window).os !== "ios") return;
+    if (!usesNativeScheme()) return;
     want(native);
   }, [native, want]);
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { checks, fix, passes, type CheckId } from "./checks";
-import { contrast, hslToHex, isRedish, rgbToHsl } from "./colour";
-import { derive, type Seeds } from "./derive";
+import { backdropsOf, canvasOverGlass, checks, fix, GLASS_BACKDROP, glassChecks, greyOf, passes, sidebarOverGlass, type CheckId } from "./checks";
+import { contrast, hslToHex, isRedish, luminance, mix, rgbToHsl } from "./colour";
+import { derive, GLASS_ALPHA, type Seeds } from "./derive";
 import { PRESETS, tokensOf } from "./presets";
 
 const cyberdeck: Seeds = { ground: "#0A0A14", text: "#C8D3E0", accent: "#24E0FF", highlight: "#FFB000", danger: "#FF3B6B" };
@@ -181,5 +181,67 @@ describe("checks", () => {
     const s = { ...cyberdeck, accent: "#333344" };
     const fixed = fix("accent", s);
     expect(fixed === null ? null : { ...fixed, accent: s.accent }).toEqual(s);
+  });
+});
+
+describe("glass checks", () => {
+  it("models the material behind the sidebar with provisional greys per scheme", () => {
+    expect(GLASS_BACKDROP).toEqual({ dark: { darkest: 0, brightest: 0.25 }, light: { darkest: 0.75, brightest: 1 } });
+    const dark = backdropsOf("dark");
+    expect(dark).toHaveLength(21);
+    expect([dark[0], dark[20]]).toEqual([greyOf(0), greyOf(0.25)]);
+    expect(luminance(dark[20])).toBeCloseTo(0.25, 2);
+    const light = backdropsOf("light");
+    expect([light[0], light[20]]).toEqual([greyOf(0.75), "#FFFFFF"]);
+    expect(luminance(light[0])).toBeCloseTo(0.75, 2);
+  });
+
+  it("turns a relative luminance into the grey that has it, and refuses anything else", () => {
+    expect([greyOf(0), greyOf(1)]).toEqual(["#000000", "#FFFFFF"]);
+    [0.01, 0.18, 0.5, 0.9].forEach((y) => expect(luminance(greyOf(y))).toBeCloseTo(y, 2));
+    expect(() => greyOf(1.1)).toThrow("Not a relative luminance: 1.1");
+    expect(() => greyOf(Number.NaN)).toThrow("Not a relative luminance: NaN");
+  });
+
+  it("composites the canvas's void over each backdrop at the scheme's canvas alpha", () => {
+    const t = tokensOf(PRESETS.filter((p) => p.id === "cyberdeck")[0]);
+    expect(canvasOverGlass(t)).toEqual(backdropsOf("dark").map((b) => mix(b, t.void, GLASS_ALPHA.dark.canvas)));
+  });
+
+  it("composites the sidebar's panel over the canvas layer, not straight over the backdrop", () => {
+    const t = tokensOf(PRESETS.filter((p) => p.id === "cyberdeck")[0]);
+    expect(sidebarOverGlass(t)).toEqual(backdropsOf("dark").map((b) => mix(mix(b, t.void, GLASS_ALPHA.dark.canvas), t.panel, GLASS_ALPHA.dark.sidebar)));
+    expect(sidebarOverGlass(t)).not.toEqual(backdropsOf("dark").map((b) => mix(b, t.panel, GLASS_ALPHA.dark.sidebar)));
+  });
+
+  it("measures text and secondary text against the worst composite", () => {
+    const t = tokensOf(PRESETS.filter((p) => p.id === "paper")[0]);
+    const on = sidebarOverGlass(t);
+    expect(glassChecks(t)).toEqual([
+      { id: "glass-text", label: "Text on the glass sidebar", value: Math.min(...on.map((c) => contrast(t.text, c))), need: 4.5, unit: "ratio", pass: true },
+      { id: "glass-dim", label: "Secondary text on the glass sidebar", value: Math.min(...on.map((c) => contrast(t.dim, c))), need: 4.5, unit: "ratio", pass: true },
+    ]);
+  });
+
+  it("passes for all fifteen presets at the scheme alphas", () => {
+    expect(PRESETS).toHaveLength(15);
+    const failing = PRESETS.flatMap((p) =>
+      glassChecks(tokensOf(p))
+        .filter((c) => !c.pass)
+        .map((c) => `${p.id} ${c.id} ${c.value.toFixed(2)}`),
+    );
+    expect(failing).toEqual([]);
+  });
+
+  it("fails a dark preset at the sidebar alpha the sibling app uses, so the check can fail", () => {
+    const t = tokensOf(PRESETS.filter((p) => p.id === "phosphor")[0]);
+    const thin = canvasOverGlass(t).map((c) => mix(c, t.panel, 0.34));
+    expect(Math.min(...thin.map((c) => contrast(t.dim, c)))).toBeLessThan(4.5);
+  });
+
+  it("needs no less than the dark sidebar alpha it uses", () => {
+    const t = tokensOf(PRESETS.filter((p) => p.id === "phosphor")[0]);
+    const lower = canvasOverGlass(t).map((c) => mix(c, t.panel, GLASS_ALPHA.dark.sidebar - 0.01));
+    expect(Math.min(...lower.map((c) => contrast(t.dim, c)))).toBeLessThan(4.5);
   });
 });

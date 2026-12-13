@@ -1,5 +1,5 @@
-import { contrast, hslToHex, hueGap, isRedish, rgbToHsl, type Hex } from "./colour";
-import { derive, onAccentOf, schemeOf, type Seeds, type Tokens } from "./derive";
+import { contrast, hslToHex, hueGap, isRedish, mix, rgbToHex, rgbToHsl, type Hex } from "./colour";
+import { derive, GLASS_ALPHA, onAccentOf, schemeOf, type Scheme, type Seeds, type Tokens } from "./derive";
 
 export type CheckId =
   | "text"
@@ -61,6 +61,48 @@ export const checks = (s: Seeds, t: Tokens): readonly Check[] => [
 ];
 
 export const passes = (s: Seeds, t: Tokens): boolean => checks(s, t).every((c) => c.pass);
+
+export type GlassCheckId = "glass-text" | "glass-dim";
+
+export interface GlassCheck extends Omit<Check, "id"> {
+  id: GlassCheckId;
+}
+
+export interface Backdrop {
+  darkest: number;
+  brightest: number;
+}
+
+export const GLASS_BACKDROP: Readonly<Record<Scheme, Backdrop>> = {
+  dark: { darkest: 0, brightest: 0.25 },
+  light: { darkest: 0.75, brightest: 1 },
+};
+
+const BACKDROP_SAMPLES = 21;
+
+const encoded = (y: number): number => (y <= 0.03928 / 12.92 ? y * 12.92 : 1.055 * y ** (1 / 2.4) - 0.055);
+
+export const greyOf = (y: number): Hex => {
+  if (!(y >= 0 && y <= 1)) throw new Error(`Not a relative luminance: ${y}`);
+  const v = encoded(y) * 255;
+  return rgbToHex([v, v, v]);
+};
+
+export const backdropsOf = (scheme: Scheme): readonly Hex[] => {
+  const { darkest, brightest } = GLASS_BACKDROP[scheme];
+  return Array.from({ length: BACKDROP_SAMPLES }, (_, i) => greyOf(darkest + ((brightest - darkest) * i) / (BACKDROP_SAMPLES - 1)));
+};
+
+export const canvasOverGlass = (t: Tokens): readonly Hex[] => backdropsOf(t.scheme).map((b) => mix(b, t.void, GLASS_ALPHA[t.scheme].canvas));
+
+export const sidebarOverGlass = (t: Tokens): readonly Hex[] => canvasOverGlass(t).map((c) => mix(c, t.panel, GLASS_ALPHA[t.scheme].sidebar));
+
+const glassRatio = (id: GlassCheckId, label: string, value: number): GlassCheck => ({ ...ratio("text", label, value), id });
+
+export const glassChecks = (t: Tokens): readonly GlassCheck[] => {
+  const on = sidebarOverGlass(t);
+  return [glassRatio("glass-text", "Text on the glass sidebar", worst(t.text, on)), glassRatio("glass-dim", "Secondary text on the glass sidebar", worst(t.dim, on))];
+};
 
 const withSeed = (s: Seeds, role: keyof Seeds, c: Hex): Seeds => ({ ...s, [role]: c });
 

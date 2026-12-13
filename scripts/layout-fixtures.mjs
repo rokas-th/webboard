@@ -545,7 +545,7 @@ function fixtureOf(plans, o = { trashed: false }) {
   };
   return {
     docs,
-    platform: { os: "macos", idiom: null, updates: "self" },
+    platform: { os: "macos", idiom: null, updates: "self", glass: "none" },
     ipc: {
       device_info: { deviceId: "mac", platform: "macos" },
       settings_read: { v: 1, lastRegion: { ...ZH }, names: Object.fromEntries(plans.map((p) => [p.id, p.name])), exampleOffered: true },
@@ -577,8 +577,8 @@ const mesa = (log) => ({ id: PLAN_IDS.mesa, name: "MESA 1.0", log });
 
 const offMac = (ipc) => Object.fromEntries(Object.entries(ipc).filter(([cmd]) => cmd !== "plugin:window|is_fullscreen"));
 
-const onMacStore = (f) => ({ ...copyOf(f), platform: { os: "macos", idiom: null, updates: "store" } });
-const onLinux = (f) => ({ ...f, platform: { os: "linux", idiom: null, updates: "self" }, ipc: { ...offMac(f.ipc), device_info: { deviceId: "linux", platform: "linux" } } });
+const onMacStore = (f) => ({ ...copyOf(f), platform: { os: "macos", idiom: null, updates: "store", glass: "none" } });
+const onLinux = (f) => ({ ...f, platform: { os: "linux", idiom: null, updates: "self", glass: "none" }, ipc: { ...offMac(f.ipc), device_info: { deviceId: "linux", platform: "linux" } } });
 const UIKIT_ANSWERS = {
   appearance_set: { __byArg: "scheme", map: { light: null, dark: null, system: null } },
   haptic: { __byArg: "kind", map: { selection: null, light: null, medium: null, success: null, warning: null, error: null } },
@@ -589,8 +589,8 @@ const UIKIT_ANSWERS = {
   tabbar_set: null,
 };
 export const TABBAR_NO_IMAGE = { code: "tabbar.no_image", message: "The system image calendar.day.timeline.left does not exist." };
-const onIosPhone = (f) => ({ ...f, platform: { os: "ios", idiom: "phone", updates: "store" }, ipc: { ...offMac(f.ipc), device_info: { deviceId: "iphone", platform: "ios" }, ...UIKIT_ANSWERS } });
-const onIosPad = (f) => ({ ...f, platform: { os: "ios", idiom: "pad", updates: "store" }, ipc: { ...offMac(f.ipc), device_info: { deviceId: "ipad", platform: "ios" }, ...UIKIT_ANSWERS } });
+const onIosPhone = (f) => ({ ...f, platform: { os: "ios", idiom: "phone", updates: "store", glass: "none" }, ipc: { ...offMac(f.ipc), device_info: { deviceId: "iphone", platform: "ios" }, ...UIKIT_ANSWERS } });
+const onIosPad = (f) => ({ ...f, platform: { os: "ios", idiom: "pad", updates: "store", glass: "none" }, ipc: { ...offMac(f.ipc), device_info: { deviceId: "ipad", platform: "ios" }, ...UIKIT_ANSWERS } });
 
 const PROBE_SPACE = { server: "https://probe.invalid", spaceId: "sp000000000", deviceId: "mac", deviceName: "Mac" };
 const SPACE_INDEX = "ix-sp000000000";

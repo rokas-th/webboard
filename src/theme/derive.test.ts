@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { STEP_COLOURS, type StepColour } from "../domain/model";
-import { contrast, isHex, luminance, mix, type Hex } from "./colour";
-import { derive, HEX_TOKENS, schemeOf, SLOT_BASES, SLOT_RATIO, slotOf, type Seeds, type Tokens } from "./derive";
+import { contrast, isHex, luminance, mix, rgba, type Hex } from "./colour";
+import { derive, GLASS_ALPHA, glassTokens, HEX_TOKENS, schemeOf, SLOT_BASES, SLOT_RATIO, slotOf, type Seeds, type Tokens } from "./derive";
 import { PRESETS, tokensOf } from "./presets";
 
 const seedsOf = (id: string): Seeds => {
@@ -150,5 +150,38 @@ describe("derive", () => {
   it("returns the base when it already reads, and the text when no mix reaches the ratio", () => {
     expect(slotOf("#A98BFF", "#C8D3E0", ["#0A0A14"])).toBe("#A98BFF");
     expect(slotOf("#9BE84A", "#A0E050", ["#9BE84A"])).toBe("#A0E050");
+  });
+});
+
+describe("glass tokens", () => {
+  it("names one alpha pair per scheme", () => {
+    expect(GLASS_ALPHA).toEqual({ dark: { canvas: 0.78, sidebar: 0.48 }, light: { canvas: 0.82, sidebar: 0.55 } });
+  });
+
+  it("tints the canvas with void and the sidebar with panel, at the scheme's alphas", () => {
+    const dark = derive(seedsOf("blueprint"));
+    expect(dark["glass-canvas"]).toBe(rgba(dark.void, 0.78));
+    expect(dark["glass-sidebar"]).toBe(rgba(dark.panel, 0.48));
+    const light = derive(seedsOf("paper"));
+    expect(light["glass-canvas"]).toBe("rgba(255, 255, 255, 0.82)");
+    expect(light["glass-sidebar"]).toBe(rgba(light.panel, 0.55));
+  });
+
+  it("derives Cyberdeck's glass from its pinned panel, not the computed one", () => {
+    const t = tokensOf(PRESETS.filter((p) => p.id === "cyberdeck")[0]);
+    expect(t["glass-canvas"]).toBe("rgba(10, 10, 20, 0.78)");
+    expect(t["glass-sidebar"]).toBe("rgba(16, 16, 30, 0.48)");
+  });
+
+  it("gives every preset both glass tokens from its own void and panel", () => {
+    expect(
+      PRESETS.map((p) => tokensOf(p)).filter((t) => t["glass-canvas"] !== rgba(t.void, GLASS_ALPHA[t.scheme].canvas) || t["glass-sidebar"] !== rgba(t.panel, GLASS_ALPHA[t.scheme].sidebar)),
+    ).toEqual([]);
+  });
+
+  it("keeps the glass tokens out of the channel tokens", () => {
+    expect(HEX_TOKENS).not.toContain("glass-canvas");
+    expect(HEX_TOKENS).not.toContain("glass-sidebar");
+    expect(glassTokens({ void: "#000000", panel: "#FFFFFF", scheme: "light" })).toEqual({ "glass-canvas": "rgba(0, 0, 0, 0.82)", "glass-sidebar": "rgba(255, 255, 255, 0.55)" });
   });
 });

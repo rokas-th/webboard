@@ -32,8 +32,25 @@ export interface Tokens {
   hover: string;
   active: string;
   scrim: string;
+  "glass-canvas": string;
+  "glass-sidebar": string;
   scheme: Scheme;
 }
+
+export interface GlassAlpha {
+  canvas: number;
+  sidebar: number;
+}
+
+export const GLASS_ALPHA: Readonly<Record<Scheme, GlassAlpha>> = {
+  dark: { canvas: 0.78, sidebar: 0.48 },
+  light: { canvas: 0.82, sidebar: 0.55 },
+};
+
+export const glassTokens = (t: Pick<Tokens, "void" | "panel" | "scheme">): Pick<Tokens, "glass-canvas" | "glass-sidebar"> => ({
+  "glass-canvas": rgba(t.void, GLASS_ALPHA[t.scheme].canvas),
+  "glass-sidebar": rgba(t.panel, GLASS_ALPHA[t.scheme].sidebar),
+});
 
 export const HEX_TOKENS: readonly (keyof Tokens)[] = [
   "void",
@@ -81,6 +98,7 @@ export const derive = (s: Seeds): Tokens => {
   const panel = dark ? mix(s.ground, s.text, 0.04) : mix(s.ground, "#FFFFFF", 0.7);
   const slot = (base: Hex): Hex => slotOf(base, s.text, [s.ground, panel, panel2]);
   const dimT = DIM_STEPS.find((t) => contrast(mix(s.text, s.ground, t), panel2) >= 4.6) ?? DIM_STRONGEST;
+  const scheme: Scheme = dark ? "dark" : "light";
   return {
     void: s.ground,
     panel,
@@ -103,6 +121,7 @@ export const derive = (s: Seeds): Tokens => {
     hover: rgba(s.accent, dark ? 0.06 : 0.08),
     active: rgba(s.highlight, dark ? 0.08 : 0.12),
     scrim: dark ? rgba(mix(s.ground, "#000000", 0.6), 0.72) : rgba(s.text, 0.35),
-    scheme: dark ? "dark" : "light",
+    ...glassTokens({ void: s.ground, panel, scheme }),
+    scheme,
   };
 };

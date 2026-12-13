@@ -1,5 +1,5 @@
 import { isHex } from "./colour";
-import { derive, type Seeds, type Tokens } from "./derive";
+import { derive, glassTokens, type Seeds, type Tokens } from "./derive";
 
 export type Group = "webboard" | "colorfetcher" | "mine";
 
@@ -61,4 +61,7 @@ export const DEFAULT_ID = "cyberdeck";
 export const DEFAULT_DARK = "cyberdeck";
 export const DEFAULT_LIGHT = "daylight";
 
-export const tokensOf = (t: Theme): Tokens => ({ ...derive(t.seeds), ...t.exact });
+export const tokensOf = (t: Theme): Tokens => {
+  const pinned = { ...derive(t.seeds), ...t.exact };
+  return { ...pinned, ...glassTokens(pinned), ...t.exact };
+};

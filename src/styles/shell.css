@@ -224,6 +224,21 @@
   -webkit-user-select: none;
 }
 
+@media screen {
+  :root[data-glass]:not([data-glass="none"]),
+  :root[data-glass]:not([data-glass="none"]) body {
+    background: transparent;
+  }
+
+  :root[data-glass]:not([data-glass="none"]) .app {
+    background: var(--glass-canvas);
+  }
+
+  :root[data-glass]:not([data-glass="none"]) #plan-list.sidebar {
+    background: var(--glass-sidebar);
+  }
+}
+
 [data-pane-divider] {
   position: relative;
   flex: 0 0 1px;

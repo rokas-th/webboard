@@ -222,7 +222,17 @@ export const windowState: {
   fullscreenReads: number;
   fullscreenFailure: Error | null;
   resizeListenFailure: Error | null;
-} = { destroyed: 0, destroyFailure: null, fullscreen: false, fullscreenReads: 0, fullscreenFailure: null, resizeListenFailure: null };
+  themes: ("light" | "dark" | null)[];
+  themeFailure: unknown;
+} = { destroyed: 0, destroyFailure: null, fullscreen: false, fullscreenReads: 0, fullscreenFailure: null, resizeListenFailure: null, themes: [], themeFailure: null };
+
+function setTheme(theme: "light" | "dark" | null): Promise<void> {
+  const { os } = readPlatform(window);
+  if (os !== "macos") return refuse(`setTheme was called on ${os}, where only the Mac's glass window has it`);
+  if (windowState.themeFailure !== null) return Promise.reject(windowState.themeFailure);
+  windowState.themes.push(theme);
+  return Promise.resolve();
+}
 
 const resizeHandlers = new Set<() => void>();
 
@@ -261,6 +271,7 @@ export function getCurrentWindow() {
     isMaximized: () => Promise.resolve(false),
     isFullscreen,
     onResized,
+    setTheme,
     minimize: () => Promise.resolve(),
     toggleMaximize: () => Promise.resolve(),
     close: () => Promise.resolve(),
@@ -304,6 +315,8 @@ export function resetTauri(answers: Record<string, Answer>): void {
   windowState.fullscreenReads = 0;
   windowState.fullscreenFailure = null;
   windowState.resizeListenFailure = null;
+  windowState.themes = [];
+  windowState.themeFailure = null;
   resizeHandlers.clear();
   holds.clear();
   tabBar.ids = null;

@@ -1,9 +1,27 @@
-import { readPlatform } from "../platform";
+import { readGlass, readPlatform, type Platform } from "../platform";
+import { themeNative } from "../theme/apply";
 import type { NativeScheme } from "../theme/store";
 import { AppError, callNull } from "./ipc";
 
+const glassWindow = (p: Platform): boolean => p.os === "macos" && readGlass(window) !== "none";
+
+export const usesNativeScheme = (): boolean => {
+  const p = readPlatform(window);
+  return p.os === "ios" || glassWindow(p);
+};
+
+const reasonOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
 export async function setNativeScheme(scheme: NativeScheme): Promise<void> {
-  const { os } = readPlatform(window);
-  if (os !== "ios") throw new AppError("appearance.platform", `The native appearance was set to ${scheme} on ${os}, where only iOS has one`);
-  await callNull("appearance_set", { scheme });
+  const p = readPlatform(window);
+  if (p.os === "ios") {
+    await callNull("appearance_set", { scheme });
+    return;
+  }
+  if (!glassWindow(p)) throw new AppError("appearance.platform", `The native appearance was set to ${scheme} on ${p.os}, where only iOS and a Mac window with glass have one`);
+  try {
+    await themeNative(scheme === "system" ? null : scheme);
+  } catch (e) {
+    throw new AppError("appearance.window", `The window appearance could not be set to ${scheme}: ${reasonOf(e)}`, e);
+  }
 }

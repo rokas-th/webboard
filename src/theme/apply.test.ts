@@ -1,13 +1,17 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { applyLook, applyTokens, paintNative, zoomNative } from "./apply";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Color } from "@tauri-apps/api/window";
+import { stampGlass } from "../platform";
+import { LINUX, MAC, MAC_GLASS, setPlatform } from "../test/platform";
+import { applyLook, applyTokens, CLEAR, paintNative, themeNative, zoomNative } from "./apply";
 import { PRESETS, tokensOf } from "./presets";
 
-const windowSet = vi.fn<(c: string) => Promise<void>>();
-const webviewSet = vi.fn<(c: string) => Promise<void>>();
+const windowSet = vi.fn<(c: Color) => Promise<void>>();
+const webviewSet = vi.fn<(c: Color) => Promise<void>>();
 const webviewZoom = vi.fn<(f: number) => Promise<void>>();
+const windowTheme = vi.fn<(t: "light" | "dark" | null) => Promise<void>>();
 
 vi.unmock("./apply");
-vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ setBackgroundColor: windowSet }) }));
+vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ setBackgroundColor: windowSet, setTheme: windowTheme }) }));
 vi.mock("@tauri-apps/api/webview", () => ({ getCurrentWebview: () => ({ setBackgroundColor: webviewSet, setZoom: webviewZoom }) }));
 
 const preset = (id: string) => {
@@ -27,6 +31,9 @@ describe("applyTokens", () => {
     expect(el.style.getPropertyValue("--scrim")).toBe("rgba(4, 4, 10, 0.72)");
     expect(el.style.getPropertyValue("--hover")).toBe("rgba(36, 224, 255, 0.06)");
     expect(el.style.getPropertyValue("--scheme")).toBe("");
+    expect(el.style.getPropertyValue("--glass-canvas")).toBe("rgba(10, 10, 20, 0.78)");
+    expect(el.style.getPropertyValue("--glass-sidebar")).toBe("rgba(16, 16, 30, 0.48)");
+    expect(el.style.getPropertyValue("--glass-canvas-rgb")).toBe("");
     expect(el.dataset.scheme).toBe("dark");
     expect(el.style.colorScheme).toBe("dark");
   });
@@ -58,6 +65,65 @@ describe("paintNative", () => {
     windowSet.mockResolvedValue(undefined);
     webviewSet.mockRejectedValue(new Error("not allowed"));
     await expect(paintNative("#0A0A14")).rejects.toThrow("not allowed");
+  });
+
+  describe("with glass behind the window", () => {
+    afterEach(() => setPlatform(MAC));
+
+    it("paints the window and webview clear instead of the ground", async () => {
+      setPlatform(MAC_GLASS);
+      windowSet.mockResolvedValue(undefined);
+      webviewSet.mockResolvedValue(undefined);
+      await paintNative("#0A0A14");
+      expect(CLEAR).toEqual([0, 0, 0, 0]);
+      expect(windowSet.mock.calls).toEqual([[CLEAR]]);
+      expect(webviewSet.mock.calls).toEqual([[CLEAR]]);
+    });
+
+    it("paints the ground when the shell attached none, and on linux", async () => {
+      windowSet.mockResolvedValue(undefined);
+      webviewSet.mockResolvedValue(undefined);
+      setPlatform({ ...MAC, glass: "none" });
+      await paintNative("#0A0A14");
+      setPlatform(LINUX);
+      await paintNative("#FFFFFF");
+      expect(windowSet.mock.calls).toEqual([["#0A0A14"], ["#FFFFFF"]]);
+      expect(webviewSet.mock.calls).toEqual([["#0A0A14"], ["#FFFFFF"]]);
+    });
+
+    it("paints the ground when the global promised glass but the shell confirmed none", async () => {
+      setPlatform(MAC_GLASS);
+      stampGlass(document.documentElement, "none");
+      windowSet.mockResolvedValue(undefined);
+      webviewSet.mockResolvedValue(undefined);
+      await paintNative("#0A0A14");
+      expect(windowSet.mock.calls).toEqual([["#0A0A14"]]);
+      expect(webviewSet.mock.calls).toEqual([["#0A0A14"]]);
+    });
+
+    it("still rejects when a setter rejects", async () => {
+      setPlatform(MAC_GLASS);
+      windowSet.mockRejectedValue(new Error("not allowed"));
+      webviewSet.mockResolvedValue(undefined);
+      await expect(paintNative("#0A0A14")).rejects.toThrow("not allowed");
+    });
+  });
+});
+
+describe("themeNative", () => {
+  beforeEach(() => {
+    windowTheme.mockReset();
+  });
+
+  it.each(["light", "dark", null] as const)("sets the window theme to %s", async (scheme) => {
+    windowTheme.mockResolvedValue(undefined);
+    await themeNative(scheme);
+    expect(windowTheme.mock.calls).toEqual([[scheme]]);
+  });
+
+  it("rejects when the window refuses", async () => {
+    windowTheme.mockRejectedValue("core:window:allow-set-theme not allowed");
+    await expect(themeNative("dark")).rejects.toBe("core:window:allow-set-theme not allowed");
   });
 });
 

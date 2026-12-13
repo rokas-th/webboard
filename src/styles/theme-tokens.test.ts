@@ -85,6 +85,32 @@ describe("theme token layer", () => {
     expect(referenced("a { color: rgba(var(--nope-rgb), 0.5); }").filter((prop) => !DECLARED.has(prop))).toEqual(["--nope-rgb"]);
   });
 
+  it("makes only the window ground, the canvas and the plan list translucent, and only while glass is attached", () => {
+    const GLASS = ':root[data-glass]:not([data-glass="none"])';
+    const SCREEN = /@media screen\s*\{((?:[^{}]*\{[^}]*\})*)\s*\}/g;
+    const rules = Object.entries(SHEETS).flatMap(([name, css]) =>
+      [...stripComments(css).matchAll(SCREEN)]
+        .flatMap((block) => [...block[1].matchAll(/([^{}]*)\{([^}]*)\}/g)])
+        .filter((m) => m[1].includes("data-glass"))
+        .map((m) => [name, m[1].trim().replace(/\s+/g, " "), m[2].trim()]),
+    );
+    const unscoped = Object.entries(SHEETS)
+      .filter(([, css]) => stripComments(css).replace(SCREEN, "").includes("data-glass"))
+      .map(([name]) => name);
+    expect(unscoped).toEqual([]);
+    expect(":root[data-glass] body { background: transparent; }".replace(SCREEN, "")).toContain("data-glass");
+    expect(rules).toEqual([
+      ["./shell.css", `${GLASS}, ${GLASS} body`, "background: transparent;"],
+      ["./shell.css", `${GLASS} .app`, "background: var(--glass-canvas);"],
+      ["./shell.css", `${GLASS} #plan-list.sidebar`, "background: var(--glass-sidebar);"],
+    ]);
+    const readers = Object.entries(SHEETS).flatMap(([name, css]) => referenced(css).filter((prop) => prop.startsWith("--glass-")).map((prop) => `${name} ${prop}`));
+    expect(readers).toEqual(["./shell.css --glass-canvas", "./shell.css --glass-sidebar"]);
+    const base = SHEETS["./base.css"];
+    if (base === undefined) throw new Error("base.css not read");
+    expect(stripComments(base)).toMatch(/html,\s*body\s*\{\s*background: var\(--void\);/);
+  });
+
   it("inverts the calendar picker icon only in a dark scheme", () => {
     const base = SHEETS["./base.css"];
     if (base === undefined) throw new Error("base.css not read");

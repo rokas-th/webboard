@@ -1,8 +1,11 @@
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { getCurrentWindow, type Color } from "@tauri-apps/api/window";
+import { readGlass } from "../platform";
 import type { Look } from "../ui/device";
 import { channels, type Hex } from "./colour";
-import { HEX_TOKENS, type Tokens } from "./derive";
+import { HEX_TOKENS, type Scheme, type Tokens } from "./derive";
+
+export const CLEAR: Color = [0, 0, 0, 0];
 
 export function applyTokens(root: HTMLElement, t: Tokens): void {
   Object.entries(t)
@@ -14,7 +17,12 @@ export function applyTokens(root: HTMLElement, t: Tokens): void {
 }
 
 export async function paintNative(ground: Hex): Promise<void> {
-  await Promise.all([getCurrentWindow().setBackgroundColor(ground), getCurrentWebview().setBackgroundColor(ground)]);
+  const colour: Color = readGlass(window) === "none" ? ground : CLEAR;
+  await Promise.all([getCurrentWindow().setBackgroundColor(colour), getCurrentWebview().setBackgroundColor(colour)]);
+}
+
+export async function themeNative(scheme: Scheme | null): Promise<void> {
+  await getCurrentWindow().setTheme(scheme);
 }
 
 export function applyLook(root: HTMLElement, look: Look): void {

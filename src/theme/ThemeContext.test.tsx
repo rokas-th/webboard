@@ -6,8 +6,8 @@ import { darkListenerCount, setSystemDark, setSystemDarkSilently } from "../test
 import { paintNative } from "./apply";
 import { derive, type Seeds } from "./derive";
 import { DEFAULT_STORE, THEME_KEY, THEME_UNREADABLE, type ThemeStore } from "./store";
-import { hold, resetTauri, tauri } from "../test/tauriMock";
-import { IPHONE, LINUX, MAC, setPlatform } from "../test/platform";
+import { hold, resetTauri, tauri, windowState } from "../test/tauriMock";
+import { IPHONE, LINUX, MAC, MAC_GLASS, setPlatform } from "../test/platform";
 import { setNativeScheme } from "../services/appearance";
 import { SYSTEM_KEPT, ThemeProvider, useNativeBackground, useNativeScheme, useTheme, type ThemeApi } from "./ThemeContext";
 
@@ -662,6 +662,55 @@ describe("useNativeScheme", () => {
       expect(theme().systemDark).toBe(true);
       expect(theme().shown.id).toBe("blueprint");
       expect(tauri.calls).toEqual([]);
+      expect(windowState.themes).toEqual([]);
     });
+  });
+
+  describe("on a Mac with glass", () => {
+    beforeEach(() => setPlatform(MAC_GLASS));
+
+    it("sets the window theme to the shown scheme on mount and on each switch, and no UIKit command", async () => {
+      mount(DEFAULT_STORE, null, <NativeScheme />);
+      await settled();
+      act(() => theme().choose("paper"));
+      await settled();
+      act(() => theme().preview("phosphor"));
+      await settled();
+      expect(windowState.themes).toEqual(["dark", "light", "dark"]);
+      expect(tauri.calls).toEqual([]);
+    });
+
+    it("hands the window back to the system while following it", async () => {
+      mount(FOLLOWING, null, <NativeScheme />);
+      await settled();
+      act(() => theme().preview("paper"));
+      await settled();
+      act(() => theme().preview(null));
+      await settled();
+      expect(windowState.themes).toEqual([null, "light", null]);
+    });
+
+    it("toasts a refused window theme with its code", async () => {
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+      windowState.themeFailure = "core:window:allow-set-theme not allowed";
+      mount(DEFAULT_STORE, null, <NativeScheme />);
+      await settled();
+      expect(vi.mocked(toast).mock.calls).toEqual([
+        ["The window appearance could not be set to dark: core:window:allow-set-theme not allowed", "bad", expect.stringMatching(/^appearance\.window\n/)],
+      ]);
+      logged.mockRestore();
+    });
+  });
+
+  it("sets no window theme on a Mac without glass or on Linux", async () => {
+    setPlatform({ ...MAC, glass: "none" });
+    mount(DEFAULT_STORE, null, <NativeScheme />);
+    await settled();
+    cleanup();
+    setPlatform(LINUX);
+    mount(DEFAULT_STORE, null, <NativeScheme />);
+    await settled();
+    expect(windowState.themes).toEqual([]);
+    expect(tauri.calls).toEqual([]);
   });
 });

@@ -102,6 +102,8 @@ describe("presets", () => {
       hover: "rgba(36, 224, 255, 0.06)",
       active: "rgba(255, 176, 0, 0.08)",
       scrim: "rgba(4, 4, 10, 0.72)",
+      "glass-canvas": "rgba(10, 10, 20, 0.78)",
+      "glass-sidebar": "rgba(16, 16, 30, 0.48)",
       scheme: "dark",
     });
   });

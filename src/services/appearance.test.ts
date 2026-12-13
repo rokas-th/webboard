@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { IPAD, IPHONE, LINUX, MAC, setPlatform } from "../test/platform";
-import { resetTauri, tauri } from "../test/tauriMock";
-import { setNativeScheme } from "./appearance";
+import { stampGlass } from "../platform";
+import { IPAD, IPHONE, LINUX, MAC, MAC_GLASS, setPlatform } from "../test/platform";
+import { resetTauri, tauri, windowState } from "../test/tauriMock";
+import { setNativeScheme, usesNativeScheme } from "./appearance";
 import { AppError } from "./ipc";
 
 vi.mock("@tauri-apps/api/core", () => import("../test/tauriMock"));
@@ -48,9 +49,59 @@ describe("setNativeScheme", () => {
     await expect(setNativeScheme("dark")).rejects.toMatchObject({ code: "ipc.shape", message: `appearance_set answered ${JSON.stringify(out)} instead of null` });
   });
 
-  it.each([MAC, LINUX])("refuses on $os without calling Rust", async (p) => {
+  it.each([MAC, { ...MAC, glass: "none" } as const, LINUX])("refuses on $os without glass, calling neither Rust nor the window", async (p) => {
     setPlatform(p);
-    await expect(setNativeScheme("light")).rejects.toMatchObject({ code: "appearance.platform", message: `The native appearance was set to light on ${p.os}, where only iOS has one` });
+    await expect(setNativeScheme("light")).rejects.toMatchObject({
+      code: "appearance.platform",
+      message: `The native appearance was set to light on ${p.os}, where only iOS and a Mac window with glass have one`,
+    });
     expect(tauri.calls).toEqual([]);
+    expect(windowState.themes).toEqual([]);
+  });
+});
+
+describe("setNativeScheme on a Mac with glass", () => {
+  beforeEach(() => setPlatform(MAC_GLASS));
+
+  it.each([
+    ["light", "light"],
+    ["dark", "dark"],
+    ["system", null],
+  ] as const)("sets the window theme for %s to %s and sends no command", async (scheme, theme) => {
+    await expect(setNativeScheme(scheme)).resolves.toBeUndefined();
+    expect(windowState.themes).toEqual([theme]);
+    expect(tauri.calls).toEqual([]);
+  });
+
+  it("turns a refusal into an AppError that keeps the cause", async () => {
+    windowState.themeFailure = "core:window:allow-set-theme not allowed";
+    const e = await setNativeScheme("dark").catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(AppError);
+    expect(e).toMatchObject({
+      code: "appearance.window",
+      message: "The window appearance could not be set to dark: core:window:allow-set-theme not allowed",
+      cause: "core:window:allow-set-theme not allowed",
+    });
+  });
+});
+
+describe("usesNativeScheme", () => {
+  it.each([
+    [IPHONE, true],
+    [IPAD, true],
+    [MAC_GLASS, true],
+    [{ os: "macos", idiom: null, updates: "store", glass: "vibrancy" } as const, true],
+    [MAC, false],
+    [{ ...MAC, glass: "none" } as const, false],
+    [LINUX, false],
+  ] as const)("on %o is %s", (p, want) => {
+    setPlatform(p);
+    expect(usesNativeScheme()).toBe(want);
+  });
+
+  it("is false on a Mac whose promised glass the shell confirmed did not attach", () => {
+    setPlatform(MAC_GLASS);
+    stampGlass(document.documentElement, "none");
+    expect(usesNativeScheme()).toBe(false);
   });
 });

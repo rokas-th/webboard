@@ -30,7 +30,8 @@ import { loadStore, shownTheme } from "./theme/store";
 import { ThemeProvider } from "./theme/ThemeContext";
 import { bootDevice } from "./ui/device";
 import { DeviceProvider } from "./ui/DeviceProvider";
-import { readPlatform, stampPlatform } from "./platform";
+import { attachedGlass, readPlatform, stampGlass, stampPlatform } from "./platform";
+import { call } from "./services/ipc";
 
 const root = document.getElementById("root");
 if (root === null) throw new Error("index.html has no #root element");
@@ -61,24 +62,37 @@ const loadTheme = (): ReturnType<typeof loadStore> => {
 
 const boot = loadTheme();
 
-if (import.meta.env.VITE_WEBBOARD_PROBE === "1") {
-  import("./probe/ProbeApp")
-    .then(({ default: ProbeApp }) => ReactDOM.createRoot(root).render(<ProbeApp />))
-    .catch((e: unknown) => {
-      root.textContent = `The probe did not load: ${e instanceof Error ? e.message : String(e)}`;
-      throw e;
-    });
-} else {
-  const device = bootDevice(window.localStorage, platform, (look) => applyLook(document.documentElement, look), root);
-  ReactDOM.createRoot(root).render(
-    <React.StrictMode>
-      <RootBoundary reload={() => window.location.reload()}>
-        <ThemeProvider storage={window.localStorage} initial={boot}>
-          <DeviceProvider storage={window.localStorage} locale={new Intl.DateTimeFormat().resolvedOptions().locale} initial={device}>
-            <App />
-          </DeviceProvider>
-        </ThemeProvider>
-      </RootBoundary>
-    </React.StrictMode>,
-  );
-}
+const confirmGlass = async (): Promise<void> => {
+  try {
+    stampGlass(document.documentElement, await attachedGlass(platform, () => call<unknown>("glass_attached")));
+  } catch (e) {
+    root.textContent = `WebBoard could not start: it could not confirm which window glass attached (${e instanceof Error ? e.message : String(e)}).`;
+    throw e;
+  }
+};
+
+const start = (): void => {
+  if (import.meta.env.VITE_WEBBOARD_PROBE === "1") {
+    import("./probe/ProbeApp")
+      .then(({ default: ProbeApp }) => ReactDOM.createRoot(root).render(<ProbeApp />))
+      .catch((e: unknown) => {
+        root.textContent = `The probe did not load: ${e instanceof Error ? e.message : String(e)}`;
+        throw e;
+      });
+  } else {
+    const device = bootDevice(window.localStorage, platform, (look) => applyLook(document.documentElement, look), root);
+    ReactDOM.createRoot(root).render(
+      <React.StrictMode>
+        <RootBoundary reload={() => window.location.reload()}>
+          <ThemeProvider storage={window.localStorage} initial={boot}>
+            <DeviceProvider storage={window.localStorage} locale={new Intl.DateTimeFormat().resolvedOptions().locale} initial={device}>
+              <App />
+            </DeviceProvider>
+          </ThemeProvider>
+        </RootBoundary>
+      </React.StrictMode>,
+    );
+  }
+};
+
+void confirmGlass().then(start);

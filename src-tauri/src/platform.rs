@@ -25,11 +25,18 @@ struct Global<'a> {
     os: &'a str,
     idiom: Option<&'a str>,
     updates: &'a str,
+    glass: &'a str,
 }
 
-fn script(os: &str, idiom: Option<&str>, updates: &str) -> String {
-    let value = serde_json::to_string(&Global { os, idiom, updates }).unwrap_or_else(|e| {
-        panic!("the platform global {os}/{idiom:?}/{updates} did not serialise: {e}")
+fn script(os: &str, idiom: Option<&str>, updates: &str, glass: &str) -> String {
+    let value = serde_json::to_string(&Global {
+        os,
+        idiom,
+        updates,
+        glass,
+    })
+    .unwrap_or_else(|e| {
+        panic!("the platform global {os}/{idiom:?}/{updates}/{glass} did not serialise: {e}")
     });
     format!(
         "Object.defineProperty(window, \"__WEBBOARD_PLATFORM__\", {{ value: Object.freeze({value}), enumerable: true }});"
@@ -59,38 +66,67 @@ fn updates() -> &'static str {
     "self"
 }
 
-pub(crate) fn stamp<R: tauri::Runtime>() -> Result<tauri::plugin::TauriPlugin<R>, String> {
+#[cfg(target_os = "macos")]
+pub(crate) fn glass() -> &'static str {
+    crate::glass::backend()
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn glass() -> &'static str {
+    "none"
+}
+
+pub(crate) fn stamp<R: tauri::Runtime>(
+    glass: &str,
+) -> Result<tauri::plugin::TauriPlugin<R>, String> {
     Ok(tauri::plugin::Builder::new("webboard-platform")
         .js_init_script(script(
             crate::commands::device::PLATFORM,
             idiom()?,
             updates(),
+            glass,
         ))
         .build())
 }
 
 #[cfg(all(test, not(target_os = "ios")))]
 mod tests {
-    use super::{idiom_named, script, updates};
+    use super::{glass, idiom_named, script, updates};
 
     #[test]
     fn the_script_freezes_the_platform_global() {
         assert_eq!(
-            script("macos", None, "self"),
-            r#"Object.defineProperty(window, "__WEBBOARD_PLATFORM__", { value: Object.freeze({"os":"macos","idiom":null,"updates":"self"}), enumerable: true });"#
+            script("macos", None, "self", "liquid"),
+            r#"Object.defineProperty(window, "__WEBBOARD_PLATFORM__", { value: Object.freeze({"os":"macos","idiom":null,"updates":"self","glass":"liquid"}), enumerable: true });"#
         );
         assert_eq!(
-            script("macos", None, "store"),
-            r#"Object.defineProperty(window, "__WEBBOARD_PLATFORM__", { value: Object.freeze({"os":"macos","idiom":null,"updates":"store"}), enumerable: true });"#
+            script("macos", None, "store", "vibrancy"),
+            r#"Object.defineProperty(window, "__WEBBOARD_PLATFORM__", { value: Object.freeze({"os":"macos","idiom":null,"updates":"store","glass":"vibrancy"}), enumerable: true });"#
         );
         assert_eq!(
-            script("linux", None, "self"),
-            r#"Object.defineProperty(window, "__WEBBOARD_PLATFORM__", { value: Object.freeze({"os":"linux","idiom":null,"updates":"self"}), enumerable: true });"#
+            script("linux", None, "self", "none"),
+            r#"Object.defineProperty(window, "__WEBBOARD_PLATFORM__", { value: Object.freeze({"os":"linux","idiom":null,"updates":"self","glass":"none"}), enumerable: true });"#
         );
         assert_eq!(
-            script("ios", Some("pad"), "store"),
-            r#"Object.defineProperty(window, "__WEBBOARD_PLATFORM__", { value: Object.freeze({"os":"ios","idiom":"pad","updates":"store"}), enumerable: true });"#
+            script("ios", Some("pad"), "store", "none"),
+            r#"Object.defineProperty(window, "__WEBBOARD_PLATFORM__", { value: Object.freeze({"os":"ios","idiom":"pad","updates":"store","glass":"none"}), enumerable: true });"#
         );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_mac_names_the_glass_it_can_attach() {
+        assert!(
+            ["liquid", "vibrancy"].contains(&glass()),
+            "this Mac reports the glass {:?}",
+            glass()
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_has_no_glass() {
+        assert_eq!(glass(), "none");
     }
 
     #[cfg(all(target_os = "macos", not(feature = "store")))]
