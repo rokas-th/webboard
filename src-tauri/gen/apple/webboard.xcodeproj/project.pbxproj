@@ -50,6 +50,7 @@
 		A5BA71A119B4C7E8AECCB34E /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
 		AED93979FB9E5889D4FFBCEF /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		AF1EC1E5AADCC386CED2EDA0 /* settings.rs */ = {isa = PBXFileReference; path = settings.rs; sourceTree = "<group>"; };
+		B92427118A6F702AD14BD400 /* glass.rs */ = {isa = PBXFileReference; path = glass.rs; sourceTree = "<group>"; };
 		C0D436D67A66AEE2ABF7BA58 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		C853BC32550975ED9161D0A8 /* menu.rs */ = {isa = PBXFileReference; path = menu.rs; sourceTree = "<group>"; };
 		D6E02C53A5C0A3CC34A56104 /* platform.rs */ = {isa = PBXFileReference; path = platform.rs; sourceTree = "<group>"; };
@@ -163,6 +164,7 @@
 		E0132A0760194F8A0B7FD9D5 /* src */ = {
 			isa = PBXGroup;
 			children = (
+				B92427118A6F702AD14BD400 /* glass.rs */,
 				37810D455C1596793C3BEAE2 /* keychain.rs */,
 				03E9103F890E596352C88EB4 /* lib.rs */,
 				636DB1DD02E68B8C52BF1C12 /* main.rs */,
