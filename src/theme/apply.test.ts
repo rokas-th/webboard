@@ -3,7 +3,7 @@ import type { Color } from "@tauri-apps/api/window";
 import { stampGlass } from "../platform";
 import { LINUX, LINUX_BLUR, MAC, MAC_GLASS, setPlatform } from "../test/platform";
 import { applyLook, applyTokens, CLEAR, MATERIAL, paintNative, themeNative, zoomNative } from "./apply";
-import { glassTokens } from "./derive";
+import { BLUR_ALPHA, derive, glassTokens, type Seeds } from "./derive";
 import { PRESETS, tokensOf } from "./presets";
 
 const windowSet = vi.fn<(c: Color) => Promise<void>>();
@@ -67,8 +67,21 @@ describe("applyTokens", () => {
     const t = tokensOf(preset("paper"));
     applyTokens(el, t, "blur");
     expect(el.style.getPropertyValue("--glass-canvas")).toBe("rgba(255, 255, 255, 0.82)");
-    expect(el.style.getPropertyValue("--glass-sidebar")).toBe(glassTokens(t, "any")["glass-sidebar"]);
-    expect(glassTokens(t, "any")["glass-sidebar"]).toMatch(/, 0\.65\)$/);
+    expect(el.style.getPropertyValue("--glass-sidebar")).toBe(glassTokens(t, BLUR_ALPHA.light)["glass-sidebar"]);
+    expect(glassTokens(t, BLUR_ALPHA.light)["glass-sidebar"]).toMatch(/, 0\.65\)$/);
+  });
+
+  it.each([
+    ["liquid", 0.78],
+    ["vibrancy", 0.78],
+    ["blur", 0.9],
+  ] as const)("writes a denser sidebar on the %s glass for a custom theme whose secondary text needs it", (glass, sidebar) => {
+    const muted: Seeds = { ground: "#0D0707", text: "#9D7B7B", accent: "#24E0FF", highlight: "#FFB000", danger: "#FF3B6B" };
+    const t = derive(muted);
+    const el = document.createElement("div");
+    applyTokens(el, t, glass);
+    expect(el.style.getPropertyValue("--glass-canvas")).toBe(glassTokens(t, { canvas: 0.78, sidebar })["glass-canvas"]);
+    expect(el.style.getPropertyValue("--glass-sidebar")).toBe(glassTokens(t, { canvas: 0.78, sidebar })["glass-sidebar"]);
   });
 
   it("writes no glass tints when no glass attached", () => {

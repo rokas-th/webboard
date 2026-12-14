@@ -164,26 +164,27 @@ describe("glass tokens", () => {
     expect(ALPHA_OF.any).toBe(BLUR_ALPHA);
   });
 
-  it("tints the canvas with void and the sidebar with panel, at the material's alphas for the scheme", () => {
+  it("tints the canvas with void and the sidebar with panel, at the alpha pair it is given", () => {
     const dark = derive(seedsOf("blueprint"));
-    expect(glassTokens(dark, "matched")).toEqual({ "glass-canvas": rgba(dark.void, 0.78), "glass-sidebar": rgba(dark.panel, 0.48) });
-    expect(glassTokens(dark, "any")).toEqual({ "glass-canvas": rgba(dark.void, 0.78), "glass-sidebar": rgba(dark.panel, 0.78) });
+    expect(glassTokens(dark, GLASS_ALPHA.dark)).toEqual({ "glass-canvas": rgba(dark.void, 0.78), "glass-sidebar": rgba(dark.panel, 0.48) });
+    expect(glassTokens(dark, BLUR_ALPHA.dark)).toEqual({ "glass-canvas": rgba(dark.void, 0.78), "glass-sidebar": rgba(dark.panel, 0.78) });
+    expect(glassTokens(dark, { canvas: 0.78, sidebar: 0.9 })).toEqual({ "glass-canvas": rgba(dark.void, 0.78), "glass-sidebar": rgba(dark.panel, 0.9) });
     const light = derive(seedsOf("paper"));
-    expect(glassTokens(light, "matched")).toEqual({ "glass-canvas": "rgba(255, 255, 255, 0.82)", "glass-sidebar": rgba(light.panel, 0.55) });
-    expect(glassTokens(light, "any")).toEqual({ "glass-canvas": "rgba(255, 255, 255, 0.82)", "glass-sidebar": rgba(light.panel, 0.65) });
+    expect(glassTokens(light, GLASS_ALPHA.light)).toEqual({ "glass-canvas": "rgba(255, 255, 255, 0.82)", "glass-sidebar": rgba(light.panel, 0.55) });
+    expect(glassTokens(light, BLUR_ALPHA.light)).toEqual({ "glass-canvas": "rgba(255, 255, 255, 0.82)", "glass-sidebar": rgba(light.panel, 0.65) });
   });
 
   it("derives Cyberdeck's glass from its pinned panel, not the computed one", () => {
     const t = tokensOf(PRESETS.filter((p) => p.id === "cyberdeck")[0]);
-    expect(glassTokens(t, "matched")).toEqual({ "glass-canvas": "rgba(10, 10, 20, 0.78)", "glass-sidebar": "rgba(16, 16, 30, 0.48)" });
-    expect(glassTokens(t, "any")).toEqual({ "glass-canvas": "rgba(10, 10, 20, 0.78)", "glass-sidebar": "rgba(16, 16, 30, 0.78)" });
+    expect(glassTokens(t, GLASS_ALPHA.dark)).toEqual({ "glass-canvas": "rgba(10, 10, 20, 0.78)", "glass-sidebar": "rgba(16, 16, 30, 0.48)" });
+    expect(glassTokens(t, BLUR_ALPHA.dark)).toEqual({ "glass-canvas": "rgba(10, 10, 20, 0.78)", "glass-sidebar": "rgba(16, 16, 30, 0.78)" });
   });
 
   it.each(["matched", "any"] as const)("gives all fifteen presets both %s glass tokens from their own void and panel", (material) => {
     expect(PRESETS).toHaveLength(15);
     expect(
       PRESETS.map((p) => tokensOf(p)).filter((t) => {
-        const g = glassTokens(t, material);
+        const g = glassTokens(t, ALPHA_OF[material][t.scheme]);
         return g["glass-canvas"] !== rgba(t.void, ALPHA_OF[material][t.scheme].canvas) || g["glass-sidebar"] !== rgba(t.panel, ALPHA_OF[material][t.scheme].sidebar);
       }),
     ).toEqual([]);
@@ -193,6 +194,6 @@ describe("glass tokens", () => {
     const t: Tokens = derive(seedsOf("paper"));
     expect(Object.keys(t).filter((k) => k.startsWith("glass"))).toEqual([]);
     expect(HEX_TOKENS.filter((k) => k.startsWith("glass"))).toEqual([]);
-    expect(glassTokens({ void: "#000000", panel: "#FFFFFF", scheme: "light" }, "matched")).toEqual({ "glass-canvas": "rgba(0, 0, 0, 0.82)", "glass-sidebar": "rgba(255, 255, 255, 0.55)" });
+    expect(glassTokens({ void: "#000000", panel: "#FFFFFF" }, GLASS_ALPHA.light)).toEqual({ "glass-canvas": "rgba(0, 0, 0, 0.82)", "glass-sidebar": "rgba(255, 255, 255, 0.55)" });
   });
 });

@@ -111,7 +111,19 @@ export const glassChecksAt = (t: Tokens, backdrop: Backdrop, alpha: GlassAlpha):
   return [glassRatio("glass-text", "Text on the glass sidebar", worst(t.text, on)), glassRatio("glass-dim", "Secondary text on the glass sidebar", worst(t.dim, on))];
 };
 
-export const glassChecks = (t: Tokens, material: Material): readonly GlassCheck[] => glassChecksAt(t, BACKDROP_OF[material][t.scheme], ALPHA_OF[material][t.scheme]);
+export const ALPHA_STEP = 0.02;
+
+const sidebarsFrom = (floor: number): readonly number[] =>
+  Array.from({ length: Math.ceil((1 - floor) / ALPHA_STEP) + 1 }, (_, i) => Math.min(1, Math.round((floor + i * ALPHA_STEP) * 100) / 100));
+
+export const glassAlphaFor = (t: Tokens, material: Material): GlassAlpha => {
+  const floor = ALPHA_OF[material][t.scheme];
+  const backdrop = BACKDROP_OF[material][t.scheme];
+  const sidebar = sidebarsFrom(floor.sidebar).find((a) => glassChecksAt(t, backdrop, { canvas: floor.canvas, sidebar: a }).every((c) => c.pass)) ?? 1;
+  return { canvas: floor.canvas, sidebar };
+};
+
+export const glassChecks = (t: Tokens, material: Material): readonly GlassCheck[] => glassChecksAt(t, BACKDROP_OF[material][t.scheme], glassAlphaFor(t, material));
 
 const withSeed = (s: Seeds, role: keyof Seeds, c: Hex): Seeds => ({ ...s, [role]: c });
 

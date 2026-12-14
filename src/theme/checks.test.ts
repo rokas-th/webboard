@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BACKDROP_OF, backdropsOf, BLUR_BACKDROP, canvasOver, checks, fix, GLASS_BACKDROP, glassChecks, glassChecksAt, greyOf, greysOf, passes, sidebarOver, type CheckId } from "./checks";
+import { ALPHA_STEP, BACKDROP_OF, backdropsOf, BLUR_BACKDROP, canvasOver, checks, fix, GLASS_BACKDROP, glassAlphaFor, glassChecks, glassChecksAt, greyOf, greysOf, passes, sidebarOver, type CheckId } from "./checks";
 import { contrast, hslToHex, isRedish, luminance, mix, rgbToHsl } from "./colour";
 import { ALPHA_OF, BLUR_ALPHA, derive, GLASS_ALPHA, type Material, type Seeds } from "./derive";
 import { PRESETS, tokensOf } from "./presets";
@@ -299,5 +299,35 @@ describe("glass checks", () => {
       expect(steps).toBeGreaterThan(0);
     });
     expect(ALPHA_OF).toEqual({ matched: GLASS_ALPHA, any: BLUR_ALPHA });
+  });
+
+  const muted: Seeds = { ground: "#0D0707", text: "#9D7B7B", accent: "#24E0FF", highlight: "#FFB000", danger: "#FF3B6B" };
+
+  it.each<Material>(["matched", "any"])("keeps every preset at the %s material's own alpha pair", (material) => {
+    expect(PRESETS.map(tokensOf).filter((t) => glassAlphaFor(t, material).sidebar !== ALPHA_OF[material][t.scheme].sidebar || glassAlphaFor(t, material).canvas !== ALPHA_OF[material][t.scheme].canvas)).toEqual([]);
+  });
+
+  it.each<[Material, number]>([
+    ["matched", 0.78],
+    ["any", 0.9],
+  ])("raises the sidebar alpha of a savable muted theme on the %s material to %d, in steps of 0.02, and no further", (material, sidebar) => {
+    const t = derive(muted);
+    expect(passes(muted, t)).toBe(true);
+    const floor = ALPHA_OF[material][t.scheme];
+    const backdrop = BACKDROP_OF[material][t.scheme];
+    expect(ALPHA_STEP).toBe(0.02);
+    expect(glassChecksAt(t, backdrop, floor).some((c) => !c.pass)).toBe(true);
+    expect(glassAlphaFor(t, material)).toEqual({ canvas: floor.canvas, sidebar });
+    expect(glassChecksAt(t, backdrop, { canvas: floor.canvas, sidebar }).every((c) => c.pass)).toBe(true);
+    expect(glassChecksAt(t, backdrop, { canvas: floor.canvas, sidebar: sidebar - ALPHA_STEP }).some((c) => !c.pass)).toBe(true);
+    expect(glassChecks(t, material)).toEqual(glassChecksAt(t, backdrop, { canvas: floor.canvas, sidebar }));
+    expect(glassChecks(t, material).every((c) => c.pass)).toBe(true);
+  });
+
+  it.each<Material>(["matched", "any"])("ends at an opaque sidebar on the %s material when no alpha passes, and reports the failing check", (material) => {
+    const base = derive(muted);
+    const t = { ...base, dim: base.panel };
+    expect(glassAlphaFor(t, material)).toEqual({ canvas: ALPHA_OF[material].dark.canvas, sidebar: 1 });
+    expect(glassChecks(t, material).find((c) => c.id === "glass-dim")).toMatchObject({ pass: false, value: 1 });
   });
 });

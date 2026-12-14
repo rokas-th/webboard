@@ -2,6 +2,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow, type Color } from "@tauri-apps/api/window";
 import { readGlass, type Glass } from "../platform";
 import type { Look } from "../ui/device";
+import { glassAlphaFor } from "./checks";
 import { channels, type Hex } from "./colour";
 import { glassTokens, HEX_TOKENS, type Material, type Scheme, type Tokens } from "./derive";
 
@@ -10,7 +11,7 @@ export const CLEAR: Color = [0, 0, 0, 0];
 export const MATERIAL: Readonly<Record<Exclude<Glass, "none">, Material>> = { liquid: "matched", vibrancy: "matched", blur: "any" };
 
 export function applyTokens(root: HTMLElement, t: Tokens, glass: Glass): void {
-  const tinted = glass === "none" ? {} : glassTokens(t, MATERIAL[glass]);
+  const tinted = glass === "none" ? {} : glassTokens(t, glassAlphaFor(t, MATERIAL[glass]));
   Object.entries({ ...t, ...tinted })
     .filter(([k]) => k !== "scheme")
     .forEach(([k, v]) => root.style.setProperty(`--${k}`, v));

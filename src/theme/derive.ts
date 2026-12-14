@@ -59,9 +59,9 @@ export const BLUR_ALPHA: Readonly<Record<Scheme, GlassAlpha>> = {
 
 export const ALPHA_OF: Readonly<Record<Material, Readonly<Record<Scheme, GlassAlpha>>>> = { matched: GLASS_ALPHA, any: BLUR_ALPHA };
 
-export const glassTokens = (t: Pick<Tokens, "void" | "panel" | "scheme">, material: Material): GlassTokens => ({
-  "glass-canvas": rgba(t.void, ALPHA_OF[material][t.scheme].canvas),
-  "glass-sidebar": rgba(t.panel, ALPHA_OF[material][t.scheme].sidebar),
+export const glassTokens = (t: Pick<Tokens, "void" | "panel">, alpha: GlassAlpha): GlassTokens => ({
+  "glass-canvas": rgba(t.void, alpha.canvas),
+  "glass-sidebar": rgba(t.panel, alpha.sidebar),
 });
 
 export const HEX_TOKENS: readonly (keyof Tokens)[] = [
