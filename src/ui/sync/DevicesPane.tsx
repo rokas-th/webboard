@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useId, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { CANCEL_LABEL, usesNativeAlert, type NativeAsk } from "../../services/alert";
 import { syncDevices, syncRemoveDevice, type DeviceEntry } from "../../services/ipc";
 import { useSyncRegistry } from "../../sync/SyncProvider";
+import { inFlight } from "../common/inFlight";
 import { NativeConfirm } from "../common/NativeConfirm";
 import { toast } from "../common/Toast";
 import { useDateStyle } from "../DeviceProvider";
@@ -26,12 +27,29 @@ export function DevicesPane() {
   const [asking, setAsking] = useState<DeviceEntry | null>(null);
   const cmd = usePaneCommand("devices");
   const load = usePaneCommand("devices", useId()).run;
+  const list = useRef<HTMLUListElement>(null);
+  const failure = useRef<HTMLParagraphElement>(null);
+  const question = useRef<HTMLDivElement>(null);
+  const [landing, setLanding] = useState<"list" | "error" | null>(null);
+  useEffect(() => {
+    if (landing === null) return;
+    const to = landing === "list" ? list.current : failure.current;
+    if (to === null) return;
+    to.focus();
+    setLanding(null);
+  }, [landing, cmd.errors, devices]);
+  const onBody = (): boolean => document.activeElement === null || document.activeElement === document.body;
+  const heldBy = (d: DeviceEntry): boolean => {
+    const asked = question.current;
+    return onBody() || (asked !== null && asked.dataset.device === d.id && asked.contains(document.activeElement));
+  };
   useEffect(() => {
     load(async () => setDevices(await syncDevices()));
   }, []);
   const native = usesNativeAlert();
   const remove = (d: DeviceEntry): void =>
     cmd.run(async () => {
+      setLanding(null);
       const removal = await syncRemoveDevice(d.id).then(
         () => {
           toast(`${shownName(d)} removed`);
@@ -39,6 +57,7 @@ export function DevicesPane() {
         },
         (e: unknown) => [e],
       );
+      const held = heldBy(d);
       setAsking((cur) => (cur?.id === d.id ? null : cur));
       const refresh = await syncDevices().then(
         (list) => {
@@ -48,13 +67,14 @@ export function DevicesPane() {
         (e: unknown) => [e],
       );
       const failed = [...removal, ...refresh];
+      if (held && heldBy(d)) setLanding(failed.length === 0 ? "list" : "error");
       if (failed.length === 1) throw failed[0];
       if (failed.length > 1) throw new PaneFailures(failed);
     });
   return (
     <div className="sync-form">
       {devices !== null && (
-        <ul className="sync-devices">
+        <ul ref={list} className="sync-devices" tabIndex={-1}>
           {devices.map((d) => (
             <li key={d.id} className="sync-device">
               <span className="sync-device-who">
@@ -73,20 +93,20 @@ export function DevicesPane() {
       )}
       {native && asking !== null && <NativeConfirm ask={removeAsk(shownName(asking))} run={() => remove(asking)} onClose={() => setAsking(null)} />}
       {!native && asking !== null && (
-        <div className="sync-confirm">
+        <div ref={question} className="sync-confirm" data-device={asking.id}>
           <p>{`${removeLabel(shownName(asking))} ${REMOVE_TEXT}`}</p>
           <div className="sync-buttons">
             <button type="button" onClick={() => setAsking(null)}>
               {CANCEL_LABEL}
             </button>
-            <button type="button" className="button-danger" disabled={cmd.busy} onClick={() => remove(asking)}>
+            <button type="button" className="button-danger" {...inFlight(cmd.busy, () => remove(asking))}>
               {REMOVE_CONFIRM}
             </button>
           </div>
         </div>
       )}
       {cmd.errors.map((m, i) => (
-        <p key={i} className="sync-error bad">
+        <p key={i} ref={i === 0 ? failure : undefined} className="sync-error bad" tabIndex={i === 0 ? -1 : undefined}>
           {m}
         </p>
       ))}

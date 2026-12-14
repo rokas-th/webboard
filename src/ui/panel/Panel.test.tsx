@@ -409,6 +409,26 @@ describe("ItemPanel fields", () => {
     expect(button("Shorter by one working day").disabled).toBe(false);
   });
 
+  it("hands the focus to the opposite duration step when a step reaches its bound", async () => {
+    const t = await made([
+      { id: "Two", name: "Two", start: "2026-11-16", dur: 2 },
+      { id: "Long", name: "Long", start: "2026-11-16", dur: 3649 },
+    ]);
+    await shown(t);
+    const press = (b: HTMLButtonElement): void => {
+      act(() => {
+        b.focus();
+        fireEvent.click(b);
+      });
+    };
+    select("Two");
+    press(button("Shorter by one working day"));
+    expect([input("Duration").value, button("Shorter by one working day").disabled, document.activeElement === button("Longer by one working day")]).toEqual(["1", true, true]);
+    select("Long");
+    press(button("Longer by one working day"));
+    expect([input("Duration").value, button("Longer by one working day").disabled, document.activeElement === button("Shorter by one working day")]).toEqual(["3650", true, true]);
+  });
+
   it("sets status from three options and progress in steps of 5", async () => {
     const t = await made(ITEM_SEED);
     await shown(t);
@@ -722,6 +742,25 @@ describe("groups and order", () => {
       t.session.apply({ t: "trash", items: ["H"] });
     });
     expect(groupOptions(t.session.view().plan, "X").map((o) => o.label)).toEqual(["Top level", "G"]);
+  });
+
+  it("hands the focus to the opposite move when a move reaches the first or last place", async () => {
+    const t = await made(SEED.filter((s) => s.name !== "U"));
+    await shown(t);
+    const press = (b: HTMLButtonElement): void => {
+      act(() => {
+        b.focus();
+        fireEvent.click(b);
+      });
+    };
+    const first = top(t)[1];
+    select(first);
+    press(button("Move up"));
+    expect([top(t)[0], button("Move up").disabled, document.activeElement === button("Move down")]).toEqual([first, true, true]);
+    const last = top(t)[top(t).length - 2];
+    select(last);
+    press(button("Move down"));
+    expect([top(t)[top(t).length - 1], button("Move down").disabled, document.activeElement === button("Move up")]).toEqual([last, true, true]);
   });
 
   it("moves into a group, back to the top level, and up and down among siblings", async () => {

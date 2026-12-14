@@ -9,6 +9,7 @@ import { usePlanView, type PlanSession } from "../../store/session";
 import { ChoiceBanner } from "../choices/ChoiceBanner";
 import { itemChoices } from "../choices/describe";
 import { FixActions } from "../choices/FixActions";
+import { pressStep } from "../common/stepFocus";
 import { toast } from "../common/Toast";
 import { planGroupPath } from "../list/groups";
 import { OpenChoice, useRun, type Run } from "../run";
@@ -177,6 +178,8 @@ function ScheduleFields(p: { view: PlanView; item: Item; readOnly: boolean; run:
     return derivedStatus(p.view, it.id, "ItemPanel");
   };
   const schedule = (set: Partial<Schedule>): boolean => p.run.run({ t: "schedule", item: it.id, set }) !== null;
+  const shorter = useRef<HTMLButtonElement>(null);
+  const longer = useRef<HTMLButtonElement>(null);
   return (
     <div className="fields">
       <label>{milestone ? "Date" : "Start"}</label>
@@ -197,11 +200,12 @@ function ScheduleFields(p: { view: PlanView; item: Item; readOnly: boolean; run:
           <span className="inline">
             {!p.readOnly && (
               <button
+                ref={shorter}
                 type="button"
                 className="step"
                 aria-label="Shorter by one working day"
                 disabled={sc.dur <= 1}
-                onClick={() => p.run.run({ t: "resize", item: it.id, dur: sc.dur - 1 })}
+                onClick={(e) => pressStep(e.currentTarget, () => p.run.run({ t: "resize", item: it.id, dur: sc.dur - 1 }), longer, "ItemPanel")}
               >
                 −
               </button>
@@ -225,11 +229,12 @@ function ScheduleFields(p: { view: PlanView; item: Item; readOnly: boolean; run:
             )}
             {!p.readOnly && (
               <button
+                ref={longer}
                 type="button"
                 className="step"
                 aria-label="Longer by one working day"
                 disabled={sc.dur >= MAX_TASK_DUR}
-                onClick={() => p.run.run({ t: "resize", item: it.id, dur: sc.dur + 1 })}
+                onClick={(e) => pressStep(e.currentTarget, () => p.run.run({ t: "resize", item: it.id, dur: sc.dur + 1 }), shorter, "ItemPanel")}
               >
                 +
               </button>
@@ -287,6 +292,8 @@ export function PlaceFields(p: { plan: PlanState; item: Item; readOnly: boolean;
   const currentLabel = it.place.parent === null ? TOP_LEVEL : planGroupPath(plan, it.place.parent);
   const up = placeStep(plan, it, -1);
   const down = placeStep(plan, it, 1);
+  const upButton = useRef<HTMLButtonElement>(null);
+  const downButton = useRef<HTMLButtonElement>(null);
   const place = (parent: ItemId | null, after: ItemId | null): void => {
     p.run.run({ t: "place", item: it.id, parent, after });
   };
@@ -314,10 +321,10 @@ export function PlaceFields(p: { plan: PlanState; item: Item; readOnly: boolean;
       </div>
       {!p.readOnly && (
         <div className="actions">
-          <button type="button" className="button-small" disabled={up === null} onClick={up === null ? undefined : () => p.run.run(up)}>
+          <button ref={upButton} type="button" className="button-small" disabled={up === null} onClick={up === null ? undefined : (e) => pressStep(e.currentTarget, () => p.run.run(up), downButton, "ItemPanel")}>
             Move up
           </button>
-          <button type="button" className="button-small" disabled={down === null} onClick={down === null ? undefined : () => p.run.run(down)}>
+          <button ref={downButton} type="button" className="button-small" disabled={down === null} onClick={down === null ? undefined : (e) => pressStep(e.currentTarget, () => p.run.run(down), upButton, "ItemPanel")}>
             Move down
           </button>
           {p.onDuplicate !== undefined && (

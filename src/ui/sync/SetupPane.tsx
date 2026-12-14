@@ -2,6 +2,7 @@ import { useState } from "react";
 import { normalizeName } from "../../actions/build";
 import { syncSetup } from "../../services/ipc";
 import { useSyncRegistry, useSyncState } from "../../sync/SyncProvider";
+import { inFlight } from "../common/inFlight";
 import { enrolNamedThenRestart, usePaneCommand } from "./command";
 
 export const DEFAULT_SERVER = "https://webboard.rokass.org";
@@ -41,7 +42,7 @@ export function SetupPane() {
         <input type="text" value={name} onChange={(e) => setName(e.target.value)} />
       </label>
       <div className="sync-buttons">
-        <button type="button" className="button-primary" disabled={cmd.busy} onClick={create}>
+        <button type="button" className="button-primary" {...inFlight(cmd.busy, create)}>
           Create or join space
         </button>
       </div>

@@ -1,9 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, type MouseEvent, type RefObject } from "react";
 import type { PlanSession } from "../../store/session";
 import { pointBelow, usePickMenu } from "../common/pickMenu";
 import { useRun } from "../run";
 import type { UiState, ViewKind, Zoom } from "../state";
 import { NewItemMenu } from "../common/NewItemMenu";
+import { pressStep } from "../common/stepFocus";
 import { DISPLAY_OPTIONS, useDisplayMenu, type DisplayMenu } from "./display";
 import { MoreMenu } from "./MoreMenu";
 import { paneTitle } from "./paneTitle";
@@ -196,6 +197,10 @@ function PlanControls(p: {
 }) {
   const { undo, redo } = useRun(p.session);
   const { zoom, onZoom, onToday } = p;
+  const undoButton = useRef<HTMLButtonElement>(null);
+  const redoButton = useRef<HTMLButtonElement>(null);
+  const pressUndo = (e: MouseEvent<HTMLButtonElement>): void => pressStep(e.currentTarget, () => undo(), redoButton, "Toolbar");
+  const pressRedo = (e: MouseEvent<HTMLButtonElement>): void => pressStep(e.currentTarget, () => redo(), undoButton, "Toolbar");
   return (
     <>
       {zoom !== null && <ZoomControl zoom={zoom} fitPpd={p.fitPpd} command={p.command} onZoom={onZoom} />}
@@ -206,19 +211,19 @@ function PlanControls(p: {
       )}
       {p.glyphs ? (
         <>
-          <button type="button" className="glyph-button" aria-label="Undo" title="Undo" disabled={p.readOnly || !p.session.canUndo()} onClick={() => undo()}>
+          <button ref={undoButton} type="button" className="glyph-button" aria-label="Undo" title="Undo" disabled={p.readOnly || !p.session.canUndo()} onClick={pressUndo}>
             ↶
           </button>
-          <button type="button" className="glyph-button" aria-label="Redo" title="Redo" disabled={p.readOnly || !p.session.canRedo()} onClick={() => redo()}>
+          <button ref={redoButton} type="button" className="glyph-button" aria-label="Redo" title="Redo" disabled={p.readOnly || !p.session.canRedo()} onClick={pressRedo}>
             ↷
           </button>
         </>
       ) : (
         <>
-          <button type="button" disabled={p.readOnly || !p.session.canUndo()} onClick={() => undo()}>
+          <button ref={undoButton} type="button" disabled={p.readOnly || !p.session.canUndo()} onClick={pressUndo}>
             Undo
           </button>
-          <button type="button" disabled={p.readOnly || !p.session.canRedo()} onClick={() => redo()}>
+          <button ref={redoButton} type="button" disabled={p.readOnly || !p.session.canRedo()} onClick={pressRedo}>
             Redo
           </button>
         </>

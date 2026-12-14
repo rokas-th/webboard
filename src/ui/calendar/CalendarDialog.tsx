@@ -15,6 +15,7 @@ import { usePlanView, type PlanSession } from "../../store/session";
 import { HOLIDAY_ATTRIBUTION } from "../common/About";
 import { Dialog } from "../common/Dialog";
 import { useCloseGuard, type DraftGuard } from "../common/dismiss";
+import { inFlight } from "../common/inFlight";
 import { Sheet } from "../common/Sheet";
 import { toast } from "../common/Toast";
 import { DATE_UNREADABLE } from "../copy";
@@ -314,6 +315,17 @@ export function CalendarBody(p: CalendarProps) {
     };
   }, []);
 
+  const retry = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (regionError === null) return;
+    const to = retry.current;
+    if (to === null) throw new Error("CalendarBody: a region save failed without its Try again");
+    to.focus();
+  }, [regionError]);
+
+  const saveFailed = regionError !== null;
+  const saving = applied && !saveFailed;
+
   const saveRegion = (region: RegionRef): void => {
     setRegionError(null);
     p.registry.setLastRegion(region).then(
@@ -446,7 +458,7 @@ export function CalendarBody(p: CalendarProps) {
       {regionError !== null && (
         <div className="cal-failed">
           <span className="note bad">{regionError.message}</span>
-          <button type="button" className="button-small" onClick={() => saveRegion(regionError.region)}>
+          <button ref={retry} type="button" className="button-small" onClick={() => saveRegion(regionError.region)}>
             Try again
           </button>
         </div>
@@ -463,7 +475,7 @@ export function CalendarBody(p: CalendarProps) {
       ) : sheet ? (
         !readOnly && (
           <div className="modal-actions">
-            <button type="button" className="button-primary" disabled={applied || unchanged} onClick={apply}>
+            <button type="button" className="button-primary" disabled={unchanged || saveFailed} {...inFlight(saving, apply)}>
               Apply
             </button>
           </div>
@@ -473,7 +485,7 @@ export function CalendarBody(p: CalendarProps) {
           <button type="button" onClick={close}>
             Cancel
           </button>
-          <button type="button" className="button-primary" disabled={readOnly || applied || unchanged} onClick={apply}>
+          <button type="button" className="button-primary" disabled={readOnly || unchanged || saveFailed} {...inFlight(saving, apply)}>
             Apply
           </button>
         </div>

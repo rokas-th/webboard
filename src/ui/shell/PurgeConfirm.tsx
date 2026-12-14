@@ -7,6 +7,7 @@ import type { PlanListing, Registry } from "../../store/registry";
 import type { SyncManager } from "../../sync/manager";
 import { useSyncState } from "../../sync/SyncProvider";
 import { Dialog } from "../common/Dialog";
+import { inFlight } from "../common/inFlight";
 import { NativeConfirm } from "../common/NativeConfirm";
 import { Sheet } from "../common/Sheet";
 import { toast } from "../common/Toast";
@@ -72,7 +73,7 @@ function PurgeConfirmBody(p: { registry: Registry; listing: PlanListing; refusal
           {CANCEL_LABEL}
         </button>
         {p.refusal === null && (
-          <button type="button" className="button-danger" disabled={pending || p.registry.purging(p.listing.id)} onClick={purge}>
+          <button type="button" className="button-danger" {...inFlight(pending || p.registry.purging(p.listing.id), purge)}>
             {PURGE_CONFIRM}
           </button>
         )}

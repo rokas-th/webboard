@@ -271,6 +271,28 @@ describe("the inspector's detail", () => {
     expect([detail()?.dataset.detailItem, pos()]).toEqual(["t3", at]);
   });
 
+  it("hands the focus from Previous item to Next item at the first item, and from Next item to Previous item at the last", async () => {
+    await shown();
+    press(document.body, "j");
+    const pos = (): string => detail()?.querySelector(".detail-pos")?.textContent ?? "";
+    const count = Number(pos().split(" / ")[1]);
+    expect([pos(), count > 2]).toEqual([`1 / ${count}`, true]);
+    const prev = (): HTMLElement => one(".detail-prev", slot() ?? document.body);
+    const next = (): HTMLElement => one(".detail-next", slot() ?? document.body);
+    const stepWith = (b: HTMLElement): void => {
+      act(() => {
+        b.focus();
+        fireEvent.click(b);
+      });
+    };
+    stepWith(next());
+    stepWith(prev());
+    expect([pos(), prev().matches(":disabled"), document.activeElement === next()]).toEqual([`1 / ${count}`, true, true]);
+    Array.from({ length: count - 2 }).forEach(() => press(document.body, "j"));
+    stepWith(next());
+    expect([pos(), next().matches(":disabled"), document.activeElement === prev()]).toEqual([`${count} / ${count}`, true, true]);
+  });
+
   it.each<ViewKind>(["board", "list"])("steps on J, K and the arrows on the %s too", async (view) => {
     await shown({ view });
     press(document.body, "j");

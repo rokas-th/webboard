@@ -4,6 +4,7 @@ import { CANCEL_LABEL, usesNativeAlert, type NativeAsk } from "../../services/al
 import { AppError } from "../../services/ipc";
 import type { Registry } from "../../store/registry";
 import { Dialog } from "../common/Dialog";
+import { inFlight } from "../common/inFlight";
 import { NativeConfirm } from "../common/NativeConfirm";
 import { Sheet } from "../common/Sheet";
 import { toast } from "../common/Toast";
@@ -51,7 +52,7 @@ export function ReloadConfirmBody(p: { registry: Registry; docId: string; onClos
         <button type="button" onClick={p.onClose}>
           {CANCEL_LABEL}
         </button>
-        <button type="button" className="button-primary" disabled={pending || p.registry.reloading(p.docId)} onClick={load}>
+        <button type="button" className="button-primary" {...inFlight(pending || p.registry.reloading(p.docId), load)}>
           {RELOAD_CONFIRM}
         </button>
       </div>

@@ -61,20 +61,21 @@ button {
 }
 
 @media (hover: hover) {
-  button:hover:not(:disabled) {
+  button:hover:not(:disabled, [aria-disabled="true"]) {
     color: var(--cyan);
     border-color: var(--cyan-dim);
     background: var(--hover);
   }
 }
 
-:where(html[data-os="ios"]) button:active:not(:disabled) {
+:where(html[data-os="ios"]) button:active:not(:disabled, [aria-disabled="true"]) {
   color: var(--cyan);
   border-color: var(--cyan-dim);
   background: var(--hover);
 }
 
-button:disabled {
+button:disabled,
+button[aria-disabled="true"] {
   opacity: 0.4;
   cursor: default;
 }
@@ -94,12 +95,12 @@ textarea:focus-visible,
 }
 
 @media (hover: hover) {
-  .button-primary:hover:not(:disabled) {
+  .button-primary:hover:not(:disabled, [aria-disabled="true"]) {
     box-shadow: 0 0 calc(12px * var(--glow)) calc(1px - 1px * var(--glow)) rgba(var(--cyan-rgb), 0.35);
   }
 }
 
-:where(html[data-os="ios"]) .button-primary:active:not(:disabled) {
+:where(html[data-os="ios"]) .button-primary:active:not(:disabled, [aria-disabled="true"]) {
   box-shadow: 0 0 calc(12px * var(--glow)) calc(1px - 1px * var(--glow)) rgba(var(--cyan-rgb), 0.35);
 }
 
@@ -109,7 +110,7 @@ textarea:focus-visible,
 }
 
 @media (hover: hover) {
-  .button-danger:hover:not(:disabled) {
+  .button-danger:hover:not(:disabled, [aria-disabled="true"]) {
     color: var(--magenta);
     border-color: var(--magenta);
     box-shadow: 0 0 calc(12px * var(--glow)) calc(1px - 1px * var(--glow)) rgba(var(--magenta-rgb), 0.35);
@@ -117,7 +118,7 @@ textarea:focus-visible,
   }
 }
 
-:where(html[data-os="ios"]) .button-danger:active:not(:disabled) {
+:where(html[data-os="ios"]) .button-danger:active:not(:disabled, [aria-disabled="true"]) {
   color: var(--magenta);
   border-color: var(--magenta);
   box-shadow: 0 0 calc(12px * var(--glow)) calc(1px - 1px * var(--glow)) rgba(var(--magenta-rgb), 0.35);

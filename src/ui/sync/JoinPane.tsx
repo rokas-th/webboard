@@ -2,6 +2,7 @@ import { useState } from "react";
 import { normalizeName } from "../../actions/build";
 import { syncPairJoin } from "../../services/ipc";
 import { useSyncRegistry, useSyncState } from "../../sync/SyncProvider";
+import { inFlight } from "../common/inFlight";
 import { enrolNamedThenRestart, usePaneCommand } from "./command";
 import { DEFAULT_SERVER } from "./SetupPane";
 
@@ -39,7 +40,7 @@ export function JoinPane() {
         <input type="text" value={name} onChange={(e) => setName(e.target.value)} />
       </label>
       <div className="sync-buttons">
-        <button type="button" className="button-primary" disabled={cmd.busy} onClick={join}>
+        <button type="button" className="button-primary" {...inFlight(cmd.busy, join)}>
           Join space
         </button>
       </div>

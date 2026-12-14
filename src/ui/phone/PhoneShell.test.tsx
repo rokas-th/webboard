@@ -747,10 +747,14 @@ describe("PhoneShell plans (Step 1)", () => {
     await showIndex(r);
     const sheet = openPlans();
     fireEvent.change(within(sheet).getByRole("textbox", { name: "Plan name" }), { target: { value: "Gamma" } });
-    fireEvent.click(within(sheet).getByRole("button", { name: "New plan" }));
+    const pressed = within(sheet).getByRole("button", { name: "New plan" });
+    act(() => {
+      pressed.focus();
+      fireEvent.click(pressed);
+    });
     await settle();
     const busy = within(sheet).getByRole("button", { name: "Creating…" });
-    expect(busy.hasAttribute("disabled")).toBe(true);
+    expect([busy === pressed, document.activeElement === busy, busy.getAttribute("aria-disabled"), busy.matches(":disabled")]).toEqual([true, true, "true", false]);
     expect(busy.querySelector(".dim")?.textContent).toBe("Creating…");
     fireEvent.click(busy);
     expect(createPlan).toHaveBeenCalledTimes(1);
@@ -758,7 +762,7 @@ describe("PhoneShell plans (Step 1)", () => {
     await settle();
     listShows("Gamma");
     const idle = within(openPlans()).getByRole("button", { name: "New plan" });
-    expect(idle.hasAttribute("disabled")).toBe(false);
+    expect([idle.hasAttribute("aria-disabled"), idle.matches(":disabled")]).toEqual([false, false]);
   });
 
   it("Import plan… under New plan runs the import flow and opens the plan", async () => {
@@ -787,6 +791,23 @@ describe("PhoneShell plans (Step 1)", () => {
       button.click();
       button.click();
     });
+    await settle();
+    expect(importFlow).toHaveBeenCalledTimes(1);
+  });
+
+  it("Import plan… in the Plans sheet keeps the focus while its import runs and ignores a second press", async () => {
+    await seededStore(["Alpha"]);
+    const r = await indexOpen();
+    vi.mocked(importFlow).mockReturnValueOnce(new Promise<void>(() => undefined));
+    await showIndex(r);
+    const button = within(openPlans()).getByRole("button", { name: "Import plan…" });
+    act(() => {
+      button.focus();
+      fireEvent.click(button);
+    });
+    await settle();
+    expect([button.textContent, document.activeElement === button, button.getAttribute("aria-disabled"), button.matches(":disabled")]).toEqual(["Importing…", true, "true", false]);
+    fireEvent.click(button);
     await settle();
     expect(importFlow).toHaveBeenCalledTimes(1);
   });
@@ -1127,10 +1148,30 @@ describe("PhoneShell failed plans and the empty state (Step 1b)", () => {
     await settle();
     fireEvent.click(within(mainFailed()).getByRole("button", { name: RELOAD }));
     const load = within(screen.getByRole("dialog", { name: RELOAD })).getByRole("button", { name: "Load again" });
-    expect(load.hasAttribute("disabled")).toBe(true);
+    expect([load.getAttribute("aria-disabled"), load.matches(":disabled")]).toEqual(["true", false]);
     fireEvent.click(load);
     await settle();
     expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("Load again keeps the focus while its reload runs and ignores a second press", async () => {
+    const { s, registry } = await failing(undefined, undefined, true);
+    const gamma = s.ids[2];
+    withSpace(registry, new Set([gamma]));
+    const reload = vi.spyOn(registry, "reloadFromServer").mockImplementation(() => new Promise<void>(() => undefined));
+    fireEvent.click(within(openPlans()).getByRole("button", { name: "Gamma" }));
+    await settle();
+    fireEvent.click(within(mainFailed()).getByRole("button", { name: RELOAD }));
+    const load = within(screen.getByRole("dialog", { name: RELOAD })).getByRole("button", { name: "Load again" });
+    act(() => {
+      load.focus();
+      fireEvent.click(load);
+    });
+    await settle();
+    expect([document.activeElement === load, load.matches(":disabled"), load.getAttribute("aria-disabled")]).toEqual([true, false, "true"]);
+    fireEvent.click(load);
+    await settle();
+    expect(reload.mock.calls).toEqual([[gamma]]);
   });
 
   it("a failed plan open at start shows its error in the main area", async () => {
@@ -1209,10 +1250,14 @@ describe("PhoneShell failed plans and the empty state (Step 1b)", () => {
     const g = gate();
     const createPlan = vi.spyOn(r.registry, "createPlan").mockImplementation((name) => g.wait.then(() => real(name)));
     await showIndex(r);
-    fireEvent.click(screen.getByRole("button", { name: "New plan" }));
+    const pressed = screen.getByRole("button", { name: "New plan" });
+    act(() => {
+      pressed.focus();
+      fireEvent.click(pressed);
+    });
     await settle();
     const busy = screen.getByRole("button", { name: "Creating…" });
-    expect(busy.hasAttribute("disabled")).toBe(true);
+    expect([busy === pressed, document.activeElement === busy, busy.getAttribute("aria-disabled"), busy.matches(":disabled")]).toEqual([true, true, "true", false]);
     expect(busy.querySelector(".dim")?.textContent).toBe("Creating…");
     fireEvent.click(busy);
     expect(createPlan).toHaveBeenCalledTimes(1);
@@ -1366,6 +1411,25 @@ describe("PhoneShell undo and redo (Step 2)", () => {
     fireEvent.click(redoButton());
     expect(redo).toHaveBeenCalledTimes(1);
     expect(toastTexts()).toEqual([builtOf(redo).toast]);
+  });
+
+  it("hands the focus from Undo to Redo when the last undo step is taken, and back when the last redo step is", async () => {
+    const t = await testSession(REVIEW);
+    sessions.push(t.session);
+    await shown(t);
+    act(() => {
+      t.session.apply({ t: "rename", item: "Review", name: "Review 2" });
+    });
+    const press = (b: HTMLElement): void => {
+      act(() => {
+        b.focus();
+        fireEvent.click(b);
+      });
+    };
+    press(undoButton());
+    expect([document.activeElement === redoButton(), redoButton().matches(":disabled"), undoButton().matches(":disabled")]).toEqual([true, false, true]);
+    press(redoButton());
+    expect([document.activeElement === undoButton(), undoButton().matches(":disabled"), redoButton().matches(":disabled")]).toEqual([true, false, true]);
   });
 
   it("undo offer", async () => {

@@ -4,6 +4,7 @@ import type { PlanListing, Registry } from "../../store/registry";
 import type { SyncState } from "../../sync/manager";
 import { canReload } from "../../sync/reload";
 import { useSyncState } from "../../sync/SyncProvider";
+import { inFlight } from "../common/inFlight";
 import { Sheet } from "../common/Sheet";
 import { FailedPlanView } from "../shell/PlanFailed";
 import { restorePlan, type PlanFiles } from "../shell/selection";
@@ -17,7 +18,7 @@ export const NEW_PLAN = "New plan";
 
 export function ImportButton(p: { files: PlanFiles }) {
   return (
-    <button type="button" disabled={p.files.importing} onClick={p.files.importPlan}>
+    <button type="button" {...inFlight(p.files.importing, p.files.importPlan)}>
       {p.files.importing ? <span className="dim">Importing…</span> : "Import plan…"}
     </button>
   );

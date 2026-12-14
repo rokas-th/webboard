@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { newItemIntent } from "../../actions/newItem";
 import type { IsoDate } from "../../domain/dates";
 import type { ItemId, ItemKind } from "../../domain/model";
 import { usePlanView, type PlanSession } from "../../store/session";
 import { HeldChip } from "../choices/HeldChip";
 import { NewItemMenu } from "../common/NewItemMenu";
+import { pressStep } from "../common/stepFocus";
 import { createdItem, NEW_NAME } from "../palette/commands";
 import { useRun } from "../run";
 import type { PlanFiles } from "../shell/selection";
@@ -19,6 +20,8 @@ function PlanTools(p: { session: PlanSession; files: PlanFiles; today(): IsoDate
   const run = useRun(p.session);
   const { ui } = useUiValue();
   const [sheet, setSheet] = useState(false);
+  const undoButton = useRef<HTMLButtonElement>(null);
+  const redoButton = useRef<HTMLButtonElement>(null);
   const create = (kind: ItemKind): void => {
     const built = run.run(newItemIntent(p.session.view(), p.today(), kind, NEW_NAME[kind], { parent: null, after: null }));
     if (built !== null) p.onCreated(createdItem(built));
@@ -29,22 +32,24 @@ function PlanTools(p: { session: PlanSession; files: PlanFiles; today(): IsoDate
       <HeldChip view={view} onChoose={p.onChoose} />
       <NewItemMenu label="+" className="button-primary phone-add" disabled={readOnly} onPick={create} />
       <button
+        ref={undoButton}
         type="button"
         className="button-small phone-glyph"
         aria-label="Undo"
         title="Undo"
         disabled={readOnly || !p.session.canUndo()}
-        onClick={() => run.undo()}
+        onClick={(e) => pressStep(e.currentTarget, () => run.undo(), redoButton, "PhoneTopBar")}
       >
         ↶
       </button>
       <button
+        ref={redoButton}
         type="button"
         className="button-small phone-glyph"
         aria-label="Redo"
         title="Redo"
         disabled={readOnly || !p.session.canRedo()}
-        onClick={() => run.redo()}
+        onClick={(e) => pressStep(e.currentTarget, () => run.redo(), undoButton, "PhoneTopBar")}
       >
         ↷
       </button>

@@ -1052,11 +1052,11 @@ describe("Shell banners on a stub registry", () => {
     fireEvent.click(load);
     fireEvent.click(load);
     expect(reloadFromServer).toHaveBeenCalledTimes(1);
-    expect(load.hasAttribute("disabled")).toBe(true);
+    expect([load.getAttribute("aria-disabled"), load.matches(":disabled")]).toEqual(["true", false]);
     await act(async () => held.reject(new AppError("store.io", "Could not set the plan aside: disk full.")));
     await settle();
     expect(toastTexts()).toEqual(["Could not set the plan aside: disk full."]);
-    expect(load.hasAttribute("disabled")).toBe(false);
+    expect([load.hasAttribute("aria-disabled"), load.matches(":disabled")]).toEqual([false, false]);
     fireEvent.click(load);
     await settle();
     expect(reloadFromServer).toHaveBeenCalledTimes(2);
@@ -1624,10 +1624,14 @@ describe("Shell on Registry.open", () => {
     await settle();
     const main = document.querySelector("main.main");
     if (!(main instanceof HTMLElement)) throw new Error("no main");
-    fireEvent.click(within(main).getByRole("button", { name: "Import plan…" }));
+    const pressed = within(main).getByRole("button", { name: "Import plan…" });
+    act(() => {
+      pressed.focus();
+      fireEvent.click(pressed);
+    });
     await settle();
     const busy = within(main).getByRole("button", { name: "Importing…" });
-    expect(busy.hasAttribute("disabled")).toBe(true);
+    expect([busy === pressed, document.activeElement === busy, busy.getAttribute("aria-disabled"), busy.matches(":disabled")]).toEqual([true, true, "true", false]);
     expect(busy.querySelector(".dim")?.textContent).toBe("Importing…");
     fireEvent.click(busy);
     expect(importPlan).toHaveBeenCalledTimes(1);
@@ -1637,7 +1641,7 @@ describe("Shell on Registry.open", () => {
     });
     await settle();
     const idle = within(main).getByRole("button", { name: "Import plan…" });
-    expect(idle.hasAttribute("disabled")).toBe(false);
+    expect([idle.hasAttribute("aria-disabled"), idle.matches(":disabled")]).toEqual([false, false]);
     expect(within(main).queryByRole("button", { name: "Importing…" })).toBeNull();
     expect(toastTexts()).toEqual(end === "cancel" ? [] : ["This file is not a WebBoard plan."]);
   });
@@ -1669,12 +1673,17 @@ describe("Shell on Registry.open", () => {
     const nav = screen.getByRole("navigation", { name: "Plans" });
     const main = document.querySelector("main.main");
     if (!(main instanceof HTMLElement)) throw new Error("no main");
-    fireEvent.click(from === "sidebar" ? newPlanIn(nav) : within(main).getByRole("button", { name: "New plan" }));
+    const pressed = from === "sidebar" ? newPlanIn(nav) : within(main).getByRole("button", { name: "New plan" });
+    act(() => {
+      pressed.focus();
+      fireEvent.click(pressed);
+    });
     await settle();
+    expect(document.activeElement).toBe(pressed);
     const creating = screen.getAllByRole("button", { name: "Creating…" });
     expect(creating).toHaveLength(from === "sidebar" ? 1 : 2);
     creating.forEach((b) => {
-      expect(b.hasAttribute("disabled")).toBe(true);
+      expect([b.getAttribute("aria-disabled"), b.matches(":disabled")]).toEqual(["true", false]);
       expect(b.querySelector(".dim")?.textContent).toBe("Creating…");
     });
     creating.forEach((b) => fireEvent.click(b));
@@ -1685,6 +1694,25 @@ describe("Shell on Registry.open", () => {
     await settle();
     expect(screen.queryAllByRole("button", { name: "Creating…" })).toEqual([]);
     expect(currentName()).toBe("New plan");
+  });
+
+  it("keeps the focus on Show an example plan while the example is created and ignores a second press", async () => {
+    resetTauri({ ...memoryStore().answers, settings_read: offeredSettings, settings_write: () => null, device_info: () => ({ deviceId: "mac", platform: "macos" }) });
+    const registry = await opened();
+    const createExample = vi.spyOn(registry, "createExample").mockReturnValue(new Promise<string>(() => undefined));
+    render(withSync(shellOn(registry)));
+    await settle();
+    const main = document.querySelector("main.main");
+    if (!(main instanceof HTMLElement)) throw new Error("no main");
+    const example = within(main).getByRole("button", { name: "Show an example plan" });
+    act(() => {
+      example.focus();
+      fireEvent.click(example);
+    });
+    await settle();
+    expect([document.activeElement === example, example.getAttribute("aria-disabled"), example.matches(":disabled")]).toEqual([true, "true", false]);
+    fireEvent.click(example);
+    expect(createExample).toHaveBeenCalledTimes(1);
   });
 
   it("creates, trashes and restores plans", async () => {

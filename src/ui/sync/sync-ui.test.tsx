@@ -109,6 +109,8 @@ const settle = async (): Promise<void> => {
   });
 };
 
+const flight = (b: HTMLElement): [string | null, boolean] => [b.getAttribute("aria-disabled"), b.matches(":disabled")];
+
 const click = async (el: Element): Promise<void> => {
   act(() => {
     fireEvent.click(el);
@@ -433,7 +435,7 @@ describe("the sync panes", () => {
     if (name === "Set up sync") type(field(p, "Setup secret"), "s3cr3t");
     await click(button(p, label));
     expect(errorText(pane(name))).toEqual([e.message]);
-    expect(button(pane(name), label).hasAttribute("disabled")).toBe(false);
+    expect(flight(button(pane(name), label))).toEqual([null, false]);
     if (name === "Set up sync") expect(field(pane(name), "Setup secret").value).toBe("s3cr3t");
   });
 
@@ -457,7 +459,7 @@ describe("the sync panes", () => {
     type(field(setup, "Device name"), "   ");
     await click(button(setup, "Create or join space"));
     expect(errorText(pane("Set up sync"))).toEqual(["The name is empty. Type at least one character."]);
-    expect(button(pane("Set up sync"), "Create or join space").hasAttribute("disabled")).toBe(false);
+    expect(flight(button(pane("Set up sync"), "Create or join space"))).toEqual([null, false]);
     expect(calls("sync_setup")).toBe(0);
     await click(within(dialog()).getByRole("tab", { name: "Join with a code" }));
     const join = pane("Join with a code");
@@ -495,7 +497,7 @@ describe("the sync panes", () => {
     type(field(pane("Set up sync"), "Server address"), "https://example.org");
     await click(button(pane("Set up sync"), "Create or join space"));
     expect(errorText(pane("Set up sync"))).toEqual(["This build syncs only with webboard.rokass.org."]);
-    expect(button(pane("Set up sync"), "Create or join space").hasAttribute("disabled")).toBe(false);
+    expect(flight(button(pane("Set up sync"), "Create or join space"))).toEqual([null, false]);
     expect(field(pane("Set up sync"), "Server address").value).toBe("https://example.org");
   });
 
@@ -781,7 +783,7 @@ describe("the sync panes", () => {
     await click(within(dialog()).getByRole("tab", { name: "Add a device" }));
     await click(button(pane("Add a device"), "Show pairing code"));
     expect(errorText(pane("Add a device"))).toEqual([notJoined.message]);
-    expect(button(pane("Add a device"), "Show pairing code").hasAttribute("disabled")).toBe(false);
+    expect(flight(button(pane("Add a device"), "Show pairing code"))).toEqual([null, false]);
     expect(calls("sync_ticket")).toBe(0);
   });
 
@@ -941,7 +943,7 @@ describe("the sync panes", () => {
       await click(tab("Devices"));
       expect(within(pane("Devices")).getByText("iPad")).toBeTruthy();
       await click(within(pane("Devices")).getByRole("button", { name: "Remove" }));
-      expect(button(pane("Devices"), "Remove device").hasAttribute("disabled")).toBe(true);
+      expect(flight(button(pane("Devices"), "Remove device"))).toEqual(["true", false]);
       await click(button(pane("Devices"), "Remove device"));
       act(() => removal.resolve(null));
       await settle();
@@ -1040,7 +1042,7 @@ describe("the sync panes", () => {
       expect(badToasts()).toEqual([UNAUTHORIZED.message]);
       const again = await openPane("Set up sync");
       expect(errorText(again)).toEqual([]);
-      expect(button(again, "Create or join space").hasAttribute("disabled")).toBe(false);
+      expect(flight(button(again, "Create or join space"))).toEqual([null, false]);
     });
 
     it("a setup that fails while its pane is shown is told inline and not toasted", async () => {
@@ -1061,12 +1063,12 @@ describe("the sync panes", () => {
       await click(button(setup, "Create or join space"));
       await click(tab("Add a device"));
       await click(tab("Set up sync"));
-      expect(button(pane("Set up sync"), "Create or join space").hasAttribute("disabled")).toBe(true);
+      expect(flight(button(pane("Set up sync"), "Create or join space"))).toEqual(["true", false]);
       await click(button(pane("Set up sync"), "Create or join space"));
       act(() => run.resolve(SPACE));
       await settle();
       expect(calls("sync_setup")).toBe(1);
-      expect(button(pane("Set up sync"), "Create or join space").hasAttribute("disabled")).toBe(false);
+      expect(flight(button(pane("Set up sync"), "Create or join space"))).toEqual([null, false]);
     });
 
     it("a running setup holds the join button, and a running join holds the setup button", async () => {
@@ -1075,19 +1077,19 @@ describe("the sync panes", () => {
       const run = hold("sync_setup");
       await click(button(setup, "Create or join space"));
       await click(tab("Join with a code"));
-      expect(button(pane("Join with a code"), "Join space").hasAttribute("disabled")).toBe(true);
+      expect(flight(button(pane("Join with a code"), "Join space"))).toEqual(["true", false]);
       await click(button(pane("Join with a code"), "Join space"));
       expect(calls("sync_pair_join")).toBe(0);
       act(() => run.reject(UNAUTHORIZED));
       await settle();
-      expect(button(pane("Join with a code"), "Join space").hasAttribute("disabled")).toBe(false);
+      expect(flight(button(pane("Join with a code"), "Join space"))).toEqual([null, false]);
       const join = hold("sync_pair_join");
       await click(button(pane("Join with a code"), "Join space"));
       await click(tab("Set up sync"));
-      expect(button(pane("Set up sync"), "Create or join space").hasAttribute("disabled")).toBe(true);
+      expect(flight(button(pane("Set up sync"), "Create or join space"))).toEqual(["true", false]);
       act(() => join.reject({ code: "sync.bad_code", message: "The pairing code is wrong." }));
       await settle();
-      expect(button(pane("Set up sync"), "Create or join space").hasAttribute("disabled")).toBe(false);
+      expect(flight(button(pane("Set up sync"), "Create or join space"))).toEqual([null, false]);
       expect(calls("sync_setup")).toBe(1);
       expect(calls("sync_pair_join")).toBe(1);
     });
@@ -1108,7 +1110,125 @@ describe("the sync panes", () => {
       await settle();
       expect(badToasts()).not.toContain("rename crashed");
       await click(tab("Set up sync"));
-      expect(button(pane("Set up sync"), "Create or join space").hasAttribute("disabled")).toBe(false);
+      expect(flight(button(pane("Set up sync"), "Create or join space"))).toEqual([null, false]);
+    });
+  });
+
+  describe("keyboard focus while a step runs", () => {
+    const press = (el: HTMLElement): void => {
+      act(() => {
+        el.focus();
+        fireEvent.click(el);
+      });
+    };
+    const DEVICES = [
+      { id: "dev-A", name: "Mac", createdAt: 0, lastSeenAt: NOW, current: true },
+      { id: "dev-I", name: "iPad", createdAt: 0, lastSeenAt: NOW, current: false },
+    ];
+    const askRemoval = async (answers: Record<string, Answer> = {}): Promise<HTMLElement> => {
+      const w = await spaceWorld({ answers: { sync_devices: () => DEVICES, ...answers } });
+      const { f } = await mounted(w);
+      syncAll(f);
+      const p = await openPane("Devices");
+      await click(within(p).getByRole("button", { name: "Remove" }));
+      return button(pane("Devices"), "Remove device");
+    };
+
+    it.each([
+      ["Set up sync", "Create or join space", "sync_setup"],
+      ["Join with a code", "Join space", "sync_pair_join"],
+      ["Add a device", "Show pairing code", "sync_pair_code"],
+    ])("the %s pane keeps the focus on its button while its step runs and ignores a second press", async (name, label, cmd) => {
+      await mounted(offWorld());
+      const p = await openPane(name);
+      hold(cmd);
+      const b = button(p, label);
+      press(b);
+      await settle();
+      expect([document.activeElement === b, ...flight(b)]).toEqual([true, "true", false]);
+      await click(b);
+      expect(calls(cmd)).toBe(1);
+    });
+
+    it("Remove device keeps the focus while its removal runs and ignores a second press", async () => {
+      const b = await askRemoval();
+      hold("sync_remove_device");
+      press(b);
+      await settle();
+      expect([document.activeElement === b, ...flight(b)]).toEqual([true, "true", false]);
+      await click(b);
+      expect(calls("sync_remove_device")).toBe(1);
+    });
+
+    it("moves the focus to the pairing code when it is shown", async () => {
+      await mounted(offWorld({ sync_pair_code: () => ({ code: "ABCD-EFGH", expiresAt: NOW + 600000 }) }));
+      const p = await openPane("Add a device");
+      press(button(p, "Show pairing code"));
+      await settle();
+      const code = pane("Add a device").querySelector(".sync-code");
+      expect([code !== null, document.activeElement === code]).toEqual([true, true]);
+    });
+
+    it("moves the focus to the device list after a removal that succeeded", async () => {
+      const b = await askRemoval({ sync_remove_device: () => null });
+      press(b);
+      await settle();
+      expect([toasts(), document.activeElement === pane("Devices").querySelector(".sync-devices")]).toEqual([["iPad removed"], true]);
+    });
+
+    it("moves the focus to the error line after a removal that failed", async () => {
+      const b = await askRemoval({ sync_remove_device: fail({ code: "sync.io", message: "The server could not be reached." }) });
+      press(b);
+      await settle();
+      const line = pane("Devices").querySelector(".sync-error.bad");
+      expect([line?.textContent, document.activeElement === line]).toEqual(["The server could not be reached.", true]);
+    });
+
+    it("leaves the focus where the person moved it while the list was read again", async () => {
+      const b = await askRemoval({ sync_remove_device: () => null });
+      const refresh = hold("sync_devices");
+      press(b);
+      await settle();
+      const elsewhere = within(dialog()).getByRole("tab", { name: "Devices" });
+      act(() => elsewhere.focus());
+      act(() => refresh.resolve(DEVICES));
+      await settle();
+      expect([toasts(), document.activeElement === elsewhere]).toEqual([["iPad removed"], true]);
+    });
+
+    it("a landing left by a removal whose failure was not told inline does not take the focus in a later removal", async () => {
+      const b = await askRemoval({ sync_remove_device: fail({ code: "sync.io", message: "The server could not be reached." }) });
+      const boom = new Error("keep broke");
+      vi.spyOn(PaneCommands.prototype, "keep").mockImplementationOnce(() => {
+        throw boom;
+      });
+      const rejected = nextUnhandled();
+      press(b);
+      expect(await rejected).toBe(boom);
+      await settle();
+      expect(pane("Devices").querySelector(".sync-error.bad")).toBeNull();
+      await click(within(pane("Devices")).getByRole("button", { name: "Remove" }));
+      const removal = hold("sync_remove_device");
+      press(button(pane("Devices"), "Remove device"));
+      await settle();
+      const elsewhere = within(dialog()).getByRole("tab", { name: "Devices" });
+      act(() => elsewhere.focus());
+      act(() => removal.reject({ code: "sync.io", message: "The server could not be reached." }));
+      await settle();
+      const line = pane("Devices").querySelector(".sync-error.bad");
+      expect([line?.textContent, document.activeElement === elsewhere]).toEqual(["The server could not be reached.", true]);
+    });
+
+    it("leaves the focus where the person moved it while the removal ran", async () => {
+      const b = await askRemoval();
+      const removal = hold("sync_remove_device");
+      press(b);
+      await settle();
+      const elsewhere = within(dialog()).getByRole("tab", { name: "Devices" });
+      act(() => elsewhere.focus());
+      act(() => removal.resolve(null));
+      await settle();
+      expect([toasts(), document.activeElement === elsewhere]).toEqual([["iPad removed"], true]);
     });
   });
 });

@@ -1242,6 +1242,58 @@ describe("review notices", () => {
       expect(toastNodes().map((n) => n.className)).toEqual(["toast"]);
     });
   });
+
+  describe("keyboard focus while the region is saved", () => {
+    const pressApplyWithScotland = async (outcome: "ok" | "fail"): Promise<{ t: TestSession; save: ReturnType<typeof vi.fn>; apply: HTMLButtonElement; finish(): void }> => {
+      const t = await made([], { calendar: zhPlan(), answers: { holidays_year: pending } });
+      const year = 2028;
+      const intent = reviewIntent(t, year, holidayYear("oh:CH:CH-ZH", year, [holidayDay(`${year}-01-03`, "Test Day", "public")]));
+      vi.spyOn(t.holidays, "notices").mockReturnValue([{ k: "ready", year, count: 1, intent, preview: t.session.preview(intent) }]);
+      const write = deferred<void>();
+      const save = vi.fn(() =>
+        write.promise.then(() => {
+          if (outcome === "fail") throw new AppError("settings.io", "Could not save settings: disk full.");
+        }),
+      );
+      await shown(t, { setLastRegion: save });
+      await openNotice();
+      await choose("Holiday source", "govuk");
+      await choose("Division", "scotland");
+      const apply = applyButton();
+      act(() => {
+        apply.focus();
+        fireEvent.click(apply);
+      });
+      await settle();
+      return { t, save, apply, finish: () => write.resolve() };
+    };
+
+    it("Apply keeps the focus while the region is saved and ignores a second press", async () => {
+      const { t, save, apply, finish } = await pressApplyWithScotland("ok");
+      expect([document.activeElement === apply, apply.getAttribute("aria-disabled"), apply.matches(":disabled")]).toEqual([true, "true", false]);
+      const applied = vi.spyOn(t.session, "apply");
+      fireEvent.click(apply);
+      await settle();
+      expect([save.mock.calls.length, applied.mock.calls.length]).toEqual([1, 0]);
+      await act(async () => finish());
+      await settle();
+      expect(screen.queryByRole("dialog", { name: "Calendar · Plan" })).toBeNull();
+    });
+
+    it("moves the focus to Try again when the region save fails", async () => {
+      const { finish } = await pressApplyWithScotland("fail");
+      await act(async () => finish());
+      await settle();
+      expect(document.activeElement).toBe(inDialog().getByRole("button", { name: "Try again" }));
+    });
+
+    it("Apply is no longer marked as running once the region save has failed", async () => {
+      const { apply, finish } = await pressApplyWithScotland("fail");
+      await act(async () => finish());
+      await settle();
+      expect([apply.getAttribute("aria-disabled"), apply.matches(":disabled")]).toEqual([null, true]);
+    });
+  });
 });
 
 describe("failed years in the day list", () => {

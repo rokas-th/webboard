@@ -96,6 +96,17 @@ function declarations(body: string): Decls {
   return decls;
 }
 
+function selectorsOf(prelude: string): string[] {
+  return [...prelude].reduce(
+    (acc, ch) => {
+      const depth = acc.depth + (ch === "(" ? 1 : ch === ")" ? -1 : 0);
+      if (ch === "," && depth === 0) return { parts: [...acc.parts, ""], depth };
+      return { parts: [...acc.parts.slice(0, -1), acc.parts.slice(-1).join("") + ch], depth };
+    },
+    { parts: [""], depth: 0 },
+  ).parts;
+}
+
 function collect(src: string, conditions: readonly string[], sheet: Sheet): void {
   for (const { prelude, body } of blocks(src)) {
     if (prelude.startsWith("@keyframes")) {
@@ -110,7 +121,7 @@ function collect(src: string, conditions: readonly string[], sheet: Sheet): void
       continue;
     }
     const decls = declarations(body);
-    for (const sel of prelude.split(",")) {
+    for (const sel of selectorsOf(prelude)) {
       const selector = sel.trim().replace(/\s+/g, " ");
       if (selector !== "") sheet.rules.push({ selector, decls, conditions });
     }
@@ -784,10 +795,12 @@ describe("the Cyberdeck look", () => {
 const IOS = 'html[data-os="ios"]';
 const PRESS = `:where(${IOS})`;
 
+const IN_FLIGHT = '[aria-disabled="true"]';
+
+const STEP_BUTTONS = ["button", ".button-primary", ".button-danger"];
+
 const BUTTON_HOVERS = [
-  "button:hover:not(:disabled)",
-  ".button-primary:hover:not(:disabled)",
-  ".button-danger:hover:not(:disabled)",
+  ...STEP_BUTTONS.map((b) => `${b}:hover:not(:disabled, ${IN_FLIGHT})`),
   ".seg button:hover:not(:disabled)",
   ".entry:hover",
   ".entry-open:hover:not(:disabled)",
@@ -847,5 +860,25 @@ describe("iOS presses", () => {
   it("renders every field on iOS at 16 px or more, so focusing one does not zoom", () => {
     const fields = sheet.rules.filter((r) => r.selector.startsWith(`${IOS} `) && r.decls["font-size"] !== undefined && /^(input|select|textarea)$/.test(r.selector.slice(IOS.length + 1)));
     expect(fields.map((r) => [r.selector, r.decls["font-size"], r.conditions])).toEqual(["input", "select", "textarea"].map((f) => [`${IOS} ${f}`, "max(16px, 1em) !important", []]));
+  });
+});
+
+describe("a button whose own step is running", () => {
+  it("splits a rule's selectors only at commas outside parentheses", () => {
+    expect(parse("a:not(:disabled, [x]), b { color: red; }").rules.map((r) => r.selector)).toEqual(["a:not(:disabled, [x])", "b"]);
+  });
+
+  it("looks exactly like a disabled button", () => {
+    const of = (sel: string): Decls[] => sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 0).map((r) => r.decls);
+    expect(of(`button${IN_FLIGHT}`)).toEqual(of("button:disabled"));
+    expect(of("button:disabled")).toEqual([{ opacity: "0.4", cursor: "default" }]);
+  });
+
+  it("gets no hover or press change on any button a running step can mark", () => {
+    const changing = sheet.rules
+      .filter((r) => /:(hover|active)/.test(r.selector) && STEP_BUTTONS.some((b) => r.selector.replace(`${PRESS} `, "").startsWith(`${b}:`)))
+      .map((r) => r.selector);
+    expect(changing.length).toBe(STEP_BUTTONS.length * 2);
+    expect(changing.filter((sel) => !sel.endsWith(`:not(:disabled, ${IN_FLIGHT})`))).toEqual([]);
   });
 });

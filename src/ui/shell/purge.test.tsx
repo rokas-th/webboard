@@ -548,7 +548,7 @@ describe("Delete forever on macOS", () => {
       fireEvent.click(confirmIn(d));
     });
     await deep();
-    expect(confirmIn(d)).toHaveProperty("disabled", true);
+    expect([confirmIn(d).getAttribute("aria-disabled"), confirmIn(d).matches(":disabled")]).toEqual(["true", false]);
     const row = within(trashOf("wide")).getByText("Alpha").closest("li");
     if (!(row instanceof HTMLElement)) throw new Error("no Trash row Alpha");
     expect(within(row).getByRole("button", { name: "Restore" })).toHaveProperty("disabled", false);
@@ -615,7 +615,7 @@ describe.each<Form>(["wide", "phone"])("a purge still running when its confirmat
     await deep();
     expect(screen.queryByRole("dialog", { name: "Delete “Pod” forever?" })).toBeNull();
     const again = await deleteForever(form, "Pod");
-    expect(confirmIn(again)).toHaveProperty("disabled", true);
+    expect([confirmIn(again).getAttribute("aria-disabled"), confirmIn(again).matches(":disabled")]).toEqual(["true", false]);
     act(() => {
       fireEvent.click(confirmIn(again));
     });
@@ -653,5 +653,28 @@ describe.each<Form>(["wide", "phone"])("a purge that starts elsewhere while a co
       ["store_delete", "P2"],
     ]);
     expect(badToasts()).toEqual([]);
+  });
+});
+
+describe.each<Form>(["wide", "phone"])("Delete forever pressed from the keyboard (%s)", (form) => {
+  it("keeps the focus on Delete forever while its purge runs and ignores a second press", async () => {
+    await spaceMounted(form);
+    const first = hold("sync_purge_plan");
+    const d = await deleteForever(form, "Pod");
+    const button = confirmIn(d);
+    act(() => {
+      button.focus();
+      fireEvent.click(button);
+    });
+    await deep();
+    expect([document.activeElement === button, button.matches(":disabled"), button.getAttribute("aria-disabled")]).toEqual([true, false, "true"]);
+    act(() => {
+      fireEvent.click(button);
+    });
+    await deep();
+    expect(purges()).toEqual([["sync_purge_plan", "P2"]]);
+    act(() => first.resolve(null));
+    await deep();
+    expect(toastTexts()).toEqual(["Deleted “Pod” forever."]);
   });
 });

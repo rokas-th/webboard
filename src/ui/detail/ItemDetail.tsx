@@ -3,6 +3,7 @@ import { flushSync } from "react-dom";
 import type { Item, ItemId } from "../../domain/model";
 import { usePlanView, type PlanSession } from "../../store/session";
 import { CloseButton, commitFocus } from "../common/dismiss";
+import { pressStep } from "../common/stepFocus";
 import { ItemPanel } from "../panel/ItemPanel";
 import { useDetail } from "./DetailContext";
 
@@ -81,6 +82,8 @@ export function ItemDetail(p: {
   const view = usePlanView(p.session);
   const { order, step } = useDetail();
   const root = useRef<HTMLDivElement>(null);
+  const prevButton = useRef<HTMLButtonElement>(null);
+  const nextButton = useRef<HTMLButtonElement>(null);
   const bodyFocused = useRef(false);
   const shown = useRef(p.item);
   useLayoutEffect(() => {
@@ -121,10 +124,26 @@ export function ItemDetail(p: {
       <div className="detail-head">
         <span className="kind">{KIND[it.kind]}</span>
         <span className="detail-pos mono">{`${at < 0 ? "–" : at + 1} / ${order.length}`}</span>
-        <button type="button" className="detail-prev" aria-label="Previous item" title="Previous (↑ or K)" disabled={order.length === 0 || at === 0} onClick={() => stepBy(-1)}>
+        <button
+          ref={prevButton}
+          type="button"
+          className="detail-prev"
+          aria-label="Previous item"
+          title="Previous (↑ or K)"
+          disabled={order.length === 0 || at === 0}
+          onClick={(e) => pressStep(e.currentTarget, () => stepBy(-1), nextButton, "ItemDetail")}
+        >
           <StepGlyph up />
         </button>
-        <button type="button" className="detail-next" aria-label="Next item" title="Next (↓ or J)" disabled={order.length === 0 || at === last} onClick={() => stepBy(1)}>
+        <button
+          ref={nextButton}
+          type="button"
+          className="detail-next"
+          aria-label="Next item"
+          title="Next (↓ or J)"
+          disabled={order.length === 0 || at === last}
+          onClick={(e) => pressStep(e.currentTarget, () => stepBy(1), prevButton, "ItemDetail")}
+        >
           <StepGlyph up={false} />
         </button>
         <button type="button" className="detail-expand" aria-label={p.expandLabel} title={p.expandTitle} onClick={() => p.onExpand()}>

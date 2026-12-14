@@ -1,8 +1,11 @@
+import { useRef } from "react";
 import type { PlanId } from "../../domain/model";
 import type { PlanListing, Registry } from "../../store/registry";
 import { useSyncState } from "../../sync/SyncProvider";
+import { inFlight } from "../common/inFlight";
 import { EntryTag, LocalLine } from "./LocalLine";
 import { canMoveToSpace } from "./moving";
+import { useRowHandOver } from "./rowHandOver";
 import { failureShown } from "./sidebarAttention";
 import { UpdateLine, useUpdates } from "./UpdateLine";
 
@@ -12,7 +15,7 @@ export const INSPECTOR_ID = "inspector";
 
 export function NewPlanButton(p: { creating: boolean; onNew(): void }) {
   return (
-    <button type="button" className="button-primary new-plan" disabled={p.creating} onClick={p.onNew}>
+    <button type="button" className="button-primary new-plan" {...inFlight(p.creating, p.onNew)}>
       {p.creating ? <span className="dim">Creating…</span> : "New plan"}
     </button>
   );
@@ -20,7 +23,7 @@ export function NewPlanButton(p: { creating: boolean; onNew(): void }) {
 
 export function ExampleButton(p: { creating: boolean; onExample(): void }) {
   return (
-    <button type="button" disabled={p.creating} onClick={p.onExample}>
+    <button type="button" {...inFlight(p.creating, p.onExample)}>
       Show an example plan
     </button>
   );
@@ -37,6 +40,7 @@ interface SidebarProps {
   onRestore(id: PlanId): void;
   onPurge(id: PlanId): void;
   asking?: boolean;
+  confirming: boolean;
   onMove(id: PlanId): void;
   onMoveAll(ids: readonly PlanId[]): void;
 }
@@ -51,8 +55,16 @@ export function Sidebar(p: SidebarProps) {
   const locked = (l: PlanListing): boolean => l.space !== null && readOnly;
   const live = p.plans.filter((l) => !l.trashed);
   const trashed = p.plans.filter((l) => l.trashed);
+  const nav = useRef<HTMLElement>(null);
+  const leave = useRowHandOver(
+    nav,
+    live.map((l) => l.id),
+    trashed.map((l) => l.id),
+    p.confirming,
+    (id, control) => p.registry.plans().some((l) => l.id === id && l.trashed === (control !== "trash")),
+  );
   return (
-    <nav id={PLAN_LIST_ID} className="sidebar" aria-label="Plans">
+    <nav ref={nav} id={PLAN_LIST_ID} className="sidebar" aria-label="Plans">
       <div className="sidebar-new">
         <NewPlanButton creating={p.creating} onNew={p.onNew} />
       </div>
@@ -62,7 +74,7 @@ export function Sidebar(p: SidebarProps) {
           const failure = failures.get(l.id);
           const shown = failure !== undefined && failureShown(l, failures, p.selected);
           return (
-            <li key={l.id} className={l.id === p.selected ? "entry active" : "entry"}>
+            <li key={l.id} className={l.id === p.selected ? "entry active" : "entry"} data-plan={l.id}>
               <button type="button" className="entry-open" aria-current={l.id === p.selected ? "page" : undefined} onClick={() => p.onSelect(l.id)}>
                 <span className="entry-name">{l.name ?? "Loading…"}</span>
                 <EntryTag listing={l} shown={canMove} />
@@ -81,7 +93,7 @@ export function Sidebar(p: SidebarProps) {
                     Move to space
                   </button>
                 )}
-                <button type="button" className="button-small" disabled={locked(l)} onClick={() => p.onTrash(l.id)}>
+                <button type="button" className="button-small" data-control="trash" disabled={locked(l)} onClick={(e) => leave(e.currentTarget, l.id, "trash", () => p.onTrash(l.id))}>
                   Move to Trash
                 </button>
               </div>
@@ -95,13 +107,25 @@ export function Sidebar(p: SidebarProps) {
           <div className="group-title">Trash</div>
           <ul className="entries">
             {trashed.map((l) => (
-              <li key={l.id} className="entry">
+              <li key={l.id} className="entry" data-plan={l.id}>
                 <span className="entry-name">{l.name ?? "Loading…"}</span>
                 <div className="entry-actions">
-                  <button type="button" className="button-small" disabled={locked(l) || p.asking === true} onClick={() => p.onRestore(l.id)}>
+                  <button
+                    type="button"
+                    className="button-small"
+                    data-control="restore"
+                    disabled={locked(l) || p.asking === true}
+                    onClick={(e) => leave(e.currentTarget, l.id, "restore", () => p.onRestore(l.id))}
+                  >
                     Restore
                   </button>
-                  <button type="button" className="button-small button-danger entry-more" disabled={locked(l) || p.asking === true} onClick={() => p.onPurge(l.id)}>
+                  <button
+                    type="button"
+                    className="button-small button-danger entry-more"
+                    data-control="purge"
+                    disabled={locked(l) || p.asking === true}
+                    onClick={(e) => leave(e.currentTarget, l.id, "purge", () => p.onPurge(l.id))}
+                  >
                     Delete forever
                   </button>
                 </div>

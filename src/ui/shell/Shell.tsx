@@ -13,6 +13,7 @@ import { openersFrom } from "../common/Dialog";
 import { closeTopOverlay, commitFocus } from "../common/dismiss";
 import { Sheet } from "../common/Sheet";
 import { detailsOf } from "../common/errorText";
+import { inFlight } from "../common/inFlight";
 import { takeHapticFault } from "../../services/haptics";
 import { toast, Toasts, toastWithoutHaptic } from "../common/Toast";
 import { revealPatch } from "../choices/HeadCounts";
@@ -631,7 +632,7 @@ function WideBody(p: ShellProps & { listMode: WideMode; tier: ToolbarTier | null
           <div className="empty-actions">
             <NewPlanButton creating={creating} onNew={() => newPlan()} />
             <ExampleButton creating={creating} onExample={newExample} />
-            <button type="button" disabled={importing} onClick={importPlan}>
+            <button type="button" {...inFlight(importing, importPlan)}>
               {importing ? <span className="dim">Importing…</span> : "Import plan…"}
             </button>
             <button type="button" onClick={() => openSync("join")}>
@@ -729,6 +730,7 @@ function WideBody(p: ShellProps & { listMode: WideMode; tier: ToolbarTier | null
       onRestore={(id) => restorePlan(registry, id)}
       onPurge={setPurging}
       asking={usesNativeAlert() && purging !== null}
+      confirming={purging !== null}
       onMove={moveToSpace}
       onMoveAll={moveAll}
     />
