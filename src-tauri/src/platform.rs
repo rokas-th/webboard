@@ -66,14 +66,23 @@ fn updates() -> &'static str {
     "self"
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) fn glass() -> &'static str {
     crate::glass::backend()
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub(crate) fn glass() -> &'static str {
     "none"
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub struct Attached(pub &'static str);
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[tauri::command]
+pub fn glass_attached(attached: tauri::State<'_, Attached>) -> &'static str {
+    attached.0
 }
 
 pub(crate) fn stamp<R: tauri::Runtime>(
@@ -108,6 +117,10 @@ mod tests {
             r#"Object.defineProperty(window, "__WEBBOARD_PLATFORM__", { value: Object.freeze({"os":"linux","idiom":null,"updates":"self","glass":"none"}), enumerable: true });"#
         );
         assert_eq!(
+            script("linux", None, "self", "blur"),
+            r#"Object.defineProperty(window, "__WEBBOARD_PLATFORM__", { value: Object.freeze({"os":"linux","idiom":null,"updates":"self","glass":"blur"}), enumerable: true });"#
+        );
+        assert_eq!(
             script("ios", Some("pad"), "store", "none"),
             r#"Object.defineProperty(window, "__WEBBOARD_PLATFORM__", { value: Object.freeze({"os":"ios","idiom":"pad","updates":"store","glass":"none"}), enumerable: true });"#
         );
@@ -125,8 +138,52 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn linux_has_no_glass() {
-        assert_eq!(glass(), "none");
+    fn linux_names_the_glass_its_session_intends() {
+        assert_eq!(
+            glass(),
+            crate::glass::intent().unwrap_or(crate::glass::NONE),
+            "the stamped glass is not the session's intent"
+        );
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    fn answer(attached: &'static str) -> Result<serde_json::Value, serde_json::Value> {
+        use super::{glass_attached, Attached};
+        let app = tauri::test::mock_builder()
+            .manage(Attached(attached))
+            .invoke_handler(tauri::generate_handler![glass_attached])
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap_or_else(|e| panic!("the mock app did not build: {e}"));
+        let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .unwrap_or_else(|e| panic!("the mock window did not build: {e}"));
+        tauri::test::get_ipc_response(
+            &webview,
+            tauri::webview::InvokeRequest {
+                cmd: "glass_attached".into(),
+                callback: tauri::ipc::CallbackFn(0),
+                error: tauri::ipc::CallbackFn(1),
+                url: "tauri://localhost"
+                    .parse()
+                    .unwrap_or_else(|e| panic!("{e}")),
+                body: tauri::ipc::InvokeBody::Json(serde_json::json!({})),
+                headers: tauri::http::HeaderMap::new(),
+                invoke_key: tauri::test::INVOKE_KEY.to_string(),
+            },
+        )
+        .map(|body| {
+            body.deserialize::<serde_json::Value>()
+                .unwrap_or_else(|e| panic!("{e}"))
+        })
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn the_page_learns_the_glass_that_attached_and_none_after_a_failure() {
+        assert_eq!(answer("liquid"), Ok(serde_json::json!("liquid")));
+        assert_eq!(answer("vibrancy"), Ok(serde_json::json!("vibrancy")));
+        assert_eq!(answer("blur"), Ok(serde_json::json!("blur")));
+        assert_eq!(answer("none"), Ok(serde_json::json!("none")));
     }
 
     #[cfg(all(target_os = "macos", not(feature = "store")))]

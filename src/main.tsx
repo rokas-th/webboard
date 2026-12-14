@@ -30,7 +30,7 @@ import { loadStore, shownTheme } from "./theme/store";
 import { ThemeProvider } from "./theme/ThemeContext";
 import { bootDevice } from "./ui/device";
 import { DeviceProvider } from "./ui/DeviceProvider";
-import { attachedGlass, readPlatform, stampGlass, stampPlatform } from "./platform";
+import { attachedGlass, readPlatform, stampGlass, stampPlatform, type Glass } from "./platform";
 import { call } from "./services/ipc";
 
 const root = document.getElementById("root");
@@ -49,10 +49,10 @@ const readStamped = (): ReturnType<typeof readPlatform> => {
 
 const platform = readStamped();
 
-const loadTheme = (): ReturnType<typeof loadStore> => {
+const loadTheme = (glass: Glass): ReturnType<typeof loadStore> => {
   try {
     const loaded = loadStore(window.localStorage);
-    applyTokens(document.documentElement, tokensOf(shownTheme(loaded.store, window.matchMedia("(prefers-color-scheme: dark)").matches)));
+    applyTokens(document.documentElement, tokensOf(shownTheme(loaded.store, window.matchMedia("(prefers-color-scheme: dark)").matches)), glass);
     return loaded;
   } catch (e) {
     root.textContent = `WebBoard could not start: its theme settings could not be loaded (${e instanceof Error ? e.message : String(e)}).`;
@@ -60,18 +60,19 @@ const loadTheme = (): ReturnType<typeof loadStore> => {
   }
 };
 
-const boot = loadTheme();
-
-const confirmGlass = async (): Promise<void> => {
+const confirmGlass = async (): Promise<Glass> => {
   try {
-    stampGlass(document.documentElement, await attachedGlass(platform, () => call<unknown>("glass_attached")));
+    const glass = await attachedGlass(platform, () => call<unknown>("glass_attached"));
+    stampGlass(document.documentElement, glass);
+    return glass;
   } catch (e) {
     root.textContent = `WebBoard could not start: it could not confirm which window glass attached (${e instanceof Error ? e.message : String(e)}).`;
     throw e;
   }
 };
 
-const start = (): void => {
+const start = (glass: Glass): void => {
+  const boot = loadTheme(glass);
   if (import.meta.env.VITE_WEBBOARD_PROBE === "1") {
     import("./probe/ProbeApp")
       .then(({ default: ProbeApp }) => ReactDOM.createRoot(root).render(<ProbeApp />))

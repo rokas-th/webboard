@@ -23,6 +23,7 @@ describe("parsePlatform", () => {
     { os: "ios", idiom: "pad", updates: "store", glass: "none" },
     { os: "macos", idiom: null, updates: "self", glass: "liquid" },
     { os: "macos", idiom: null, updates: "store", glass: "vibrancy" },
+    { os: "linux", idiom: null, updates: "self", glass: "blur" },
   ])("accepts %o", (value) => {
     expect(parsePlatform(Object.freeze({ ...value }))).toEqual(value);
   });
@@ -55,9 +56,12 @@ describe("parsePlatform", () => {
     ["ios that updates itself", Object.freeze({ os: "ios", idiom: "phone", updates: "self", glass: "none" }), 'window.__WEBBOARD_PLATFORM__.updates is "self" on ios, where it must be store'],
     ["linux updated by a store", Object.freeze({ os: "linux", idiom: null, updates: "store", glass: "none" }), 'window.__WEBBOARD_PLATFORM__.updates is "store" on linux, where it must be self'],
     ["complete but with an extra key", Object.freeze({ os: "macos", idiom: null, updates: "store", store: "mac" }), "window.__WEBBOARD_PLATFORM__ carries an unknown key: store"],
-    ["an unknown glass", Object.freeze({ os: "macos", idiom: null, updates: "self", glass: "blur" }), 'window.__WEBBOARD_PLATFORM__.glass is "blur", not one of liquid, vibrancy, none'],
-    ["a glass of the wrong type", Object.freeze({ os: "macos", idiom: null, updates: "self", glass: null }), "window.__WEBBOARD_PLATFORM__.glass is null, not one of liquid, vibrancy, none"],
-    ["linux with glass", Object.freeze({ os: "linux", idiom: null, updates: "self", glass: "liquid" }), 'window.__WEBBOARD_PLATFORM__.glass is "liquid" on linux, where it must be none'],
+    ["an unknown glass", Object.freeze({ os: "macos", idiom: null, updates: "self", glass: "frost" }), 'window.__WEBBOARD_PLATFORM__.glass is "frost", not one of liquid, vibrancy, blur, none'],
+    ["a glass of the wrong type", Object.freeze({ os: "macos", idiom: null, updates: "self", glass: null }), "window.__WEBBOARD_PLATFORM__.glass is null, not one of liquid, vibrancy, blur, none"],
+    ["a Mac with the Linux blur", Object.freeze({ os: "macos", idiom: null, updates: "self", glass: "blur" }), 'window.__WEBBOARD_PLATFORM__.glass is "blur" on macos, where it must be liquid or vibrancy or none'],
+    ["linux with a Mac material", Object.freeze({ os: "linux", idiom: null, updates: "self", glass: "liquid" }), 'window.__WEBBOARD_PLATFORM__.glass is "liquid" on linux, where it must be blur or none'],
+    ["linux with an unknown glass", Object.freeze({ os: "linux", idiom: null, updates: "self", glass: "frost" }), 'window.__WEBBOARD_PLATFORM__.glass is "frost", not one of liquid, vibrancy, blur, none'],
+    ["ios with the blur", Object.freeze({ os: "ios", idiom: "phone", updates: "store", glass: "blur" }), 'window.__WEBBOARD_PLATFORM__.glass is "blur" on ios, where it must be none'],
     ["ios with glass", Object.freeze({ os: "ios", idiom: "pad", updates: "store", glass: "vibrancy" }), 'window.__WEBBOARD_PLATFORM__.glass is "vibrancy" on ios, where it must be none'],
   ])("refuses a global that is %s and names the fault", (_, raw, message) => {
     expect(() => parsePlatform(raw)).toThrow(message);
@@ -106,16 +110,21 @@ describe("readGlass", () => {
     expect(readGlass(window)).toBe("vibrancy");
   });
 
+  it("reads the blur a Wayland session confirmed", () => {
+    setPlatform({ os: "linux", idiom: null, updates: "self", glass: "blur" });
+    expect(readGlass(window)).toBe("blur");
+  });
+
   it("reads none when the shell confirmed that the promised glass did not attach", () => {
     setPlatform({ os: "macos", idiom: null, updates: "self", glass: "liquid" });
     stampGlass(html, "none");
     expect(readGlass(window)).toBe("none");
   });
 
-  it("is none in a page without the platform global", () => {
+  it("refuses a page without the platform global instead of reading none", () => {
     Reflect.deleteProperty(window, "__WEBBOARD_PLATFORM__");
-    delete html.dataset.glass;
-    expect(readGlass(window)).toBe("none");
+    html.dataset.glass = "blur";
+    expect(() => readGlass(window)).toThrow("window.__WEBBOARD_PLATFORM__ is missing");
   });
 
   it("refuses to answer before the glass is stamped instead of guessing", () => {
@@ -124,13 +133,13 @@ describe("readGlass", () => {
   });
 
   it("refuses a stamp that names no glass", () => {
-    html.dataset.glass = "blur";
-    expect(() => readGlass(window)).toThrow('data-glass is "blur", not one of liquid, vibrancy, none');
+    html.dataset.glass = "frost";
+    expect(() => readGlass(window)).toThrow('data-glass is "frost", not one of liquid, vibrancy, blur, none');
   });
 
   it("still refuses a malformed global", () => {
     Object.defineProperty(window, "__WEBBOARD_PLATFORM__", { configurable: true, writable: true, value: Object.freeze({ os: "linux", idiom: null, updates: "self", glass: "liquid" }) });
-    expect(() => readGlass(window)).toThrow('window.__WEBBOARD_PLATFORM__.glass is "liquid" on linux, where it must be none');
+    expect(() => readGlass(window)).toThrow('window.__WEBBOARD_PLATFORM__.glass is "liquid" on linux, where it must be blur or none');
   });
 
   it("refuses a global without the glass key instead of reading none", () => {
@@ -159,6 +168,15 @@ describe("attachedGlass", () => {
 
   it("answers none when the promised glass did not attach", async () => {
     await expect(attachedGlass({ os: "macos", idiom: null, updates: "store", glass: "vibrancy" }, asked("none").ask)).resolves.toBe("none");
+  });
+
+  it("asks the shell on a Wayland session that promised the blur, and takes the blur or none", async () => {
+    const linux: Platform = { os: "linux", idiom: null, updates: "self", glass: "blur" };
+    const blurred = asked("blur");
+    await expect(attachedGlass(linux, blurred.ask)).resolves.toBe("blur");
+    expect(blurred.calls()).toBe(1);
+    await expect(attachedGlass(linux, asked("none").ask)).resolves.toBe("none");
+    await expect(attachedGlass(linux, asked("liquid").ask)).rejects.toThrow('the shell attached "liquid" as the window glass, but window.__WEBBOARD_PLATFORM__.glass promised blur or none');
   });
 
   it.each<Platform>([
@@ -191,7 +209,7 @@ describe("stampGlass", () => {
   const html = document.documentElement;
   afterEach(() => setPlatform({ os: "macos", idiom: null, updates: "self", glass: "none" }));
 
-  it.each(["liquid", "vibrancy", "none"] as const)("stamps %s", (glass) => {
+  it.each(["liquid", "vibrancy", "blur", "none"] as const)("stamps %s", (glass) => {
     delete html.dataset.glass;
     stampGlass(html, glass);
     expect(html.getAttribute("data-glass")).toBe(glass);

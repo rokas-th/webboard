@@ -26,13 +26,6 @@ fn backend_from(glass: bool, vibrancy: bool) -> Result<&'static str, String> {
     }
 }
 
-pub struct Attached(pub &'static str);
-
-#[tauri::command]
-pub fn glass_attached(attached: tauri::State<'_, Attached>) -> &'static str {
-    attached.0
-}
-
 pub fn backend() -> &'static str {
     match backend_from(
         AnyClass::get(GLASS_CLASS).is_some(),
@@ -122,45 +115,7 @@ unsafe fn attach_view(
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        backend, backend_from, class_of, glass_attached, Attached, LIQUID, NONE, VIBRANCY,
-    };
-
-    fn answer(attached: &'static str) -> Result<serde_json::Value, serde_json::Value> {
-        let app = tauri::test::mock_builder()
-            .manage(Attached(attached))
-            .invoke_handler(tauri::generate_handler![glass_attached])
-            .build(tauri::test::mock_context(tauri::test::noop_assets()))
-            .unwrap_or_else(|e| panic!("the mock app did not build: {e}"));
-        let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
-            .build()
-            .unwrap_or_else(|e| panic!("the mock window did not build: {e}"));
-        tauri::test::get_ipc_response(
-            &webview,
-            tauri::webview::InvokeRequest {
-                cmd: "glass_attached".into(),
-                callback: tauri::ipc::CallbackFn(0),
-                error: tauri::ipc::CallbackFn(1),
-                url: "tauri://localhost"
-                    .parse()
-                    .unwrap_or_else(|e| panic!("{e}")),
-                body: tauri::ipc::InvokeBody::Json(serde_json::json!({})),
-                headers: tauri::http::HeaderMap::new(),
-                invoke_key: tauri::test::INVOKE_KEY.to_string(),
-            },
-        )
-        .map(|body| {
-            body.deserialize::<serde_json::Value>()
-                .unwrap_or_else(|e| panic!("{e}"))
-        })
-    }
-
-    #[test]
-    fn the_page_learns_the_glass_that_attached_and_none_after_a_failure() {
-        assert_eq!(answer(LIQUID), Ok(serde_json::json!("liquid")));
-        assert_eq!(answer(VIBRANCY), Ok(serde_json::json!("vibrancy")));
-        assert_eq!(answer(NONE), Ok(serde_json::json!("none")));
-    }
+    use super::{backend, backend_from, class_of, LIQUID, NONE, VIBRANCY};
 
     #[test]
     fn liquid_glass_wins_over_vibrancy_and_neither_is_named() {

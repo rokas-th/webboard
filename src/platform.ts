@@ -1,11 +1,13 @@
 export type Os = "macos" | "linux" | "ios";
 export type Idiom = "phone" | "pad";
 export type Updates = "self" | "store";
-export type Glass = "liquid" | "vibrancy" | "none";
+export type MacGlass = "liquid" | "vibrancy" | "none";
+export type LinuxGlass = "blur" | "none";
+export type Glass = MacGlass | LinuxGlass;
 
 export type Platform =
-  | { os: "macos"; idiom: null; updates: Updates; glass: Glass }
-  | { os: "linux"; idiom: null; updates: "self"; glass: "none" }
+  | { os: "macos"; idiom: null; updates: Updates; glass: MacGlass }
+  | { os: "linux"; idiom: null; updates: "self"; glass: LinuxGlass }
   | { os: "ios"; idiom: Idiom; updates: "store"; glass: "none" };
 
 declare global {
@@ -17,7 +19,9 @@ declare global {
 const GLOBAL = "window.__WEBBOARD_PLATFORM__";
 const OSES: readonly Os[] = ["macos", "linux", "ios"];
 const UPDATES: readonly Updates[] = ["self", "store"];
-const GLASSES: readonly Glass[] = ["liquid", "vibrancy", "none"];
+const MAC_GLASSES: readonly MacGlass[] = ["liquid", "vibrancy", "none"];
+const LINUX_GLASSES: readonly LinuxGlass[] = ["blur", "none"];
+const GLASSES: readonly Glass[] = ["liquid", "vibrancy", "blur", "none"];
 const KEYS = ["os", "idiom", "updates", "glass"];
 
 const shown = (v: unknown): string => {
@@ -36,6 +40,8 @@ const kindOf = (v: unknown): string => {
 const isOs = (v: unknown): v is Os => OSES.some((os) => os === v);
 const isUpdates = (v: unknown): v is Updates => UPDATES.some((u) => u === v);
 const isGlass = (v: unknown): v is Glass => GLASSES.some((g) => g === v);
+const isMacGlass = (v: unknown): v is MacGlass => MAC_GLASSES.some((g) => g === v);
+const isLinuxGlass = (v: unknown): v is LinuxGlass => LINUX_GLASSES.some((g) => g === v);
 
 function updatesOf(raw: object): Updates {
   if (!("updates" in raw)) throw new Error(`${GLOBAL} has no updates`);
@@ -51,11 +57,13 @@ function glassIn(raw: object): Glass {
   return glass;
 }
 
-function flat(raw: object, os: Os): "none" {
+function glassOn<G extends Glass>(raw: object, os: Os, allowed: readonly G[], is: (v: unknown) => v is G): G {
   const glass = glassIn(raw);
-  if (glass !== "none") throw new Error(`${GLOBAL}.glass is ${shown(glass)} on ${os}, where it must be none`);
+  if (!is(glass)) throw new Error(`${GLOBAL}.glass is ${shown(glass)} on ${os}, where it must be ${allowed.join(" or ")}`);
   return glass;
 }
+
+const isNone = (v: unknown): v is "none" => v === "none";
 
 const wrongUpdates = (updates: Updates, os: Os, must: Updates): Error => new Error(`${GLOBAL}.updates is ${shown(updates)} on ${os}, where it must be ${must}`);
 
@@ -73,13 +81,13 @@ export function parsePlatform(raw: unknown): Platform {
     if (idiom !== "phone" && idiom !== "pad") throw new Error(`${GLOBAL}.idiom is ${shown(idiom)} on ios, not phone or pad`);
     const updates = updatesOf(raw);
     if (updates !== "store") throw wrongUpdates(updates, os, "store");
-    return { os, idiom, updates, glass: flat(raw, os) };
+    return { os, idiom, updates, glass: glassOn(raw, os, ["none"], isNone) };
   }
   if (idiom !== null) throw new Error(`${GLOBAL}.idiom is ${shown(idiom)} on ${os}, where it must be null`);
   const updates = updatesOf(raw);
-  if (os === "macos") return { os, idiom, updates, glass: glassIn(raw) };
+  if (os === "macos") return { os, idiom, updates, glass: glassOn(raw, os, MAC_GLASSES, isMacGlass) };
   if (updates !== "self") throw wrongUpdates(updates, os, "self");
-  return { os, idiom, updates, glass: flat(raw, os) };
+  return { os, idiom, updates, glass: glassOn(raw, os, LINUX_GLASSES, isLinuxGlass) };
 }
 
 export const shortcutsUseCommand = (os: Os): boolean => os === "macos" || os === "ios";
@@ -96,7 +104,6 @@ export async function attachedGlass(p: Platform, ask: () => Promise<unknown>): P
 }
 
 export function readGlass(w: Window): Glass {
-  if (w.__WEBBOARD_PLATFORM__ === undefined) return "none";
   readPlatform(w);
   const stamped = w.document.documentElement.dataset.glass;
   if (stamped === undefined) throw new Error("data-glass is not stamped: the window glass was read before WebBoard confirmed which one attached");

@@ -34,6 +34,7 @@
 		3C4C5CD0A14CAD0668BB5F80 /* UIKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UIKit.framework; path = System/Library/Frameworks/UIKit.framework; sourceTree = SDKROOT; };
 		41B7D5BF9D55C1BE3074F082 /* WebKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WebKit.framework; path = System/Library/Frameworks/WebKit.framework; sourceTree = SDKROOT; };
 		4993BCB814378AD5633DAAE3 /* sync.rs */ = {isa = PBXFileReference; path = sync.rs; sourceTree = "<group>"; };
+		5EE29700357A3CAD23BF537B /* glass_linux.rs */ = {isa = PBXFileReference; path = glass_linux.rs; sourceTree = "<group>"; };
 		636DB1DD02E68B8C52BF1C12 /* main.rs */ = {isa = PBXFileReference; path = main.rs; sourceTree = "<group>"; };
 		6F8772FCA17A65788448F0D6 /* print.rs */ = {isa = PBXFileReference; path = print.rs; sourceTree = "<group>"; };
 		8240D7BC95CC0F305D79ACD5 /* appearance.rs */ = {isa = PBXFileReference; path = appearance.rs; sourceTree = "<group>"; };
@@ -164,6 +165,7 @@
 		E0132A0760194F8A0B7FD9D5 /* src */ = {
 			isa = PBXGroup;
 			children = (
+				5EE29700357A3CAD23BF537B /* glass_linux.rs */,
 				B92427118A6F702AD14BD400 /* glass.rs */,
 				37810D455C1596793C3BEAE2 /* keychain.rs */,
 				03E9103F890E596352C88EB4 /* lib.rs */,

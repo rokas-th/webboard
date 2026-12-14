@@ -32,9 +32,14 @@ export interface Tokens {
   hover: string;
   active: string;
   scrim: string;
+  scheme: Scheme;
+}
+
+export type Material = "matched" | "any";
+
+export interface GlassTokens {
   "glass-canvas": string;
   "glass-sidebar": string;
-  scheme: Scheme;
 }
 
 export interface GlassAlpha {
@@ -47,9 +52,16 @@ export const GLASS_ALPHA: Readonly<Record<Scheme, GlassAlpha>> = {
   light: { canvas: 0.82, sidebar: 0.55 },
 };
 
-export const glassTokens = (t: Pick<Tokens, "void" | "panel" | "scheme">): Pick<Tokens, "glass-canvas" | "glass-sidebar"> => ({
-  "glass-canvas": rgba(t.void, GLASS_ALPHA[t.scheme].canvas),
-  "glass-sidebar": rgba(t.panel, GLASS_ALPHA[t.scheme].sidebar),
+export const BLUR_ALPHA: Readonly<Record<Scheme, GlassAlpha>> = {
+  dark: { canvas: 0.78, sidebar: 0.78 },
+  light: { canvas: 0.82, sidebar: 0.65 },
+};
+
+export const ALPHA_OF: Readonly<Record<Material, Readonly<Record<Scheme, GlassAlpha>>>> = { matched: GLASS_ALPHA, any: BLUR_ALPHA };
+
+export const glassTokens = (t: Pick<Tokens, "void" | "panel" | "scheme">, material: Material): GlassTokens => ({
+  "glass-canvas": rgba(t.void, ALPHA_OF[material][t.scheme].canvas),
+  "glass-sidebar": rgba(t.panel, ALPHA_OF[material][t.scheme].sidebar),
 });
 
 export const HEX_TOKENS: readonly (keyof Tokens)[] = [
@@ -121,7 +133,6 @@ export const derive = (s: Seeds): Tokens => {
     hover: rgba(s.accent, dark ? 0.06 : 0.08),
     active: rgba(s.highlight, dark ? 0.08 : 0.12),
     scrim: dark ? rgba(mix(s.ground, "#000000", 0.6), 0.72) : rgba(s.text, 0.35),
-    ...glassTokens({ void: s.ground, panel, scheme }),
     scheme,
   };
 };

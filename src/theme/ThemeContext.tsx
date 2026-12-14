@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { readGlass } from "../platform";
 import { setNativeScheme, usesNativeScheme } from "../services/appearance";
 import { AppError } from "../services/ipc";
 import { detailsOf, messageOf } from "../ui/common/errorText";
@@ -126,7 +127,7 @@ export function ThemeProvider(p: { storage: Storage; initial: { store: ThemeStor
   const native = nativeScheme(store.mode, tokens.scheme, previewed !== null, draft !== null);
 
   useLayoutEffect(() => {
-    applyTokens(document.documentElement, tokens);
+    applyTokens(document.documentElement, tokens, readGlass(window));
   }, [tokens]);
 
   const commit = useCallback(

@@ -1,5 +1,5 @@
 import { contrast, hslToHex, hueGap, isRedish, mix, rgbToHex, rgbToHsl, type Hex } from "./colour";
-import { derive, GLASS_ALPHA, onAccentOf, schemeOf, type Scheme, type Seeds, type Tokens } from "./derive";
+import { ALPHA_OF, derive, onAccentOf, schemeOf, type GlassAlpha, type Material, type Scheme, type Seeds, type Tokens } from "./derive";
 
 export type CheckId =
   | "text"
@@ -78,6 +78,13 @@ export const GLASS_BACKDROP: Readonly<Record<Scheme, Backdrop>> = {
   light: { darkest: 0.75, brightest: 1 },
 };
 
+export const BLUR_BACKDROP: Readonly<Record<Scheme, Backdrop>> = {
+  dark: { darkest: 0, brightest: 1 },
+  light: { darkest: 0, brightest: 1 },
+};
+
+export const BACKDROP_OF: Readonly<Record<Material, Readonly<Record<Scheme, Backdrop>>>> = { matched: GLASS_BACKDROP, any: BLUR_BACKDROP };
+
 const BACKDROP_SAMPLES = 21;
 
 const encoded = (y: number): number => (y <= 0.03928 / 12.92 ? y * 12.92 : 1.055 * y ** (1 / 2.4) - 0.055);
@@ -88,21 +95,23 @@ export const greyOf = (y: number): Hex => {
   return rgbToHex([v, v, v]);
 };
 
-export const backdropsOf = (scheme: Scheme): readonly Hex[] => {
-  const { darkest, brightest } = GLASS_BACKDROP[scheme];
-  return Array.from({ length: BACKDROP_SAMPLES }, (_, i) => greyOf(darkest + ((brightest - darkest) * i) / (BACKDROP_SAMPLES - 1)));
-};
+export const greysOf = ({ darkest, brightest }: Backdrop): readonly Hex[] =>
+  Array.from({ length: BACKDROP_SAMPLES }, (_, i) => greyOf(darkest + ((brightest - darkest) * i) / (BACKDROP_SAMPLES - 1)));
 
-export const canvasOverGlass = (t: Tokens): readonly Hex[] => backdropsOf(t.scheme).map((b) => mix(b, t.void, GLASS_ALPHA[t.scheme].canvas));
+export const backdropsOf = (scheme: Scheme, material: Material): readonly Hex[] => greysOf(BACKDROP_OF[material][scheme]);
 
-export const sidebarOverGlass = (t: Tokens): readonly Hex[] => canvasOverGlass(t).map((c) => mix(c, t.panel, GLASS_ALPHA[t.scheme].sidebar));
+export const canvasOver = (t: Tokens, backdrop: Backdrop, alpha: GlassAlpha): readonly Hex[] => greysOf(backdrop).map((b) => mix(b, t.void, alpha.canvas));
+
+export const sidebarOver = (t: Tokens, backdrop: Backdrop, alpha: GlassAlpha): readonly Hex[] => canvasOver(t, backdrop, alpha).map((c) => mix(c, t.panel, alpha.sidebar));
 
 const glassRatio = (id: GlassCheckId, label: string, value: number): GlassCheck => ({ ...ratio("text", label, value), id });
 
-export const glassChecks = (t: Tokens): readonly GlassCheck[] => {
-  const on = sidebarOverGlass(t);
+export const glassChecksAt = (t: Tokens, backdrop: Backdrop, alpha: GlassAlpha): readonly GlassCheck[] => {
+  const on = sidebarOver(t, backdrop, alpha);
   return [glassRatio("glass-text", "Text on the glass sidebar", worst(t.text, on)), glassRatio("glass-dim", "Secondary text on the glass sidebar", worst(t.dim, on))];
 };
+
+export const glassChecks = (t: Tokens, material: Material): readonly GlassCheck[] => glassChecksAt(t, BACKDROP_OF[material][t.scheme], ALPHA_OF[material][t.scheme]);
 
 const withSeed = (s: Seeds, role: keyof Seeds, c: Hex): Seeds => ({ ...s, [role]: c });
 

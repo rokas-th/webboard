@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Color } from "@tauri-apps/api/window";
 import { stampGlass } from "../platform";
-import { LINUX, MAC, MAC_GLASS, setPlatform } from "../test/platform";
-import { applyLook, applyTokens, CLEAR, paintNative, themeNative, zoomNative } from "./apply";
+import { LINUX, LINUX_BLUR, MAC, MAC_GLASS, setPlatform } from "../test/platform";
+import { applyLook, applyTokens, CLEAR, MATERIAL, paintNative, themeNative, zoomNative } from "./apply";
+import { glassTokens } from "./derive";
 import { PRESETS, tokensOf } from "./presets";
 
 const windowSet = vi.fn<(c: Color) => Promise<void>>();
@@ -23,7 +24,7 @@ const preset = (id: string) => {
 describe("applyTokens", () => {
   it("writes every token, channel token and the scheme for Cyberdeck", () => {
     const el = document.createElement("div");
-    applyTokens(el, tokensOf(preset("cyberdeck")));
+    applyTokens(el, tokensOf(preset("cyberdeck")), "liquid");
     expect(el.style.getPropertyValue("--amber")).toBe("#FFB000");
     expect(el.style.getPropertyValue("--amber-rgb")).toBe("255, 176, 0");
     expect(el.style.getPropertyValue("--void")).toBe("#0A0A14");
@@ -40,10 +41,42 @@ describe("applyTokens", () => {
 
   it("marks Paper as light", () => {
     const el = document.createElement("div");
-    applyTokens(el, tokensOf(preset("paper")));
+    applyTokens(el, tokensOf(preset("paper")), "none");
     expect(el.dataset.scheme).toBe("light");
     expect(el.style.colorScheme).toBe("light");
     expect(el.style.getPropertyValue("--void")).toBe("#FFFFFF");
+  });
+
+  it("maps the Mac materials to the matched kind and the Linux blur to any", () => {
+    expect(MATERIAL).toEqual({ liquid: "matched", vibrancy: "matched", blur: "any" });
+  });
+
+  it.each([
+    ["liquid", "rgba(10, 10, 20, 0.78)", "rgba(16, 16, 30, 0.48)"],
+    ["vibrancy", "rgba(10, 10, 20, 0.78)", "rgba(16, 16, 30, 0.48)"],
+    ["blur", "rgba(10, 10, 20, 0.78)", "rgba(16, 16, 30, 0.78)"],
+  ] as const)("writes the glass tints for the %s glass that attached", (glass, canvas, sidebar) => {
+    const el = document.createElement("div");
+    applyTokens(el, tokensOf(preset("cyberdeck")), glass);
+    expect(el.style.getPropertyValue("--glass-canvas")).toBe(canvas);
+    expect(el.style.getPropertyValue("--glass-sidebar")).toBe(sidebar);
+  });
+
+  it("writes the light blur's denser sidebar for a light preset", () => {
+    const el = document.createElement("div");
+    const t = tokensOf(preset("paper"));
+    applyTokens(el, t, "blur");
+    expect(el.style.getPropertyValue("--glass-canvas")).toBe("rgba(255, 255, 255, 0.82)");
+    expect(el.style.getPropertyValue("--glass-sidebar")).toBe(glassTokens(t, "any")["glass-sidebar"]);
+    expect(glassTokens(t, "any")["glass-sidebar"]).toMatch(/, 0\.65\)$/);
+  });
+
+  it("writes no glass tints when no glass attached", () => {
+    const el = document.createElement("div");
+    applyTokens(el, tokensOf(preset("cyberdeck")), "none");
+    expect(el.style.getPropertyValue("--glass-canvas")).toBe("");
+    expect(el.style.getPropertyValue("--glass-sidebar")).toBe("");
+    expect(el.style.getPropertyValue("--void")).toBe("#0A0A14");
   });
 });
 
@@ -78,6 +111,25 @@ describe("paintNative", () => {
       expect(CLEAR).toEqual([0, 0, 0, 0]);
       expect(windowSet.mock.calls).toEqual([[CLEAR]]);
       expect(webviewSet.mock.calls).toEqual([[CLEAR]]);
+    });
+
+    it("paints the window and webview clear for the Linux blur", async () => {
+      setPlatform(LINUX_BLUR);
+      windowSet.mockResolvedValue(undefined);
+      webviewSet.mockResolvedValue(undefined);
+      await paintNative("#0A0A14");
+      expect(windowSet.mock.calls).toEqual([[CLEAR]]);
+      expect(webviewSet.mock.calls).toEqual([[CLEAR]]);
+    });
+
+    it("paints the ground when a Wayland session promised the blur but the shell confirmed none", async () => {
+      setPlatform(LINUX_BLUR);
+      stampGlass(document.documentElement, "none");
+      windowSet.mockResolvedValue(undefined);
+      webviewSet.mockResolvedValue(undefined);
+      await paintNative("#0A0A14");
+      expect(windowSet.mock.calls).toEqual([["#0A0A14"]]);
+      expect(webviewSet.mock.calls).toEqual([["#0A0A14"]]);
     });
 
     it("paints the ground when the shell attached none, and on linux", async () => {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { backdropsOf, canvasOverGlass, checks, fix, GLASS_BACKDROP, glassChecks, greyOf, passes, sidebarOverGlass, type CheckId } from "./checks";
+import { BACKDROP_OF, backdropsOf, BLUR_BACKDROP, canvasOver, checks, fix, GLASS_BACKDROP, glassChecks, glassChecksAt, greyOf, greysOf, passes, sidebarOver, type CheckId } from "./checks";
 import { contrast, hslToHex, isRedish, luminance, mix, rgbToHsl } from "./colour";
-import { derive, GLASS_ALPHA, type Seeds } from "./derive";
+import { ALPHA_OF, BLUR_ALPHA, derive, GLASS_ALPHA, type Material, type Seeds } from "./derive";
 import { PRESETS, tokensOf } from "./presets";
 
 const cyberdeck: Seeds = { ground: "#0A0A14", text: "#C8D3E0", accent: "#24E0FF", highlight: "#FFB000", danger: "#FF3B6B" };
@@ -185,15 +185,33 @@ describe("checks", () => {
 });
 
 describe("glass checks", () => {
-  it("models the material behind the sidebar with provisional greys per scheme", () => {
+  const preset = (id: string) => {
+    const t = PRESETS.find((p) => p.id === id);
+    if (t === undefined) throw new Error(`no preset ${id}`);
+    return tokensOf(t);
+  };
+
+  it("models the matched materials behind the sidebar with provisional greys per scheme", () => {
     expect(GLASS_BACKDROP).toEqual({ dark: { darkest: 0, brightest: 0.25 }, light: { darkest: 0.75, brightest: 1 } });
-    const dark = backdropsOf("dark");
+    expect(BACKDROP_OF.matched).toBe(GLASS_BACKDROP);
+    const dark = backdropsOf("dark", "matched");
     expect(dark).toHaveLength(21);
     expect([dark[0], dark[20]]).toEqual([greyOf(0), greyOf(0.25)]);
     expect(luminance(dark[20])).toBeCloseTo(0.25, 2);
-    const light = backdropsOf("light");
+    const light = backdropsOf("light", "matched");
     expect([light[0], light[20]]).toEqual([greyOf(0.75), "#FFFFFF"]);
     expect(luminance(light[0])).toBeCloseTo(0.75, 2);
+  });
+
+  it("models the blur behind the sidebar with every grey from black to white in both schemes", () => {
+    expect(BLUR_BACKDROP).toEqual({ dark: { darkest: 0, brightest: 1 }, light: { darkest: 0, brightest: 1 } });
+    expect(BACKDROP_OF.any).toBe(BLUR_BACKDROP);
+    (["dark", "light"] as const).forEach((scheme) => {
+      const greys = backdropsOf(scheme, "any");
+      expect(greys).toHaveLength(21);
+      expect([greys[0], greys[20]]).toEqual(["#000000", "#FFFFFF"]);
+      expect(luminance(greys[10])).toBeCloseTo(0.5, 2);
+    });
   });
 
   it("turns a relative luminance into the grey that has it, and refuses anything else", () => {
@@ -201,32 +219,41 @@ describe("glass checks", () => {
     [0.01, 0.18, 0.5, 0.9].forEach((y) => expect(luminance(greyOf(y))).toBeCloseTo(y, 2));
     expect(() => greyOf(1.1)).toThrow("Not a relative luminance: 1.1");
     expect(() => greyOf(Number.NaN)).toThrow("Not a relative luminance: NaN");
+    expect(greysOf({ darkest: 0.2, brightest: 0.2 })).toEqual(Array.from({ length: 21 }, () => greyOf(0.2)));
   });
 
-  it("composites the canvas's void over each backdrop at the scheme's canvas alpha", () => {
-    const t = tokensOf(PRESETS.filter((p) => p.id === "cyberdeck")[0]);
-    expect(canvasOverGlass(t)).toEqual(backdropsOf("dark").map((b) => mix(b, t.void, GLASS_ALPHA.dark.canvas)));
+  it("composites the canvas's void over each backdrop at the canvas alpha", () => {
+    const t = preset("cyberdeck");
+    expect(canvasOver(t, GLASS_BACKDROP.dark, GLASS_ALPHA.dark)).toEqual(backdropsOf("dark", "matched").map((b) => mix(b, t.void, GLASS_ALPHA.dark.canvas)));
   });
 
   it("composites the sidebar's panel over the canvas layer, not straight over the backdrop", () => {
-    const t = tokensOf(PRESETS.filter((p) => p.id === "cyberdeck")[0]);
-    expect(sidebarOverGlass(t)).toEqual(backdropsOf("dark").map((b) => mix(mix(b, t.void, GLASS_ALPHA.dark.canvas), t.panel, GLASS_ALPHA.dark.sidebar)));
-    expect(sidebarOverGlass(t)).not.toEqual(backdropsOf("dark").map((b) => mix(b, t.panel, GLASS_ALPHA.dark.sidebar)));
+    const t = preset("cyberdeck");
+    const on = sidebarOver(t, GLASS_BACKDROP.dark, GLASS_ALPHA.dark);
+    expect(on).toEqual(backdropsOf("dark", "matched").map((b) => mix(mix(b, t.void, GLASS_ALPHA.dark.canvas), t.panel, GLASS_ALPHA.dark.sidebar)));
+    expect(on).not.toEqual(backdropsOf("dark", "matched").map((b) => mix(b, t.panel, GLASS_ALPHA.dark.sidebar)));
   });
 
   it("measures text and secondary text against the worst composite", () => {
-    const t = tokensOf(PRESETS.filter((p) => p.id === "paper")[0]);
-    const on = sidebarOverGlass(t);
-    expect(glassChecks(t)).toEqual([
+    const t = preset("paper");
+    const on = sidebarOver(t, GLASS_BACKDROP.light, GLASS_ALPHA.light);
+    expect(glassChecks(t, "matched")).toEqual([
       { id: "glass-text", label: "Text on the glass sidebar", value: Math.min(...on.map((c) => contrast(t.text, c))), need: 4.5, unit: "ratio", pass: true },
       { id: "glass-dim", label: "Secondary text on the glass sidebar", value: Math.min(...on.map((c) => contrast(t.dim, c))), need: 4.5, unit: "ratio", pass: true },
     ]);
   });
 
-  it("passes for all fifteen presets at the scheme alphas", () => {
+  it("checks each material against its own backdrop and alphas", () => {
+    const t = preset("paper");
+    expect(glassChecks(t, "matched")).toEqual(glassChecksAt(t, GLASS_BACKDROP.light, GLASS_ALPHA.light));
+    expect(glassChecks(t, "any")).toEqual(glassChecksAt(t, BLUR_BACKDROP.light, BLUR_ALPHA.light));
+    expect(glassChecks(t, "any")).not.toEqual(glassChecks(t, "matched"));
+  });
+
+  it.each<Material>(["matched", "any"])("passes for all fifteen presets with the %s material", (material) => {
     expect(PRESETS).toHaveLength(15);
     const failing = PRESETS.flatMap((p) =>
-      glassChecks(tokensOf(p))
+      glassChecks(tokensOf(p), material)
         .filter((c) => !c.pass)
         .map((c) => `${p.id} ${c.id} ${c.value.toFixed(2)}`),
     );
@@ -234,14 +261,43 @@ describe("glass checks", () => {
   });
 
   it("fails a dark preset at the sidebar alpha the sibling app uses, so the check can fail", () => {
-    const t = tokensOf(PRESETS.filter((p) => p.id === "phosphor")[0]);
-    const thin = canvasOverGlass(t).map((c) => mix(c, t.panel, 0.34));
-    expect(Math.min(...thin.map((c) => contrast(t.dim, c)))).toBeLessThan(4.5);
+    const [text, dim] = glassChecksAt(preset("phosphor"), GLASS_BACKDROP.dark, { canvas: GLASS_ALPHA.dark.canvas, sidebar: 0.34 });
+    expect([text.pass, dim.pass]).toEqual([true, false]);
+    expect(dim.value).toBeLessThan(4.5);
   });
 
-  it("needs no less than the dark sidebar alpha it uses", () => {
-    const t = tokensOf(PRESETS.filter((p) => p.id === "phosphor")[0]);
-    const lower = canvasOverGlass(t).map((c) => mix(c, t.panel, GLASS_ALPHA.dark.sidebar - 0.01));
-    expect(Math.min(...lower.map((c) => contrast(t.dim, c)))).toBeLessThan(4.5);
+  it("needs no less than the matched dark sidebar alpha it uses", () => {
+    const dim = glassChecksAt(preset("phosphor"), GLASS_BACKDROP.dark, { canvas: GLASS_ALPHA.dark.canvas, sidebar: GLASS_ALPHA.dark.sidebar - 0.01 })[1];
+    expect(dim).toMatchObject({ id: "glass-dim", pass: false });
+  });
+
+  it("fails the blur at the matched alphas, so the blur needs its own", () => {
+    const failing = PRESETS.map(tokensOf).filter((t) => glassChecksAt(t, BLUR_BACKDROP[t.scheme], GLASS_ALPHA[t.scheme]).some((c) => !c.pass));
+    expect(failing.length).toBeGreaterThan(0);
+    expect(glassChecks(preset("cyberdeck"), "any").every((c) => c.pass)).toBe(true);
+  });
+
+  it.each<[string, "dark" | "light"]>([
+    ["cyberdeck", "dark"],
+    ["phosphor", "dark"],
+    ["blueprint", "dark"],
+    ["botanical-dark", "dark"],
+    ["paper", "light"],
+  ])("needs no less than the blur's sidebar alpha for %s, which sets the %s value", (id, scheme) => {
+    const t = preset(id);
+    expect(t.scheme).toBe(scheme);
+    const lower = { canvas: BLUR_ALPHA[scheme].canvas, sidebar: BLUR_ALPHA[scheme].sidebar - 0.02 };
+    expect(glassChecksAt(t, BLUR_BACKDROP[scheme], lower).find((c) => c.id === "glass-dim")).toMatchObject({ pass: false });
+    expect(glassChecksAt(t, BLUR_BACKDROP[scheme], BLUR_ALPHA[scheme]).every((c) => c.pass)).toBe(true);
+  });
+
+  it("raises only the sidebar alpha for the blur, in steps of 0.02 from the matched one", () => {
+    (["dark", "light"] as const).forEach((scheme) => {
+      expect(BLUR_ALPHA[scheme].canvas).toBe(GLASS_ALPHA[scheme].canvas);
+      const steps = (BLUR_ALPHA[scheme].sidebar - GLASS_ALPHA[scheme].sidebar) / 0.02;
+      expect(steps).toBeCloseTo(Math.round(steps), 9);
+      expect(steps).toBeGreaterThan(0);
+    });
+    expect(ALPHA_OF).toEqual({ matched: GLASS_ALPHA, any: BLUR_ALPHA });
   });
 });

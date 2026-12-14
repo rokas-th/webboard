@@ -7,7 +7,7 @@ import { paintNative } from "./apply";
 import { derive, type Seeds } from "./derive";
 import { DEFAULT_STORE, THEME_KEY, THEME_UNREADABLE, type ThemeStore } from "./store";
 import { hold, resetTauri, tauri, windowState } from "../test/tauriMock";
-import { IPHONE, LINUX, MAC, MAC_GLASS, setPlatform } from "../test/platform";
+import { IPHONE, LINUX, LINUX_BLUR, MAC, MAC_GLASS, setPlatform } from "../test/platform";
 import { setNativeScheme } from "../services/appearance";
 import { SYSTEM_KEPT, ThemeProvider, useNativeBackground, useNativeScheme, useTheme, type ThemeApi } from "./ThemeContext";
 
@@ -95,6 +95,38 @@ describe("ThemeProvider", () => {
     mount();
     expect(voidNow()).toBe("#0A0A14");
     expect(document.documentElement.dataset.scheme).toBe("dark");
+  });
+
+  describe("tints the glass for the material that attached", () => {
+    const glassNow = (): [string, string] => [
+      document.documentElement.style.getPropertyValue("--glass-canvas"),
+      document.documentElement.style.getPropertyValue("--glass-sidebar"),
+    ];
+    afterEach(() => {
+      document.documentElement.style.removeProperty("--glass-canvas");
+      document.documentElement.style.removeProperty("--glass-sidebar");
+      setPlatform(MAC);
+    });
+
+    it("with the Mac's matched material", () => {
+      setPlatform(MAC_GLASS);
+      mount();
+      expect(glassNow()).toEqual(["rgba(10, 10, 20, 0.78)", "rgba(16, 16, 30, 0.48)"]);
+    });
+
+    it("with the Linux blur, also after the theme changes", () => {
+      setPlatform(LINUX_BLUR);
+      mount();
+      expect(glassNow()).toEqual(["rgba(10, 10, 20, 0.78)", "rgba(16, 16, 30, 0.78)"]);
+      act(() => theme().choose("paper"));
+      expect(glassNow()[1]).toMatch(/, 0\.65\)$/);
+    });
+
+    it("not at all without glass", () => {
+      setPlatform(LINUX);
+      mount();
+      expect(glassNow()).toEqual(["", ""]);
+    });
   });
 
   it("choosing a preset changes --void and writes the store", () => {
@@ -702,12 +734,16 @@ describe("useNativeScheme", () => {
     });
   });
 
-  it("sets no window theme on a Mac without glass or on Linux", async () => {
+  it("sets no window theme on a Mac without glass or on Linux, with or without the blur", async () => {
     setPlatform({ ...MAC, glass: "none" });
     mount(DEFAULT_STORE, null, <NativeScheme />);
     await settled();
     cleanup();
     setPlatform(LINUX);
+    mount(DEFAULT_STORE, null, <NativeScheme />);
+    await settled();
+    cleanup();
+    setPlatform(LINUX_BLUR);
     mount(DEFAULT_STORE, null, <NativeScheme />);
     await settled();
     expect(windowState.themes).toEqual([]);

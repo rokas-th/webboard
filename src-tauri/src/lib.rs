@@ -4,6 +4,10 @@ compile_error!("the store feature builds the Mac App Store app only");
 mod commands;
 #[cfg(target_os = "macos")]
 mod glass;
+#[cfg(target_os = "linux")]
+mod glass_linux;
+#[cfg(target_os = "linux")]
+use glass_linux as glass;
 mod keychain;
 #[cfg(target_os = "macos")]
 pub mod menu;
@@ -129,7 +133,7 @@ fn manage_services<R: tauri::Runtime, M: tauri::Manager<R>>(
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn attach_glass(app: &tauri::App, backend: &'static str) -> &'static str {
     use tauri::Manager;
     let Some(window) = app.get_webview_window("main") else {
@@ -179,8 +183,8 @@ pub fn run() {
         .plugin(stamp)
         .setup(move |app| {
             use tauri::Manager;
-            #[cfg(target_os = "macos")]
-            app.manage(glass::Attached(attach_glass(app, glass)));
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            app.manage(platform::Attached(attach_glass(app, glass)));
             let built = services(
                 app.path().app_data_dir(),
                 #[cfg(target_os = "ios")]
@@ -205,8 +209,8 @@ pub fn run() {
             commands::file::plan_import,
             #[cfg(target_os = "macos")]
             commands::print::print_window,
-            #[cfg(target_os = "macos")]
-            glass::glass_attached,
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            platform::glass_attached,
             commands::settings::settings_read,
             commands::settings::settings_write,
             commands::settings::settings_reset,
@@ -445,6 +449,10 @@ mod tests {
             .split_once("#[cfg(test)]")
             .expect("glass.rs has a test module")
             .0;
+        let glass_linux = include_str!("glass_linux.rs")
+            .split_once("#[cfg(test)]")
+            .expect("glass_linux.rs has a test module")
+            .0;
         let helpers = ["fn attach_glass(", "fn manage_services<", "fn services("].map(|item| {
             let from = source_above_these_tests()
                 .split_once(item)
@@ -457,7 +465,11 @@ mod tests {
                     .0,
             )
         });
-        [("the setup hook", setup), ("glass.rs", glass)]
+        [
+            ("the setup hook", setup),
+            ("glass.rs", glass),
+            ("glass_linux.rs", glass_linux),
+        ]
             .into_iter()
             .chain(helpers)
             .for_each(|(what, text)| {
@@ -495,7 +507,7 @@ mod tests {
     }
 
     #[test]
-    fn run_attaches_on_the_mac_only_the_glass_it_told_the_page_about() {
+    fn run_attaches_on_the_desktops_only_the_glass_it_told_the_page_about() {
         let body = run_body();
         let decided = body
             .find("let glass = platform::glass();")
@@ -505,7 +517,7 @@ mod tests {
             .expect("run() does not stamp the glass it decided");
         assert!(decided < stamped);
         let attach = body
-            .find("app.manage(glass::Attached(attach_glass(app, glass)));")
+            .find("app.manage(platform::Attached(attach_glass(app, glass)));")
             .expect("the setup hook does not attach the glass it stamped and keep what attached");
         let attr = body[..attach]
             .lines()
@@ -514,17 +526,15 @@ mod tests {
             .unwrap_or_default();
         assert_eq!(
             attr.trim(),
-            "#[cfg(target_os = \"macos\")]",
-            "the glass is attached outside a macOS-only cfg"
+            DESKTOPS,
+            "the glass is attached outside the macOS and Linux cfg"
         );
         assert_eq!(body.matches("attach_glass(").count(), 1);
         let command = body
-            .find("glass::glass_attached,")
+            .find("platform::glass_attached,")
             .expect("run() does not offer the page the glass that attached");
-        assert_eq!(
-            attribute_above(body, command, "glass_attached"),
-            "#[cfg(target_os = \"macos\")]"
-        );
+        assert_eq!(attribute_above(body, command, "glass_attached"), DESKTOPS);
+        assert_eq!(body.matches("glass_attached").count(), 1);
         let helper = source_above_these_tests()
             .split_once("fn attach_glass(")
             .expect("lib.rs defines attach_glass")
@@ -550,7 +560,21 @@ mod tests {
             modules.contains("#[cfg(target_os = \"macos\")]\nmod glass;"),
             "glass.rs is compiled off macOS"
         );
+        assert!(
+            modules.contains(
+                "#[cfg(target_os = \"linux\")]\nmod glass_linux;\n#[cfg(target_os = \"linux\")]\nuse glass_linux as glass;"
+            ),
+            "glass_linux.rs is compiled off Linux, or is not the glass module there"
+        );
+        assert_eq!(modules.matches("mod glass").count(), 2);
+        let attach_attr = source_above_these_tests()
+            .find("fn attach_glass(")
+            .map(|at| attribute_above(source_above_these_tests(), at, "attach_glass"))
+            .expect("lib.rs defines attach_glass");
+        assert_eq!(attach_attr, DESKTOPS);
     }
+
+    const DESKTOPS: &str = "#[cfg(any(target_os = \"macos\", target_os = \"linux\"))]";
 
     fn main_window(json: &str, file: &str) -> serde_json::Value {
         let conf: serde_json::Value =
@@ -568,7 +592,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_mac_window_is_transparent_and_it_paints_no_ground() {
+    fn the_desktop_windows_are_transparent_and_only_the_mac_one_paints_no_ground() {
         let base = main_window(include_str!("../tauri.conf.json"), "tauri.conf.json");
         let mac = main_window(
             include_str!("../tauri.macos.conf.json"),
@@ -579,7 +603,15 @@ mod tests {
             "tauri.linux.conf.json",
         );
         assert_eq!(base["transparent"].as_bool(), Some(false));
-        assert_eq!(linux["transparent"].as_bool(), Some(false));
+        assert_eq!(linux["transparent"].as_bool(), Some(true));
+        assert_eq!(
+            linux["backgroundColor"], base["backgroundColor"],
+            "the Linux window lost the ground GTK paints from its CSS until the page has confirmed its glass"
+        );
+        assert!(
+            linux.get("theme").is_none(),
+            "tauri.linux.conf.json sets a window theme, which the blur has no use for"
+        );
         assert_eq!(mac["transparent"].as_bool(), Some(true));
         assert!(
             mac.get("backgroundColor").is_none(),
@@ -1531,6 +1563,36 @@ mod tests {
                 .as_str()
                 .is_some_and(|d| d.ends_with('.') && d.len() > 20),
             "bundle.longDescription is not one plain sentence"
+        );
+    }
+
+    #[test]
+    fn the_wayland_glass_crates_are_linux_dependencies_only() {
+        const MANIFEST: &str = include_str!("../Cargo.toml");
+        [
+            "gtk",
+            "wayland-client",
+            "wayland-backend",
+            "wayland-scanner",
+            "bitflags",
+        ]
+        .iter()
+        .for_each(|name| {
+            let headers: Vec<&str> = MANIFEST
+                .split("\n[")
+                .filter(|s| s.lines().any(|l| l.starts_with(&format!("{name} ="))))
+                .map(|s| s.lines().next().unwrap_or_default())
+                .collect();
+            assert_eq!(
+                headers,
+                ["target.'cfg(target_os = \"linux\")'.dependencies]"],
+                "{name} is declared outside the Linux dependency section, so it reaches the Mac or iOS build"
+            );
+        });
+        assert!(
+            MANIFEST.lines().any(|l| l.starts_with("wayland-backend")
+                && l.contains("\"client_system\"")),
+            "wayland-backend lacks client_system, so the blur cannot share GDK's Wayland connection"
         );
     }
 

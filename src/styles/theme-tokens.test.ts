@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import tokensCss from "./tokens.css?raw";
 import probeCss from "../probe/probe.css?raw";
 import { channels } from "../theme/colour";
-import { HEX_TOKENS, type Tokens } from "../theme/derive";
+import { glassTokens, HEX_TOKENS, type Tokens } from "../theme/derive";
 import { PRESETS, tokensOf } from "../theme/presets";
 import { paint, swatch } from "../ui/theme/ThemeCards";
 import { TABBAR_HEIGHT } from "../ui/phone/nativeTabBar";
@@ -51,6 +51,11 @@ describe("theme token layer", () => {
   it("declares Cyberdeck's value for every colour token in tokens.css", () => {
     expect(COLOUR_TOKENS.length).toBeGreaterThan(15);
     expect(COLOUR_TOKENS.map((name) => [name, ROOT.get(`--${name}`)])).toEqual(COLOUR_TOKENS.map((name) => [name, CYBERDECK[name]]));
+  });
+
+  it("declares Cyberdeck's matched glass tints in tokens.css, which no rule reads before a glass is stamped", () => {
+    const glass = glassTokens(CYBERDECK, "matched");
+    expect([ROOT.get("--glass-canvas"), ROOT.get("--glass-sidebar")]).toEqual([glass["glass-canvas"], glass["glass-sidebar"]]);
   });
 
   it("declares a channel token with Cyberdeck's channels for every hex token", () => {

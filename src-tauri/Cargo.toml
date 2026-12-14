@@ -56,6 +56,11 @@ keyring = { version = "=3.6.3", features = ["apple-native"] }
 keyring = { version = "=3.6.3", features = ["sync-secret-service", "crypto-rust"] }
 dbus-secret-service = "=4.1.0"
 tauri-plugin-updater = { version = "~2.10.1", default-features = false, features = ["rustls-tls"] }
+gtk = "0.18"
+wayland-client = "0.31"
+wayland-backend = { version = "0.3", features = ["client_system"] }
+wayland-scanner = "0.31"
+bitflags = "2"
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 dbus = "=0.9.12"
