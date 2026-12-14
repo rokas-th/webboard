@@ -180,12 +180,15 @@ describe("glass tokens", () => {
     expect(glassTokens(t, BLUR_ALPHA.dark)).toEqual({ "glass-canvas": "rgba(10, 10, 20, 0.78)", "glass-sidebar": "rgba(16, 16, 30, 0.78)" });
   });
 
-  it.each(["matched", "any"] as const)("gives all fifteen presets both %s glass tokens from their own void and panel", (material) => {
+  it.each([
+    ["matched", { dark: { canvas: 0.78, sidebar: 0.48 }, light: { canvas: 0.82, sidebar: 0.55 } }],
+    ["any", { dark: { canvas: 0.78, sidebar: 0.78 }, light: { canvas: 0.82, sidebar: 0.65 } }],
+  ] as const)("gives all fifteen presets both %s glass tokens from their own void and panel", (material, alpha) => {
     expect(PRESETS).toHaveLength(15);
     expect(
       PRESETS.map((p) => tokensOf(p)).filter((t) => {
         const g = glassTokens(t, ALPHA_OF[material][t.scheme]);
-        return g["glass-canvas"] !== rgba(t.void, ALPHA_OF[material][t.scheme].canvas) || g["glass-sidebar"] !== rgba(t.panel, ALPHA_OF[material][t.scheme].sidebar);
+        return g["glass-canvas"] !== rgba(t.void, alpha[t.scheme].canvas) || g["glass-sidebar"] !== rgba(t.panel, alpha[t.scheme].sidebar);
       }),
     ).toEqual([]);
   });

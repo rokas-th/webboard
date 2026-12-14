@@ -122,6 +122,21 @@ describe("ThemeProvider", () => {
       expect(glassNow()[1]).toMatch(/, 0\.65\)$/);
     });
 
+    it("follows a draft whose secondary text needs a denser sidebar, and back", () => {
+      const muted: Seeds = { ground: "#0D0707", text: "#9D7B7B", accent: "#24E0FF", highlight: "#FFB000", danger: "#FF3B6B" };
+      setPlatform(MAC_GLASS);
+      mount();
+      expect(glassNow()[1]).toBe("rgba(16, 16, 30, 0.48)");
+      act(() => theme().setDraft({ seeds: muted, base: null }));
+      expect(glassNow()[1]).toMatch(/, 0\.78\)$/);
+      act(() => theme().setDraft({ seeds: { ...muted, text: "#F2ECEC" }, base: null }));
+      expect(glassNow()[1]).toMatch(/, 0\.48\)$/);
+      act(() => theme().setDraft({ seeds: muted, base: null }));
+      expect(glassNow()[1]).toMatch(/, 0\.78\)$/);
+      act(() => theme().setDraft(null));
+      expect(glassNow()[1]).toBe("rgba(16, 16, 30, 0.48)");
+    });
+
     it("not at all without glass", () => {
       setPlatform(LINUX);
       mount();

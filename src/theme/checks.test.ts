@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ALPHA_STEP, BACKDROP_OF, backdropsOf, BLUR_BACKDROP, canvasOver, checks, fix, GLASS_BACKDROP, glassAlphaFor, glassChecks, glassChecksAt, greyOf, greysOf, passes, sidebarOver, type CheckId } from "./checks";
 import { contrast, hslToHex, isRedish, luminance, mix, rgbToHsl } from "./colour";
 import { ALPHA_OF, BLUR_ALPHA, derive, GLASS_ALPHA, type Material, type Seeds } from "./derive";
@@ -324,10 +324,64 @@ describe("glass checks", () => {
     expect(glassChecks(t, material).every((c) => c.pass)).toBe(true);
   });
 
-  it.each<Material>(["matched", "any"])("ends at an opaque sidebar on the %s material when no alpha passes, and reports the failing check", (material) => {
-    const base = derive(muted);
+  const pale: Seeds = { ground: "#FAFAF6", text: "#6E6666", accent: "#0057B8", highlight: "#8A5A00", danger: "#C8102E" };
+
+  it("raises the sidebar alpha of a savable light theme on the blur from the light floor, and no further", () => {
+    const t = derive(pale);
+    expect(passes(pale, t)).toBe(true);
+    expect(t.scheme).toBe("light");
+    expect(glassAlphaFor(t, "any")).toEqual({ canvas: 0.82, sidebar: 0.77 });
+    expect(glassChecksAt(t, BLUR_BACKDROP.light, { canvas: 0.82, sidebar: 0.75 }).some((c) => !c.pass)).toBe(true);
+    expect(glassChecksAt(t, BLUR_BACKDROP.light, BLUR_ALPHA.light).some((c) => !c.pass)).toBe(true);
+    expect(glassAlphaFor(t, "matched")).toEqual(GLASS_ALPHA.light);
+  });
+
+  it.each<[Material, string, number]>([
+    ["matched", "#7A7272", 0.57],
+    ["matched", "#7B7373", 0.75],
+    ["matched", "#7C7474", 0.95],
+    ["any", "#7A7272", 0.93],
+    ["any", "#7C7474", 0.99],
+  ])("raises a light theme's sidebar on the %s material against its own light backdrop for secondary text %s to %d", (material, dim, sidebar) => {
+    const t = { ...derive(pale), dim };
+    const floor = ALPHA_OF[material].light;
+    const backdrop = BACKDROP_OF[material].light;
+    expect(glassAlphaFor(t, material)).toEqual({ canvas: floor.canvas, sidebar });
+    expect(glassChecksAt(t, backdrop, { canvas: floor.canvas, sidebar: Math.round((sidebar - ALPHA_STEP) * 100) / 100 }).some((c) => !c.pass)).toBe(true);
+    expect(glassChecks(t, material)).toEqual(glassChecksAt(t, backdrop, { canvas: floor.canvas, sidebar }));
+  });
+
+  it("measures a light theme on the matched material against the light backdrop, which the dark one would fail", () => {
+    const t = { ...derive(pale), dim: "#7B7373" };
+    expect(glassChecksAt(t, GLASS_BACKDROP.dark, glassAlphaFor(t, "matched")).some((c) => !c.pass)).toBe(true);
+  });
+
+  it.each<[Material, "dark" | "light"]>([
+    ["matched", "dark"],
+    ["any", "dark"],
+    ["matched", "light"],
+    ["any", "light"],
+  ])("ends at an opaque sidebar on the %s material for a %s theme when no alpha passes, and reports the failing check", (material, scheme) => {
+    const base = derive(scheme === "dark" ? muted : pale);
+    expect(base.scheme).toBe(scheme);
     const t = { ...base, dim: base.panel };
-    expect(glassAlphaFor(t, material)).toEqual({ canvas: ALPHA_OF[material].dark.canvas, sidebar: 1 });
+    expect(glassAlphaFor(t, material)).toEqual({ canvas: ALPHA_OF[material][scheme].canvas, sidebar: 1 });
     expect(glassChecks(t, material).find((c) => c.id === "glass-dim")).toMatchObject({ pass: false, value: 1 });
+  });
+
+  it.each([1.05, -0.1, Number.NaN])("throws instead of an opaque sidebar when a material's sidebar alpha is %d", async (bad) => {
+    vi.resetModules();
+    vi.doMock("./derive", async (importOriginal) => {
+      const real = await importOriginal<typeof import("./derive")>();
+      return { ...real, ALPHA_OF: { ...real.ALPHA_OF, any: { ...real.ALPHA_OF.any, dark: { canvas: 0.78, sidebar: bad } } } };
+    });
+    try {
+      const fresh = await import("./checks");
+      const real = await import("./derive");
+      expect(() => fresh.glassAlphaFor(real.derive(muted), "any")).toThrow(`Not a sidebar alpha: ${bad}`);
+    } finally {
+      vi.doUnmock("./derive");
+      vi.resetModules();
+    }
   });
 });

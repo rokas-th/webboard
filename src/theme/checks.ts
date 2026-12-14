@@ -113,8 +113,10 @@ export const glassChecksAt = (t: Tokens, backdrop: Backdrop, alpha: GlassAlpha):
 
 export const ALPHA_STEP = 0.02;
 
-const sidebarsFrom = (floor: number): readonly number[] =>
-  Array.from({ length: Math.ceil((1 - floor) / ALPHA_STEP) + 1 }, (_, i) => Math.min(1, Math.round((floor + i * ALPHA_STEP) * 100) / 100));
+const sidebarsFrom = (floor: number): readonly number[] => {
+  if (!(floor >= 0 && floor <= 1)) throw new Error(`Not a sidebar alpha: ${floor}`);
+  return Array.from({ length: Math.ceil((1 - floor) / ALPHA_STEP) + 1 }, (_, i) => Math.min(1, Math.round((floor + i * ALPHA_STEP) * 100) / 100));
+};
 
 export const glassAlphaFor = (t: Tokens, material: Material): GlassAlpha => {
   const floor = ALPHA_OF[material][t.scheme];
