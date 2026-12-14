@@ -181,7 +181,14 @@ fn respond(mut stream: TcpStream, reply: &Reply) -> std::io::Result<()> {
     stream.write_all(head.as_bytes())?;
     stream.write_all(&reply.body)?;
     stream.flush()?;
-    stream.shutdown(std::net::Shutdown::Both)
+    hang_up(&stream)
+}
+
+fn hang_up(stream: &TcpStream) -> std::io::Result<()> {
+    match stream.shutdown(std::net::Shutdown::Both) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotConnected => Ok(()),
+        done => done,
+    }
 }
 
 impl Stub {
@@ -293,5 +300,33 @@ impl Drop for Stub {
                 std::panic::resume_unwind(panic);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Read;
+
+    #[test]
+    fn hanging_up_on_a_client_that_already_left_is_no_failure() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind a listener");
+        let mut client = TcpStream::connect(listener.local_addr().expect("the listener's address"))
+            .expect("connect to the listener");
+        let (mut served, _) = listener.accept().expect("accept the client");
+        served.write_all(b"ok").expect("write the reply");
+        let mut got = [0u8; 2];
+        client
+            .read_exact(&mut got)
+            .expect("the client reads the reply");
+        drop(client);
+        served
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .expect("set a read timeout");
+        assert_eq!(
+            served.read(&mut got).expect("the client's close arrives"),
+            0
+        );
+        hang_up(&served).expect("hang up after the client left");
     }
 }
