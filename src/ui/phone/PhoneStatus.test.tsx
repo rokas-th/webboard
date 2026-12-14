@@ -664,6 +664,54 @@ describe("PhoneStatus lines (Step 1)", () => {
     expect(screen.queryByRole("dialog", { name: "Calendar" })).toBeNull();
   });
 
+  it("a late successful region save does not close a review opened after it", async () => {
+    const t = await made(SEED, {
+      calendar: { ...CH_ZH },
+      answers: {
+        holidays_year: pending,
+        holidays_countries: () => [
+          { code: "CH", name: "Switzerland", src: "openholidays" },
+          { code: "GB", name: "United Kingdom", src: "govuk" },
+        ],
+        holidays_subdivisions: () => [],
+      },
+    });
+    const now = t.session.view().plan.calendar;
+    const base: Calendar = { ...now, holidays: new Map([...now.holidays].filter(([y]) => y !== 2027)) };
+    vi.spyOn(t.holidays, "notices").mockReturnValue([{ k: "ready", year: 2027, count: 1, intent: { t: "calendar", next: now, base }, preview: NO_CHANGE }]);
+    const registry = await shown(t, { holidays: t.holidays });
+    let finish: () => void = () => {
+      throw new Error("the region write was never started");
+    };
+    const save = vi.spyOn(registry, "setLastRegion").mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const review = (): HTMLElement => {
+      openStatus();
+      fireEvent.click(within(lineOf("Holidays for 2027 ready — review")).getByRole("button", { name: "Review" }));
+      return screen.getByRole("dialog", { name: "Calendar" });
+    };
+    const first = review();
+    fireEvent.change(within(first).getByRole("combobox", { name: "Holiday source" }), { target: { value: "govuk" } });
+    await settle();
+    fireEvent.change(within(first).getByRole("combobox", { name: "Division" }), { target: { value: "scotland" } });
+    await settle();
+    fireEvent.click(within(first).getByRole("button", { name: "Apply" }));
+    await settle();
+    expect(save.mock.calls).toEqual([[{ src: "govuk", division: "scotland" }]]);
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Calendar" })).getByRole("button", { name: "Close" }));
+    await settle();
+    expect(screen.queryByRole("dialog", { name: "Calendar" })).toBeNull();
+    review();
+    await settle();
+    await act(async () => finish());
+    await settle();
+    expect(screen.queryByRole("dialog", { name: "Calendar" })).not.toBeNull();
+  });
+
   it("a remote ch:2028 clears not loaded", async () => {
     const t = await made([...SEED, { name: "Late", start: "2028-03-06", dur: 2 }], { calendar: { region: ZH }, answers: { holidays_year: pending } });
     const peer = await t.peer("iphone");

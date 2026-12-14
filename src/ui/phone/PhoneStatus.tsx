@@ -257,7 +257,7 @@ export function PhoneStatus(p: { session: PlanSession | null; registry: Registry
       )}
       {confirm !== null && <ReloadConfirm registry={registry} docId={confirm} offered={offer === confirm} frame="sheet" onClose={closeConfirm} />}
       {review !== null && session !== null && (
-        <CalendarSheet session={session} registry={registry} clock={p.clock} review={review} onClose={() => setReview(null)} />
+        <CalendarSheet session={session} registry={registry} clock={p.clock} review={review} onClose={() => setReview((cur) => (cur === review ? null : cur))} />
       )}
     </>
   );

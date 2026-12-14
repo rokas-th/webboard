@@ -934,6 +934,28 @@ describe("last region", () => {
     expectFresh();
   });
 
+  it("toasts a region save failure that arrives after Settings was closed", async () => {
+    const { registry } = await realShell();
+    await openDialog();
+    await pickZurich();
+    const write = deferred<void>();
+    vi.spyOn(registry, "setLastRegion").mockImplementationOnce(() =>
+      write.promise.then(() => {
+        throw new AppError("settings.io", "Could not save settings: disk full.");
+      }),
+    );
+    await clickApply();
+    const before = toastNodes().map((n) => [n.textContent, n.className]);
+    const bar = dialog().querySelector(".modal-head");
+    if (!(bar instanceof HTMLElement)) throw new Error("no dialog head");
+    fireEvent.click(within(bar).getByRole("button", { name: "Close" }));
+    await settle();
+    expect(screen.queryByRole("dialog", { name: WORKING_TIME })).toBeNull();
+    await act(async () => write.resolve());
+    await settle();
+    expect(toastNodes().map((n) => [n.textContent, n.className])).toEqual([...before, ["Could not save settings: disk full.", "toast bad"]]);
+  });
+
   it("starts the body afresh right after an apply whose region save fails, so the next edit is guarded and can be reviewed", async () => {
     const { registry } = await realShell();
     await openDialog();
@@ -1165,6 +1187,60 @@ describe("review notices", () => {
     expect(dismiss).not.toHaveBeenCalled();
     expect(toastNodes().map((n) => [n.textContent, n.className])).toEqual([["A calendar needs at least one working day.", "toast bad"]]);
     expect(dialog()).toBeTruthy();
+  });
+
+  describe("a region save that settles after the review was closed", () => {
+    const SCOTLAND: RegionRef = { src: "govuk", division: "scotland" };
+    const closeReview = async (): Promise<void> => {
+      fireEvent.click(within(noticeDialog()).getByRole("button", { name: "Cancel" }));
+      await settle();
+    };
+    const applyScotland = async (): Promise<void> => {
+      await choose("Holiday source", "govuk");
+      await choose("Division", "scotland");
+      await clickApply();
+    };
+    const savedOnce = async (outcome: "ok" | "fail"): Promise<{ save: ReturnType<typeof vi.fn>; finish(): void }> => {
+      const t = await made([], { calendar: zhPlan(), answers: { holidays_year: pending } });
+      const year = 2028;
+      const intent = reviewIntent(t, year, holidayYear("oh:CH:CH-ZH", year, [holidayDay(`${year}-01-03`, "Test Day", "public")]));
+      vi.spyOn(t.holidays, "notices").mockReturnValue([{ k: "ready", year, count: 1, intent, preview: t.session.preview(intent) }]);
+      const write = deferred<void>();
+      const save = vi.fn(() =>
+        write.promise.then(() => {
+          if (outcome === "fail") throw new AppError("settings.io", "Could not save settings: disk full.");
+        }),
+      );
+      await shown(t, { setLastRegion: save });
+      await openNotice();
+      return { save, finish: () => write.resolve() };
+    };
+
+    it("toasts a failure that arrives after the review was closed", async () => {
+      const { save, finish } = await savedOnce("fail");
+      await applyScotland();
+      expect(save.mock.calls).toEqual([[SCOTLAND]]);
+      await closeReview();
+      expect(screen.queryByRole("dialog", { name: "Calendar · Plan" })).toBeNull();
+      await act(async () => finish());
+      await settle();
+      expect(toastNodes().map((n) => [n.textContent, n.className])).toEqual([
+        ["Changed the calendar. Undo puts the old one back.", "toast"],
+        ["Could not save settings: disk full.", "toast bad"],
+      ]);
+    });
+
+    it("a late successful save does not close a review opened after it", async () => {
+      const { finish } = await savedOnce("ok");
+      await applyScotland();
+      await closeReview();
+      await openNotice();
+      expect(noticeDialog()).toBeTruthy();
+      await act(async () => finish());
+      await settle();
+      expect(screen.queryByRole("dialog", { name: "Calendar · Plan" })).not.toBeNull();
+      expect(toastNodes().map((n) => n.className)).toEqual(["toast"]);
+    });
   });
 });
 

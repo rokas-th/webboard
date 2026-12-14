@@ -385,6 +385,99 @@ describe("Registry: delete forever", () => {
     expect(writesTo(from, IX)).toEqual([ip("P", true)]);
   });
 
+  it.each([true, false])("says a plan is being purged from the start of its purge until it settles, and tells subscribers each time (succeeds: %s)", async (ok) => {
+    const w = purgeWorld({ trashed: true });
+    const r = await spaceOpen(w);
+    const seen: boolean[] = [];
+    const off = r.subscribe(() => seen.push(r.purging("P")));
+    const server = hold("sync_purge_plan");
+    expect(r.purging("P")).toBe(false);
+    const run = r.purgePlan("P").then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(r.purging("P")).toBe(true);
+    expect(r.purging("L")).toBe(false);
+    expect(seen).toEqual([true]);
+    await flush();
+    expect(r.purging("P")).toBe(true);
+    if (ok) server.resolve(null);
+    else server.reject({ code: "sync.unknown_plan", message: UNKNOWN });
+    const outcome = await run;
+    await flush();
+    off();
+    expect(r.purging("P")).toBe(false);
+    expect(seen[seen.length - 1]).toBe(false);
+    if (ok) expect(outcome).toBeNull();
+    else {
+      expect(outcome).toBeInstanceOf(AppError);
+      expect(outcome).toMatchObject({ code: "sync.unknown_plan", message: UNKNOWN });
+    }
+  });
+
+  it("a subscriber that throws when a purge starts leaves the plan free to purge again", async () => {
+    const w = purgeWorld({ trashed: true });
+    const r = await spaceOpen(w);
+    const boom = new Error("subscriber broke");
+    let armed = true;
+    const off = r.subscribe(() => {
+      if (!armed) return;
+      armed = false;
+      throw boom;
+    });
+    const from = tauri.calls.length;
+    expect(await rejection(r.purgePlan("P"))).toBe(boom);
+    off();
+    expect(r.purging("P")).toBe(false);
+    await r.purgePlan("P");
+    await flush();
+    expect(docsOf(from, "sync_purge_plan")).toEqual(["P"]);
+    expect(docsOf(from, "store_delete")).toEqual(["P"]);
+  });
+
+  it("a subscriber that throws when a purge settles does not hide the purge's own failure", async () => {
+    const w = purgeWorld({ trashed: true });
+    const r = await spaceOpen(w);
+    const boom = new Error("subscriber broke");
+    let armed = false;
+    const off = r.subscribe(() => {
+      if (!armed || r.purging("P")) return;
+      armed = false;
+      throw boom;
+    });
+    const server = hold("sync_purge_plan");
+    const run = rejection(r.purgePlan("P"));
+    await flush();
+    armed = true;
+    server.reject({ code: "sync.unknown_plan", message: UNKNOWN });
+    const e = await run;
+    off();
+    expect(e).toBeInstanceOf(Error);
+    expect(e).toMatchObject({ message: `2 failures while purging P; the first: ${UNKNOWN}` });
+    expect(e).toHaveProperty("cause", expect.objectContaining({ code: "sync.unknown_plan", message: UNKNOWN }));
+    expect(r.purging("P")).toBe(false);
+  });
+
+  it("refuses a second purge of a plan whose purge is still running and starts nothing", async () => {
+    const w = purgeWorld({ trashed: true });
+    const r = await spaceOpen(w);
+    const server = hold("sync_purge_plan");
+    const from = tauri.calls.length;
+    const first = r.purgePlan("P");
+    await flush();
+    const second = await rejection(r.purgePlan("P"));
+    expect(second).toBeInstanceOf(Refused);
+    expect(second).toMatchObject({ message: "This plan is already being deleted." });
+    await flush();
+    expect(docsOf(from, "sync_purge_plan")).toEqual(["P"]);
+    server.resolve(null);
+    await first;
+    await flush();
+    expect(docsOf(from, "sync_purge_plan")).toEqual(["P"]);
+    expect(docsOf(from, "store_delete")).toEqual(["P"]);
+    expect(r.purging("P")).toBe(false);
+  });
+
   it("erases a stored plan the plan list says is gone when it starts, and never adopts it", async () => {
     const w = purgeWorld({ localGone: true });
     const r = await open();

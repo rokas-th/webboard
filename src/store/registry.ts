@@ -57,6 +57,7 @@ const READ_ONLY = "This device was removed from the space; its plans are read-on
 const NOT_TRASHED = "Move the plan to the Trash first.";
 export const NOT_DAMAGED = "Nothing was loaded again: it is no longer damaged on this device.";
 const ALREADY_GONE = "This plan was already deleted forever.";
+const BEING_PURGED = "This plan is already being deleted.";
 const CONNECT = "Connect to the space to delete this plan forever.";
 const MOVE_READ_ONLY = "This device was removed from the space. Join again to move plans there.";
 const INCOMPLETE = "This plan has not arrived yet; it opens once it syncs.";
@@ -767,34 +768,50 @@ export class Registry {
 
   async purgePlan(id: PlanId, capRefused = false): Promise<void> {
     this.usable();
+    if (this.ownPurge.has(id)) throw new Refused(BEING_PURGED);
     const refusal = this.purgeRefusal(id);
     if (refusal !== null) throw new Refused(refusal);
     const listing = this.plans().find((p) => p.id === id);
     if (listing === undefined) throw new Error(`Plan ${id} left the list while it was checked`);
     this.ownPurge.add(id);
+    const thrown = await this.purgeSteps(id, listing, capRefused).then(
+      (): unknown[] => [],
+      (e: unknown) => [e],
+    );
+    this.ownPurge.delete(id);
+    this.ownFailures.delete(id);
     try {
-      let pending: AppError | null = null;
-      if (listing.space !== null) {
-        try {
-          await syncPurgePlan(id).catch((e: unknown) => {
-            if (!(e instanceof AppError) || e.code !== "sync.http") throw e;
-            return syncPurgePlan(id);
-          });
-        } catch (e) {
-          if (!(e instanceof AppError)) throw e;
-          if (e.code === "sync.purge_pending") pending = e;
-          else if (!(capRefused && e.code === "sync.unknown_plan")) throw e;
-        }
-      }
-      [this.local, this.spaceIndex()].filter((ix): ix is IndexDoc => ix !== null && ix.lists(id)).forEach((ix) => ix.purgePlan(id));
-      await this.sweep();
-      const failure = this.ownFailures.get(id);
-      if (failure !== undefined) throw pending === null ? failure : new AppError(failure.code, `${failure.message} ${pending.message}`);
-      if (pending !== null) throw pending;
-    } finally {
-      this.ownPurge.delete(id);
-      this.ownFailures.delete(id);
+      this.emit();
+    } catch (e) {
+      thrown.push(e);
     }
+    if (thrown.length > 0) throw collected(thrown, "failures while purging " + id);
+  }
+
+  private async purgeSteps(id: PlanId, listing: PlanListing, capRefused: boolean): Promise<void> {
+    this.emit();
+    let pending: AppError | null = null;
+    if (listing.space !== null) {
+      try {
+        await syncPurgePlan(id).catch((e: unknown) => {
+          if (!(e instanceof AppError) || e.code !== "sync.http") throw e;
+          return syncPurgePlan(id);
+        });
+      } catch (e) {
+        if (!(e instanceof AppError)) throw e;
+        if (e.code === "sync.purge_pending") pending = e;
+        else if (!(capRefused && e.code === "sync.unknown_plan")) throw e;
+      }
+    }
+    [this.local, this.spaceIndex()].filter((ix): ix is IndexDoc => ix !== null && ix.lists(id)).forEach((ix) => ix.purgePlan(id));
+    await this.sweep();
+    const failure = this.ownFailures.get(id);
+    if (failure !== undefined) throw pending === null ? failure : new AppError(failure.code, `${failure.message} ${pending.message}`);
+    if (pending !== null) throw pending;
+  }
+
+  purging(id: PlanId): boolean {
+    return this.ownPurge.has(id);
   }
 
   async markGone(doc: PlanId): Promise<void> {

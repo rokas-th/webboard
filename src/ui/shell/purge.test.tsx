@@ -555,3 +555,103 @@ describe("Delete forever on macOS", () => {
     expect(within(row).getByRole("button", { name: "Delete forever" })).toHaveProperty("disabled", false);
   });
 });
+
+describe.each<Form>(["wide", "phone"])("a purge that settles after the person left its confirmation (%s)", (form) => {
+  async function heldPurge(): Promise<{ r: Registry; finish(): void }> {
+    if (form === "phone") setScreen(390, 844);
+    await seededStore(["Alpha", "Beta"], { trash: [0, 1] });
+    const clock = fixedClock("2026-11-09");
+    const r = await Registry.open({ clock });
+    registries.push(r);
+    render(withSync(form === "wide" ? <Shell registry={r} clock={clock} /> : <PhoneShell registry={r} clock={clock} />));
+    await deep();
+    const held = {
+      finish: (): void => {
+        throw new Error("the purge never started");
+      },
+    };
+    const real = r.purgePlan.bind(r);
+    vi.spyOn(r, "purgePlan").mockImplementation(
+      (id, cap) =>
+        new Promise<void>((resolve, reject) => {
+          held.finish = () => void real(id, cap).then(resolve, reject);
+        }),
+    );
+    return { r, finish: () => held.finish() };
+  }
+
+  it("closes only its own plan's confirmation and names its plan", async () => {
+    const { finish } = await heldPurge();
+    const a = await deleteForever(form, "Alpha");
+    act(() => {
+      fireEvent.click(confirmIn(a));
+    });
+    await deep();
+    act(() => {
+      fireEvent.keyDown(a, { key: "Escape" });
+    });
+    await deep();
+    expect(screen.queryByRole("dialog", { name: "Delete “Alpha” forever?" })).toBeNull();
+    await deleteForever(form, "Beta");
+    act(() => finish());
+    await deep();
+    expect(toastTexts()).toEqual(["Deleted “Alpha” forever."]);
+    expect(screen.queryByRole("dialog", { name: "Delete “Beta” forever?" })).not.toBeNull();
+  });
+});
+
+describe.each<Form>(["wide", "phone"])("a purge still running when its confirmation is opened again (%s)", (form) => {
+  it("offers no second Delete forever, sends one purge, says so once and closes the reopened confirmation", async () => {
+    await spaceMounted(form);
+    const first = hold("sync_purge_plan");
+    const a = await deleteForever(form, "Pod");
+    act(() => {
+      fireEvent.click(confirmIn(a));
+    });
+    await deep();
+    act(() => {
+      fireEvent.keyDown(a, { key: "Escape" });
+    });
+    await deep();
+    expect(screen.queryByRole("dialog", { name: "Delete “Pod” forever?" })).toBeNull();
+    const again = await deleteForever(form, "Pod");
+    expect(confirmIn(again)).toHaveProperty("disabled", true);
+    act(() => {
+      fireEvent.click(confirmIn(again));
+    });
+    await deep();
+    act(() => first.resolve(null));
+    await deep();
+    expect(purges()).toEqual([
+      ["sync_purge_plan", "P2"],
+      ["store_delete", "P2"],
+    ]);
+    expect(toastTexts()).toEqual(["Deleted “Pod” forever."]);
+    expect(screen.queryByRole("dialog", { name: "Delete “Pod” forever?" })).toBeNull();
+  });
+});
+
+describe.each<Form>(["wide", "phone"])("a purge that starts elsewhere while a confirmation for the same plan is open (%s)", (form) => {
+  it("Delete forever in that confirmation sends nothing and tells no refusal", async () => {
+    const { r } = await spaceMounted(form);
+    const first = hold("sync_purge_plan");
+    const open = await deleteForever(form, "Pod");
+    let running: Promise<void> = Promise.resolve();
+    act(() => {
+      running = r.purgePlan("P2");
+    });
+    act(() => {
+      fireEvent.click(confirmIn(open));
+    });
+    await deep();
+    expect(badToasts()).toEqual([]);
+    act(() => first.resolve(null));
+    await act(async () => running);
+    await deep();
+    expect(purges()).toEqual([
+      ["sync_purge_plan", "P2"],
+      ["store_delete", "P2"],
+    ]);
+    expect(badToasts()).toEqual([]);
+  });
+});

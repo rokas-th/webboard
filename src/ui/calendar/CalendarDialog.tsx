@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Refused, type Built, type Intent } from "../../actions/intents";
 import { CLOSURE_TOO_LONG, closureTooLong, MAX_CLOSURE_DAYS, regionKey, type Calendar, type HolidayYear, type RegionRef, type Tuning } from "../../domain/calendar";
@@ -306,12 +306,21 @@ export function CalendarBody(p: CalendarProps) {
     p.onClose();
   };
 
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
+
   const saveRegion = (region: RegionRef): void => {
     setRegionError(null);
     p.registry.setLastRegion(region).then(
       () => close(),
       (e: unknown) => {
-        setRegionError({ region, message: messageOf(e) });
+        if (live.current) setRegionError({ region, message: messageOf(e) });
+        else if (e instanceof AppError) toast(e.message, "bad");
         if (!(e instanceof AppError)) throw e;
       },
     );

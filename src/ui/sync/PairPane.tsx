@@ -6,7 +6,7 @@ import { clockTime } from "./time";
 export function PairPane() {
   const [code, setCode] = useState<PairCode | null>(null);
   const [expired, setExpired] = useState(false);
-  const cmd = usePaneCommand();
+  const cmd = usePaneCommand("pair");
   useEffect(() => {
     if (code === null) return;
     const timer = setTimeout(() => setExpired(true), Math.max(0, code.expiresAt - Date.now()));

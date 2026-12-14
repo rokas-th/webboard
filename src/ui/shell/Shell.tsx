@@ -1027,7 +1027,7 @@ function WideBody(p: ShellProps & { listMode: WideMode; tier: ToolbarTier | null
         )}
         {ui.dialog !== null && ui.dialog.t === "palette" && <Palette commands={commands(ctx)} onClose={closeDialog} />}
         <ConvertedReport />
-        {purging !== null && <PurgeConfirm registry={registry} id={purging} onClose={() => setPurging(null)} />}
+        {purging !== null && <PurgeConfirm registry={registry} id={purging} onClose={() => setPurging((cur) => (cur === purging ? null : cur))} />}
         {printing && session !== null && <PrintSheet view={session.view()} onDone={() => setPrinting(false)} />}
         <Toasts />
       </div>

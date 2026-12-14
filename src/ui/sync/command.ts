@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { Refused } from "../../actions/intents";
 import { AppError } from "../../services/ipc";
-import { useSyncState } from "../../sync/SyncProvider";
+import { usePaneCommands, useSyncState } from "../../sync/SyncProvider";
 import { toast } from "../common/Toast";
 
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -47,24 +47,27 @@ export async function enrolNamedThenRestart(enrol: () => Promise<void>, rename: 
   else toast(nameNotSaved(done, refused.map((e) => e.message).join(" ")), "bad");
 }
 
-export function usePaneCommand(): { errors: readonly string[]; busy: boolean; run(work: () => Promise<void>): void } {
+export function usePaneCommand(pane: string, lock: string = pane): { errors: readonly string[]; busy: boolean; run(work: () => Promise<void>): void } {
   const { manager } = useSyncState();
-  const [errors, setErrors] = useState<readonly string[]>([]);
-  const [busy, setBusy] = useState(false);
+  const commands = usePaneCommands();
+  const subscribe = useCallback((cb: () => void) => commands.subscribe(cb), [commands]);
+  const errors = useSyncExternalStore(subscribe, () => commands.errors(pane));
+  const busy = useSyncExternalStore(subscribe, () => commands.busy(lock));
+  useEffect(() => commands.mount(pane), [commands, pane]);
   const run = (work: () => Promise<void>): void => {
-    setBusy(true);
-    setErrors([]);
+    if (!commands.start(pane, lock)) return;
     void work()
       .then(
         () => undefined,
         (e: unknown) => {
           const failures = e instanceof PaneFailures ? e.failures : [e];
           if (!failures.every(shown)) throw e;
-          setErrors(failures.map((f) => f.message));
+          const messages = failures.map((f) => f.message);
           if (failures.some((f) => f instanceof AppError && f.code === "sync.revoked")) void manager.markRevoked();
+          if (!commands.keep(pane, messages)) toast(messages.join(" "), "bad");
         },
       )
-      .finally(() => setBusy(false));
+      .finally(() => commands.settle(lock));
   };
   return { errors, busy, run };
 }

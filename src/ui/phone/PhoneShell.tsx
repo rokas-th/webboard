@@ -423,7 +423,7 @@ function PhoneBody(p: { registry: Registry; clock: Clock }) {
             onClose={closePlans}
           />
         )}
-        {purging !== null && <PurgeConfirm registry={p.registry} id={purging} frame="sheet" onClose={() => setPurging(null)} />}
+        {purging !== null && <PurgeConfirm registry={p.registry} id={purging} frame="sheet" onClose={() => setPurging((cur) => (cur === purging ? null : cur))} />}
         {ui.settings !== null && (
           <Settings
             frame="sheet"

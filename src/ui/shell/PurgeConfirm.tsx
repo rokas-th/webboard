@@ -72,7 +72,7 @@ function PurgeConfirmBody(p: { registry: Registry; listing: PlanListing; refusal
           {CANCEL_LABEL}
         </button>
         {p.refusal === null && (
-          <button type="button" className="button-danger" disabled={pending} onClick={purge}>
+          <button type="button" className="button-danger" disabled={pending || p.registry.purging(p.listing.id)} onClick={purge}>
             {PURGE_CONFIRM}
           </button>
         )}

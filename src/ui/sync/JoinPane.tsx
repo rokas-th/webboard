@@ -11,7 +11,7 @@ export function JoinPane() {
   const [server, setServer] = useState(DEFAULT_SERVER);
   const [code, setCode] = useState("");
   const [name, setName] = useState(registry.device.name);
-  const cmd = usePaneCommand();
+  const cmd = usePaneCommand("join", "enrol");
   const join = (): void =>
     cmd.run(async () => {
       const deviceName = normalizeName(name);

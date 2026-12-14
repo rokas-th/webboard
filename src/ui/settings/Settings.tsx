@@ -174,12 +174,20 @@ function WorkingTimeSection(p: { session: PlanSession; clock: Clock; frame: Sett
     if (el === null) throw new Error("Settings: Working time lost its body after an apply");
     el.focus();
   }, [round]);
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
   const save = (region: RegionRef): void => {
     setFailure(null);
     registry.setLastRegion(region).then(
       () => undefined,
       (e: unknown) => {
-        setFailure({ region, message: messageOf(e) });
+        if (live.current) setFailure({ region, message: messageOf(e) });
+        else if (e instanceof AppError) toast(e.message, "bad");
         if (!(e instanceof AppError)) throw e;
       },
     );

@@ -66,7 +66,7 @@ export function HolidayState(p: { session: PlanSession; registry: Registry; cloc
           </div>
         );
       })}
-      {review !== null && <CalendarDialog session={p.session} registry={p.registry} clock={p.clock} review={review} onClose={() => setReview(null)} />}
+      {review !== null && <CalendarDialog session={p.session} registry={p.registry} clock={p.clock} review={review} onClose={() => setReview((cur) => (cur === review ? null : cur))} />}
     </div>
   );
 }

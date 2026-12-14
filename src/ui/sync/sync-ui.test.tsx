@@ -9,6 +9,7 @@ import { NOT_DAMAGED, Registry } from "../../store/registry";
 import type { PlanSession } from "../../store/session";
 import { chipText, SyncManager, type SyncState } from "../../sync/manager";
 import { docName, SyncProvider } from "../../sync/SyncProvider";
+import { PaneCommands } from "../../sync/paneCommands";
 import { fakeFactory, type FakeFactory, type FakeProvider } from "../../test/fakeProvider";
 import { MESA_SEED, testSession, type TestSession } from "../../test/session";
 import { shellFor } from "../../test/shell";
@@ -51,6 +52,34 @@ const STORE = "The server could not store a change from this device. Try again."
 const REMOVED = "This device was removed from the space. Its plans are read-only. Export saves changes the server never received.";
 const NAMES = { P: "Launch", L: "Alpha", P2: "Pod" };
 
+type RejectionListener = (reason: unknown) => void;
+
+declare const process: {
+  listeners(event: "unhandledRejection"): RejectionListener[];
+  removeAllListeners(event: "unhandledRejection"): void;
+  on(event: "unhandledRejection", l: RejectionListener): void;
+  once(event: "unhandledRejection", l: RejectionListener): void;
+};
+
+let restoreUnhandled: (() => void) | null = null;
+
+const nextUnhandled = (): Promise<unknown> => {
+  const saved = process.listeners("unhandledRejection");
+  process.removeAllListeners("unhandledRejection");
+  const restore = (): void => {
+    restoreUnhandled = null;
+    process.removeAllListeners("unhandledRejection");
+    saved.forEach((l) => process.on("unhandledRejection", l));
+  };
+  restoreUnhandled = restore;
+  return new Promise((resolve) => {
+    process.once("unhandledRejection", (reason) => {
+      restore();
+      resolve(reason);
+    });
+  });
+};
+
 const registries: Registry[] = [];
 const sessions: PlanSession[] = [];
 
@@ -61,6 +90,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  restoreUnhandled?.();
   cleanup();
   clearToasts();
   vi.restoreAllMocks();
@@ -855,6 +885,231 @@ describe("the sync panes", () => {
     });
     await settle();
     expect(pane("Join with a code")).toBeTruthy();
+  });
+
+  describe("a step that settles after the person left it", () => {
+    const UNAUTHORIZED = { code: "sync.unauthorized", message: "The setup secret is not correct." };
+    const tab = (name: string): HTMLElement => within(dialog()).getByRole("tab", { name });
+    const closeSync = async (): Promise<void> => {
+      const head = dialog().querySelector(".modal-head");
+      if (!(head instanceof HTMLElement)) throw new Error("the Sync dialog has no head");
+      await click(within(head).getByRole("button", { name: "Close" }));
+    };
+
+    it("a removal that finishes after Cancel does not close the question asked about another device", async () => {
+      const w = await spaceWorld({
+        answers: {
+          sync_devices: () => [
+            { id: "dev-A", name: "Mac", createdAt: 0, lastSeenAt: NOW, current: true },
+            { id: "dev-I", name: "iPad", createdAt: 0, lastSeenAt: NOW, current: false },
+            { id: "dev-P", name: "iPhone", createdAt: 0, lastSeenAt: NOW, current: false },
+          ],
+        },
+      });
+      const { f } = await mounted(w);
+      syncAll(f);
+      const p = await openPane("Devices");
+      const removal = hold("sync_remove_device");
+      await click(within(p).getAllByRole("button", { name: "Remove" })[0]);
+      await click(button(pane("Devices"), "Remove device"));
+      await click(button(pane("Devices"), "Cancel"));
+      expect(within(pane("Devices")).queryByRole("button", { name: "Remove device" })).toBeNull();
+      await click(within(pane("Devices")).getAllByRole("button", { name: "Remove" })[1]);
+      expect(within(pane("Devices")).getByText(/Remove iPhone\?/)).toBeTruthy();
+      act(() => removal.resolve(null));
+      await settle();
+      expect(toasts()).toEqual(["iPad removed"]);
+      expect(within(pane("Devices")).queryByText(/Remove iPhone\?/)).not.toBeNull();
+    });
+
+    it("a removal still running when the person comes back to Devices keeps Remove device in flight and the list shown", async () => {
+      const w = await spaceWorld({
+        answers: {
+          sync_devices: () => [
+            { id: "dev-A", name: "Mac", createdAt: 0, lastSeenAt: NOW, current: true },
+            { id: "dev-I", name: "iPad", createdAt: 0, lastSeenAt: NOW, current: false },
+          ],
+        },
+      });
+      const { f } = await mounted(w);
+      syncAll(f);
+      const p = await openPane("Devices");
+      const removal = hold("sync_remove_device");
+      await click(within(p).getByRole("button", { name: "Remove" }));
+      await click(button(pane("Devices"), "Remove device"));
+      await click(tab("Add a device"));
+      await click(tab("Devices"));
+      expect(within(pane("Devices")).getByText("iPad")).toBeTruthy();
+      await click(within(pane("Devices")).getByRole("button", { name: "Remove" }));
+      expect(button(pane("Devices"), "Remove device").hasAttribute("disabled")).toBe(true);
+      await click(button(pane("Devices"), "Remove device"));
+      act(() => removal.resolve(null));
+      await settle();
+      expect(calls("sync_remove_device")).toBe(1);
+      expect(toasts()).toEqual(["iPad removed"]);
+    });
+
+    it("a removal refused as revoked after the person left Devices is toasted and still marks this device removed", async () => {
+      const w = await spaceWorld({
+        answers: {
+          sync_devices: () => [
+            { id: "dev-A", name: "Mac", createdAt: 0, lastSeenAt: NOW, current: true },
+            { id: "dev-I", name: "iPad", createdAt: 0, lastSeenAt: NOW, current: false },
+          ],
+        },
+      });
+      const { f } = await mounted(w);
+      syncAll(f);
+      const mark = vi.spyOn(SyncManager.prototype, "markRevoked");
+      const p = await openPane("Devices");
+      const removal = hold("sync_remove_device");
+      await click(within(p).getByRole("button", { name: "Remove" }));
+      await click(button(pane("Devices"), "Remove device"));
+      await click(tab("Add a device"));
+      act(() => removal.reject({ code: "sync.revoked", message: "This device was removed from the space." }));
+      await settle();
+      expect(badToasts()).toEqual(["This device was removed from the space."]);
+      expect(mark).toHaveBeenCalledTimes(1);
+      expect(calls("sync_mark_revoked")).toBe(1);
+    });
+
+    it("a revoked removal marks this device removed even when keeping its message throws", async () => {
+      const w = await spaceWorld({
+        answers: {
+          sync_devices: () => [
+            { id: "dev-A", name: "Mac", createdAt: 0, lastSeenAt: NOW, current: true },
+            { id: "dev-I", name: "iPad", createdAt: 0, lastSeenAt: NOW, current: false },
+          ],
+        },
+      });
+      const { f } = await mounted(w);
+      syncAll(f);
+      const mark = vi.spyOn(SyncManager.prototype, "markRevoked");
+      const boom = new Error("keep broke");
+      vi.spyOn(PaneCommands.prototype, "keep").mockImplementation(() => {
+        throw boom;
+      });
+      const p = await openPane("Devices");
+      const removal = hold("sync_remove_device");
+      await click(within(p).getByRole("button", { name: "Remove" }));
+      await click(button(pane("Devices"), "Remove device"));
+      const rejected = nextUnhandled();
+      act(() => removal.reject({ code: "sync.revoked", message: "This device was removed from the space." }));
+      expect(await rejected).toBe(boom);
+      await settle();
+      expect(mark).toHaveBeenCalledTimes(1);
+    });
+
+    it("a failure told inline is gone when the person leaves the pane and comes back", async () => {
+      await mounted(offWorld());
+      const setup = await openPane("Set up sync");
+      const run = hold("sync_setup");
+      await click(button(setup, "Create or join space"));
+      act(() => run.reject(UNAUTHORIZED));
+      await settle();
+      expect(errorText(pane("Set up sync"))).toEqual([UNAUTHORIZED.message]);
+      await click(tab("Add a device"));
+      await click(tab("Set up sync"));
+      expect(errorText(pane("Set up sync"))).toEqual([]);
+      expect(toasts()).toEqual([]);
+    });
+
+    it("a setup that fails after the person switched to another tab is toasted once and not kept for the pane", async () => {
+      await mounted(offWorld());
+      const setup = await openPane("Set up sync");
+      const run = hold("sync_setup");
+      await click(button(setup, "Create or join space"));
+      await click(tab("Add a device"));
+      act(() => run.reject(UNAUTHORIZED));
+      await settle();
+      expect(badToasts()).toEqual([UNAUTHORIZED.message]);
+      await click(tab("Set up sync"));
+      expect(errorText(pane("Set up sync"))).toEqual([]);
+      expect(badToasts()).toEqual([UNAUTHORIZED.message]);
+    });
+
+    it("a setup that fails after the person closed the Sync dialog is toasted once", async () => {
+      await mounted(offWorld());
+      const setup = await openPane("Set up sync");
+      const run = hold("sync_setup");
+      await click(button(setup, "Create or join space"));
+      await closeSync();
+      expect(screen.queryByRole("dialog", { name: "Sync" })).toBeNull();
+      act(() => run.reject(UNAUTHORIZED));
+      await settle();
+      expect(badToasts()).toEqual([UNAUTHORIZED.message]);
+      const again = await openPane("Set up sync");
+      expect(errorText(again)).toEqual([]);
+      expect(button(again, "Create or join space").hasAttribute("disabled")).toBe(false);
+    });
+
+    it("a setup that fails while its pane is shown is told inline and not toasted", async () => {
+      await mounted(offWorld());
+      const setup = await openPane("Set up sync");
+      const run = hold("sync_setup");
+      await click(button(setup, "Create or join space"));
+      act(() => run.reject(UNAUTHORIZED));
+      await settle();
+      expect(errorText(pane("Set up sync"))).toEqual([UNAUTHORIZED.message]);
+      expect(toasts()).toEqual([]);
+    });
+
+    it("a setup still running when the person comes back to its tab is in flight and cannot be sent a second time", async () => {
+      await mounted(offWorld({ sync_setup: () => SPACE }));
+      const setup = await openPane("Set up sync");
+      const run = hold("sync_setup");
+      await click(button(setup, "Create or join space"));
+      await click(tab("Add a device"));
+      await click(tab("Set up sync"));
+      expect(button(pane("Set up sync"), "Create or join space").hasAttribute("disabled")).toBe(true);
+      await click(button(pane("Set up sync"), "Create or join space"));
+      act(() => run.resolve(SPACE));
+      await settle();
+      expect(calls("sync_setup")).toBe(1);
+      expect(button(pane("Set up sync"), "Create or join space").hasAttribute("disabled")).toBe(false);
+    });
+
+    it("a running setup holds the join button, and a running join holds the setup button", async () => {
+      await mounted(offWorld({ sync_setup: fail(UNAUTHORIZED), sync_pair_join: fail({ code: "sync.bad_code", message: "The pairing code is wrong." }) }));
+      const setup = await openPane("Set up sync");
+      const run = hold("sync_setup");
+      await click(button(setup, "Create or join space"));
+      await click(tab("Join with a code"));
+      expect(button(pane("Join with a code"), "Join space").hasAttribute("disabled")).toBe(true);
+      await click(button(pane("Join with a code"), "Join space"));
+      expect(calls("sync_pair_join")).toBe(0);
+      act(() => run.reject(UNAUTHORIZED));
+      await settle();
+      expect(button(pane("Join with a code"), "Join space").hasAttribute("disabled")).toBe(false);
+      const join = hold("sync_pair_join");
+      await click(button(pane("Join with a code"), "Join space"));
+      await click(tab("Set up sync"));
+      expect(button(pane("Set up sync"), "Create or join space").hasAttribute("disabled")).toBe(true);
+      act(() => join.reject({ code: "sync.bad_code", message: "The pairing code is wrong." }));
+      await settle();
+      expect(button(pane("Set up sync"), "Create or join space").hasAttribute("disabled")).toBe(false);
+      expect(calls("sync_setup")).toBe(1);
+      expect(calls("sync_pair_join")).toBe(1);
+    });
+
+    it("a programming error in a step that settles after the person left still reaches the global route", async () => {
+      const { r } = await mounted(offWorld({ sync_setup: () => SPACE }));
+      const boom = new TypeError("rename crashed");
+      vi.spyOn(r, "renameDevice").mockImplementation(() => {
+        throw boom;
+      });
+      const setup = await openPane("Set up sync");
+      const run = hold("sync_setup");
+      await click(button(setup, "Create or join space"));
+      await click(tab("Add a device"));
+      const rejected = nextUnhandled();
+      act(() => run.resolve(SPACE));
+      expect(await rejected).toBe(boom);
+      await settle();
+      expect(badToasts()).not.toContain("rename crashed");
+      await click(tab("Set up sync"));
+      expect(button(pane("Set up sync"), "Create or join space").hasAttribute("disabled")).toBe(false);
+    });
   });
 });
 

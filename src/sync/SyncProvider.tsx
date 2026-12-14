@@ -1,11 +1,13 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { Registry } from "../store/registry";
 import { SyncManager, type SyncState } from "./manager";
+import { PaneCommands } from "./paneCommands";
 import { yProviderFactory, type ProviderFactory } from "./provider";
 
 interface SyncValue {
   manager: SyncManager;
   registry: Registry;
+  commands: PaneCommands;
 }
 
 const SyncContext = createContext<SyncValue | null>(null);
@@ -60,7 +62,8 @@ export function SyncProvider(props: { registry: Registry; factory?: ProviderFact
       if (running.get(registry) === manager) running.set(registry, "not started");
     };
   }, [registry, manager]);
-  const value = useMemo(() => ({ manager, registry }), [manager, registry]);
+  const [commands] = useState(() => new PaneCommands());
+  const value = useMemo(() => ({ manager, registry, commands }), [manager, registry, commands]);
   return <SyncContext.Provider value={value}>{props.children}</SyncContext.Provider>;
 }
 
@@ -80,4 +83,8 @@ export function useSyncState(): { state: SyncState; manager: SyncManager; restar
 
 export function useSyncRegistry(): Registry {
   return useSyncValue().registry;
+}
+
+export function usePaneCommands(): PaneCommands {
+  return useSyncValue().commands;
 }

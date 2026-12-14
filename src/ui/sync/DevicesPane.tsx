@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useId, useState, useSyncExternalStore } from "react";
 import { CANCEL_LABEL, usesNativeAlert, type NativeAsk } from "../../services/alert";
 import { syncDevices, syncRemoveDevice, type DeviceEntry } from "../../services/ipc";
 import { useSyncRegistry } from "../../sync/SyncProvider";
@@ -24,8 +24,8 @@ export function DevicesPane() {
   const shownName = (d: DeviceEntry): string => names.get(d.id) ?? d.name;
   const [devices, setDevices] = useState<readonly DeviceEntry[] | null>(null);
   const [asking, setAsking] = useState<DeviceEntry | null>(null);
-  const cmd = usePaneCommand();
-  const load = cmd.run;
+  const cmd = usePaneCommand("devices");
+  const load = usePaneCommand("devices", useId()).run;
   useEffect(() => {
     load(async () => setDevices(await syncDevices()));
   }, []);
@@ -39,7 +39,7 @@ export function DevicesPane() {
         },
         (e: unknown) => [e],
       );
-      setAsking(null);
+      setAsking((cur) => (cur?.id === d.id ? null : cur));
       const refresh = await syncDevices().then(
         (list) => {
           setDevices(list);

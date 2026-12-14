@@ -12,7 +12,7 @@ export function SetupPane() {
   const [server, setServer] = useState(DEFAULT_SERVER);
   const [secret, setSecret] = useState("");
   const [name, setName] = useState(registry.device.name);
-  const cmd = usePaneCommand();
+  const cmd = usePaneCommand("setup", "enrol");
   const create = (): void =>
     cmd.run(async () => {
       const deviceName = normalizeName(name);
