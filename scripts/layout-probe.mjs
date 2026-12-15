@@ -2724,6 +2724,9 @@ function states() {
       reveal(".modal-item-body .detail-body > :last-child"),
       scrolledTo(".modal-item-body", "down"),
       within_(".modal-item .detail-head > .modal-close", ".modal-item", 1),
+      reveal(".modal-item-body .title-input"),
+      uncovered(".modal-item-body .title-input"),
+      count(".modal-item", 1),
     ],
   });
   add("detail/micro-drag", "mesa", {
