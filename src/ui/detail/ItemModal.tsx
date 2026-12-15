@@ -97,22 +97,25 @@ export function ItemModal(p: {
   };
 
   return (
-    <Dialog label={it.name} size="item" onClose={p.onClose} onKeyDown={onKeyDown}>
-      <div ref={body} className="modal-item-body">
-        <ItemDetail
-          session={p.session}
-          item={p.item}
-          container="modal"
-          local={p.local}
-          command={p.command}
-          readOnly={p.readOnly}
-          naming={p.naming}
-          onNamed={p.onNamed}
-          onExpand={collapse}
-          expandLabel={COLLAPSE_TEXT.label}
-          expandTitle={COLLAPSE_TEXT.title}
-        />
-      </div>
+    <Dialog label={it.name} size="item" closeIn="content" onClose={p.onClose} onKeyDown={onKeyDown}>
+      {(close) => (
+        <div ref={body} className="modal-item-body">
+          <ItemDetail
+            session={p.session}
+            item={p.item}
+            container="modal"
+            local={p.local}
+            command={p.command}
+            readOnly={p.readOnly}
+            naming={p.naming}
+            onNamed={p.onNamed}
+            onExpand={collapse}
+            expandLabel={COLLAPSE_TEXT.label}
+            expandTitle={COLLAPSE_TEXT.title}
+            onClose={close}
+          />
+        </div>
+      )}
     </Dialog>
   );
 }

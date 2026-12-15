@@ -30,7 +30,7 @@ const SEED: SeedItem[] = [
   { name: "w" },
 ];
 
-const prefs = (hidden: readonly string[], doneOpen = false): BoardPrefs => ({ v: 1, hidden, doneOpen });
+const prefs = (hidden: readonly string[], doneOpen = false): BoardPrefs => ({ v: 2, hidden, folded: [], doneOpen });
 
 const pagesOf = (view: PlanView, p: BoardPrefs = EMPTY_BOARD_PREFS): readonly BoardPage[] => boardPages(boardLayout(view, projectBoard(view.plan, view.derived), p));
 

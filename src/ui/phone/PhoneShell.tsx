@@ -164,7 +164,7 @@ function OpenPlan(p: { session: PlanSession; registry: Registry; clock: Clock; t
   const me = useMe(planView.plan.id);
   const order = useMemo(() => {
     const notes: NoteText = (id) => session.note(id).toString();
-    return tabSearch(planView, { view, collapsed: ui.collapsed, query: ui.query }, boardPrefs, listPrefs, notes, me).order;
+    return tabSearch(planView, { view, collapsed: ui.collapsed, query: ui.query }, boardPrefs, listPrefs, notes, me, "phone").order;
   }, [planView, view, ui.collapsed, ui.query, boardPrefs, listPrefs, session, notesSeen, me]);
   const follows = view === "timeline";
   const detailApi: DetailApi = {

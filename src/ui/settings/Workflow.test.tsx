@@ -244,7 +244,7 @@ describe("Settings > Workflow", () => {
     fireEvent.click(one("button.workflow-swatch", row("now")));
     const pop = within(root).getByRole("dialog", { name: "Colour · Now" });
     expect([within(pop).getAllByRole("radio").length, within(pop).getByRole("radio", { name: "Cyan" }).getAttribute("aria-checked"), within(pop).getByRole("button", { name: "Close" }) !== null]).toEqual([
-      8,
+      9,
       "true",
       true,
     ]);

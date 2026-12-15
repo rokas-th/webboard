@@ -99,6 +99,7 @@ describe("presets", () => {
       "s-lime": "#9BE84A",
       "s-coral": "#FF7D5C",
       "s-sky": "#5CA8FF",
+      "s-orchid": "#E68BF0",
       hover: "rgba(36, 224, 255, 0.06)",
       active: "rgba(255, 176, 0, 0.08)",
       scrim: "rgba(4, 4, 10, 0.72)",

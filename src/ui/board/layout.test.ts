@@ -4,7 +4,7 @@ import { projectBoard, stepsOf } from "../../domain/steps";
 import type { PlanView } from "../../store/doc";
 import type { PlanSession } from "../../store/session";
 import { testSession, type SeedItem, type TestSession } from "../../test/session";
-import { boardLayout, cardOrder, filterLayout, nearnessOf, statusOf, type BoardColumn, type BoardLayout } from "./layout";
+import { boardLayout, cardOrder, filterLayout, nearnessOf, phonePrefs, statusOf, unfoldFor, type BoardColumn, type BoardLayout } from "./layout";
 import { EMPTY_BOARD_PREFS, type BoardPrefs } from "./prefs";
 import { NO_OPEN_STEP } from "./text";
 
@@ -41,7 +41,9 @@ const shape = (c: BoardColumn): string => {
 
 const shapes = (l: BoardLayout): string[] => l.columns.map(shape);
 
-const prefs = (hidden: readonly string[], doneOpen = false): BoardPrefs => ({ v: 1, hidden, doneOpen });
+const prefs = (hidden: readonly string[], doneOpen = false, folded: readonly string[] = []): BoardPrefs => ({ v: 2, hidden, folded, doneOpen });
+
+const idsOf = (c: BoardColumn): string => (c.kind === "hiddenStrip" ? "" : c.items.map((i) => i.id).join(","));
 
 describe("boardLayout", () => {
   it("lays a by-dates plan out as three columns and a Done strip of 2", async () => {
@@ -70,6 +72,21 @@ describe("boardLayout", () => {
     const t = await made(SEED);
     expect(shapes(layoutOf(t.session.view(), prefs(["next", "gone0000001"])))).toEqual(["now[soon]", "hiddenStrip:next=2", "later[w]", "doneStrip:done=2"]);
     expect(shapes(layoutOf(t.session.view(), prefs(["done"], true)))).toEqual(["now[soon]", "next[mid,u]", "later[w]", "hiddenStrip:done=2"]);
+  });
+
+  it("folds a step named in folded into a strip that keeps its items, after the hidden rule", async () => {
+    const t = await made(SEED);
+    const l = layoutOf(t.session.view(), prefs([], false, ["next", "later"]));
+    expect(shapes(l)).toEqual(["now[soon]", "foldStrip:next=2", "foldStrip:later=1", "doneStrip:done=2"]);
+    expect(l.columns.map(idsOf)).toEqual(["soon", "mid,u", "w", "d1,d2"]);
+    expect(shapes(layoutOf(t.session.view(), prefs(["next"], false, ["next"])))).toEqual(["now[soon]", "hiddenStrip:next=2", "later[w]", "doneStrip:done=2"]);
+    expect(l.empty).toBeNull();
+  });
+
+  it("never folds the completing step: today's Done rule decides it", async () => {
+    const t = await made(SEED);
+    expect(shapes(layoutOf(t.session.view(), prefs([], true, ["done"])))).toEqual(["now[soon]", "next[mid,u]", "later[w]", "done![d1,d2]"]);
+    expect(shapes(layoutOf(t.session.view(), prefs([], false, ["done"])))).toEqual(["now[soon]", "next[mid,u]", "later[w]", "doneStrip:done=2"]);
   });
 
   it("opens Done into a full column with doneOpen", async () => {
@@ -122,10 +139,42 @@ describe("boardLayout", () => {
 });
 
 describe("cardOrder", () => {
-  it("lists the cards of No step and the full columns, left to right and top to bottom, never a strip", async () => {
+  it("lists the cards of No step, the full columns and the Done and folded strips, left to right and top to bottom, never a hidden strip", async () => {
     const t = await made(SEED);
-    expect(cardOrder(layoutOf(t.session.view()))).toEqual(["soon", "mid", "u", "w"]);
-    expect(cardOrder(layoutOf(t.session.view(), prefs(["next"], true)))).toEqual(["soon", "w", "d1", "d2"]);
+    expect(cardOrder(layoutOf(t.session.view()), null, "desk")).toEqual(["soon", "mid", "u", "w", "d1", "d2"]);
+    expect(cardOrder(layoutOf(t.session.view(), prefs(["next"], true)), null, "desk")).toEqual(["soon", "w", "d1", "d2"]);
+    expect(cardOrder(layoutOf(t.session.view(), prefs(["now"], false, ["next"])), null, "desk")).toEqual(["mid", "u", "w", "d1", "d2"]);
+  });
+
+  it("filters the strips' cards by the search like the others", async () => {
+    const t = await made(SEED);
+    const match = (id: string): boolean => id === "u" || id === "d2" || id === "soon";
+    expect(cardOrder(filterLayout(layoutOf(t.session.view(), prefs([], false, ["next"])), match), match, "desk")).toEqual(["soon", "u", "d2"]);
+  });
+
+  it("leaves the strips out on the phone, as before", async () => {
+    const t = await made(SEED);
+    expect(cardOrder(layoutOf(t.session.view()), null, "phone")).toEqual(["soon", "mid", "u", "w"]);
+    expect(() => cardOrder(layoutOf(t.session.view(), prefs([], false, ["next"])), null, "phone")).toThrow(/phone/);
+  });
+});
+
+describe("phonePrefs", () => {
+  it("drops folded so a folded step is a normal page on the phone, and keeps the rest", () => {
+    expect(phonePrefs({ v: 2, hidden: ["a"], folded: ["b"], doneOpen: true })).toEqual({ v: 2, hidden: ["a"], folded: [], doneOpen: true });
+  });
+});
+
+describe("unfoldFor", () => {
+  it("opens Done for an item in the Done strip, takes a folded step out of folded, and is null for an open or hidden column", async () => {
+    const t = await made(SEED);
+    const p = prefs(["now"], false, ["next", "later"]);
+    const l = layoutOf(t.session.view(), p);
+    expect(unfoldFor(l, p, "d1")).toEqual({ ...p, doneOpen: true });
+    expect(unfoldFor(l, p, "u")).toEqual({ ...p, folded: ["later"] });
+    expect(unfoldFor(l, p, "soon")).toBeNull();
+    const open = layoutOf(t.session.view(), prefs([], true));
+    expect(unfoldFor(open, prefs([], true), "w")).toBeNull();
   });
 });
 
@@ -144,7 +193,7 @@ describe("filterLayout", () => {
     const l = filterLayout(layoutOf(t.session.view(), prefs([], true)), (id) => id === "u" || id === "d2");
     expect(l.columns.map(shownOf)).toEqual(["", "u", "", "d2"]);
     expect(shapes(l)).toEqual(["now[soon]", "next[mid,u]", "later[w]", "done![d1,d2]"]);
-    expect(cardOrder(l)).toEqual(["u", "d2"]);
+    expect(cardOrder(l, (id) => id === "u" || id === "d2", "desk")).toEqual(["u", "d2"]);
     expect(filterLayout(layoutOf(t.session.view()), () => false).columns.map(shownOf)).toEqual(["", "", "", "doneStrip=2"]);
   });
 });

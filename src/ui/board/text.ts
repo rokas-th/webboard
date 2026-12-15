@@ -28,6 +28,7 @@ export const NO_STEP = "NO STEP";
 export const NO_STEP_LINE = "These items point at a step another device deleted.";
 export const MOVE_ALL = "Move all to…";
 export const HIDE_LIMIT = "The Board hides at most 64 steps on this device. Show one before hiding another.";
+export const FOLD_LIMIT = "The Board collapses at most 64 steps on this device. Expand one before collapsing another.";
 export const PREFS_UNREADABLE = "Saved Board settings for this plan could not be read; they were reset.";
 export const LATE = "late";
 

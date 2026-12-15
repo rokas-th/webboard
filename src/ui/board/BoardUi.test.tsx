@@ -161,7 +161,7 @@ describe("Board drops", () => {
     });
     expect(cols()).toEqual(["now", "next", "later", "done:done"]);
     expect(cardsIn("next")).toEqual(["mid", "u", "w"]);
-    expect(stored()).toEqual({ v: 1, hidden: [], doneOpen: false });
+    expect(stored()).toEqual({ v: 2, hidden: [], folded: [], doneOpen: false });
   });
 
   it("does nothing for a drop on No step", async () => {
@@ -187,14 +187,14 @@ describe("Board Done strip", () => {
     act(() => {
       fireEvent.click(one('[data-strip="done"]'));
     });
-    expect(stored()).toEqual({ v: 1, hidden: [], doneOpen: true });
+    expect(stored()).toEqual({ v: 2, hidden: [], folded: [], doneOpen: true });
     expect(cols()).toEqual(["now", "next", "later", "done"]);
     expect(cardsIn("done")).toEqual(["d1"]);
     expect(one(".col-head h2", col("done")).textContent).toBe("DONE");
     act(() => {
       fireEvent.click(screen.getByRole("button", { name: "Collapse Done" }));
     });
-    expect(stored()).toEqual({ v: 1, hidden: [], doneOpen: false });
+    expect(stored()).toEqual({ v: 2, hidden: [], folded: [], doneOpen: false });
     expect(cols()).toEqual(["now", "next", "later", "done:done"]);
   });
 
@@ -293,6 +293,150 @@ describe("Board No step", () => {
     expect(cardsIn("no-step")).toEqual([]);
     expect(screen.queryByRole("button", { name: "Move all to…" })).toBeNull();
     expect(one(".col-badge", col("no-step")).textContent).toBe("1");
+  });
+});
+
+describe("Board folds any column", () => {
+  const collapseOf = (h: string): HTMLElement => one(".col-head .col-collapse", col(h));
+  const press = (b: HTMLElement): void => {
+    act(() => {
+      b.focus();
+      fireEvent.click(b);
+    });
+  };
+  const selectCard = (id: string): void => {
+    act(() => {
+      fireEvent.pointerDown(card(id), { button: 0, clientX: 10, clientY: 10 });
+    });
+    act(() => {
+      fireEvent.pointerUp(card(id), { button: 0, clientX: 10, clientY: 10 });
+    });
+  };
+  const detailItem = (): string | null | undefined => document.querySelector("[data-detail]")?.getAttribute("data-detail-item");
+
+  it("gives every open step column a collapse button, and the completing step one only when it is open and all done", async () => {
+    const t = await made(SEED);
+    await board(t);
+    expect(all(".col-collapse").map((b) => b.closest<HTMLElement>("[data-col]")?.dataset.col)).toEqual(["now", "next", "later"]);
+    expect(collapseOf("next").getAttribute("aria-label")).toBe("Collapse Next");
+    expect(all(".col-btn", one(".col-head", col("next"))).map((b) => b.classList[1])).toEqual(["col-add", "col-more", "col-collapse"]);
+    act(() => {
+      fireEvent.click(one('[data-strip="done"]'));
+    });
+    expect(all(".col-collapse").map((b) => b.closest<HTMLElement>("[data-col]")?.dataset.col)).toEqual(["now", "next", "later", "done"]);
+  });
+
+  it("folds a column into a strip in its colour that takes the focus, and the strip unfolds it with the focus on its collapse button", async () => {
+    const t = await made(SEED);
+    await board(t);
+    press(collapseOf("next"));
+    expect(stored()).toEqual({ v: 2, hidden: [], folded: ["next"], doneOpen: false });
+    expect(cols()).toEqual(["now", "next:folded", "later", "done:done"]);
+    const strip = one('[data-strip="folded"]');
+    expect(strip.tagName).toBe("BUTTON");
+    expect(strip.classList.contains("col-strip")).toBe(true);
+    expect(strip.style.getPropertyValue("--step")).toBe(col("next").style.getPropertyValue("--step"));
+    expect(strip.getAttribute("aria-label")).toBe("Next, 2 items. Expand");
+    expect(one(".strip-count", strip).textContent).toBe("2");
+    expect(document.activeElement).toBe(strip);
+    press(strip);
+    expect(stored()).toEqual({ v: 2, hidden: [], folded: [], doneOpen: false });
+    expect(cols()).toEqual(["now", "next", "later", "done:done"]);
+    expect(cardsIn("next")).toEqual(["mid", "u"]);
+    expect(document.activeElement).toBe(collapseOf("next"));
+  });
+
+  it("moves the focus the same way for the Done column", async () => {
+    const t = await made(SEED);
+    await board(t);
+    press(one('[data-strip="done"]'));
+    expect(document.activeElement).toBe(collapseOf("done"));
+    press(collapseOf("done"));
+    expect(stored()).toEqual({ v: 2, hidden: [], folded: [], doneOpen: false });
+    expect(document.activeElement).toBe(one('[data-strip="done"]'));
+  });
+
+  it("takes a step out of folded when it is hidden", async () => {
+    const t = await made(SEED);
+    await board(t);
+    press(collapseOf("next"));
+    act(() => {
+      fireEvent.contextMenu(one('[data-strip="folded"]'), { clientX: 300, clientY: 120 });
+    });
+    act(() => {
+      fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Hide on this device" }));
+    });
+    expect(stored()).toEqual({ v: 2, hidden: ["next"], folded: [], doneOpen: false });
+    expect(cols()).toEqual(["now", "next:hidden", "later", "done:done"]);
+  });
+
+  it("leaves the selection alone when its column folds, and does not reopen it", async () => {
+    const t = await made(SEED);
+    await board(t);
+    selectCard("mid");
+    expect(detailItem()).toBe("mid");
+    press(collapseOf("next"));
+    await settle();
+    expect(detailItem()).toBe("mid");
+    expect(cols()).toEqual(["now", "next:folded", "later", "done:done"]);
+    expect(stored()).toEqual({ v: 2, hidden: [], folded: ["next"], doneOpen: false });
+  });
+
+  it("unfolds a folded column and the Done strip when J steps onto their items", async () => {
+    window.localStorage.setItem(boardKey(TEST_PLAN), JSON.stringify({ v: 2, hidden: [], folded: ["next"], doneOpen: false }));
+    const t = await made(SEED);
+    await board(t);
+    selectCard("soon");
+    const j = (): void => {
+      act(() => {
+        fireEvent.keyDown(document.body, { key: "j" });
+      });
+    };
+    j();
+    expect(detailItem()).toBe("mid");
+    expect(stored()).toEqual({ v: 2, hidden: [], folded: [], doneOpen: false });
+    expect(card("mid").classList.contains("selected")).toBe(true);
+    j();
+    j();
+    expect([detailItem(), stored()]).toEqual(["w", { v: 2, hidden: [], folded: [], doneOpen: false }]);
+    j();
+    expect(detailItem()).toBe("d1");
+    expect(stored()).toEqual({ v: 2, hidden: [], folded: [], doneOpen: true });
+    expect(cols()).toEqual(["now", "next", "later", "done"]);
+  });
+
+  it("unfolds a folded column when the detail's Next item button steps onto its item", async () => {
+    window.localStorage.setItem(boardKey(TEST_PLAN), JSON.stringify({ v: 2, hidden: [], folded: ["later"], doneOpen: false }));
+    const t = await made(SEED);
+    await board(t);
+    selectCard("u");
+    act(() => {
+      fireEvent.click(screen.getByRole("button", { name: "Next item" }));
+    });
+    expect(detailItem()).toBe("w");
+    expect(stored()).toEqual({ v: 2, hidden: [], folded: [], doneOpen: false });
+    expect(card("w").classList.contains("selected")).toBe(true);
+  });
+
+  it("selects and unfolds the first search match inside a folded column on Return", async () => {
+    window.localStorage.setItem(boardKey(TEST_PLAN), JSON.stringify({ v: 2, hidden: [], folded: ["next"], doneOpen: false }));
+    const t = await made(SEED);
+    await board(t);
+    act(() => {
+      fireEvent.keyDown(document.body, { key: "f", metaKey: true });
+    });
+    await settle();
+    const field = screen.getByRole("searchbox", { name: "Search this plan" });
+    act(() => {
+      fireEvent.change(field, { target: { value: "u" } });
+    });
+    expect(cols()).toEqual(["now", "next:folded", "later", "done:done"]);
+    act(() => {
+      fireEvent.keyDown(field, { key: "Enter" });
+    });
+    expect(detailItem()).toBe("u");
+    expect(stored()).toEqual({ v: 2, hidden: [], folded: [], doneOpen: false });
+    expect(card("u").classList.contains("selected")).toBe(true);
   });
 });
 
@@ -563,11 +707,11 @@ describe("Board header menu", () => {
     });
     expect(menuRows()[6]).toEqual(["Hide on this device", "true"]);
     choose("Rename");
-    expect(stored()).toEqual({ v: 1, hidden: [], doneOpen: false });
+    expect(stored()).toEqual({ v: 2, hidden: [], folded: [], doneOpen: false });
     expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Name of Next" }));
   });
 
-  it("recolours from the Colour popover, which has eight swatches and an X", async () => {
+  it("recolours from the Colour popover, which has nine swatches and an X", async () => {
     const t = await made(SEED);
     await board(t);
     openMenu("Next");
@@ -583,6 +727,7 @@ describe("Board header menu", () => {
       ["Coral", "false"],
       ["Sky", "false"],
       ["Slate", "false"],
+      ["Orchid", "false"],
     ]);
     expect(pop.querySelectorAll(".popover-close")).toHaveLength(1);
     const apply = vi.spyOn(t.session, "apply");
@@ -687,7 +832,7 @@ describe("Board header menu", () => {
     const apply = vi.spyOn(t.session, "apply");
     openMenu("Next");
     choose("Hide on this device");
-    expect(stored()).toEqual({ v: 1, hidden: ["next"], doneOpen: false });
+    expect(stored()).toEqual({ v: 2, hidden: ["next"], folded: [], doneOpen: false });
     expect(cols()).toEqual(["now", "next:hidden", "later", "done:done"]);
     expect(apply).not.toHaveBeenCalled();
   });
@@ -788,7 +933,7 @@ describe("Board read-only headers", () => {
     openMenu("Now");
     expect(menuRows()).toEqual([["Hide on this device", "false"]]);
     choose("Hide on this device");
-    expect(stored()).toEqual({ v: 1, hidden: ["now"], doneOpen: false });
+    expect(stored()).toEqual({ v: 2, hidden: ["now"], folded: [], doneOpen: false });
   });
 });
 
@@ -926,9 +1071,29 @@ describe("Board after review", () => {
     key("ArrowLeft");
     expect(document.activeElement?.getAttribute("data-colour")).toBe("cyan");
     key("ArrowLeft");
-    expect([document.activeElement?.getAttribute("data-colour"), stops()]).toEqual(["slate", ["slate"]]);
+    expect([document.activeElement?.getAttribute("data-colour"), stops()]).toEqual(["orchid", ["orchid"]]);
     expect(apply).not.toHaveBeenCalled();
     expect(screen.getByRole("dialog", { name: "Colour · Next" })).not.toBeNull();
+  });
+
+  it("walks the ragged third row with the arrow keys: up and down stay in their column and never land on a missing cell", async () => {
+    const t = await made(SEED);
+    await board(t);
+    openMenu("Next");
+    choose("Colour…");
+    const apply = vi.spyOn(t.session, "apply");
+    const walk = (keys: readonly string[]): (string | null)[] =>
+      keys.map((k) => {
+        act(() => {
+          fireEvent.keyDown(document.activeElement ?? document.body, { key: k });
+        });
+        return document.activeElement?.getAttribute("data-colour") ?? null;
+      });
+    expect(walk(["ArrowLeft", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowUp", "ArrowRight", "ArrowLeft"])).toEqual(["cyan", "amber", "orchid", "cyan", "orchid", "cyan", "orchid"]);
+    expect(walk(["ArrowLeft", "ArrowDown", "ArrowUp", "ArrowUp", "ArrowRight"])).toEqual(["slate", "lime", "slate", "lime", "amber"]);
+    expect(walk(["ArrowRight", "ArrowDown", "ArrowDown", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowDown", "ArrowRight"])).toEqual(["coral", "violet", "coral", "sky", "slate", "orchid", "cyan", "violet"]);
+    expect(all('.colour-pop [role="radio"]').filter((r) => r.tabIndex === 0).map((r) => r.dataset.colour)).toEqual(["violet"]);
+    expect(apply).not.toHaveBeenCalled();
   });
 
   it("refuses limit text that is not one or two digits, keeping the popover open", async () => {
@@ -1194,7 +1359,7 @@ describe("Board headers on iPad", () => {
         [null, [["delete", "Delete…", false]]],
       ]);
       chooseNative("hide");
-      expect(stored()).toEqual({ v: 1, hidden: ["now"], doneOpen: false });
+      expect(stored()).toEqual({ v: 2, hidden: ["now"], folded: [], doneOpen: false });
     } finally {
       unstub();
     }

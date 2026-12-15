@@ -29,6 +29,7 @@ export interface Tokens {
   "s-lime": Hex;
   "s-coral": Hex;
   "s-sky": Hex;
+  "s-orchid": Hex;
   hover: string;
   active: string;
   scrim: string;
@@ -81,11 +82,15 @@ export const HEX_TOKENS: readonly (keyof Tokens)[] = [
   "on-accent",
 ];
 
-export type SlotToken = "s-violet" | "s-lime" | "s-coral" | "s-sky";
+export type SlotToken = "s-violet" | "s-lime" | "s-coral" | "s-sky" | "s-orchid";
 
-export const SLOT_BASES: Readonly<Record<SlotToken, Hex>> = { "s-violet": "#A98BFF", "s-lime": "#9BE84A", "s-coral": "#FF7D5C", "s-sky": "#5CA8FF" };
+export const SLOT_BASES: Readonly<Record<SlotToken, Hex>> = { "s-violet": "#A98BFF", "s-lime": "#9BE84A", "s-coral": "#FF7D5C", "s-sky": "#5CA8FF", "s-orchid": "#E68BF0" };
 
 export const SLOT_RATIO = 4.6;
+
+export const COLUMN_TINT = 0.04;
+
+export const HEAD_TINT = 0.07;
 
 const SLOT_STEPS: readonly number[] = Array.from({ length: 40 }, (_, i) => (i + 1) / 40);
 
@@ -130,6 +135,7 @@ export const derive = (s: Seeds): Tokens => {
     "s-lime": slot(SLOT_BASES["s-lime"]),
     "s-coral": slot(SLOT_BASES["s-coral"]),
     "s-sky": slot(SLOT_BASES["s-sky"]),
+    "s-orchid": slot(SLOT_BASES["s-orchid"]),
     hover: rgba(s.accent, dark ? 0.06 : 0.08),
     active: rgba(s.highlight, dark ? 0.08 : 0.12),
     scrim: dark ? rgba(mix(s.ground, "#000000", 0.6), 0.72) : rgba(s.text, 0.35),

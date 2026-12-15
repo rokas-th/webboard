@@ -48,7 +48,7 @@ export interface Baseline {
 }
 
 export type StepId = string;
-export type StepColour = "cyan" | "violet" | "magenta" | "lime" | "amber" | "coral" | "sky" | "slate";
+export type StepColour = "cyan" | "violet" | "magenta" | "lime" | "amber" | "coral" | "sky" | "slate" | "orchid";
 
 export interface StepValue {
   n: string;
@@ -65,7 +65,7 @@ export interface Workflow {
 
 export const EMPTY_WORKFLOW: Workflow = { steps: new Map(), items: new Map() };
 
-export const STEP_COLOURS: readonly StepColour[] = ["cyan", "violet", "magenta", "lime", "amber", "coral", "sky", "slate"];
+export const STEP_COLOURS: readonly StepColour[] = ["cyan", "violet", "magenta", "lime", "amber", "coral", "sky", "slate", "orchid"];
 export const MAX_STEP_NAME = 32;
 export const MAX_STEP_LIMIT = 99;
 

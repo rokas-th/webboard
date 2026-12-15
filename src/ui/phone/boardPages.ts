@@ -23,6 +23,8 @@ const pageOf = (c: BoardColumn): BoardPage => {
       return { key: c.step.id, kind: "step", step: c.step, count: c.items.length, limit: c.step.limit, items: c.items, shown: c.shown, completing: c.completing };
     case "doneStrip":
       return { key: c.step.id, kind: "folded", step: c.step, count: c.count, limit: c.step.limit, items: [], shown: [], completing: true };
+    case "foldStrip":
+      throw new Error(`boardPages: step ${c.step.id} is folded, which the phone ignores`);
     case "hiddenStrip":
       return { key: c.step.id, kind: "hidden", step: c.step, count: c.count, limit: c.step.limit, items: [], shown: [], completing: false };
   }

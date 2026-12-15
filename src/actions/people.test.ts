@@ -162,7 +162,7 @@ describe("person add", () => {
 
   it("throws for an unknown colour, an unknown after and a removed after", () => {
     const teal = "teal" as StepColour;
-    errorWith(people(), { t: "person", op: "add", name: "A", initials: "A", colour: teal, after: null }, "Person colour teal is not one of cyan, violet, magenta, lime, amber, coral, sky, slate");
+    errorWith(people(), { t: "person", op: "add", name: "A", initials: "A", colour: teal, after: null }, "Person colour teal is not one of cyan, violet, magenta, lime, amber, coral, sky, slate, orchid");
     errorWith(people(), { t: "person", op: "add", name: "A", initials: "A", colour: "cyan", after: "nobody" }, "Person nobody is not in this plan");
     errorWith(people(), { t: "person", op: "add", name: "A", initials: "A", colour: "cyan", after: "zed" }, "Person zed is not in this plan");
   });

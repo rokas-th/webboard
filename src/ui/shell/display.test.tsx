@@ -149,10 +149,10 @@ describe("useDisplayMenu", () => {
     const plan = t.session.view().plan.id;
     const h = hook(t.session, "board");
     act(() => present(h.result.current).run("step:next"));
-    expect(JSON.parse(window.localStorage.getItem(boardKey(plan)) ?? "null")).toEqual({ v: 1, hidden: ["next"], doneOpen: false });
+    expect(JSON.parse(window.localStorage.getItem(boardKey(plan)) ?? "null")).toEqual({ v: 2, hidden: ["next"], folded: [], doneOpen: false });
     act(() => present(h.result.current).run("done-open"));
     act(() => present(h.result.current).run("step:next"));
-    expect(JSON.parse(window.localStorage.getItem(boardKey(plan)) ?? "null")).toEqual({ v: 1, hidden: [], doneOpen: true });
+    expect(JSON.parse(window.localStorage.getItem(boardKey(plan)) ?? "null")).toEqual({ v: 2, hidden: [], folded: [], doneOpen: true });
   });
 
   it("leaves out the Done column row when no step completes", async () => {

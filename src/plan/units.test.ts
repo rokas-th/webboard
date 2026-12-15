@@ -283,7 +283,7 @@ describe("steps", () => {
     const ok = { n: "Review", c: "cyan", o: "a0" };
     expect(() => step.dec({ ...ok, x: 1 })).toThrow("ws: value has unknown fields x");
     expect(() => step.dec({ n: "Review", c: "cyan" })).toThrow("ws: value lacks o");
-    expect(() => step.dec({ ...ok, c: "#00ffff" })).toThrow('ws: c is not one of cyan, violet, magenta, lime, amber, coral, sky, slate: "#00ffff"');
+    expect(() => step.dec({ ...ok, c: "#00ffff" })).toThrow('ws: c is not one of cyan, violet, magenta, lime, amber, coral, sky, slate, orchid: "#00ffff"');
     expect(() => step.dec({ ...ok, n: "" })).toThrow("ws: n is empty");
     expect(() => step.dec({ ...ok, n: "x".repeat(33) })).toThrow("ws: n is longer than 32 characters");
     expect(step.dec({ ...ok, n: "x".repeat(32) })).toEqual({ ...ok, n: "x".repeat(32) });
@@ -367,7 +367,7 @@ describe("people", () => {
   it("pp rejects", () => {
     expect(() => person.dec({ ...mira, x: 1 })).toThrow("pp: value has unknown fields x");
     expect(() => person.dec({ n: "Mira", i: "M", c: "cyan" })).toThrow("pp: value lacks o");
-    expect(() => person.dec({ ...mira, c: "#00ffff" })).toThrow('pp: c is not one of cyan, violet, magenta, lime, amber, coral, sky, slate: "#00ffff"');
+    expect(() => person.dec({ ...mira, c: "#00ffff" })).toThrow('pp: c is not one of cyan, violet, magenta, lime, amber, coral, sky, slate, orchid: "#00ffff"');
     expect(() => person.dec({ ...mira, n: "" })).toThrow("pp: n is empty");
     expect(() => person.dec({ ...mira, n: " Mira" })).toThrow('pp: n has spaces at its start or end: " Mira"');
     expect(() => person.dec({ ...mira, n: "x".repeat(65) })).toThrow("pp: n is longer than 64 characters");

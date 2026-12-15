@@ -97,9 +97,11 @@ describe("derive", () => {
           return t["s-coral"];
         case "sky":
           return t["s-sky"];
+        case "orchid":
+          return t["s-orchid"];
       }
     };
-    expect(STEP_COLOURS).toHaveLength(8);
+    expect(STEP_COLOURS).toHaveLength(9);
     const short = PRESETS.flatMap((p) => {
       const t = tokensOf(p);
       return STEP_COLOURS.flatMap((c) =>
@@ -122,17 +124,17 @@ describe("derive", () => {
     });
     expect(textShort).toEqual([]);
     const short = governed.flatMap(({ s, t }) => {
-      return (["s-violet", "s-lime", "s-coral", "s-sky"] as const).flatMap((k) =>
+      return (["s-violet", "s-lime", "s-coral", "s-sky", "s-orchid"] as const).flatMap((k) =>
         [t.void, t.panel, t["panel-2"]].filter((on) => contrast(t[k], on) < 4.5).map((on) => `${s.ground}/${s.text} ${k} ${t[k]} on ${on}: ${contrast(t[k], on).toFixed(2)}`),
       );
     });
     expect(short).toEqual([]);
   });
 
-  it("keeps Cyberdeck's four slots at their bases", () => {
+  it("keeps Cyberdeck's five slots at their bases", () => {
     const t = tokensOf(PRESETS.filter((p) => p.id === "cyberdeck")[0]);
-    expect({ "s-violet": t["s-violet"], "s-lime": t["s-lime"], "s-coral": t["s-coral"], "s-sky": t["s-sky"] }).toEqual(SLOT_BASES);
-    expect(SLOT_BASES).toEqual({ "s-violet": "#A98BFF", "s-lime": "#9BE84A", "s-coral": "#FF7D5C", "s-sky": "#5CA8FF" });
+    expect({ "s-violet": t["s-violet"], "s-lime": t["s-lime"], "s-coral": t["s-coral"], "s-sky": t["s-sky"], "s-orchid": t["s-orchid"] }).toEqual(SLOT_BASES);
+    expect(SLOT_BASES).toEqual({ "s-violet": "#A98BFF", "s-lime": "#9BE84A", "s-coral": "#FF7D5C", "s-sky": "#5CA8FF", "s-orchid": "#E68BF0" });
     expect(SLOT_RATIO).toBe(4.6);
   });
 

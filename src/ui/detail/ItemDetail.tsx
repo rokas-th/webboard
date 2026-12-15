@@ -4,6 +4,7 @@ import type { Item, ItemId } from "../../domain/model";
 import { usePlanView, type PlanSession } from "../../store/session";
 import { CloseButton, commitFocus } from "../common/dismiss";
 import { pressStep } from "../common/stepFocus";
+import { itemsText } from "../list/text";
 import { ItemPanel } from "../panel/ItemPanel";
 import { useDetail } from "./DetailContext";
 
@@ -96,9 +97,10 @@ export function ItemDetail(p: {
   const it = view.plan.items.get(p.item);
   if (it === undefined) throw new Error(`ItemDetail: no item ${p.item}`);
   const onClose = p.onClose;
-  if (p.container === "column" && onClose === undefined) throw new Error(`ItemDetail: the column holding ${p.item} needs a close`);
+  if ((p.container === "column" || p.container === "modal") && onClose === undefined) throw new Error(`ItemDetail: the ${p.container} holding ${p.item} needs a close`);
   const at = order.indexOf(p.item);
   const last = order.length - 1;
+  const closeClass = p.container === "column" ? "inspector-close" : p.container === "modal" ? "modal-close" : null;
   const stepBy = (by: 1 | -1): void => {
     const el = root.current;
     if (el === null) throw new Error(`ItemDetail: stepped from ${p.item} without its element`);
@@ -123,33 +125,35 @@ export function ItemDetail(p: {
     >
       <div className="detail-head">
         <span className="kind">{KIND[it.kind]}</span>
-        <span className="detail-pos mono">{`${at < 0 ? "–" : at + 1} / ${order.length}`}</span>
-        <button
-          ref={prevButton}
-          type="button"
-          className="detail-prev"
-          aria-label="Previous item"
-          title="Previous (↑ or K)"
-          disabled={order.length === 0 || at === 0}
-          onClick={(e) => pressStep(e.currentTarget, () => stepBy(-1), nextButton, "ItemDetail")}
-        >
-          <StepGlyph up />
-        </button>
-        <button
-          ref={nextButton}
-          type="button"
-          className="detail-next"
-          aria-label="Next item"
-          title="Next (↓ or J)"
-          disabled={order.length === 0 || at === last}
-          onClick={(e) => pressStep(e.currentTarget, () => stepBy(1), prevButton, "ItemDetail")}
-        >
-          <StepGlyph up={false} />
-        </button>
+        <div className="detail-stepper" role="group" aria-label={at < 0 ? `No position among ${itemsText(order.length)}` : `Item ${at + 1} of ${order.length}`}>
+          <button
+            ref={prevButton}
+            type="button"
+            className="detail-prev"
+            aria-label="Previous item"
+            title="Previous (↑ or K)"
+            disabled={order.length === 0 || at === 0}
+            onClick={(e) => pressStep(e.currentTarget, () => stepBy(-1), nextButton, "ItemDetail")}
+          >
+            <StepGlyph up />
+          </button>
+          <span className="detail-pos mono" aria-hidden="true">{`${at < 0 ? "–" : at + 1} / ${order.length}`}</span>
+          <button
+            ref={nextButton}
+            type="button"
+            className="detail-next"
+            aria-label="Next item"
+            title="Next (↓ or J)"
+            disabled={order.length === 0 || at === last}
+            onClick={(e) => pressStep(e.currentTarget, () => stepBy(1), prevButton, "ItemDetail")}
+          >
+            <StepGlyph up={false} />
+          </button>
+        </div>
         <button type="button" className="detail-expand" aria-label={p.expandLabel} title={p.expandTitle} onClick={() => p.onExpand()}>
           <ExpandGlyph inward={p.container === "modal" || p.expandLabel === BACK_TO_MEDIUM} />
         </button>
-        {p.container === "column" && onClose !== undefined && <CloseButton className="inspector-close" onPress={onClose} />}
+        {closeClass !== null && onClose !== undefined && <CloseButton className={closeClass} onPress={onClose} />}
       </div>
       <ItemPanel key={p.item} session={p.session} item={p.item} local={p.local} command={p.command} readOnly={p.readOnly} naming={p.naming} onNamed={p.onNamed} />
     </div>

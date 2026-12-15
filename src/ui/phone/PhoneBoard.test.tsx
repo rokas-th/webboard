@@ -544,20 +544,35 @@ describe("PhoneBoard prefs", () => {
     act(() => {
       fireEvent.click(within(page("done")).getByRole("button", { name: "Done, 1 item. Expand" }));
     });
-    expect(stored()).toEqual({ v: 1, hidden: ["later"], doneOpen: true });
+    expect(stored()).toEqual({ v: 2, hidden: ["later"], folded: [], doneOpen: true });
     expect([tab("done").dataset.folded, cardsIn("done")]).toEqual([undefined, ["d1"]]);
     const show = within(page("later")).getByRole("button", { name: "Later, hidden on this device, 1 item. Show" });
     expect(show.textContent).toBe("Show");
     act(() => {
       fireEvent.click(show);
     });
-    expect(stored()).toEqual({ v: 1, hidden: [], doneOpen: true });
+    expect(stored()).toEqual({ v: 2, hidden: [], folded: [], doneOpen: true });
     expect(tab("later").dataset.hidden).toBeUndefined();
     act(() => {
       fireEvent.click(within(page("done")).getByRole("button", { name: "Collapse Done" }));
     });
-    expect(stored()).toEqual({ v: 1, hidden: [], doneOpen: false });
+    expect(stored()).toEqual({ v: 2, hidden: [], folded: [], doneOpen: false });
     expect(tab("done").dataset.folded).toBe("");
+  });
+});
+
+describe("PhoneBoard folded", () => {
+  it("shows a step folded on the desk as a normal page, with no collapse button, and keeps the desk's folded list on its own writes", async () => {
+    window.localStorage.setItem(boardKey(TEST_PLAN), JSON.stringify({ v: 2, hidden: [], folded: ["next"], doneOpen: false }));
+    const t = await made(SEED);
+    shown(t);
+    expect(tab("next").dataset.folded).toBeUndefined();
+    expect(cardsIn("next")).toEqual(["mid", "u"]);
+    expect(page("next").querySelector(".col-collapse")).toBeNull();
+    act(() => {
+      fireEvent.click(within(page("done")).getByRole("button", { name: "Done, 1 item. Expand" }));
+    });
+    expect(stored()).toEqual({ v: 2, hidden: [], folded: ["next"], doneOpen: true });
   });
 });
 

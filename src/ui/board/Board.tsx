@@ -1,3 +1,4 @@
+import { flushSync } from "react-dom";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { newItemIntent } from "../../actions/newItem";
 import { STEP_COLOURS, type Item, type ItemId, type StepColour, type StepId } from "../../domain/model";
@@ -66,6 +67,8 @@ const headRowOf = (id: string): HeadRow => {
 };
 
 type Pop = { kind: "colour" | "limit"; step: StepId; at: Point; back: HTMLElement };
+
+type StripKind = "done" | "folded" | "hidden";
 
 type HoldTarget = { k: "step"; step: StepId } | { k: "card"; item: ItemId; x: number; y: number };
 
@@ -186,6 +189,7 @@ export function Board(p: { session: PlanSession; readOnly: boolean }) {
   const suppressClick = useRef<StepId | null>(null);
   const stopScroll = useRef<(() => void) | null>(null);
   const lostRef = useRef<(e: PointerEvent) => void>(() => undefined);
+  const lane = useRef<HTMLDivElement>(null);
   const [liftedStep, setLiftedStep] = useState<StepId | null>(null);
   const [liftedCard, setLiftedCard] = useState<ItemId | null>(null);
   const [over, setOver] = useState<StepId | null>(null);
@@ -219,7 +223,23 @@ export function Board(p: { session: PlanSession; readOnly: boolean }) {
     };
   }, []);
 
-  const setPrefs = (next: BoardPrefs): void => writeBoardPrefs(window.localStorage, view.plan.id, next, live);
+  const setPrefs = (next: BoardPrefs): boolean => writeBoardPrefs(window.localStorage, view.plan.id, next, live);
+
+  const columnEl = (id: StepId): HTMLElement => {
+    const root = lane.current;
+    if (root === null) throw new Error("Board: the columns are not rendered");
+    const found = [...root.children].find((e): e is HTMLElement => e instanceof HTMLElement && e.dataset.col === id);
+    if (found === undefined) throw new Error(`Board: step ${id} has no column on screen`);
+    return found;
+  };
+
+  const foldTo = (next: BoardPrefs, id: StepId, to: "strip" | "collapse"): void => {
+    if (!flushSync(() => setPrefs(next))) return;
+    const el = columnEl(id);
+    const target = to === "strip" ? (el.matches(".col-strip") ? el : null) : el.querySelector<HTMLElement>(".col-head > .col-collapse");
+    if (target === null) throw new Error(`Board: step ${id} has no ${to === "strip" ? "strip" : "collapse button"} to take the focus`);
+    target.focus();
+  };
 
   const reorderTo = (source: StepId, target: StepId): void => {
     const all = stepsOf(p.session.view().plan);
@@ -236,6 +256,7 @@ export function Board(p: { session: PlanSession; readOnly: boolean }) {
     if (c === undefined) throw new Error(`Board: step ${id} has no column`);
     if (c.kind === "hiddenStrip") setPrefs({ ...prefs, hidden: prefs.hidden.filter((h) => h !== id) });
     if (c.kind === "doneStrip") setPrefs({ ...prefs, doneOpen: true });
+    if (c.kind === "foldStrip") setPrefs({ ...prefs, folded: prefs.folded.filter((f) => f !== id) });
   };
 
   const insert = (id: StepId, side: "left" | "right"): void => {
@@ -606,21 +627,27 @@ export function Board(p: { session: PlanSession; readOnly: boolean }) {
     );
   };
 
-  const strip = (step: Step, count: number, hidden: boolean) => (
+  const unstrip = (step: Step, kind: StripKind): void => {
+    if (kind === "hidden") setPrefs({ ...prefs, hidden: prefs.hidden.filter((id) => id !== step.id) });
+    else if (kind === "done") foldTo({ ...prefs, doneOpen: true }, step.id, "collapse");
+    else foldTo({ ...prefs, folded: prefs.folded.filter((id) => id !== step.id) }, step.id, "collapse");
+  };
+
+  const strip = (step: Step, count: number, kind: StripKind) => (
     <button
       key={step.id}
       type="button"
-      className={["col-strip", hidden ? "strip-hidden" : "strip-done", ...(over === step.id ? ["over"] : []), ...(liftedStep === step.id ? ["lifted"] : [])].join(" ")}
+      className={["col-strip", `strip-${kind}`, ...(over === step.id ? ["over"] : []), ...(liftedStep === step.id ? ["lifted"] : [])].join(" ")}
       style={stepStyle(step.colour)}
       data-col={step.id}
-      data-strip={hidden ? "hidden" : "done"}
-      aria-label={hidden ? hiddenStripLabel(step.name, count) : doneStripLabel(step.name, count)}
+      data-strip={kind}
+      aria-label={kind === "hidden" ? hiddenStripLabel(step.name, count) : doneStripLabel(step.name, count)}
       draggable={!p.readOnly && !ios}
       onDragStart={p.readOnly || ios ? undefined : (e) => onHeadDragStart(e, step.id)}
       onDragEnd={p.readOnly || ios ? undefined : onDragEnd}
       onClick={() => {
         if (consumedHold(step)) return;
-        setPrefs(hidden ? { ...prefs, hidden: prefs.hidden.filter((id) => id !== step.id) } : { ...prefs, doneOpen: true });
+        unstrip(step, kind);
       }}
       onContextMenu={(e) => onHeadContext(e, step)}
       {...headTouch(step)}
@@ -637,6 +664,7 @@ export function Board(p: { session: PlanSession; readOnly: boolean }) {
   const stepColumn = (step: Step, items: readonly Item[], shown: readonly Item[], completing: boolean) => {
     const past = step.limit !== null && items.length > step.limit;
     const naming = renaming === step.id;
+    const collapsible = !completing || (prefs.doneOpen && items.every((i) => statusOf(view, i.id) === "done"));
     return (
       <section
         key={step.id}
@@ -680,8 +708,14 @@ export function Board(p: { session: PlanSession; readOnly: boolean }) {
               <circle cx="12.5" cy="8" r="1.3" />
             </svg>
           </button>
-          {completing && prefs.doneOpen && items.every((i) => statusOf(view, i.id) === "done") && (
-            <button type="button" className="col-btn col-collapse" aria-label={collapseLabel(step.name)} title={collapseLabel(step.name)} onClick={() => setPrefs({ ...prefs, doneOpen: false })}>
+          {collapsible && (
+            <button
+              type="button"
+              className="col-btn col-collapse"
+              aria-label={collapseLabel(step.name)}
+              title={collapseLabel(step.name)}
+              onClick={() => foldTo(completing ? { ...prefs, doneOpen: false } : { ...prefs, folded: [...prefs.folded, step.id] }, step.id, "strip")}
+            >
               <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6">
                 <path d="M10 3 5 8l5 5" />
               </svg>
@@ -713,8 +747,9 @@ export function Board(p: { session: PlanSession; readOnly: boolean }) {
 
   const column = (c: BoardColumn) => {
     if (c.kind === "noStep") return noStepColumn(c.items, c.shown);
-    if (c.kind === "doneStrip") return strip(c.step, c.count, false);
-    if (c.kind === "hiddenStrip") return strip(c.step, c.count, true);
+    if (c.kind === "doneStrip") return strip(c.step, c.count, "done");
+    if (c.kind === "foldStrip") return strip(c.step, c.count, "folded");
+    if (c.kind === "hiddenStrip") return strip(c.step, c.count, "hidden");
     return stepColumn(c.step, c.items, c.shown, c.completing);
   };
 
@@ -744,7 +779,7 @@ export function Board(p: { session: PlanSession; readOnly: boolean }) {
   return (
     <div className="board">
       <BoardLine layout={layout} completing={projection.completing !== null} query={query} byDates={BY_DATES} onClear={() => setUi({ query: "" })} />
-      <div className="nnl">
+      <div className="nnl" ref={lane}>
         {layout.empty !== null && (
           <p className="note" data-empty-board="">
             {layout.empty}

@@ -17,12 +17,13 @@ export const limitOfText = (text: string): number | null => {
 
 const GRID_COLUMNS = 4;
 
-const swatchStep = (key: string): number | null => {
-  if (key === "ArrowLeft") return -1;
-  if (key === "ArrowRight") return 1;
-  if (key === "ArrowUp") return -GRID_COLUMNS;
-  if (key === "ArrowDown") return GRID_COLUMNS;
-  return null;
+const swatchMove = (at: number, key: string, count: number): number | null => {
+  if (key === "ArrowLeft") return (at - 1 + count) % count;
+  if (key === "ArrowRight") return (at + 1) % count;
+  if (key !== "ArrowUp" && key !== "ArrowDown") return null;
+  const column = Array.from({ length: count }, (_, i) => i).filter((i) => i % GRID_COLUMNS === at % GRID_COLUMNS);
+  const by = key === "ArrowUp" ? -1 : 1;
+  return column[(column.indexOf(at) + by + column.length) % column.length];
 };
 
 function Floating(p: { at: Point; children: ReactNode }) {
@@ -45,11 +46,12 @@ export function ColourPop(p: { name: string; colour: StepColour; at: Point; back
   const [focused, setFocused] = useState<StepColour>(p.colour);
   const grid = useRef<HTMLDivElement>(null);
   const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>): void => {
-    const by = swatchStep(e.key);
-    if (by === null) return;
-    e.preventDefault();
     const at = STEP_COLOURS.indexOf(focused);
-    const next = STEP_COLOURS[(at + by + STEP_COLOURS.length) % STEP_COLOURS.length];
+    if (at === -1) throw new Error(`Board: the focused colour ${focused} is not in the colour grid`);
+    const to = swatchMove(at, e.key, STEP_COLOURS.length);
+    if (to === null) return;
+    e.preventDefault();
+    const next = STEP_COLOURS[to];
     const root = grid.current;
     if (root === null) throw new Error("Board: the colour grid is not rendered");
     const el = root.querySelector<HTMLElement>(`[data-colour="${next}"]`);

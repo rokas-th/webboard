@@ -39,6 +39,7 @@
   --s-coral: #FF7D5C;
   --s-sky: #5CA8FF;
   --s-slate: var(--dim);
+  --s-orchid: #E68BF0;
   --step: var(--s-slate);
   --person: var(--s-slate);
   --display: "Chakra Petch", -apple-system, BlinkMacSystemFont, sans-serif;

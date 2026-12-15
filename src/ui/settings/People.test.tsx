@@ -249,7 +249,7 @@ describe("Settings > People", () => {
     const pop = within(root).getByRole("dialog", { name: "Colour · Mira Okafor" });
     expect([one(".step-pop-title", pop).textContent, within(pop).getAllByRole("radio").length, within(pop).getByRole("radio", { name: "Violet" }).getAttribute("aria-checked"), within(pop).getByRole("button", { name: "Close" }) !== null]).toEqual([
       "Colour · Mira Okafor",
-      8,
+      9,
       "true",
       true,
     ]);
@@ -372,14 +372,14 @@ describe("Settings > People", () => {
 
   it("adds a person when the draft loses focus with a name, and in slate once every colour is used", async () => {
     const t = await made();
-    const eight: Crew = (["cyan", "violet", "magenta", "lime", "amber", "coral", "sky", "slate"] as const).map((c, i) => [`Person ${i + 1}`, `P${i + 1}`, c]);
-    const ids = addPeople(t, eight);
+    const nine: Crew = (["cyan", "violet", "magenta", "lime", "amber", "coral", "sky", "slate", "orchid"] as const).map((c, i) => [`Person ${i + 1}`, `P${i + 1}`, c]);
+    const ids = addPeople(t, nine);
     const root = mount(t.session);
     const apply = vi.spyOn(t.session, "apply");
     const draft = openDraft(root);
     fireEvent.change(draft, { target: { value: "ole" } });
     fireEvent.blur(draft);
-    expect([apply.mock.calls, root.querySelector(".people-draft")]).toEqual([[[{ t: "person", op: "add", name: "ole", initials: "O", colour: "slate", after: ids.P8 }]], null]);
+    expect([apply.mock.calls, root.querySelector(".people-draft")]).toEqual([[[{ t: "person", op: "add", name: "ole", initials: "O", colour: "slate", after: ids.P9 }]], null]);
   });
 
   it("writes nothing for Escape, which goes no further, or for an empty name, and keeps the draft when the name is taken", async () => {

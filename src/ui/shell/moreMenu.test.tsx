@@ -225,7 +225,7 @@ describe("the Display rows in More", () => {
     const t = await at(MEDIUM_MIN - 1, { place: { view: "board" } });
     choose(await opened(), "Later");
     gone();
-    expect(JSON.parse(window.localStorage.getItem(`webboard.board.${t.session.view().plan.id}`) ?? "null")).toEqual({ v: 1, hidden: ["later"], doneOpen: false });
+    expect(JSON.parse(window.localStorage.getItem(`webboard.board.${t.session.view().plan.id}`) ?? "null")).toEqual({ v: 2, hidden: ["later"], folded: [], doneOpen: false });
   });
 
   it("are absent on the Timeline", async () => {

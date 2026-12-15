@@ -127,7 +127,13 @@ const head = (): HTMLElement => {
   return el;
 };
 
-const pos = (): string | null => head().querySelector(".detail-pos")?.textContent ?? null;
+const stepper = (): HTMLElement => {
+  const el = head().querySelector(":scope > .detail-stepper");
+  if (!(el instanceof HTMLElement)) throw new Error("no detail stepper");
+  return el;
+};
+
+const pos = (): string | null => stepper().querySelector(":scope > .detail-pos")?.textContent ?? null;
 
 const buttonOf = (cls: string): HTMLButtonElement => {
   const el = head().querySelector(`.${cls}`);
@@ -136,12 +142,19 @@ const buttonOf = (cls: string): HTMLButtonElement => {
 };
 
 describe("ItemDetail's header", () => {
-  it("heads the inspector column with kind, position, previous, next and a close X, over the item's body", async () => {
+  it("heads the inspector column with kind, one stepper of previous, position and next, expand and a close X, over the item's body", async () => {
     const t = await made();
     const onClose = vi.fn();
     show(t, "b", { onClose });
     expect([root().className, root().dataset.detail, root().dataset.detailItem, root().tabIndex]).toEqual(["panel detail", "column", "b", -1]);
-    expect([...head().children].map((c) => c.className)).toEqual(["kind", "detail-pos mono", "detail-prev", "detail-next", "detail-expand", "inspector-close"]);
+    expect([...head().children].map((c) => c.className)).toEqual(["kind", "detail-stepper", "detail-expand", "inspector-close"]);
+    expect([...stepper().children].map((c) => c.className)).toEqual(["detail-prev", "detail-pos mono", "detail-next"]);
+    expect([stepper().tagName.toLowerCase(), stepper().getAttribute("role"), stepper().getAttribute("aria-label"), within(head()).getByRole("group", { name: "Item 2 of 3" })]).toEqual([
+      "div",
+      "group",
+      "Item 2 of 3",
+      stepper(),
+    ]);
     expect([head().querySelector(".kind")?.textContent, pos()]).toEqual(["TASK", "2 / 3"]);
     const prev = buttonOf("detail-prev");
     const next = buttonOf("detail-next");
@@ -159,10 +172,37 @@ describe("ItemDetail's header", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it.each<Container>(["drawer", "modal", "sheet"])("has no X of its own in the %s", async (container) => {
+  it.each<Container>(["drawer", "sheet"])("has no X of its own in the %s", async (container) => {
     const t = await made();
     show(t, "b", { container });
-    expect([root().dataset.detail, [...head().children].map((c) => c.className)]).toEqual([container, ["kind", "detail-pos mono", "detail-prev", "detail-next", "detail-expand"]]);
+    expect([root().dataset.detail, [...head().children].map((c) => c.className)]).toEqual([container, ["kind", "detail-stepper", "detail-expand"]]);
+  });
+
+  it("ends the full view's head with the modal's close X, which closes", async () => {
+    const t = await made();
+    const onClose = vi.fn();
+    show(t, "b", { container: "modal", onClose });
+    expect([root().dataset.detail, [...head().children].map((c) => c.className)]).toEqual(["modal", ["kind", "detail-stepper", "detail-expand", "modal-close"]]);
+    const close = within(head()).getByRole("button", { name: "Close" });
+    expect([close.className, close.querySelector("svg") !== null, head().lastElementChild]).toEqual(["modal-close", true, close]);
+    fireEvent.click(close);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("names the stepper by the position, or by the count without one", async () => {
+    const t = await made();
+    const named = (): [string | null, string | null] => [stepper().getAttribute("aria-label"), stepper().querySelector(".detail-pos")?.getAttribute("aria-hidden") ?? null];
+    show(t, "a", { container: "drawer" });
+    expect(named()).toEqual(["Item 1 of 3", "true"]);
+    cleanup();
+    show(t, "u", { container: "drawer" });
+    expect(named()).toEqual(["No position among 3 items", "true"]);
+    cleanup();
+    show(t, "u", { container: "drawer", order: ["a"] });
+    expect(named()).toEqual(["No position among 1 item", "true"]);
+    cleanup();
+    show(t, "u", { container: "drawer", order: [] });
+    expect(named()).toEqual(["No position among 0 items", "true"]);
   });
 
   it.each<readonly [Container, boolean, string, string]>([
@@ -206,6 +246,7 @@ describe("ItemDetail's header", () => {
                   onExpand={() => undefined}
                   expandLabel={label}
                   expandTitle={label}
+                  {...(container === "modal" ? { onClose: () => undefined } : {})}
                 />
               </DetailContext.Provider>
             </UiContext.Provider>
@@ -254,12 +295,14 @@ describe("ItemDetail's header", () => {
     expect(head().querySelector(".kind")?.textContent).toBe("GROUP");
   });
 
-  it("throws, naming the item, when the item is not in the plan, and when a column has no close", async () => {
+  it("throws, naming the item, when the item is not in the plan, and when a column or a modal has no close", async () => {
     const t = await made();
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     expect(() => show(t, "nope", { container: "drawer" })).toThrow("ItemDetail: no item nope");
     cleanup();
     expect(() => show(t, "a", { container: "column" })).toThrow("ItemDetail: the column holding a needs a close");
+    cleanup();
+    expect(() => show(t, "a", { container: "modal" })).toThrow("ItemDetail: the modal holding a needs a close");
   });
 
   it("useDetail throws without a provider", () => {

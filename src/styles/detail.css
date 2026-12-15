@@ -15,12 +15,51 @@
   min-width: 0;
 }
 
-.detail-pos {
-  flex: 1;
+.detail-head .kind {
+  flex: 0 1 auto;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.detail-stepper {
+  display: flex;
+  align-items: stretch;
+  flex: none;
+  margin-inline-start: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.detail-pos {
   font-size: 11px;
   color: var(--dim);
   white-space: nowrap;
+}
+
+.detail-stepper .detail-pos {
+  display: grid;
+  place-items: center;
+  flex: none;
+  min-width: calc(11ch + 12px);
+  padding: 0 6px;
+  border-inline: 1px solid var(--line);
+  text-align: center;
+}
+
+.detail-stepper .detail-prev,
+.detail-stepper .detail-next {
+  height: 26px;
+  border: none;
+}
+
+.detail-stepper .detail-prev {
+  border-radius: 5px 0 0 5px;
+}
+
+.detail-stepper .detail-next {
+  border-radius: 0 5px 5px 0;
 }
 
 .detail-prev,
@@ -46,6 +85,34 @@ html[data-os="ios"] .detail-next,
 html[data-os="ios"] .detail-expand {
   width: 44px;
   height: 44px;
+}
+
+html[data-os="ios"] .detail-head {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: 0;
+}
+
+html[data-os="ios"] .detail-head .kind {
+  flex: 1 1 0;
+  max-width: max-content;
+}
+
+html[data-os="ios"] .detail-head::after {
+  content: "";
+  order: 1;
+  flex: 0 0 clamp(0px, calc((257px - 100%) * 999), 100%);
+  margin-block-end: 6px;
+  margin-inline-start: clamp(-6px, calc((257px - 100%) * 999), 0px);
+}
+
+html[data-os="ios"] .detail-head:has(> .inspector-close, > .modal-close)::after {
+  flex-basis: clamp(0px, calc((313px - 100%) * 999), 100%);
+  margin-inline-start: clamp(-6px, calc((313px - 100%) * 999), 0px);
+}
+
+html[data-os="ios"] .detail-head > button {
+  order: 2;
 }
 
 html[data-os="ios"] .detail-prev svg,
@@ -181,8 +248,22 @@ html[data-os="ios"] .modal.modal-item {
   margin-inline: -22px;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scroll-padding-top: 44px;
+}
+
+html[data-os="ios"] .modal-item-body {
+  scroll-padding-top: 62px;
 }
 
 .modal-item-body > .detail {
   padding-top: 6px;
+}
+
+.modal-item-body > .detail > .detail-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin-block-end: 6px;
+  padding-block-end: 8px;
+  background: var(--panel);
 }

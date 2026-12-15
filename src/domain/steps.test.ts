@@ -76,7 +76,7 @@ const byDates = (plan: PlanState, derived: Derived): void => {
 
 describe("steps", () => {
   it("four virtual steps in order Now, Next, Later, Done", () => {
-    expect(STEP_COLOURS).toEqual(["cyan", "violet", "magenta", "lime", "amber", "coral", "sky", "slate"]);
+    expect(STEP_COLOURS).toEqual(["cyan", "violet", "magenta", "lime", "amber", "coral", "sky", "slate", "orchid"]);
     expect(MAX_STEP_NAME).toBe(32);
     expect(MAX_STEP_LIMIT).toBe(99);
     expect(VIRTUAL_STEPS).toEqual(

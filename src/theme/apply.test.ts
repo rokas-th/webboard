@@ -31,6 +31,7 @@ describe("applyTokens", () => {
     expect(el.style.getPropertyValue("--on-accent-rgb")).toBe("0, 0, 0");
     expect(el.style.getPropertyValue("--scrim")).toBe("rgba(4, 4, 10, 0.72)");
     expect(el.style.getPropertyValue("--hover")).toBe("rgba(36, 224, 255, 0.06)");
+    expect(el.style.getPropertyValue("--s-orchid")).toBe("#E68BF0");
     expect(el.style.getPropertyValue("--scheme")).toBe("");
     expect(el.style.getPropertyValue("--glass-canvas")).toBe("rgba(10, 10, 20, 0.78)");
     expect(el.style.getPropertyValue("--glass-sidebar")).toBe("rgba(16, 16, 30, 0.48)");

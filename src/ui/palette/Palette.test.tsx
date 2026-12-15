@@ -829,7 +829,7 @@ describe("read-only", () => {
       const board = document.querySelector('[data-slot="board"]');
       if (!(board instanceof HTMLElement)) throw new Error("no board");
       expect(board.querySelectorAll(".card").length).toBeGreaterThan(0);
-      expect(enabled(board)).toEqual(["Now options", "Next options", "Later options", "Done, 2 items. Expand"]);
+      expect(enabled(board)).toEqual(["Now options", "Collapse Now", "Next options", "Collapse Next", "Later options", "Collapse Later", "Done, 2 items. Expand"]);
       const head = document.querySelector(".plan-head");
       if (!(head instanceof HTMLElement)) throw new Error("no head");
       fireEvent.click(within(head).getByRole("button", { name: /Choose…/ }));

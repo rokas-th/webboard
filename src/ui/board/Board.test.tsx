@@ -470,7 +470,7 @@ describe("Board under search", () => {
     expect(one(".col-body", col("next")).textContent).toBe("Nothing here.");
   });
 
-  it("steps J and K over the matching cards only", async () => {
+  it("steps J and K over the matching cards only, the Done strip's included, opening Done as it steps in", async () => {
     const t = await made(SEED);
     await board(t);
     setUiNow({ query: "dome", selected: "a" });
@@ -478,8 +478,18 @@ describe("Board under search", () => {
       fireEvent.keyDown(document.body, { key: "j" });
     });
     expect(uiNow().selected).toBe("b");
+    expect(document.querySelector('[data-strip="done"]')).not.toBeNull();
     act(() => {
       fireEvent.keyDown(document.body, { key: "j" });
+    });
+    expect(uiNow().selected).toBe("d");
+    expect(document.querySelector('[data-strip="done"]')).toBeNull();
+    act(() => {
+      fireEvent.keyDown(document.body, { key: "j" });
+    });
+    expect(uiNow().selected).toBe("d");
+    act(() => {
+      fireEvent.keyDown(document.body, { key: "k" });
     });
     expect(uiNow().selected).toBe("b");
     act(() => {

@@ -156,7 +156,7 @@ describe("step add", () => {
 
   it("throws for an unknown colour or an unknown after", () => {
     const teal = "teal" as StepColour;
-    errorWith(steps(), { t: "step", op: "add", name: "A", colour: teal, after: null },"Step colour teal is not one of cyan, violet, magenta, lime, amber, coral, sky, slate");
+    errorWith(steps(), { t: "step", op: "add", name: "A", colour: teal, after: null },"Step colour teal is not one of cyan, violet, magenta, lime, amber, coral, sky, slate, orchid");
     errorWith(steps(), { t: "step", op: "add", name: "A", colour: "cyan", after: "zz" }, "Step zz is not in this plan");
   });
 });

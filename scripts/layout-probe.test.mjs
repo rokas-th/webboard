@@ -509,3 +509,25 @@ test("unexpectedAlerts: a native ask fails a state unless the state asserts its 
   assert.equal(unexpectedAlerts(asserting, ["Discard theme changes?"]), null);
   assert.equal(unexpectedAlerts(plain, ["Remove person", "Delete step"]), 'the app asked alert_ask ["Remove person","Delete step"], and the state asserts no alert');
 });
+
+const headOf = (width, o = {}) =>
+  `<div class="detail-head" style="display: flex; flex-wrap: ${o.wrap === true ? "wrap" : "nowrap"}; align-items: center; width: ${width}px"><span class="kind" style="min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis">MILESTONE</span><div class="detail-stepper" style="display: flex; flex: none; margin-left: auto"><button class="detail-prev" style="flex: none; width: 28px; height: 28px"></button><span class="detail-pos" style="display: grid; place-items: center; ${o.pos ?? "min-width: 90px"}">1 / 3</span><button class="detail-next" style="flex: none; width: 28px; height: 28px"></button></div>${o.split === true ? '<i style="flex: 0 0 100%"></i>' : ""}<button class="detail-expand" style="flex: none; width: 28px; height: 28px${o.split === true ? "; margin-left: auto" : ""}"></button><button class="inspector-close" style="flex: none; width: 28px; height: 28px"></button></div>`;
+
+const ROWS1 = { headRows: [".detail-head", 1, "9999 / 9999"] };
+const ROWS2 = { headRows: [".detail-head", 2, "9999 / 9999"] };
+
+test("headRows passes a detail head on one row with the counter written in, and fails one that wraps or spills", async () => {
+  assert.deepEqual(await act(headOf(400), ROWS1), { ok: true });
+  assert.equal((await act(headOf(200, { wrap: true }), ROWS1)).fail, '.detail-head runs onto more than one row with "9999 / 9999": span.kind, button.inspector-close sit off the stepper\'s row');
+  assert.equal((await act(headOf(200), ROWS1)).fail, '.detail-head spills button.inspector-close out of its 200 px with "9999 / 9999"');
+  assert.equal((await act("<div></div>", ROWS1)).fail, "no .detail-head on screen to lay out");
+});
+
+test("headRows fails a counter its stepper clips", async () => {
+  assert.equal((await act(headOf(400, { pos: "width: 20px; overflow: hidden; white-space: nowrap" }), ROWS1)).fail, '.detail-head clips its counter "9999 / 9999" to 20 px');
+});
+
+test("headRows passes a head split into kind and stepper over expand and close, and fails one that is not", async () => {
+  assert.deepEqual(await act(headOf(260, { wrap: true, split: true }), ROWS2), { ok: true });
+  assert.equal((await act(headOf(400), ROWS2)).fail, '.detail-head is not split into kind and stepper over button.detail-expand, button.inspector-close with "9999 / 9999"');
+});

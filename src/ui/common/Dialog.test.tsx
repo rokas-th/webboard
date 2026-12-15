@@ -73,6 +73,47 @@ describe("the dialog's close control", () => {
     expect([dialog().className, dialog().hasAttribute("data-item-modal")]).toEqual(["modal modal-wide", false]);
   });
 
+  it.each<Platform>([MAC, LINUX, IPHONE, IPAD])("leaves out its top row and hands its ✕ to content that heads itself on %o", (platform) => {
+    setPlatform(platform);
+    const onClose = vi.fn();
+    render(
+      <Dialog label="Tracking" size="item" closeIn="content" onClose={onClose}>
+        {(close) => (
+          <div className="own-head">
+            <button type="button" className="modal-close" aria-label="Close" onClick={close} />
+          </div>
+        )}
+      </Dialog>,
+    );
+    expect([dialog().getAttribute("aria-label"), dialog().querySelectorAll(".modal-head").length, dialog().querySelectorAll("h3").length, dialog().firstElementChild?.className]).toEqual([
+      "Tracking",
+      0,
+      0,
+      "own-head",
+    ]);
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Close" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("commits a focused field before the handed ✕ closes", () => {
+    setPlatform(MAC);
+    const onCommit = vi.fn(() => true);
+    const onClose = vi.fn();
+    render(
+      <Dialog label="Rename" size="item" closeIn="content" onClose={onClose}>
+        {(close) => (
+          <>
+            <button type="button" className="modal-close" aria-label="Close" onClick={close} />
+            <TextField className="title-input" label="Name" value="Review" readOnly={false} onCommit={onCommit} />
+          </>
+        )}
+      </Dialog>,
+    );
+    typed("Final review");
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Close" }));
+    expect([onCommit.mock.calls, onClose.mock.calls.length]).toEqual([[["Final review"]], 1]);
+  });
+
   it("sizes the Settings dialog with its own class and marker, and keeps the ✕", () => {
     render(
       <Dialog label="General" size="settings" onClose={vi.fn()}>

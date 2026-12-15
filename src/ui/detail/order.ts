@@ -1,22 +1,28 @@
 import type { ItemId, PersonId } from "../../domain/model";
 import type { PlanView } from "../../store/doc";
-import { boardLayout, cardOrder, filterLayout } from "../board/layout";
-import type { BoardPrefs } from "../board/prefs";
+import { boardLayout, cardOrder, filterLayout, phonePrefs, unfoldFor, type BoardSurface } from "../board/layout";
+import { writeBoardPrefs, type BoardPrefs } from "../board/prefs";
 import { projectBoard } from "../../domain/steps";
 import { rowContext, type NoteText } from "../list/columns";
 import { listModel } from "../list/model";
 import type { ListPrefs } from "../list/prefs";
 import { searchCount, type SearchCount } from "../search/count";
 import { planMatcher, searchMatcher, type Matcher } from "../search/match";
-import type { UiState } from "../state";
+import type { UiState, ViewKind } from "../state";
 import { timelineRows } from "../timeline/rows";
 
 const rowOrder = (view: PlanView, collapsed: ReadonlySet<ItemId>): ItemId[] => timelineRows(view, collapsed).map((r) => r.id);
 
-export function tabOrder(view: PlanView, ui: Pick<UiState, "view" | "collapsed">, boardPrefs: BoardPrefs, listPrefs: ListPrefs, notes: NoteText, me: PersonId | null, match: Matcher | null): readonly ItemId[] {
+export function tabOrder(view: PlanView, ui: Pick<UiState, "view" | "collapsed">, boardPrefs: BoardPrefs, listPrefs: ListPrefs, notes: NoteText, me: PersonId | null, match: Matcher | null, surface: BoardSurface): readonly ItemId[] {
   if (ui.view === "timeline") return rowOrder(view, ui.collapsed);
   if (ui.view === "list") return listModel(rowContext(view, notes, me, null), listPrefs, match).order;
-  return cardOrder(filterLayout(boardLayout(view, projectBoard(view.plan, view.derived), boardPrefs), match));
+  const prefs = surface === "phone" ? phonePrefs(boardPrefs) : boardPrefs;
+  return cardOrder(filterLayout(boardLayout(view, projectBoard(view.plan, view.derived), prefs), match), match, surface);
+}
+
+export function boardUnfold(view: PlanView, kind: ViewKind, prefs: BoardPrefs, item: ItemId): BoardPrefs | null {
+  if (kind !== "board") return null;
+  return unfoldFor(boardLayout(view, projectBoard(view.plan, view.derived), prefs), prefs, item);
 }
 
 export interface TabSearch {
@@ -25,7 +31,7 @@ export interface TabSearch {
   count: SearchCount | null;
 }
 
-export function tabSearch(view: PlanView, ui: Pick<UiState, "view" | "collapsed" | "query">, boardPrefs: BoardPrefs, listPrefs: ListPrefs, notes: NoteText, me: PersonId | null): TabSearch {
+export function tabSearch(view: PlanView, ui: Pick<UiState, "view" | "collapsed" | "query">, boardPrefs: BoardPrefs, listPrefs: ListPrefs, notes: NoteText, me: PersonId | null, surface: BoardSurface): TabSearch {
   if (ui.view === "list") {
     const ctx = rowContext(view, notes, me, null);
     const match = searchMatcher(ctx, ui.query);
@@ -33,7 +39,7 @@ export function tabSearch(view: PlanView, ui: Pick<UiState, "view" | "collapsed"
     return { order: model.order, match, count: match === null ? null : { shown: model.shown, total: model.scoped } };
   }
   const match = planMatcher(view, notes, ui.query);
-  return { order: tabOrder(view, ui, boardPrefs, listPrefs, notes, me, match), match, count: searchCount(view, ui, listPrefs, notes, me, match) };
+  return { order: tabOrder(view, ui, boardPrefs, listPrefs, notes, me, match, surface), match, count: searchCount(view, ui, listPrefs, notes, me, match) };
 }
 
 export function firstMatch(found: TabSearch): ItemId | null {
@@ -48,7 +54,19 @@ export function stepFrom(order: readonly ItemId[], selected: ItemId | null, by: 
   return order[next];
 }
 
-export function stepPatch(order: readonly ItemId[], selected: ItemId | null, by: 1 | -1, follows: boolean): Partial<UiState> | null {
+export interface StepPatch {
+  selected: ItemId;
+  follow?: ItemId;
+}
+
+export function unfoldOnBoard(storage: Storage, view: PlanView, kind: ViewKind, prefs: BoardPrefs, item: ItemId): void {
+  const next = boardUnfold(view, kind, prefs, item);
+  if (next === null) return;
+  const live = new Set(projectBoard(view.plan, view.derived).steps.map((s) => s.id));
+  if (!writeBoardPrefs(storage, view.plan.id, next, live)) throw new Error(`Board: unfolding the column of ${item} wrote nothing`);
+}
+
+export function stepPatch(order: readonly ItemId[], selected: ItemId | null, by: 1 | -1, follows: boolean): StepPatch | null {
   const target = stepFrom(order, selected, by);
   if (target === null) return null;
   return follows ? { selected: target, follow: target } : { selected: target };

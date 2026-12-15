@@ -6,7 +6,7 @@ import { EMPTY_BOARD_PREFS } from "../board/prefs";
 import type { NoteText } from "../list/columns";
 import { DEFAULT_LIST_PREFS, type ListPrefs } from "../list/prefs";
 import { planMatcher } from "../search/match";
-import { stepFrom, tabOrder } from "./order";
+import { boardUnfold, stepFrom, tabOrder } from "./order";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
 
@@ -41,46 +41,71 @@ const made = async (): Promise<{ v: PlanView; notes: NoteText }> => {
 describe("tabOrder", () => {
   it("is the Timeline's rows, groups included, minus what a collapsed group hides", async () => {
     const { v, notes } = await made();
-    expect(tabOrder(v, { view: "timeline", collapsed: new Set() }, EMPTY_BOARD_PREFS, DEFAULT_LIST_PREFS, notes, null, null)).toEqual(["g", "a", "b", "n", "d"]);
-    expect(tabOrder(v, { view: "timeline", collapsed: new Set(["g"]) }, EMPTY_BOARD_PREFS, DEFAULT_LIST_PREFS, notes, null, null)).toEqual(["g", "n", "d"]);
+    expect(tabOrder(v, { view: "timeline", collapsed: new Set() }, EMPTY_BOARD_PREFS, DEFAULT_LIST_PREFS, notes, null, null, "desk")).toEqual(["g", "a", "b", "n", "d"]);
+    expect(tabOrder(v, { view: "timeline", collapsed: new Set(["g"]) }, EMPTY_BOARD_PREFS, DEFAULT_LIST_PREFS, notes, null, null, "desk")).toEqual(["g", "n", "d"]);
   });
 
-  it("is the Board's cards, Now then Next then Later, top to bottom, without the hidden done ones", async () => {
+  it("is the Board's cards, Now then Next then Later then the Done strip, top to bottom", async () => {
     const { v, notes } = await made();
-    expect(tabOrder(v, { view: "board", collapsed: new Set(["g"]) }, EMPTY_BOARD_PREFS, DEFAULT_LIST_PREFS, notes, null, null)).toEqual(["a", "n", "u", "b"]);
+    expect(tabOrder(v, { view: "board", collapsed: new Set(["g"]) }, EMPTY_BOARD_PREFS, DEFAULT_LIST_PREFS, notes, null, null, "desk")).toEqual(["a", "n", "u", "b", "d"]);
+  });
+
+  it("keeps a folded column's cards in the Board's order and leaves a hidden column's out", async () => {
+    const { v, notes } = await made();
+    const prefs = { ...EMPTY_BOARD_PREFS, folded: ["next"], hidden: ["now"] };
+    expect(tabOrder(v, { view: "board", collapsed: new Set() }, prefs, DEFAULT_LIST_PREFS, notes, null, null, "desk")).toEqual(["n", "u", "b", "d"]);
+  });
+
+  it("is the phone Board's pages with folded ignored and the Done strip left out, as before", async () => {
+    const { v, notes } = await made();
+    const prefs = { ...EMPTY_BOARD_PREFS, folded: ["next"] };
+    expect(tabOrder(v, { view: "board", collapsed: new Set() }, prefs, DEFAULT_LIST_PREFS, notes, null, null, "phone")).toEqual(["a", "n", "u", "b"]);
   });
 
   it("skips the Board's cards the search filters out", async () => {
     const { v, notes } = await made();
-    expect(tabOrder(v, { view: "board", collapsed: new Set() }, EMPTY_BOARD_PREFS, DEFAULT_LIST_PREFS, notes, null, (id) => id !== "n" && id !== "a")).toEqual(["u", "b"]);
+    expect(tabOrder(v, { view: "board", collapsed: new Set() }, EMPTY_BOARD_PREFS, DEFAULT_LIST_PREFS, notes, null, (id) => id !== "n" && id !== "a", "desk")).toEqual(["u", "b", "d"]);
+    expect(tabOrder(v, { view: "board", collapsed: new Set() }, EMPTY_BOARD_PREFS, DEFAULT_LIST_PREFS, notes, null, (id) => id !== "d", "desk")).toEqual(["a", "n", "u", "b"]);
   });
 
   it("is the List's rows, section by section, in Open without the done ones", async () => {
     const { v, notes } = await made();
-    expect(tabOrder(v, { view: "list", collapsed: new Set(["g"]) }, EMPTY_BOARD_PREFS, DEFAULT_LIST_PREFS, notes, null, null)).toEqual(["a", "b", "n", "u"]);
+    expect(tabOrder(v, { view: "list", collapsed: new Set(["g"]) }, EMPTY_BOARD_PREFS, DEFAULT_LIST_PREFS, notes, null, null, "desk")).toEqual(["a", "b", "n", "u"]);
   });
 
   it("is the List's rows in its scope and sort", async () => {
     const { v, notes } = await made();
     const prefs: ListPrefs = { ...DEFAULT_LIST_PREFS, scope: "all", group: "none", sort: [{ id: "start", dir: "desc" }] };
-    expect(tabOrder(v, { view: "list", collapsed: new Set() }, EMPTY_BOARD_PREFS, prefs, notes, null, null)).toEqual(["b", "n", "a", "d", "u"]);
+    expect(tabOrder(v, { view: "list", collapsed: new Set() }, EMPTY_BOARD_PREFS, prefs, notes, null, null, "desk")).toEqual(["b", "n", "a", "d", "u"]);
   });
 
   it("is only the List's matching rows while a search is set", async () => {
     const { v, notes } = await made();
     const match = planMatcher(v, notes, "g");
-    expect(tabOrder(v, { view: "list", collapsed: new Set() }, EMPTY_BOARD_PREFS, DEFAULT_LIST_PREFS, notes, null, match)).toEqual(["a", "b"]);
+    expect(tabOrder(v, { view: "list", collapsed: new Set() }, EMPTY_BOARD_PREFS, DEFAULT_LIST_PREFS, notes, null, match, "desk")).toEqual(["a", "b"]);
   });
 });
 
 describe("tabOrder on the phone", () => {
   it("is the list's rows on the list tab, in its scope, sort and search, and the rows on the timeline tab", async () => {
     const { v, notes } = await made();
-    expect(tabOrder(v, { view: "list", collapsed: new Set(["g"]) }, EMPTY_BOARD_PREFS, DEFAULT_LIST_PREFS, notes, null, null)).toEqual(["a", "b", "n", "u"]);
+    expect(tabOrder(v, { view: "list", collapsed: new Set(["g"]) }, EMPTY_BOARD_PREFS, DEFAULT_LIST_PREFS, notes, null, null, "phone")).toEqual(["a", "b", "n", "u"]);
     const prefs: ListPrefs = { ...DEFAULT_LIST_PREFS, scope: "all", group: "none", sort: [{ id: "start", dir: "desc" }] };
-    expect(tabOrder(v, { view: "list", collapsed: new Set() }, EMPTY_BOARD_PREFS, prefs, notes, null, null)).toEqual(["b", "n", "a", "d", "u"]);
-    expect(tabOrder(v, { view: "list", collapsed: new Set() }, EMPTY_BOARD_PREFS, DEFAULT_LIST_PREFS, notes, null, planMatcher(v, notes, "g"))).toEqual(["a", "b"]);
-    expect(tabOrder(v, { view: "timeline", collapsed: new Set(["g"]) }, EMPTY_BOARD_PREFS, prefs, notes, null, null)).toEqual(["g", "n", "d"]);
+    expect(tabOrder(v, { view: "list", collapsed: new Set() }, EMPTY_BOARD_PREFS, prefs, notes, null, null, "phone")).toEqual(["b", "n", "a", "d", "u"]);
+    expect(tabOrder(v, { view: "list", collapsed: new Set() }, EMPTY_BOARD_PREFS, DEFAULT_LIST_PREFS, notes, null, planMatcher(v, notes, "g"), "phone")).toEqual(["a", "b"]);
+    expect(tabOrder(v, { view: "timeline", collapsed: new Set(["g"]) }, EMPTY_BOARD_PREFS, prefs, notes, null, null, "phone")).toEqual(["g", "n", "d"]);
+  });
+});
+
+describe("boardUnfold", () => {
+  it("unfolds the Board column an item sits in, folded or Done, and nothing elsewhere", async () => {
+    const { v } = await made();
+    const prefs = { ...EMPTY_BOARD_PREFS, folded: ["next"] };
+    expect(boardUnfold(v, "board", prefs, "u")).toEqual({ ...prefs, folded: [] });
+    expect(boardUnfold(v, "board", prefs, "d")).toEqual({ ...prefs, doneOpen: true });
+    expect(boardUnfold(v, "board", prefs, "a")).toBeNull();
+    expect(boardUnfold(v, "list", prefs, "u")).toBeNull();
+    expect(boardUnfold(v, "timeline", prefs, "d")).toBeNull();
   });
 });
 

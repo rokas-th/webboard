@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { COLUMN_TINT, HEAD_TINT } from "../theme/derive";
 
 type Decls = Record<string, string>;
 
@@ -338,6 +339,59 @@ describe("the Cyberdeck look", () => {
     expect([decls(".mono")["font-family"], decls(".detail-pos")["color"]]).toEqual(["var(--mono)", "var(--dim)"]);
   });
 
+  it("groups the detail head's steps in one bordered stepper pushed to the end, the kind label giving way", () => {
+    const decls = (sel: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 0).map((r) => r.decls));
+    const kind = decls(".detail-head .kind");
+    expect([kind["flex"], kind["min-width"], kind["overflow"], kind["text-overflow"], kind["white-space"]]).toEqual(["0 1 auto", "0", "hidden", "ellipsis", "nowrap"]);
+    const group = decls(".detail-stepper");
+    expect([group["display"], group["align-items"], group["flex"], group["margin-inline-start"], group["border"], group["border-radius"], group["height"]]).toEqual([
+      "flex",
+      "stretch",
+      "none",
+      "auto",
+      "1px solid var(--line)",
+      "6px",
+      undefined,
+    ]);
+    expect(
+      [".detail-stepper .detail-prev", ".detail-stepper .detail-next"].map((sel) => [decls(sel)["width"], decls(sel)["height"], decls(sel)["border"], decls(sel)["border-radius"]]),
+    ).toEqual([
+      [undefined, "26px", "none", "5px 0 0 5px"],
+      [undefined, "26px", "none", "0 5px 5px 0"],
+    ]);
+    const pos = decls(".detail-stepper .detail-pos");
+    expect([pos["display"], pos["place-items"], pos["flex"], pos["min-width"], pos["padding"], pos["border-inline"], pos["text-align"]]).toEqual([
+      "grid",
+      "center",
+      "none",
+      "calc(11ch + 12px)",
+      "0 6px",
+      "1px solid var(--line)",
+      "center",
+    ]);
+    expect([decls(".detail-pos")["flex"], decls(".detail-pos")["white-space"], decls(".detail-pos")["font-size"]]).toEqual([undefined, "nowrap", "11px"]);
+  });
+
+  it("splits the iOS detail head onto a second row, kind and stepper above expand and close, only below the width one row needs", () => {
+    const decls = (sel: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 0).map((r) => r.decls));
+    const head = decls(`${IOS} .detail-head`);
+    expect([head["flex-wrap"], head["justify-content"], head["row-gap"]]).toEqual(["wrap", "flex-end", "0"]);
+    expect(decls(`${IOS} .detail-head .kind`)).toEqual({ flex: "1 1 0", "max-width": "max-content" });
+    expect(decls(`${IOS} .detail-head::after`)).toEqual({
+      content: '""',
+      order: "1",
+      flex: "0 0 clamp(0px, calc((257px - 100%) * 999), 100%)",
+      "margin-block-end": "6px",
+      "margin-inline-start": "clamp(-6px, calc((257px - 100%) * 999), 0px)",
+    });
+    expect(decls(`${IOS} .detail-head:has(> .inspector-close, > .modal-close)::after`)).toEqual({
+      "flex-basis": "clamp(0px, calc((313px - 100%) * 999), 100%)",
+      "margin-inline-start": "clamp(-6px, calc((313px - 100%) * 999), 0px)",
+    });
+    expect(decls(`${IOS} .detail-head > button`)).toEqual({ order: "2" });
+    expect(sheet.rules.filter((r) => r.selector.includes(".detail-head") && r.selector !== ".detail-head .kind" && !r.selector.startsWith(IOS) && r.selector !== ".detail-head").map((r) => r.selector)).toEqual([".modal-item-body > .detail > .detail-head"]);
+  });
+
   it("sizes the item modal 720 px by 80 vh, inside the window, a column whose body scrolls, narrower on an iPad", () => {
     const decls = (sel: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 0).map((r) => r.decls));
     const m = decls(".modal.modal-item");
@@ -345,6 +399,19 @@ describe("the Cyberdeck look", () => {
     expect(decls(`${IOS} .modal.modal-item`)["width"]).toBe("min(720px, 100% - 48px)");
     const body = decls(".modal-item-body");
     expect([body["flex"], body["min-height"], body["overflow-y"]]).toEqual(["1 1 auto", "0", "auto"]);
+  });
+
+  it("pins the item modal's head, with its close control, to the top of the scrolling body", () => {
+    const decls = (sel: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 0).map((r) => r.decls));
+    expect(decls(".modal-item-body > .detail > .detail-head")).toEqual({
+      position: "sticky",
+      top: "0",
+      "z-index": "1",
+      "margin-block-end": "6px",
+      "padding-block-end": "8px",
+      background: "var(--panel)",
+    });
+    expect([decls(".modal-item-body")["scroll-padding-top"], decls(`${IOS} .modal-item-body`)["scroll-padding-top"]]).toEqual(["44px", "62px"]);
   });
 
   it("sizes the Settings modal 780 by 580 px inside the window, a sidebar of 212 px beside a main column, each scrolling on its own", () => {
@@ -880,5 +947,67 @@ describe("a button whose own step is running", () => {
       .map((r) => r.selector);
     expect(changing.length).toBe(STEP_BUTTONS.length * 2);
     expect(changing.filter((sel) => !sel.endsWith(`:not(:disabled, ${IN_FLIGHT})`))).toEqual([]);
+  });
+});
+
+describe("step tints on the desktop board", () => {
+  const board = parse(SHEETS["./board.css"]);
+  const decls = (sel: string): Decls => Object.assign({}, ...board.rules.filter((r) => r.selector === sel && r.conditions.length === 0).map((r) => r.decls));
+  const percent = (share: number): string => `${Math.round(share * 100)}%`;
+
+  it("tints a step column's ground and head by exactly the theme's guarded shares", () => {
+    expect(decls(".col:not(.col-nostep)")).toEqual({ background: `color-mix(in srgb, var(--step) ${percent(COLUMN_TINT)}, var(--panel))` });
+    expect(decls(".col:not(.col-nostep) > .col-head")).toEqual({
+      "border-radius": "7px 7px 0 0 / 6px 6px 0 0",
+      background: `color-mix(in srgb, var(--step) ${percent(HEAD_TINT)}, var(--panel))`,
+    });
+    const shares = [...SHEETS["./board.css"].matchAll(/color-mix\(in srgb, var\(--step\) (\d+)%/g)].map((m) => `${m[1]}%`);
+    expect(shares).toEqual([percent(COLUMN_TINT), percent(HEAD_TINT)]);
+  });
+
+  it("colours the count with the step, and an over-limit count keeps its colour on the plain panel", () => {
+    expect(decls(".col-head > .col-count:not(.over)")).toEqual({ color: "var(--step)" });
+    expect(decls(".col-head > .col-count.over")).toEqual({ background: "var(--panel)" });
+    expect(decls(".col-count.over").color).toBe("var(--amber)");
+  });
+
+  it("reaches the desktop step column only: not the no-step column, a strip or a phone page", () => {
+    const host = document.createElement("div");
+    host.innerHTML = [
+      '<div class="nnl">',
+      '<section class="col"><div class="col-head"><span class="col-count">1</span><span class="col-count over">3 / 2</span></div></section>',
+      '<section class="col col-nostep"><div class="col-head"><span class="col-badge">1</span></div></section>',
+      '<button class="col-strip strip-done"><span class="strip-count">1</span></button>',
+      "</div>",
+      '<div class="page"><div class="page-head"><span class="col-count">1</span><span class="col-count over">3 / 2</span></div><div class="page-body"></div></div>',
+    ].join("");
+    const tints = [".col:not(.col-nostep)", ".col:not(.col-nostep) > .col-head", ".col-head > .col-count:not(.over)", ".col-head > .col-count.over"];
+    const reached = (sel: string): string[] => [...host.querySelectorAll(sel)].map((el) => `${el.parentElement?.className ?? ""} > ${el.className}`);
+    expect(tints.map((sel) => [sel, reached(sel)])).toEqual([
+      [".col:not(.col-nostep)", ["nnl > col"]],
+      [".col:not(.col-nostep) > .col-head", ["col > col-head"]],
+      [".col-head > .col-count:not(.over)", ["col-head > col-count"]],
+      [".col-head > .col-count.over", ["col-head > col-count over"]],
+    ]);
+  });
+});
+
+describe("head buttons on the desktop board", () => {
+  const board = parse(SHEETS["./board.css"]);
+
+  it("sets neighbouring head buttons 2 px apart by pulling each later one 6 px into the head's 8 px gap, on every platform", () => {
+    const pulls = board.rules.filter((r) => r.selector === ".col-head > .col-btn + .col-btn");
+    expect(pulls.map((r) => [r.conditions, r.decls])).toEqual([[[], { "margin-left": "-6px" }]]);
+    expect(board.rules.filter((r) => r.selector === ".col-head" && r.conditions.length === 0).map((r) => r.decls.gap)).toEqual(["8px"]);
+    expect(board.rules.filter((r) => /col-btn$/.test(r.selector) && /margin|width|height|padding/.test(Object.keys(r.decls).join(" ")) && r.selector !== ".col-head > .col-btn + .col-btn").map((r) => [r.selector, r.decls.width, r.decls.height])).toEqual([
+      [".col-btn", "28px", "28px"],
+      ['html[data-os="ios"] .col-btn', "44px", "44px"],
+    ]);
+  });
+
+  it("does not reach the phone page head", () => {
+    const host = document.createElement("div");
+    host.innerHTML = '<div class="page-head"><button class="col-btn col-add"></button><button class="col-btn col-collapse"></button></div><div class="col-head"><button class="col-btn col-add"></button><button class="col-btn col-more"></button></div>';
+    expect([...host.querySelectorAll(".col-head > .col-btn + .col-btn")].map((e) => `${e.parentElement?.className ?? ""} > ${e.className}`)).toEqual(["col-head > col-btn col-more"]);
   });
 });

@@ -16,7 +16,7 @@ import { ZOOMS, zoomKeys, zoomStep } from "../shell/zooms";
 import type { PlanListMode } from "../shell/planListMode";
 import { readBoardPrefs } from "../board/prefs";
 import { readListPrefs } from "../list/prefs";
-import { stepPatch, tabOrder } from "../detail/order";
+import { stepPatch, tabOrder, unfoldOnBoard } from "../detail/order";
 import { planMatcher } from "../search/match";
 import { SEARCH_THIS_PLAN } from "../search/text";
 import { STALE_CONFIRM } from "../common/NativeConfirm";
@@ -295,9 +295,12 @@ function planCommands(ctx: CommandCtx, session: PlanSession): Command[] {
       const view = session.view();
       const plan = view.plan.id;
       const notes = (item: ItemId): string => session.note(item).toString();
-      const order = tabOrder(view, ctx.ui, readBoardPrefs(window.localStorage, plan), readListPrefs(window.localStorage, plan), notes, ctx.me, planMatcher(view, notes, ctx.ui.query));
+      const boardPrefs = readBoardPrefs(window.localStorage, plan);
+      const order = tabOrder(view, ctx.ui, boardPrefs, readListPrefs(window.localStorage, plan), notes, ctx.me, planMatcher(view, notes, ctx.ui.query), "desk");
       const patch = stepPatch(order, ctx.ui.selected, by, ctx.ui.view === "timeline");
-      if (patch !== null) ctx.setUi(patch);
+      if (patch === null) return;
+      ctx.setUi(patch);
+      unfoldOnBoard(window.localStorage, view, ctx.ui.view, boardPrefs, patch.selected);
     },
   });
   const groups = [...view.plan.items.values()].filter((it) => it.kind === "group" && !it.trashed).map((it) => it.id);

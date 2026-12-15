@@ -9,8 +9,11 @@ import { completesTwiceText, hiddenDoneText, NO_OPEN_STEP, openInCompletingText,
 export type BoardColumn =
   | { kind: "noStep"; items: readonly Item[]; shown: readonly Item[] }
   | { kind: "step"; step: Step; items: readonly Item[]; shown: readonly Item[]; completing: boolean }
-  | { kind: "doneStrip"; step: Step; count: number }
+  | { kind: "doneStrip"; step: Step; count: number; items: readonly Item[] }
+  | { kind: "foldStrip"; step: Step; count: number; items: readonly Item[] }
   | { kind: "hiddenStrip"; step: Step; count: number };
+
+export type BoardSurface = "desk" | "phone";
 
 export interface BoardLayout {
   mode: StepMode;
@@ -48,15 +51,16 @@ const problemText = (steps: readonly Step[], p: StepProblem): string => {
 
 export function boardLayout(view: PlanView, projection: BoardProjection, prefs: BoardPrefs): BoardLayout {
   const hidden = new Set(prefs.hidden);
+  const folded = new Set(prefs.folded);
   const completingId = projection.completing === null ? null : projection.completing.id;
   const isOpen = (i: Item): boolean => statusOf(view, i.id) !== "done";
   const columnOf = (c: StepColumn): BoardColumn => {
     const step = c.step;
     if (step === null) return { kind: "noStep", items: c.items, shown: c.items };
     if (hidden.has(step.id)) return { kind: "hiddenStrip", step, count: c.items.length };
-    if (step.id !== completingId) return { kind: "step", step, items: c.items, shown: c.items, completing: false };
+    if (step.id !== completingId) return folded.has(step.id) ? { kind: "foldStrip", step, count: c.items.length, items: c.items } : { kind: "step", step, items: c.items, shown: c.items, completing: false };
     const open = c.items.filter(isOpen);
-    if (open.length === 0 && !prefs.doneOpen) return { kind: "doneStrip", step, count: c.items.length };
+    if (open.length === 0 && !prefs.doneOpen) return { kind: "doneStrip", step, count: c.items.length, items: c.items };
     const items = [...open, ...c.items.filter((i) => !isOpen(i))];
     return { kind: "step", step, items, shown: items, completing: true };
   };
@@ -79,8 +83,32 @@ export function filterLayout(layout: BoardLayout, match: Matcher | null): BoardL
   return { ...layout, columns: layout.columns.map(keep) };
 }
 
-export function cardOrder(layout: BoardLayout): readonly ItemId[] {
-  return layout.columns.flatMap((c) => (c.kind === "noStep" || c.kind === "step" ? c.shown.map((i) => i.id) : []));
+export function cardOrder(layout: BoardLayout, match: Matcher | null, surface: BoardSurface): readonly ItemId[] {
+  const kept = (items: readonly Item[]): ItemId[] => items.filter((i) => match === null || match(i.id)).map((i) => i.id);
+  return layout.columns.flatMap((c): readonly ItemId[] => {
+    switch (c.kind) {
+      case "noStep":
+      case "step":
+        return c.shown.map((i) => i.id);
+      case "hiddenStrip":
+        return [];
+      case "doneStrip":
+        return surface === "desk" ? kept(c.items) : [];
+      case "foldStrip":
+        if (surface === "phone") throw new Error(`Board: step ${c.step.id} is folded on the phone, which ignores folded`);
+        return kept(c.items);
+    }
+  });
+}
+
+export const phonePrefs = (prefs: BoardPrefs): BoardPrefs => ({ ...prefs, folded: [] });
+
+export function unfoldFor(layout: BoardLayout, prefs: BoardPrefs, item: ItemId): BoardPrefs | null {
+  const holder = layout.columns.find((c) => (c.kind === "doneStrip" || c.kind === "foldStrip") && c.items.some((i) => i.id === item));
+  if (holder === undefined) return null;
+  if (holder.kind === "doneStrip") return { ...prefs, doneOpen: true };
+  if (holder.kind === "foldStrip") return { ...prefs, folded: prefs.folded.filter((id) => id !== holder.step.id) };
+  throw new Error(`Board: item ${item} sits in a ${holder.kind} column, which does not fold`);
 }
 
 export function nearnessOf(view: PlanView, mode: StepMode, item: Item): Nearness | null {

@@ -150,6 +150,7 @@ const EXAMPLE_PLAN = "Example: Website relaunch";
 const CALENDAR_BANNER = "The calendar was changed on two devices. Nothing moves until you choose.";
 const NEWER_PLAN = "This plan has changes from a newer WebBoard. Update to edit.";
 const PICKED = "Tracking: review results";
+const HEAD_WORST = "9999 / 9999";
 const HISTORY_ROW = '.slot-panel button.summary-row[data-summary-row="history"]';
 const PICKED_CHOICE = "Tracking: review results and fixes";
 const STATUS_FIRST = "Holidays for 2031 not loaded — load";
@@ -197,6 +198,7 @@ const oneRow = (selector, n) => ({ oneRow: [selector, n] });
 const centred = (selector) => ({ centred: selector });
 const nearCentre = (selector) => ({ nearCentre: selector });
 const edgeAt = (selector, side, at) => ({ edgeAt: [selector, side, at] });
+const headRows = (selector, rows) => ({ headRows: [selector, rows, HEAD_WORST] });
 const oneLine = (selector, o) => (o !== undefined && o.scrolls === true ? { oneLine: selector, scrolls: true } : { oneLine: selector });
 const spare = (selector, min, below) => ({ spare: [selector, min, below === undefined ? null : below] });
 const focus = (selector) => ({ focus: selector });
@@ -990,7 +992,7 @@ function states() {
       inWindow(`${SETTINGS_SHOWN} button.people-add`),
       click(`${PEOPLE_ROW("mira")} button.people-avatar`),
       expect('.colour-pop[role="dialog"] .step-pop-title', "Colour · Mira Okafor"),
-      count('.colour-pop [role="radio"]', 8),
+      count('.colour-pop [role="radio"]', 9),
       count('.colour-pop [role="radio"][aria-checked="true"][data-colour="violet"]', 1),
       count(".colour-pop > .popover-close:last-child", 1),
       width(".colour-pop .popover-close", 20, 20),
@@ -1631,12 +1633,30 @@ function states() {
       expect('[data-col="stepQa00001"] .col-head h2', "QA"),
       count('[data-col="no-step"] [data-card="u2"]', 1),
       width(".nnl > section.col", 280, 280),
+      count('[data-col="next"] .col-head > .col-btn', 3),
+      width('[data-col="next"] .col-head h2', 100, 106),
     ],
   });
   add("board/hidden-strip", "mesa-steps", {
     place: boardPlace,
     board: { v: 1, hidden: [STEP_QA], doneOpen: false },
     actions: [count('[data-col="stepQa00001"].col', 0), width('.nnl > .col-strip[data-strip="hidden"]', 36, 36), expect('.col-strip[data-strip="hidden"] .strip-count', "1")],
+  });
+  add("board/folded-middle", "mesa", {
+    place: boardPlace,
+    board: { v: 2, hidden: [], folded: ["next"], doneOpen: false },
+    actions: [
+      count(".nnl > section.col", 2),
+      count('.nnl > section.col[data-col="now"] + .col-strip[data-col="next"][data-strip="folded"] + section.col[data-col="later"]', 1),
+      width('.nnl > .col-strip[data-strip="folded"]', 40, 40),
+      count('.nnl > .col-strip[data-strip="done"]', 1),
+      click('.col-strip[data-strip="folded"]'),
+      count('.nnl > section.col[data-col="next"]', 1),
+      focusOn('.nnl > section.col[data-col="next"] .col-head > .col-collapse'),
+      click('[data-col="next"] .col-head > .col-collapse'),
+      focusOn('.nnl > .col-strip[data-col="next"][data-strip="folded"]'),
+      count('.nnl > .col-strip[data-col="next"][data-strip="folded"]', 1),
+    ],
   });
   add("board/done-open", "mesa", {
     place: boardPlace,
@@ -1649,7 +1669,7 @@ function states() {
   add("board/header-menu", "mesa-steps", {
     place: boardPlace,
     actions: [
-      count('[data-col="next"] .col-head .col-btn', 2),
+      count('[data-col="next"] .col-head .col-btn', 3),
       ...stepMenu("next"),
       count('.context-menu [role^="menuitem"]', 8),
       ...HEAD_ROWS.map((t) => expect('.context-menu [role^="menuitem"]', t)),
@@ -1667,7 +1687,7 @@ function states() {
       menuRow("Colour…"),
       count(".context-menu", 0),
       expect('.colour-pop[role="dialog"] .step-pop-title', "Colour · Review"),
-      count('.colour-pop [role="radio"]', 8),
+      count('.colour-pop [role="radio"]', 9),
       count('.colour-pop [role="radio"][aria-checked="true"][data-colour="violet"]', 1),
       count('.colour-pop[role="dialog"]', 1),
       count(".colour-pop > .popover-close:last-child", 1),
@@ -2457,12 +2477,26 @@ function states() {
     panes: { closed: ["list", "inspector"] },
     board: { v: 1, hidden: ["now", "next", STEP_QA], doneOpen: true },
     actions: [
-      count(".col-head .col-btn", 5),
+      count(".col-head .col-btn", 6),
       count('[data-col="later"] .col-head .col-add', 1),
       count('[data-col="later"] .col-head .col-more', 1),
+      count('[data-col="later"] .col-head .col-collapse', 1),
       count('[data-col="done"] .col-head .col-collapse', 1),
       count('.col-strip[data-strip="hidden"]', 3),
       width('[data-col="later"] .col-head h2', 40, 280),
+      hitChrome("boardHead"),
+    ],
+  });
+  add("ios44/pad-landscape/board-folded", "mesa-steps-ios-pad", {
+    sizes: "ipad-11-landscape",
+    place: { view: "board", zoom: "W" },
+    panes: { closed: ["list", "inspector"] },
+    board: { v: 2, hidden: ["now", "later"], folded: [STEP_QA], doneOpen: false },
+    actions: [
+      count('.nnl > .col-strip[data-col="stepQa00001"][data-strip="folded"]', 1),
+      width('.nnl > .col-strip[data-strip="folded"]', 44, 44),
+      count('[data-col="next"] .col-head > .col-btn', 3),
+      width('[data-col="next"] .col-head h2', 52, 58),
       hitChrome("boardHead"),
     ],
   });
@@ -2592,6 +2626,29 @@ function states() {
     panes: OUTLINE_CLOSED,
     actions: [viewExpect("board"), tap(".card .card-name", PICKED), expect(".slot-panel .detail .kind", "TASK"), count(".slot-panel .detail-head .inspector-close", 1), hitChrome("detailHead")],
   });
+  const MILESTONE = "Dome set";
+  const headAt = (w, rows) => [viewExpect("timeline"), click(".tl-row .name", MILESTONE), still(), expect(".slot-panel .detail .kind", "MILESTONE"), width(".slot-panel", w, w), headRows(".slot-panel .detail-head", rows)];
+  [300, 360, 640].forEach((w) => {
+    add(`detail/head-row/${w}`, "mesa", { sizes: "widest", panes: { closed: ["outline"], w: { inspector: w } }, actions: headAt(w, 1) });
+  });
+  [
+    [300, 2],
+    [360, 1],
+  ].forEach(([w, rows]) => {
+    add(`ios44/pad-landscape/head-row/${w}`, "mesa-ios-pad", { sizes: "ipad-11-landscape", panes: { closed: ["outline"], w: { inspector: w } }, actions: [...headAt(w, rows), hitChrome("detailHead")] });
+  });
+  add("ios44/pad-portrait/head-row/640", "mesa-ios-pad", {
+    sizes: "ipad-11-portrait",
+    dialog: true,
+    panes: { w: { inspector: 640 } },
+    actions: [viewExpect("timeline"), click(".tl-row .name", MILESTONE), still(), expect(`${INSPECTOR_DRAWER} .panel .kind`, "MILESTONE"), width(INSPECTOR_DRAWER, 640, 640), hitChrome("detailHead"), headRows(`${INSPECTOR_DRAWER} .detail-head`, 1)],
+  });
+  add("detail/head-row/modal", "mesa", {
+    sizes: "standard",
+    panes: OUTLINE_CLOSED,
+    dialog: true,
+    actions: [viewExpect("timeline"), doubleClick('.tl-chart .ms[data-bar="m1"]'), still(), count(".modal-item", 1), count(".modal-item .modal-head", 0), count(".modal-item .detail-head > .modal-close:last-child", 1), headRows(".modal-item .detail-head", 1)],
+  });
   add("ios44/pad-landscape/assignees", "mesa-people-ios-pad", {
     place: { view: "board", zoom: "W" },
     sizes: "ipad-11-landscape",
@@ -2627,12 +2684,12 @@ function states() {
     sizes: "ipad-11-landscape",
     panes: OUTLINE_CLOSED,
     dialog: true,
-    actions: [viewExpect("timeline"), doubleTap(PICKED_BAR), still(), count(".modal-item", 1), count(".slot-panel", 0), expect(".modal-item [data-detail] .kind", "TASK"), hitChrome("dialogHead", "detailHead")],
+    actions: [viewExpect("timeline"), doubleTap(PICKED_BAR), still(), count(".modal-item", 1), count(".slot-panel", 0), count(".modal-item .modal-head", 0), count(".modal-item .detail-head > .modal-close:last-child", 1), expect(".modal-item [data-detail] .kind", "TASK"), hitChrome("detailHead")],
   });
   add("detail/pair-ipad-drawer", "mesa-ios-pad", {
     sizes: "ipad-11-portrait",
     dialog: true,
-    actions: [viewExpect("timeline"), doubleTap(".tl-row .name", PICKED), still(), count(".modal-item", 1), count(".inspector-overlay-layer", 0), expect(".modal-item [data-detail] .kind", "TASK"), hitChrome("dialogHead", "detailHead")],
+    actions: [viewExpect("timeline"), doubleTap(".tl-row .name", PICKED), still(), count(".modal-item", 1), count(".inspector-overlay-layer", 0), count(".modal-item .modal-head", 0), count(".modal-item .detail-head > .modal-close:last-child", 1), expect(".modal-item [data-detail] .kind", "TASK"), hitChrome("detailHead")],
   });
   add("detail/pair-desk-bar", "mesa", {
     panes: OUTLINE_CLOSED,
@@ -2643,6 +2700,20 @@ function states() {
     place: { view: "board", zoom: "W" },
     dialog: true,
     actions: [viewExpect("board"), doubleClick(".card .card-name", PICKED), still(), count(".modal-item", 1), count(".slot-panel", 0), expect('.modal-item [data-detail="modal"] .kind', "TASK")],
+  });
+  add("detail/modal-close-scrolled", "mesa", {
+    place: { view: "board", zoom: "W" },
+    sizes: "smallest",
+    dialog: true,
+    actions: [
+      viewExpect("board"),
+      doubleClick(".card .card-name", PICKED),
+      still(),
+      count(".modal-item", 1),
+      reveal(".modal-item-body .detail-body > :last-child"),
+      scrolledTo(".modal-item-body", "down"),
+      within_(".modal-item .detail-head > .modal-close", ".modal-item", 1),
+    ],
   });
   add("detail/micro-drag", "mesa", {
     panes: OUTLINE_CLOSED,
@@ -2779,11 +2850,12 @@ function states() {
       click(`${INSPECTOR_DRAWER} .detail-expand`),
       still(),
       count(".inspector-overlay-layer", 0),
-      count(".modal-item .modal-head .modal-close", 1),
+      count(".modal-item .modal-head", 0),
+      count(".modal-item .detail-head > .modal-close:last-child", 1),
       expect('.modal-item [data-detail="modal"] .kind', "TASK"),
       inWindow(".modal-item"),
       centredIn(".modal-item"),
-      hitChrome("dialogHead", "detailHead"),
+      hitChrome("detailHead"),
     ],
   });
   add("ipad-form-sheet/plans-below-700", "mesa-ios-pad", {
@@ -3320,7 +3392,7 @@ function states() {
     if (names.has(s.name)) throw new Error(`layout-probe: two states are named ${s.name}`);
     names.add(s.name);
     const last = s.actions[s.actions.length - 1];
-    if (last === undefined || (last.expect === undefined && last.count === undefined && last.loaded === undefined && last.shown === undefined && last.width === undefined && last.height === undefined && last.style === undefined && last.valued === undefined && last.ellipsed === undefined && last.unclipped === undefined && last.noOverhang === undefined && last.within === undefined && last.fitLabels === undefined && last.weekStart === undefined && last.monthCut === undefined && last.scaleClear === undefined && last.centred === undefined && last.nearCentre === undefined && last.edgeAt === undefined && last.oneLine === undefined && last.spare === undefined && last.hit44 === undefined && last.fontMin === undefined && last.kept === undefined && last.meets === undefined && last.centreOn === undefined && last.trailsIn === undefined && last.centredIn === undefined && last.centredAcross === undefined && last.corner === undefined && last.inWindow === undefined && last.uncovered === undefined && last.whole === undefined && last.nativeMenu === undefined && last.alerted === undefined && last.aligned === undefined && last.paged === undefined && last.tabBar === undefined && last.insetBy === undefined && last.placed === undefined && last.scrolledTo === undefined)) {
+    if (last === undefined || (last.expect === undefined && last.count === undefined && last.loaded === undefined && last.shown === undefined && last.width === undefined && last.height === undefined && last.style === undefined && last.valued === undefined && last.ellipsed === undefined && last.unclipped === undefined && last.noOverhang === undefined && last.within === undefined && last.fitLabels === undefined && last.weekStart === undefined && last.monthCut === undefined && last.scaleClear === undefined && last.centred === undefined && last.nearCentre === undefined && last.edgeAt === undefined && last.oneLine === undefined && last.headRows === undefined && last.spare === undefined && last.hit44 === undefined && last.fontMin === undefined && last.kept === undefined && last.meets === undefined && last.centreOn === undefined && last.trailsIn === undefined && last.centredIn === undefined && last.centredAcross === undefined && last.corner === undefined && last.inWindow === undefined && last.uncovered === undefined && last.whole === undefined && last.nativeMenu === undefined && last.alerted === undefined && last.aligned === undefined && last.paged === undefined && last.tabBar === undefined && last.insetBy === undefined && last.placed === undefined && last.scrolledTo === undefined)) {
       throw new Error(`layout-probe: state ${s.name} does not end with an expect`);
     }
   });
@@ -4920,6 +4992,38 @@ window.__probeAct = function (a) {
     if (spareLeft < a.spare[1]) return { fail: a.spare[0] + " has " + spareLeft + " px to spare, under " + a.spare[1] + " (room " + Math.round(spareRoom) + ", content " + Math.round(spareUsed + spareCut + spareGaps) + ")" };
     if (a.spare[2] !== null && spareLeft >= a.spare[2]) return { fail: a.spare[0] + " has " + spareLeft + " px to spare, " + a.spare[2] + " or more: a narrower boundary would fit (room " + Math.round(spareRoom) + ", content " + Math.round(spareUsed + spareCut + spareGaps) + ")" };
     return { ok: true };
+  }
+  if (a.headRows !== undefined) {
+    var rowHead = Array.prototype.slice.call(document.querySelectorAll(a.headRows[0])).filter(onScreen)[0];
+    if (rowHead === undefined) return { fail: "no " + a.headRows[0] + " on screen to lay out" };
+    var rowKind = rowHead.querySelector(":scope > .kind");
+    var rowStepper = rowHead.querySelector(":scope > .detail-stepper");
+    var rowPos = rowStepper === null ? null : rowStepper.querySelector(".detail-pos");
+    if (rowKind === null || rowStepper === null || rowPos === null) return { fail: a.headRows[0] + " has no kind, stepper or counter" };
+    var rowRest = Array.prototype.slice.call(rowHead.querySelectorAll(":scope > button"));
+    var rowName = function (el) { return el.tagName.toLowerCase() + "." + el.classList[0]; };
+    var rowWas = rowPos.textContent;
+    var rowSaid = JSON.stringify(a.headRows[2]);
+    rowPos.textContent = a.headRows[2];
+    try {
+      var rowBox = rowHead.getBoundingClientRect();
+      var rowAll = [rowKind, rowStepper].concat(rowRest);
+      var rowOut = rowAll.filter(function (el) { var b = el.getBoundingClientRect(); return b.left < rowBox.left - 0.5 || b.right > rowBox.right + 0.5; });
+      if (rowOut.length > 0) return { fail: a.headRows[0] + " spills " + rowOut.map(rowName).join(", ") + " out of its " + Math.round(rowBox.width) + " px with " + rowSaid };
+      if (rowPos.scrollWidth > rowPos.clientWidth) return { fail: a.headRows[0] + " clips its counter " + rowSaid + " to " + rowPos.clientWidth + " px" };
+      var rowMid = function (el) { var b = el.getBoundingClientRect(); return (b.top + b.bottom) / 2; };
+      var rowStep = rowStepper.getBoundingClientRect();
+      if (a.headRows[1] === 1) {
+        var rowOff = rowAll.filter(function (el) { return Math.abs(rowMid(el) - rowMid(rowStepper)) > 1; });
+        if (rowOff.length > 0) return { fail: a.headRows[0] + " runs onto more than one row with " + rowSaid + ": " + rowOff.map(rowName).join(", ") + " sit off the stepper's row" };
+        return { ok: true };
+      }
+      var rowSplit = rowRest.length > 0 && Math.abs(rowMid(rowKind) - rowMid(rowStepper)) <= 1 && rowRest.every(function (el) { return el.getBoundingClientRect().top >= rowStep.bottom - 0.5 && Math.abs(rowMid(el) - rowMid(rowRest[0])) <= 1; });
+      if (!rowSplit) return { fail: a.headRows[0] + " is not split into kind and stepper over " + rowRest.map(rowName).join(", ") + " with " + rowSaid };
+      return { ok: true };
+    } finally {
+      rowPos.textContent = rowWas;
+    }
   }
   if (a.oneLine !== undefined) {
     var lineBar = document.querySelector(a.oneLine);

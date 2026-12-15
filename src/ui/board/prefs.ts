@@ -1,21 +1,23 @@
 import { useLayoutEffect, useSyncExternalStore } from "react";
 import type { PlanId, StepId } from "../../domain/model";
 import { toast } from "../common/Toast";
-import { HIDE_LIMIT, PREFS_UNREADABLE } from "./text";
+import { FOLD_LIMIT, HIDE_LIMIT, PREFS_UNREADABLE } from "./text";
 
 export interface BoardPrefs {
-  v: 1;
+  v: 2;
   hidden: readonly StepId[];
+  folded: readonly StepId[];
   doneOpen: boolean;
 }
 
-export const EMPTY_BOARD_PREFS: BoardPrefs = Object.freeze({ v: 1, hidden: Object.freeze([]), doneOpen: false });
+export const EMPTY_BOARD_PREFS: BoardPrefs = Object.freeze({ v: 2, hidden: Object.freeze([]), folded: Object.freeze([]), doneOpen: false });
 
 export const MAX_HIDDEN = 64;
 
 const SHOWN_RAW = 200;
 const ID = /^[A-Za-z0-9_-]+$/;
-const KEYS: readonly string[] = ["doneOpen", "hidden", "v"];
+const KEYS_V1: readonly string[] = ["doneOpen", "hidden", "v"];
+const KEYS_V2: readonly string[] = ["doneOpen", "folded", "hidden", "v"];
 
 export const boardKey = (plan: PlanId): string => `webboard.board.${plan}`;
 
@@ -36,11 +38,14 @@ export function parseBoardPrefs(raw: string): BoardPrefs | null {
   }
   if (!isObject(v)) return null;
   const own = Object.keys(v).sort();
-  if (own.length !== KEYS.length || !KEYS.every((k, i) => own[i] === k)) return null;
+  const version = field(v, "v");
+  const keys = version === 1 ? KEYS_V1 : version === 2 ? KEYS_V2 : null;
+  if (keys === null || own.length !== keys.length || !keys.every((k, i) => own[i] === k)) return null;
   const hidden = field(v, "hidden");
   const doneOpen = field(v, "doneOpen");
-  if (field(v, "v") !== 1 || !isIds(hidden) || typeof doneOpen !== "boolean") return null;
-  return { v: 1, hidden, doneOpen };
+  const folded = version === 1 ? [] : field(v, "folded");
+  if (!isIds(hidden) || !isIds(folded) || typeof doneOpen !== "boolean") return null;
+  return { v: 2, hidden, folded, doneOpen };
 }
 
 const listeners = new Set<() => void>();
@@ -67,14 +72,20 @@ export function readBoardPrefs(storage: Storage, plan: PlanId): BoardPrefs {
   return EMPTY_BOARD_PREFS;
 }
 
-export function writeBoardPrefs(storage: Storage, plan: PlanId, next: BoardPrefs, live: ReadonlySet<StepId>): void {
-  const record: BoardPrefs = { v: 1, hidden: next.hidden.filter((id) => live.has(id)), doneOpen: next.doneOpen };
+export function writeBoardPrefs(storage: Storage, plan: PlanId, next: BoardPrefs, live: ReadonlySet<StepId>): boolean {
+  const hidden = next.hidden.filter((id) => live.has(id));
+  const record: BoardPrefs = { v: 2, hidden, folded: next.folded.filter((id) => live.has(id) && !hidden.includes(id)), doneOpen: next.doneOpen };
   if (record.hidden.length > MAX_HIDDEN) {
     toast(HIDE_LIMIT, "bad");
-    return;
+    return false;
+  }
+  if (record.folded.length > MAX_HIDDEN) {
+    toast(FOLD_LIMIT, "bad");
+    return false;
   }
   storage.setItem(boardKey(plan), JSON.stringify(record));
   notify();
+  return true;
 }
 
 interface Entry {

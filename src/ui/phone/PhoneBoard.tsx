@@ -8,7 +8,7 @@ import { BoardLine } from "../board/BoardLine";
 import { CardBody } from "../board/Card";
 import { liveStep, useCardMenu } from "../board/cardMenu";
 import { HoldGesture, type HoldEvent } from "../board/hold";
-import { boardLayout, filterLayout, statusOf } from "../board/layout";
+import { boardLayout, filterLayout, phonePrefs, statusOf } from "../board/layout";
 import { MoveAll } from "../board/MoveAll";
 import { useBoardPrefs, writeBoardPrefs, type BoardPrefs } from "../board/prefs";
 import {
@@ -111,7 +111,7 @@ export function PhoneBoard(p: { session: PlanSession }) {
   const notesSeen = useNotes(p.session, query !== "");
   const session = p.session;
   const match = useMemo(() => planMatcher(view, (id) => session.note(id).toString(), query), [view, session, query, notesSeen]);
-  const layout = filterLayout(boardLayout(view, projection, prefs), match);
+  const layout = filterLayout(boardLayout(view, projection, phonePrefs(prefs)), match);
   const pages = boardPages(layout);
   const steps = projection.steps;
   const live: ReadonlySet<string> = new Set(steps.map((s) => s.id));
@@ -134,7 +134,7 @@ export function PhoneBoard(p: { session: PlanSession }) {
     return Math.round(target.getBoundingClientRect().left - el.getBoundingClientRect().left + el.scrollLeft);
   };
 
-  const setPrefs = (next: BoardPrefs): void => writeBoardPrefs(window.localStorage, view.plan.id, next, live);
+  const setPrefs = (next: BoardPrefs): boolean => writeBoardPrefs(window.localStorage, view.plan.id, next, live);
 
   const goTo = (key: string, behavior: ScrollBehavior): void => {
     const index = indexOf(pages, key);

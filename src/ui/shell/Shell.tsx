@@ -40,7 +40,7 @@ import { useBoardPrefs } from "../board/prefs";
 import { useListPrefs } from "../list/prefs";
 import { GROUP_NO_STEP, noStepNumber, SELECTION_GONE } from "../board/text";
 import { stepsOf } from "../../domain/steps";
-import { firstMatch, stepPatch, tabSearch, type TabSearch } from "../detail/order";
+import { firstMatch, stepPatch, tabSearch, unfoldOnBoard, type TabSearch } from "../detail/order";
 import type { SearchProps } from "../search/SearchField";
 import { countText } from "../search/text";
 import { PrintSheet } from "../print/PrintSheet";
@@ -261,7 +261,7 @@ function WideBody(p: ShellProps & { listMode: WideMode; tier: ToolbarTier | null
   const devicePrefs = useDevice().prefs;
   const me = shownView === null ? null : meFor(devicePrefs, shownView.plan.id);
   const found = useMemo(
-    () => (session === null || shownView === null ? NO_SEARCH : tabSearch(shownView, { view: ui.view, collapsed: ui.collapsed, query: ui.query }, boardPrefs, listPrefs, (id) => session.note(id).toString(), me)),
+    () => (session === null || shownView === null ? NO_SEARCH : tabSearch(shownView, { view: ui.view, collapsed: ui.collapsed, query: ui.query }, boardPrefs, listPrefs, (id) => session.note(id).toString(), me, "desk")),
     [session, shownView, ui.view, ui.collapsed, ui.query, boardPrefs, listPrefs, notesSeen, me],
   );
   const selectedItemShown = session !== null && ui.selected !== null && session.view().plan.items.has(ui.selected) ? ui.selected : null;
@@ -838,6 +838,7 @@ function WideBody(p: ShellProps & { listMode: WideMode; tier: ToolbarTier | null
             const first = firstMatch(found);
             if (first === null) return;
             setUi(follows ? { selected: first, follow: first } : { selected: first });
+            unfoldOnBoard(window.localStorage, session.view(), ui.view, boardPrefs, first);
           },
         };
   const detailApi: DetailApi = {
@@ -847,7 +848,10 @@ function WideBody(p: ShellProps & { listMode: WideMode; tier: ToolbarTier | null
     rename,
     step: (by) => {
       const patch = stepPatch(order, ui.selected, by, follows);
-      if (patch !== null) setUi(patch);
+      if (patch === null) return;
+      setUi(patch);
+      if (session === null) throw new Error("Shell: a step moved the selection without a session");
+      unfoldOnBoard(window.localStorage, session.view(), ui.view, boardPrefs, patch.selected);
     },
   };
 

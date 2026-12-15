@@ -109,19 +109,19 @@ const DIGEST_OPTS: readonly SimOptions[] = [{ steps: false }, { steps: true }, {
 const DIGESTS: Readonly<Record<string, string>> = {
   '11 {"steps":false}': "9d692d86",
   '11 {"steps":true}': "eb5405a3",
-  '11 {"steps":true,"people":true}': "e8831287",
+  '11 {"steps":true,"people":true}': "1673f003",
   '222 {"steps":false}': "3f37bacf",
   '222 {"steps":true}': "2a29199c",
-  '222 {"steps":true,"people":true}': "2e8f8a36",
+  '222 {"steps":true,"people":true}': "01281680",
   '3333 {"steps":false}': "7aef2866",
   '3333 {"steps":true}': "b8188dee",
-  '3333 {"steps":true,"people":true}': "9621b27b",
+  '3333 {"steps":true,"people":true}': "61fd4e15",
   '44444 {"steps":false}': "c8b3e3de",
   '44444 {"steps":true}': "f3704eb1",
   '44444 {"steps":true,"people":true}': "8c826154",
   '555555 {"steps":false}': "e831d6d6",
   '555555 {"steps":true}': "b99aac3c",
-  '555555 {"steps":true,"people":true}': "502ebbdb",
+  '555555 {"steps":true,"people":true}': "cc56a0f9",
 };
 
 const fnv = (text: string): string => {

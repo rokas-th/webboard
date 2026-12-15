@@ -339,7 +339,15 @@ describe("the item modal", () => {
     expect([m.className, m.getAttribute("aria-label"), modalDetail().dataset.detailItem, slot(), stored().desk.inspector.open]).toEqual(["modal modal-item", PICKED, "t3", null, true]);
     expect(screen.queryByRole("button", { name: "Inspector" })).toBeNull();
     const back = within(modalDetail()).getByRole("button", { name: "Back to the inspector" });
-    expect([back.title, m.querySelectorAll(".modal-head .modal-close").length, modalDetail().querySelectorAll(".inspector-close").length]).toEqual(["Back to the inspector (Space)", 1, 0]);
+    const x = one(":scope > .detail-head > .modal-close", modalDetail());
+    expect([back.title, m.querySelectorAll(".modal-head").length, m.querySelectorAll(".modal-close").length, x.parentElement?.lastElementChild === x, x.getAttribute("aria-label"), modalDetail().querySelectorAll(".inspector-close").length]).toEqual([
+      "Back to the inspector (Space)",
+      0,
+      1,
+      true,
+      "Close",
+      0,
+    ]);
     fireEvent.click(back);
     expect([modal(), slot()?.querySelector("[data-detail]")?.getAttribute("data-detail-item"), selectedRow()]).toEqual([null, "t3", "t3"]);
     await settle();
@@ -581,7 +589,7 @@ describe("the item modal", () => {
   });
 
   it.each<readonly [string, () => void]>([
-    ["X", () => fireEvent.click(within(one(".modal-head")).getByRole("button", { name: "Close" }))],
+    ["X", () => fireEvent.click(within(one(".detail-head", modalDetail())).getByRole("button", { name: "Close" }))],
     ["scrim", () => scrimPress(one(".overlay.center"), 5, 5)],
     ["collapse", () => fireEvent.click(within(modalDetail()).getByRole("button", { name: "Back to the inspector" }))],
   ])("commits the focused field on %s", async (_, close) => {
