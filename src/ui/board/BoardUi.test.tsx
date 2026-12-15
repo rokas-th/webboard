@@ -1332,7 +1332,7 @@ describe("Board headers on iPad", () => {
     return { t, unstub };
   };
 
-  it("sends the eight header rows to the native menu and renders no HTML menu", async () => {
+  it("sends the nine header rows to the native menu, Collapse before Hide, and renders no HTML menu", async () => {
     const { unstub } = await ipadBoard();
     try {
       openMenu("Now");
@@ -1353,6 +1353,7 @@ describe("Board headers on iPad", () => {
           [
             ["insert-left", "Insert left", false],
             ["insert-right", "Insert right", false],
+            ["collapse", "Collapse", false],
             ["hide", "Hide on this device", false],
           ],
         ],
@@ -1360,6 +1361,120 @@ describe("Board headers on iPad", () => {
       ]);
       chooseNative("hide");
       expect(stored()).toEqual({ v: 2, hidden: ["now"], folded: [], doneOpen: false });
+    } finally {
+      unstub();
+    }
+  });
+
+  const rowIds = (): string[] => lastAsk().sections.flatMap((s) => s.rows.map((r) => r.id));
+
+  it("gives no step head a collapse button: add and options only", async () => {
+    const { unstub } = await ipadBoard();
+    try {
+      expect(document.querySelector(".col-collapse")).toBeNull();
+      expect(all(".col-btn", head("next")).map((b) => b.classList[1])).toEqual(["col-add", "col-more"]);
+      act(() => {
+        fireEvent.click(one('[data-strip="done"]'));
+      });
+      expect(document.querySelector(".col-collapse")).toBeNull();
+      expect(all(".col-btn", head("done")).map((b) => b.classList[1])).toEqual(["col-add", "col-more"]);
+    } finally {
+      unstub();
+    }
+  });
+
+  it("folds a column from the menu's Collapse with the focus on the strip, and the strip unfolds it with the focus on the options button", async () => {
+    const { unstub } = await ipadBoard();
+    try {
+      act(() => {
+        fireEvent.contextMenu(head("next"), { clientX: 300, clientY: 20 });
+      });
+      await settle();
+      chooseNative("collapse");
+      expect(stored()).toEqual({ v: 2, hidden: [], folded: ["next"], doneOpen: false });
+      expect(cols()).toEqual(["now", "next:folded", "later", "done:done"]);
+      const strip = one('[data-strip="folded"]');
+      expect(document.activeElement).toBe(strip);
+      act(() => {
+        strip.focus();
+        fireEvent.click(strip);
+      });
+      expect(stored()).toEqual({ v: 2, hidden: [], folded: [], doneOpen: false });
+      expect(document.activeElement).toBe(one(".col-head > .col-more", col("next")));
+    } finally {
+      unstub();
+    }
+  });
+
+  it("offers Collapse on the completing step only while it is open and all done, and it closes Done", async () => {
+    const { t, unstub } = await ipadBoard();
+    try {
+      act(() => {
+        fireEvent.click(one('[data-strip="done"]'));
+      });
+      expect(document.activeElement).toBe(one(".col-head > .col-more", col("done")));
+      openMenu("Done");
+      await settle();
+      expect(rowIds()).toEqual(["rename", "colour", "limit", "completes", "insert-left", "insert-right", "collapse", "hide", "delete"]);
+      chooseNative("collapse");
+      expect(stored()).toEqual({ v: 2, hidden: [], folded: [], doneOpen: false });
+      expect(document.activeElement).toBe(one('[data-strip="done"]'));
+      act(() => {
+        t.session.apply({ t: "toStep", items: ["w"], step: "done" });
+        t.session.apply({ t: "step", op: "completes", step: "later", completes: true });
+        t.session.apply({ t: "schedule", item: "w", set: { status: "todo", progress: 0 } });
+      });
+      expect(cols()).toEqual(["now", "next", "later", "done"]);
+      expect(cardsIn("later")).toEqual(["w", "d1"]);
+      openMenu("Later");
+      await settle();
+      expect(rowIds()).toEqual(["rename", "colour", "limit", "completes", "insert-left", "insert-right", "hide", "delete"]);
+    } finally {
+      unstub();
+    }
+  });
+
+  it("offers no Collapse on a strip's menu", async () => {
+    window.localStorage.setItem(boardKey(TEST_PLAN), JSON.stringify({ v: 2, hidden: [], folded: ["next"], doneOpen: false }));
+    const { unstub } = await ipadBoard();
+    try {
+      act(() => {
+        fireEvent.contextMenu(one('[data-strip="folded"]'), { clientX: 300, clientY: 120 });
+      });
+      await settle();
+      expect(rowIds()).toEqual(["rename", "colour", "limit", "completes", "insert-left", "insert-right", "hide", "delete"]);
+      act(() => {
+        fireEvent.contextMenu(one('[data-strip="done"]'), { clientX: 600, clientY: 120 });
+      });
+      await settle();
+      expect(rowIds()).toEqual(["rename", "colour", "limit", "completes", "insert-left", "insert-right", "hide", "delete"]);
+    } finally {
+      unstub();
+    }
+  });
+
+  it("offers Collapse before Hide on a read-only plan", async () => {
+    resetTauri({});
+    setPlatform(IPAD);
+    const unstub = stubVisualViewport();
+    try {
+      const t = await made(SEED);
+      act(() => t.session.setReadOnly(true));
+      render(withSync(shellFor(t, { device: { deviceId: "ipad", name: "iPad", platform: "ios" } }).ui));
+      await settle();
+      fireEvent.click(screen.getByRole("tab", { name: "Board" }));
+      expect(document.querySelector(".col-collapse")).toBeNull();
+      openMenu("Later");
+      await settle();
+      expect(lastAsk().sections.map((s) => s.rows.map((r) => [r.id, r.title]))).toEqual([
+        [
+          ["collapse", "Collapse"],
+          ["hide", "Hide on this device"],
+        ],
+      ]);
+      chooseNative("collapse");
+      expect(stored()).toEqual({ v: 2, hidden: [], folded: ["later"], doneOpen: false });
+      expect(document.activeElement).toBe(one('[data-strip="folded"]'));
     } finally {
       unstub();
     }
@@ -1459,7 +1574,7 @@ describe("Board headers on iPad", () => {
       touch("pointerUp", head("next"), 602, 21);
       await settle();
       expect(asks()).toHaveLength(before + 1);
-      expect(lastAsk().sections.flatMap((s) => s.rows.map((r) => r.title))).toHaveLength(8);
+      expect(lastAsk().sections.flatMap((s) => s.rows.map((r) => r.title))).toHaveLength(9);
       expect(haptics()).toHaveLength(2);
       touch("pointerDown", head("now"), 600, 20);
       touch("pointerUp", head("now"), 600, 20);
@@ -1602,7 +1717,7 @@ describe("Board headers on iPad", () => {
         fireEvent.contextMenu(head("next"), { clientX: 300, clientY: 20 });
       });
       await settle();
-      expect(lastAsk().sections.flatMap((s) => s.rows.map((r) => r.title))).toHaveLength(8);
+      expect(lastAsk().sections.flatMap((s) => s.rows.map((r) => r.title))).toHaveLength(9);
       expect(document.querySelector(".context-menu")).toBeNull();
       act(() => {
         fireEvent.pointerDown(card("w"), { pointerType: "pen", pointerId: 9, clientX: 50, clientY: 50 });

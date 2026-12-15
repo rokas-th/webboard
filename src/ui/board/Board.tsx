@@ -28,6 +28,7 @@ import { ColourPop, LimitPop, limitOfText } from "./StepPopovers";
 import {
   addLabel,
   BY_DATES,
+  COLLAPSE_ROW,
   collapseLabel,
   COLOUR_ROW,
   COMPLETES_ROW,
@@ -56,9 +57,9 @@ import {
 
 export const STEP_DRAG = "application/x-webboard-step";
 
-type HeadRow = "rename" | "colour" | "limit" | "completes" | "insert-left" | "insert-right" | "hide" | "delete";
+type HeadRow = "rename" | "colour" | "limit" | "completes" | "insert-left" | "insert-right" | "collapse" | "hide" | "delete";
 
-const HEAD_ROWS: readonly HeadRow[] = ["rename", "colour", "limit", "completes", "insert-left", "insert-right", "hide", "delete"];
+const HEAD_ROWS: readonly HeadRow[] = ["rename", "colour", "limit", "completes", "insert-left", "insert-right", "collapse", "hide", "delete"];
 
 const headRowOf = (id: string): HeadRow => {
   const found = HEAD_ROWS.find((r) => r === id);
@@ -151,15 +152,15 @@ function DraftCard(p: { step: Step; onCommit(name: string): boolean; onDiscard()
   );
 }
 
-const headSections = (step: Step, hidden: boolean, readOnly: boolean): readonly PickSection[] => {
-  const hide = { id: "hide", title: HIDE_ROW, checked: hidden, checkable: true };
-  if (readOnly) return [{ title: null, rows: [hide] }];
+const headSections = (step: Step, hidden: boolean, readOnly: boolean, collapse: boolean): readonly PickSection[] => {
+  const deviceRows = [...(collapse ? [actionRow("collapse", COLLAPSE_ROW)] : []), { id: "hide", title: HIDE_ROW, checked: hidden, checkable: true }];
+  if (readOnly) return [{ title: null, rows: deviceRows }];
   return [
     {
       title: null,
       rows: [actionRow("rename", RENAME), actionRow("colour", COLOUR_ROW), actionRow("limit", LIMIT_ROW), { id: "completes", title: COMPLETES_ROW, checked: step.completes, checkable: true }],
     },
-    { title: null, rows: [actionRow("insert-left", INSERT_LEFT), actionRow("insert-right", INSERT_RIGHT), hide] },
+    { title: null, rows: [actionRow("insert-left", INSERT_LEFT), actionRow("insert-right", INSERT_RIGHT), ...deviceRows] },
     { title: null, rows: [actionRow("delete", DELETE_ROW)] },
   ];
 };
@@ -233,12 +234,23 @@ export function Board(p: { session: PlanSession; readOnly: boolean }) {
     return found;
   };
 
-  const foldTo = (next: BoardPrefs, id: StepId, to: "strip" | "collapse"): void => {
+  const foldTo = (next: BoardPrefs, id: StepId, to: "strip" | "head"): void => {
     if (!flushSync(() => setPrefs(next))) return;
     const el = columnEl(id);
-    const target = to === "strip" ? (el.matches(".col-strip") ? el : null) : el.querySelector<HTMLElement>(".col-head > .col-collapse");
-    if (target === null) throw new Error(`Board: step ${id} has no ${to === "strip" ? "strip" : "collapse button"} to take the focus`);
+    const target = to === "strip" ? (el.matches(".col-strip") ? el : null) : el.querySelector<HTMLElement>(ios ? ".col-head > .col-more" : ".col-head > .col-collapse");
+    if (target === null) throw new Error(`Board: step ${id} has no ${to === "strip" ? "strip" : ios ? "options button" : "collapse button"} to take the focus`);
     target.focus();
+  };
+
+  const foldOf = (id: StepId, items: readonly Item[], completing: boolean): BoardPrefs | null => {
+    if (!completing) return { ...prefs, folded: [...prefs.folded, id] };
+    return prefs.doneOpen && items.every((i) => statusOf(view, i.id) === "done") ? { ...prefs, doneOpen: false } : null;
+  };
+
+  const menuFoldOf = (id: StepId): BoardPrefs | null => {
+    if (!ios) return null;
+    const c = layout.columns.find((x) => x.kind === "step" && x.step.id === id);
+    return c === undefined || c.kind !== "step" ? null : foldOf(id, c.items, c.completing);
   };
 
   const reorderTo = (source: StepId, target: StepId): void => {
@@ -274,7 +286,7 @@ export function Board(p: { session: PlanSession; readOnly: boolean }) {
     setRenaming(made.id);
   };
 
-  const onHeadChosen = (id: StepId, row: HeadRow, below: Point, back: HTMLElement): void => {
+  const onHeadChosen = (id: StepId, row: HeadRow, below: Point, back: HTMLElement, fold: BoardPrefs | null): void => {
     const step = liveStep(p.session, id);
     if (step === null) {
       toast(STALE_CONFIRM, "bad");
@@ -300,6 +312,10 @@ export function Board(p: { session: PlanSession; readOnly: boolean }) {
       case "insert-right":
         insert(step.id, "right");
         return;
+      case "collapse":
+        if (fold === null) throw new Error(`Board: Collapse was chosen for step ${step.id}, whose menu did not offer it`);
+        foldTo(fold, step.id, "strip");
+        return;
       case "hide":
         setPrefs({ ...prefs, hidden: prefs.hidden.includes(step.id) ? prefs.hidden.filter((h) => h !== step.id) : [...prefs.hidden, step.id] });
         return;
@@ -312,7 +328,8 @@ export function Board(p: { session: PlanSession; readOnly: boolean }) {
   const openHead = (step: Step, anchor: HTMLElement, at: Point): void => {
     const below = pointBelow(anchor);
     const back = returnFocusOf(anchor);
-    menu.open(step.id, anchor, at, headSections(step, prefs.hidden.includes(step.id), p.readOnly), (row) => onHeadChosen(step.id, headRowOf(row), below, back));
+    const fold = menuFoldOf(step.id);
+    menu.open(step.id, anchor, at, headSections(step, prefs.hidden.includes(step.id), p.readOnly, fold !== null), (row) => onHeadChosen(step.id, headRowOf(row), below, back, fold));
   };
 
   const onHeadContext = (e: ReactMouseEvent<HTMLElement>, step: Step): void => {
@@ -629,8 +646,8 @@ export function Board(p: { session: PlanSession; readOnly: boolean }) {
 
   const unstrip = (step: Step, kind: StripKind): void => {
     if (kind === "hidden") setPrefs({ ...prefs, hidden: prefs.hidden.filter((id) => id !== step.id) });
-    else if (kind === "done") foldTo({ ...prefs, doneOpen: true }, step.id, "collapse");
-    else foldTo({ ...prefs, folded: prefs.folded.filter((id) => id !== step.id) }, step.id, "collapse");
+    else if (kind === "done") foldTo({ ...prefs, doneOpen: true }, step.id, "head");
+    else foldTo({ ...prefs, folded: prefs.folded.filter((id) => id !== step.id) }, step.id, "head");
   };
 
   const strip = (step: Step, count: number, kind: StripKind) => (
@@ -664,7 +681,7 @@ export function Board(p: { session: PlanSession; readOnly: boolean }) {
   const stepColumn = (step: Step, items: readonly Item[], shown: readonly Item[], completing: boolean) => {
     const past = step.limit !== null && items.length > step.limit;
     const naming = renaming === step.id;
-    const collapsible = !completing || (prefs.doneOpen && items.every((i) => statusOf(view, i.id) === "done"));
+    const fold = ios ? null : foldOf(step.id, items, completing);
     return (
       <section
         key={step.id}
@@ -708,13 +725,13 @@ export function Board(p: { session: PlanSession; readOnly: boolean }) {
               <circle cx="12.5" cy="8" r="1.3" />
             </svg>
           </button>
-          {collapsible && (
+          {fold !== null && (
             <button
               type="button"
               className="col-btn col-collapse"
               aria-label={collapseLabel(step.name)}
               title={collapseLabel(step.name)}
-              onClick={() => foldTo(completing ? { ...prefs, doneOpen: false } : { ...prefs, folded: [...prefs.folded, step.id] }, step.id, "strip")}
+              onClick={() => foldTo(fold, step.id, "strip")}
             >
               <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6">
                 <path d="M10 3 5 8l5 5" />

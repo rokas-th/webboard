@@ -254,6 +254,10 @@ html[data-os="ios"] .col-btn {
   height: 44px;
 }
 
+html[data-os="ios"] .col-head > .col-btn + .col-btn {
+  margin-left: 0;
+}
+
 html[data-os="ios"] .col-strip {
   flex-basis: 44px;
   width: 44px;

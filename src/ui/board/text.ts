@@ -57,6 +57,7 @@ export const LIMIT_ROW = "Limit…";
 export const COMPLETES_ROW = "Completes items";
 export const INSERT_LEFT = "Insert left";
 export const INSERT_RIGHT = "Insert right";
+export const COLLAPSE_ROW = "Collapse";
 export const HIDE_ROW = "Hide on this device";
 export const DELETE_ROW = "Delete…";
 

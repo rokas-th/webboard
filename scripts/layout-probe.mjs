@@ -2477,11 +2477,11 @@ function states() {
     panes: { closed: ["list", "inspector"] },
     board: { v: 1, hidden: ["now", "next", STEP_QA], doneOpen: true },
     actions: [
-      count(".col-head .col-btn", 6),
+      count(".col-head .col-btn", 4),
       count('[data-col="later"] .col-head .col-add', 1),
       count('[data-col="later"] .col-head .col-more', 1),
-      count('[data-col="later"] .col-head .col-collapse', 1),
-      count('[data-col="done"] .col-head .col-collapse', 1),
+      count(".col-head .col-collapse", 0),
+      count('[data-col="done"] .col-head .col-more', 1),
       count('.col-strip[data-strip="hidden"]', 3),
       width('[data-col="later"] .col-head h2', 40, 280),
       hitChrome("boardHead"),
@@ -2495,16 +2495,27 @@ function states() {
     actions: [
       count('.nnl > .col-strip[data-col="stepQa00001"][data-strip="folded"]', 1),
       width('.nnl > .col-strip[data-strip="folded"]', 44, 44),
-      count('[data-col="next"] .col-head > .col-btn', 3),
-      width('[data-col="next"] .col-head h2', 52, 58),
+      count('[data-col="next"] .col-head > .col-btn', 2),
+      count(".col-head .col-collapse", 0),
+      width('[data-col="next"] .col-head h2', 92, 98),
       hitChrome("boardHead"),
+      click('.nnl > .col-strip[data-col="stepQa00001"]'),
+      focusOn('.nnl > section.col[data-col="stepQa00001"] .col-head > .col-more'),
+      count('.nnl > section.col[data-col="stepQa00001"]', 1),
     ],
   });
   add("board/ipad-header-menu", "mesa-steps-ios-pad", {
     sizes: "ipad-11-landscape",
     place: { view: "board", zoom: "W" },
     panes: { closed: ["list", "inspector"] },
-    actions: [click('[data-col="next"] .col-head .col-more'), askedExactly([[0, ["Rename", "Colour…", "Limit…", "Completes items", "Insert left", "Insert right", "Hide on this device", "Delete…"]]]), count(".context-menu", 0)],
+    actions: [
+      click('[data-col="next"] .col-head .col-more'),
+      askedExactly([[0, ["Rename", "Colour…", "Limit…", "Completes items", "Insert left", "Insert right", "Collapse", "Hide on this device", "Delete…"]]]),
+      count(".context-menu", 0),
+      chooseNative("Collapse"),
+      focusOn('.nnl > .col-strip[data-col="next"][data-strip="folded"]'),
+      count('.nnl > .col-strip[data-col="next"][data-strip="folded"]', 1),
+    ],
   });
   add("ios44/pad-landscape/plan-menu", "mesa-ios-pad", {
     sizes: "ipad-11-landscape",

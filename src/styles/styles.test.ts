@@ -995,19 +995,39 @@ describe("step tints on the desktop board", () => {
 describe("head buttons on the desktop board", () => {
   const board = parse(SHEETS["./board.css"]);
 
-  it("sets neighbouring head buttons 2 px apart by pulling each later one 6 px into the head's 8 px gap, on every platform", () => {
-    const pulls = board.rules.filter((r) => r.selector === ".col-head > .col-btn + .col-btn");
-    expect(pulls.map((r) => [r.conditions, r.decls])).toEqual([[[], { "margin-left": "-6px" }]]);
+  const PULL = ".col-head > .col-btn + .col-btn";
+  const IOS_PULL = `html[data-os="ios"] ${PULL}`;
+
+  it("sets neighbouring head buttons 2 px apart by pulling each later one 6 px into the head's 8 px gap, and 8 px apart on iOS", () => {
+    const pulls = board.rules.filter((r) => r.selector.includes(".col-btn + .col-btn"));
+    expect(pulls.map((r) => [r.selector, r.conditions, r.decls])).toEqual([
+      [PULL, [], { "margin-left": "-6px" }],
+      [IOS_PULL, [], { "margin-left": "0" }],
+    ]);
     expect(board.rules.filter((r) => r.selector === ".col-head" && r.conditions.length === 0).map((r) => r.decls.gap)).toEqual(["8px"]);
-    expect(board.rules.filter((r) => /col-btn$/.test(r.selector) && /margin|width|height|padding/.test(Object.keys(r.decls).join(" ")) && r.selector !== ".col-head > .col-btn + .col-btn").map((r) => [r.selector, r.decls.width, r.decls.height])).toEqual([
+    expect(board.rules.filter((r) => /col-btn$/.test(r.selector) && /margin|width|height|padding/.test(Object.keys(r.decls).join(" ")) && r.selector !== PULL && r.selector !== IOS_PULL).map((r) => [r.selector, r.decls.width, r.decls.height])).toEqual([
       [".col-btn", "28px", "28px"],
       ['html[data-os="ios"] .col-btn', "44px", "44px"],
     ]);
   });
 
-  it("does not reach the phone page head", () => {
+  it("takes the pull back on iOS only, and never reaches the phone page head", () => {
     const host = document.createElement("div");
     host.innerHTML = '<div class="page-head"><button class="col-btn col-add"></button><button class="col-btn col-collapse"></button></div><div class="col-head"><button class="col-btn col-add"></button><button class="col-btn col-more"></button></div>';
-    expect([...host.querySelectorAll(".col-head > .col-btn + .col-btn")].map((e) => `${e.parentElement?.className ?? ""} > ${e.className}`)).toEqual(["col-head > col-btn col-more"]);
+    document.body.append(host);
+    const root = document.documentElement;
+    const before = root.getAttribute("data-os");
+    try {
+      const reached = (os: string, sel: string): string[] => {
+        root.setAttribute("data-os", os);
+        return [...host.querySelectorAll(sel)].map((e) => `${e.parentElement?.className ?? ""} > ${e.className}`);
+      };
+      expect([reached("macos", PULL), reached("ios", PULL)]).toEqual([["col-head > col-btn col-more"], ["col-head > col-btn col-more"]]);
+      expect([reached("macos", IOS_PULL), reached("linux", IOS_PULL), reached("ios", IOS_PULL)]).toEqual([[], [], ["col-head > col-btn col-more"]]);
+    } finally {
+      host.remove();
+      if (before === null) root.removeAttribute("data-os");
+      else root.setAttribute("data-os", before);
+    }
   });
 });
