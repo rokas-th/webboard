@@ -796,7 +796,8 @@ describe("Settings > People on iPad", () => {
       Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", false);
       fireEvent.click(removeOf(ids.OB));
       await Promise.all([0, 1, 2, 3].map((n) => new Promise<void>((r) => setTimeout(r, n * 5))));
-      await new Promise<void>((r) => setTimeout(r, 30));
+      await vi.waitFor(() => expect(rowIds(root)).toEqual([ids.MO, ids.AR]), { timeout: 3000, interval: 5 });
+      await Promise.all([0, 1, 2, 3].map((n) => new Promise<void>((r) => setTimeout(r, n * 5))));
       expect([rowIds(root), toasts().filter(([text]) => text === STALE_CONFIRM)]).toEqual([[ids.MO, ids.AR], []]);
     } finally {
       Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", actEnv);

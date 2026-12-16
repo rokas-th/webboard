@@ -203,7 +203,7 @@ describe("NativeConfirm whose owner is gone before the answer", () => {
     Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", false);
     try {
       stop();
-      await new Promise<void>((resolve) => setTimeout(resolve, 60));
+      await vi.waitFor(() => expect(onClose).toHaveBeenCalled(), { timeout: 3000, interval: 5 });
     } finally {
       Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", actEnvironment);
     }

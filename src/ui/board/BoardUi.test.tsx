@@ -1515,7 +1515,8 @@ describe("Board headers on iPad", () => {
       await settle();
       chooseNative("delete");
       Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", false);
-      await new Promise<void>((r) => setTimeout(r, 40));
+      await vi.waitFor(() => expect([stepsOf(t.session.view().plan).some((s) => s.name === "QA"), heads().includes("QA")]).toEqual([false, false]), { timeout: 3000, interval: 5 });
+      await Promise.all([0, 1, 2, 3].map((n) => new Promise<void>((r) => setTimeout(r, n * 5))));
       expect([stepsOf(t.session.view().plan).some((s) => s.name === "QA"), toastTexts().filter((text) => text === STALE_CONFIRM)]).toEqual([false, []]);
     } finally {
       Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", actEnv);
