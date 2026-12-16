@@ -17,13 +17,30 @@ export function toIso(d: Day): IsoDate {
   return new Date(checkDay(d) * MS_PER_DAY).toISOString().slice(0, 10);
 }
 
+const DAYS_FROM_YEAR_ZERO_TO_EPOCH = 719_468;
+const DAYS_PER_ERA = 146_097;
+
+const digit = (s: string, i: number): number => s.charCodeAt(i) - 48;
+
+const isLeapYear = (y: number): boolean => y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0);
+
+const monthLength = (y: number, m: number): number => {
+  if (m === 2) return isLeapYear(y) ? 29 : 28;
+  return m === 4 || m === 6 || m === 9 || m === 11 ? 30 : 31;
+};
+
 const parseDay = (d: string): Day | null => {
   if (!ISO_SHAPE.test(d)) return null;
-  const [y, m, dd] = d.split("-").map(Number);
-  const t = new Date(0);
-  t.setUTCFullYear(y, m - 1, dd);
-  const day = t.getTime() / MS_PER_DAY;
-  return toIso(day) === d ? day : null;
+  const y = digit(d, 0) * 1000 + digit(d, 1) * 100 + digit(d, 2) * 10 + digit(d, 3);
+  const m = digit(d, 5) * 10 + digit(d, 6);
+  const dd = digit(d, 8) * 10 + digit(d, 9);
+  if (m < 1 || m > 12 || dd < 1 || dd > monthLength(y, m)) return null;
+  const marchYear = m <= 2 ? y - 1 : y;
+  const era = Math.floor(marchYear / 400);
+  const yearOfEra = marchYear - era * 400;
+  const dayOfYear = Math.floor((153 * ((m + 9) % 12) + 2) / 5) + dd - 1;
+  const dayOfEra = yearOfEra * 365 + Math.floor(yearOfEra / 4) - Math.floor(yearOfEra / 100) + dayOfYear;
+  return era * DAYS_PER_ERA + dayOfEra - DAYS_FROM_YEAR_ZERO_TO_EPOCH;
 };
 
 export function toDay(d: IsoDate): Day {
