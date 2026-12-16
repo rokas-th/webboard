@@ -36,10 +36,17 @@ const sideOf = (host: HTMLElement): string => {
   return side;
 };
 
+const edgeOf = (body: HTMLElement, host: HTMLElement, side: string): Element => {
+  const state = host.dataset["state"];
+  if (state === "column") return lineOf(body, side);
+  if (state === "rail") return host;
+  throw new Error(`pane edge: the ${side} host is neither a column nor a rail`);
+};
+
 const mark = (body: HTMLElement, x: number, y: number): void => {
   hostsIn(body).forEach((host) => {
     const side = sideOf(host);
-    const near = host.dataset["state"] === "column" && nearEdge(x, y, lineOf(body, side).getBoundingClientRect(), buttonOf(host, side).getBoundingClientRect());
+    const near = nearEdge(x, y, edgeOf(body, host, side).getBoundingClientRect(), buttonOf(host, side).getBoundingClientRect());
     if (near) host.setAttribute("data-near", "true");
     else host.removeAttribute("data-near");
   });

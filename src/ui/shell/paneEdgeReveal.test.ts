@@ -35,7 +35,7 @@ const placed = (el: Element, r: DOMRectReadOnly): void => {
   vi.spyOn(el, "getBoundingClientRect").mockReturnValue(r);
 };
 
-const build = (o: { inspectorState?: "column" | "rail"; divider?: boolean } = {}): Built => {
+const build = (o: { listState?: "column" | "rail"; inspectorState?: "column" | "rail"; divider?: boolean } = {}): Built => {
   const body = document.createElement("div");
   body.className = "app-body";
   const hostOf = (side: "list" | "inspector", state: "column" | "rail"): HTMLDivElement => {
@@ -50,7 +50,7 @@ const build = (o: { inspectorState?: "column" | "rail"; divider?: boolean } = {}
     placed(b, side === "list" ? BUTTON : rect(1069, 378, 22, 44));
     return h;
   };
-  const list = hostOf("list", "column");
+  const list = hostOf("list", o.listState ?? "column");
   const inspector = hostOf("inspector", o.inspectorState ?? "column");
   const dividerOf = (side: "list" | "inspector", r: DOMRectReadOnly): HTMLDivElement => {
     const d = document.createElement("div");
@@ -59,7 +59,7 @@ const build = (o: { inspectorState?: "column" | "rail"; divider?: boolean } = {}
     return d;
   };
   body.append(list);
-  if (o.divider !== false) body.append(dividerOf("list", LINE));
+  if (o.divider !== false && (o.listState ?? "column") === "column") body.append(dividerOf("list", LINE));
   if ((o.inspectorState ?? "column") === "column") body.append(dividerOf("inspector", rect(1080, 0, 1, 800)));
   body.append(inspector);
   document.body.append(body);
@@ -90,11 +90,30 @@ describe("usePaneEdgeReveal", () => {
     expect(b.list.hasAttribute("data-near")).toBe(false);
   });
 
-  it("never marks a rail", () => {
+  it("marks a rail host within the reach of its own box and clears it outside, with no divider to read", () => {
     const b = build({ inspectorState: "rail" });
+    placed(b.inspector, rect(1091, 0, 9, 800));
     renderHook(() => usePaneEdgeReveal({ current: b.body }, true));
-    move(b.body, 1085, 100);
+    move(b.body, 1082, 100);
+    expect([b.list.hasAttribute("data-near"), b.inspector.dataset["near"]]).toEqual([false, "true"]);
+    move(b.body, 1081, 100);
     expect(b.inspector.hasAttribute("data-near")).toBe(false);
+    move(b.body, 1095, 100);
+    expect(b.inspector.dataset["near"]).toBe("true");
+    b.body.dispatchEvent(new PointerEvent("pointerleave", { pointerType: "mouse" }));
+    expect(b.inspector.hasAttribute("data-near")).toBe(false);
+  });
+
+  it("reaches 9 px past a leading rail's inner side, and leaves the column on the other side as it was", () => {
+    const b = build({ listState: "rail" });
+    placed(b.list, rect(0, 0, 9, 800));
+    renderHook(() => usePaneEdgeReveal({ current: b.body }, true));
+    move(b.body, 18, 100);
+    expect([b.list.dataset["near"], b.inspector.hasAttribute("data-near")]).toEqual(["true", false]);
+    move(b.body, 19, 100);
+    expect(b.list.hasAttribute("data-near")).toBe(false);
+    move(b.body, 1075, 100);
+    expect([b.list.hasAttribute("data-near"), b.inspector.dataset["near"]]).toEqual([false, "true"]);
   });
 
   it("ignores touch", () => {
@@ -163,6 +182,24 @@ describe("usePaneEdgeReveal", () => {
       window.removeEventListener("error", onError);
     }
     expect(thrown).toHaveLength(1);
+  });
+
+  it("throws on a host that is neither a column nor a rail", () => {
+    const b = build();
+    b.inspector.dataset["state"] = "sheet";
+    renderHook(() => usePaneEdgeReveal({ current: b.body }, true));
+    const thrown: unknown[] = [];
+    const onError = (e: ErrorEvent): void => {
+      thrown.push(e.error);
+      e.preventDefault();
+    };
+    window.addEventListener("error", onError);
+    try {
+      move(b.body, 305, 100);
+    } finally {
+      window.removeEventListener("error", onError);
+    }
+    expect(thrown.map((e) => (e instanceof Error ? e.message : String(e)))).toEqual(["pane edge: the inspector host is neither a column nor a rail"]);
   });
 
   it("finds hosts only among HTML elements, and throws on one that is not", () => {

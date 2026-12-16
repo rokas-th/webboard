@@ -1577,17 +1577,9 @@ html[data-os="ios"][data-idiom="pad"] .toolbar {
   flex: 0 0 9px;
   width: 9px;
   box-sizing: border-box;
-  background: var(--panel);
+  background: transparent;
   cursor: pointer;
   z-index: 11;
-}
-
-.pane-edge-host[data-pane-edge-host="list"][data-state="rail"] {
-  border-right: 1px solid var(--line);
-}
-
-.pane-edge-host[data-pane-edge-host="inspector"][data-state="rail"] {
-  border-left: 1px solid var(--line);
 }
 
 .pane-edge {
@@ -1661,6 +1653,33 @@ html.outline-dragging .pane-edge-host[data-state="column"] .pane-edge {
   height: 36px;
   margin-top: -18px;
   box-shadow: none;
+  opacity: 0.38;
+}
+
+.pane-edge-host[data-state="rail"][data-near="true"] .pane-edge,
+.pane-edge-host[data-state="rail"] .pane-edge:focus-visible,
+.pane-edge-host[data-state="rail"] .pane-edge[data-focus-return="true"],
+.pane-edge-host[data-state="rail"][data-drawer="open"] .pane-edge,
+.pane-edge-host[data-state="rail"] .pane-edge[data-attention="true"] {
+  opacity: 1;
+}
+
+@media (hover: hover) {
+  .pane-edge-host[data-state="rail"]:hover .pane-edge {
+    opacity: 1;
+  }
+}
+
+@media not all and (hover: hover) {
+  .pane-edge-host[data-state="rail"] .pane-edge {
+    opacity: 1;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .pane-edge-host[data-state="rail"] .pane-edge {
+    opacity: 1;
+  }
 }
 
 .pane-edge-host[data-state="rail"] .pane-edge svg {
@@ -1681,10 +1700,6 @@ html.outline-dragging .pane-edge-host[data-state="column"] .pane-edge {
 }
 
 @media (hover: hover) {
-  .pane-edge-host[data-state="rail"]:hover {
-    background: var(--panel-2);
-  }
-
   .pane-edge:hover:not(:disabled),
   .pane-edge-host[data-state="rail"]:hover .pane-edge {
     color: var(--cyan);

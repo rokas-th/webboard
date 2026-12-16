@@ -652,10 +652,12 @@ describe("the Cyberdeck look", () => {
     expect(plain('.pane-edge-host[data-pane-edge-host="list"][data-state="column"]')["left"]).toBe("var(--sidebar-w)");
     expect(plain('.pane-edge-host[data-pane-edge-host="inspector"][data-state="column"]')["right"]).toBe("var(--panel-w)");
     const rail = plain('.pane-edge-host[data-state="rail"]');
-    expect([rail["flex"], rail["width"], rail["box-sizing"], rail["background"], rail["cursor"]]).toEqual(["0 0 9px", "9px", "border-box", "var(--panel)", "pointer"]);
-    expect(plain('.pane-edge-host[data-pane-edge-host="list"][data-state="rail"]')["border-right"]).toBe("1px solid var(--line)");
-    expect(plain('.pane-edge-host[data-pane-edge-host="inspector"][data-state="rail"]')["border-left"]).toBe("1px solid var(--line)");
-    expect(hovering('.pane-edge-host[data-state="rail"]:hover')["background"]).toBe("var(--panel-2)");
+    expect([rail["flex"], rail["width"], rail["box-sizing"], rail["background"], rail["cursor"]]).toEqual(["0 0 9px", "9px", "border-box", "transparent", "pointer"]);
+    const railHost = (r: Rule): boolean => {
+      const last = r.selector.slice(r.selector.lastIndexOf(" ") + 1);
+      return last.includes(".pane-edge-host") && last.includes('[data-state="rail"]');
+    };
+    expect(sheet.rules.filter((r) => railHost(r) && Object.keys(r.decls).some((k) => k.startsWith("border") || (k.startsWith("background") && r.decls[k] !== "transparent") || k === "box-shadow" || k === "outline")).map((r) => [r.selector, r.conditions])).toEqual([]);
     const button = plain(".pane-edge");
     expect([button["position"], button["top"], button["display"], button["place-items"], button["padding"], button["border"], button["color"], button["background"], button["transition"]]).toEqual([
       "absolute",
@@ -690,7 +692,7 @@ describe("the Cyberdeck look", () => {
     expect([dot["position"], dot["top"], dot["right"], dot["width"], dot["height"], dot["background"]]).toEqual(["absolute", "3px", "3px", "6px", "6px", "var(--amber)"]);
   });
 
-  it("hides the column edge buttons at rest, shows them near the line, on focus and without hover, hides them while a divider drags, and fades only when motion is welcome", () => {
+  it("hides the column edge buttons at rest, shows them near the line, on focus and without hover, hides them while a divider drags, keeps a rail's tab faint at rest and whole when near, hovered, focused, drawn out, signalling, without hover or in more contrast, and fades only when motion is welcome", () => {
     const under = (sel: string, conditions: readonly string[]): Decls =>
       Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.join(" | ") === conditions.join(" | ")).map((r) => r.decls));
     const shownOf = (d: Decls): readonly (string | undefined)[] => [d["opacity"], d["pointer-events"]];
@@ -713,7 +715,18 @@ describe("the Cyberdeck look", () => {
     ].forEach((sel) => {
       expect([sel, ...shownOf(under(sel, []))]).toEqual([sel, "0", "none"]);
     });
-    expect(sheet.rules.filter((r) => r.selector.includes(".pane-edge") && r.decls["opacity"] !== undefined && r.selector.includes('[data-state="rail"]'))).toEqual([]);
+    const RAIL = '.pane-edge-host[data-state="rail"] .pane-edge';
+    expect(sheet.rules.filter((r) => r.selector.includes(".pane-edge") && r.decls["opacity"] !== undefined && r.selector.includes('[data-state="rail"]')).map((r) => [r.selector, r.decls["opacity"], r.conditions])).toEqual([
+      [RAIL, "0.38", []],
+      ['.pane-edge-host[data-state="rail"][data-near="true"] .pane-edge', "1", []],
+      ['.pane-edge-host[data-state="rail"] .pane-edge:focus-visible', "1", []],
+      ['.pane-edge-host[data-state="rail"] .pane-edge[data-focus-return="true"]', "1", []],
+      ['.pane-edge-host[data-state="rail"][data-drawer="open"] .pane-edge', "1", []],
+      ['.pane-edge-host[data-state="rail"] .pane-edge[data-attention="true"]', "1", []],
+      ['.pane-edge-host[data-state="rail"]:hover .pane-edge', "1", ["@media (hover: hover)"]],
+      [RAIL, "1", ["@media not all and (hover: hover)"]],
+      [RAIL, "1", ["@media (prefers-contrast: more)"]],
+    ]);
     const faded = sheet.rules.filter((r) => r.selector.includes(".pane-edge") && r.decls["transition"] !== undefined).map((r) => [r.selector, r.decls["transition"], r.conditions]);
     expect(faded).toEqual([
       [".pane-edge", "none", []],

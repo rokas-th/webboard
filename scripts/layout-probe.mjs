@@ -2771,6 +2771,16 @@ function states() {
     actions: [viewExpect("timeline"), ...settingsFromMore, ...sectionOn("General"), count(".sheet", 0), inWindow(SETTINGS_MODAL), centredIn(SETTINGS_MODAL), ...navHit()],
   });
   add("ios44/pad-landscape/plan", "mesa-ios-pad", { sizes: "ipad-landscapes", panes: OUTLINE_CLOSED, actions: [...fullShell, hitChrome("toolbar", "planList", "summaryRows")] });
+  [
+    ["landscape", "ipad-landscapes"],
+    ["portrait", "ipad-portraits"],
+  ].forEach(([turn, sizes]) => {
+    add(`ios44/pad-${turn}/shut-panes`, "mesa-ios-pad", {
+      sizes,
+      panes: { closed: ["outline", "list", "inspector"] },
+      actions: [viewExpect("timeline"), count(".pane-edge-host", 0), count(".pane-edge", 0), count(".sidebar", 0), count(".slot-panel", 0), count(`${TOGGLE}[aria-expanded="false"]`, 1), hitChrome("toolbar")],
+    });
+  });
   add("ios44/pad-landscape/settings", "mesa-ios-pad", {
     sizes: "ipad-11-landscape",
     actions: [viewExpect("timeline"), click(SETTINGS_GEAR), ...sectionOn("General"), inWindow(SETTINGS_MODAL), ...navHit()],
@@ -3090,6 +3100,13 @@ function states() {
     centreOn(`${INSPECTOR_EDGE} svg`, INSPECTOR_EDGE, "x"),
     centreOn(`${INSPECTOR_EDGE} svg`, INSPECTOR_EDGE, "y"),
   ];
+  const railsShut = [LIST_HOST, INSPECTOR_HOST].flatMap((host) => [
+    style(host, "background-color", "rgba(0, 0, 0, 0)"),
+    style(host, "background-image", "none"),
+    ...["top", "right", "bottom", "left"].map((side) => style(host, `border-${side}-width`, "0px")),
+    style(host, "box-shadow", "none"),
+    style(`${host} .pane-edge`, "opacity", "0.38"),
+  ]).concat([width(LIST_HOST, 9, 9), width(INSPECTOR_HOST, 9, 9), edgeAt(".main", "left", 9), meets(".main", "right", INSPECTOR_HOST, "left")]);
   [
     ["mac", "mesa"],
     ["linux", "mesa-linux"],
@@ -3161,7 +3178,31 @@ function states() {
       centreOn(LIST_EDGE, ".app-body", "y"),
       centreOn(INSPECTOR_EDGE, ".app-body", "y"),
       ...chevronsCentred,
+      ...railsShut,
       oneLine(".toolbar"),
+    ],
+  });
+  add("pane-edge/shut-light", "mesa", {
+    sizes: "panes-1440",
+    theme: { v: 1, mode: "fixed", active: "paper", dark: "cyberdeck", light: "daylight", mine: [] },
+    panes: { closed: ["outline", "list", "inspector"] },
+    actions: [viewExpect("timeline"), expect('html[data-scheme="light"]'), count(`${LIST_HOST}[data-state="rail"]`, 1), count(`${INSPECTOR_HOST}[data-state="rail"]`, 1), ...railsShut],
+  });
+  add("pane-edge/rail-focus", "mesa", {
+    sizes: "panes-1440",
+    panes: { closed: ["outline", "list", "inspector"] },
+    actions: [
+      viewExpect("timeline"),
+      count(`${LIST_HOST}[data-state="rail"]`, 1),
+      style(LIST_EDGE, "opacity", "0.38"),
+      key("Tab", "Tab"),
+      focus(LIST_EDGE),
+      still(),
+      focusOn(`${LIST_EDGE}:focus-visible`),
+      style(LIST_EDGE, "opacity", "1"),
+      style(LIST_EDGE, "color", "rgb(36, 224, 255)"),
+      style(INSPECTOR_EDGE, "opacity", "0.38"),
+      whole(LIST_EDGE),
     ],
   });
   add("pane-edge/drawer", "mesa", {
