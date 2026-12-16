@@ -10,7 +10,7 @@ import { hold, tauri, type Answer, type Call } from "../test/tauriMock";
 import { decodeAction, encodeAction } from "./doc";
 import { IndexDoc } from "./index-doc";
 import { openPersisted } from "./persist";
-import { PlanGone, Registry } from "./registry";
+import { PlanGone, Registry, type Timer } from "./registry";
 
 vi.mock("@tauri-apps/api/core", () => import("../test/tauriMock"));
 
@@ -29,8 +29,8 @@ const gone = (plan: string): Write => own("ip:" + plan, { gone: true });
 
 const opened: Registry[] = [];
 
-async function open(followWaitMs = 0): Promise<Registry> {
-  const r = await Registry.open({ clock: fixedClock(TODAY, NOW), followWaitMs });
+async function open(followWaitMs = 0, timer?: Timer): Promise<Registry> {
+  const r = await Registry.open({ clock: fixedClock(TODAY, NOW), followWaitMs, timer });
   opened.push(r);
   return r;
 }
@@ -131,12 +131,41 @@ function purgeWorld(
   return w;
 }
 
-async function spaceOpen(w: SyncWorld, followWaitMs = 0): Promise<Registry> {
-  const r = await open(followWaitMs);
+async function spaceOpen(w: SyncWorld, followWaitMs = 0, timer?: Timer): Promise<Registry> {
+  const r = await open(followWaitMs, timer);
   await r.attachSpace(SP);
   await flush();
   expect(w.mem.docs.has("P")).toBe(true);
   return r;
+}
+
+function handTimer(): { timer: Timer; advance(ms: number): void; pending(): number } {
+  const due = new Map<number, { at: number; run: () => void }>();
+  let now = 0;
+  let made = 0;
+  return {
+    timer: {
+      set(run, ms) {
+        made += 1;
+        const id = made;
+        due.set(id, { at: now + ms, run });
+        return () => {
+          due.delete(id);
+        };
+      },
+    },
+    advance(ms) {
+      now += ms;
+      [...due]
+        .filter(([, t]) => t.at <= now)
+        .sort(([a, x], [b, y]) => x.at - y.at || a - b)
+        .forEach(([id, t]) => {
+          if (!due.delete(id)) return;
+          t.run();
+        });
+    },
+    pending: () => due.size,
+  };
 }
 
 async function remoteGone(r: Registry, plan: string, dev: DeviceId = "dev-B", id: ActionId = "r-g", lbl = PURGE_LABEL): Promise<void> {
@@ -865,26 +894,44 @@ describe("Registry: delete forever", () => {
 
   it("a 4410 waits for the deleting device's entry and names that device", async () => {
     const w = purgeWorld({ trashed: true, synced: true });
-    const r = await spaceOpen(w, 5000);
+    const t = handTimer();
+    const r = await spaceOpen(w, 5000, t.timer);
     const from = tauri.calls.length;
     await r.markGone("P");
     await flush();
     expect(docsOf(from, "store_delete")).toEqual(["P"]);
     expect(r.takeGoneNotices()).toEqual([]);
-    await new Promise<void>((resolve) => setTimeout(resolve, 1));
+    t.advance(4999);
+    await flush();
+    expect(r.takeGoneNotices()).toEqual([]);
     await remoteGone(r, "P");
     expect(r.takeGoneNotices()).toEqual([{ text: "“Launch” was deleted forever on iPhone. It is erased from this device too.", bad: false }]);
     await remoteName(r, "r-n");
     expect(r.takeGoneNotices()).toEqual([]);
+    expect(t.pending()).toBe(0);
+  });
+
+  it("a 4410 is held by the system timer when no timer is given", async () => {
+    const w = purgeWorld({ trashed: true, synced: true });
+    const r = await spaceOpen(w, 60_000);
+    await r.markGone("P");
+    await flush();
+    expect(r.takeGoneNotices()).toEqual([]);
+    await remoteGone(r, "P");
+    expect(r.takeGoneNotices()).toEqual([{ text: "“Launch” was deleted forever on iPhone. It is erased from this device too.", bad: false }]);
   });
 
   it("a 4410 with no named entry says another device once the wait ends", async () => {
     const w = purgeWorld({ trashed: true, synced: true });
-    const r = await spaceOpen(w, 30);
+    const t = handTimer();
+    const r = await spaceOpen(w, 30, t.timer);
     await r.markGone("P");
     await flush();
     expect(r.takeGoneNotices()).toEqual([]);
-    await new Promise<void>((resolve) => setTimeout(resolve, 40));
+    t.advance(29);
+    await flush();
+    expect(r.takeGoneNotices()).toEqual([]);
+    t.advance(1);
     expect(r.takeGoneNotices()).toEqual([{ text: "“Launch” was deleted forever on another device. It is erased from this device too.", bad: false }]);
   });
 });

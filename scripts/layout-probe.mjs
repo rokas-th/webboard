@@ -2727,6 +2727,27 @@ function states() {
       reveal(".modal-item-body .title-input"),
       uncovered(".modal-item-body .title-input"),
       count(".modal-item", 1),
+      whole(".modal-item-body .title-input"),
+    ],
+  });
+  add("ios44/pad-landscape/modal-close-scrolled", "mesa-ios-pad", {
+    place: { view: "board", zoom: "W" },
+    sizes: "ipad-11-landscape",
+    panes: OUTLINE_CLOSED,
+    dialog: true,
+    actions: [
+      viewExpect("board"),
+      doubleTap(".card .card-name", PICKED),
+      still(),
+      count(".modal-item", 1),
+      reveal(".modal-item-body .detail-body > :last-child"),
+      scrolledTo(".modal-item-body", "down"),
+      within_(".modal-item .detail-head > .modal-close", ".modal-item", 1),
+      reveal(".modal-item-body .title-input"),
+      uncovered(".modal-item-body .title-input"),
+      count(".modal-item", 1),
+      whole(".modal-item-body .title-input"),
+      headRows(".modal-item .detail-head", 1),
     ],
   });
   add("detail/micro-drag", "mesa", {

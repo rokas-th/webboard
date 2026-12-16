@@ -164,9 +164,22 @@ export class PlanGone extends Error {
   }
 }
 
+export interface Timer {
+  set(run: () => void, ms: number): () => void;
+}
+
+const systemTimer: Timer = {
+  set(run, ms) {
+    const t = setTimeout(run, ms);
+    return () => {
+      clearTimeout(t);
+    };
+  },
+};
+
 interface HeldNotice {
   make(by: string | undefined): GoneNotice;
-  timer: ReturnType<typeof setTimeout>;
+  cancel(): void;
 }
 
 interface Tracker {
@@ -217,6 +230,7 @@ export class Registry {
   private goneNotices: GoneNotice[] = [];
   private readonly heldNotices = new Map<PlanId, HeldNotice>();
   private readonly followWaitMs: number;
+  private readonly timer: Timer;
   private closed = false;
   private closing: Promise<void> | null = null;
 
@@ -226,16 +240,18 @@ export class Registry {
     settings: Settings,
     device: { deviceId: DeviceId; platform: DeviceInfo["platform"] },
     followWaitMs: number,
+    timer: Timer,
   ) {
     this.clock = clock;
     this.followWaitMs = followWaitMs;
+    this.timer = timer;
     this.holidays = holidays;
     this.settings = settings;
     this.deviceId = device.deviceId;
     this.platform = device.platform;
   }
 
-  static async open(opts?: { clock?: Clock; holidays?: HolidayService; followWaitMs?: number }): Promise<Registry> {
+  static async open(opts?: { clock?: Clock; holidays?: HolidayService; followWaitMs?: number; timer?: Timer }): Promise<Registry> {
     const clock = opts?.clock ?? systemClock;
     const settings = parseSettings(await call<unknown>("settings_read"));
     const device = parseDevice(await call<unknown>("device_info"));
@@ -243,7 +259,7 @@ export class Registry {
     if (device.platform !== stamped) {
       throw new AppError("platform.mismatch", `device_info answered the platform "${device.platform}", but the page was stamped "${stamped}" before it started.`);
     }
-    const r = new Registry(clock, opts?.holidays ?? new HolidayService(() => clock.now()), settings, device, opts?.followWaitMs ?? FOLLOW_WAIT_MS);
+    const r = new Registry(clock, opts?.holidays ?? new HolidayService(() => clock.now()), settings, device, opts?.followWaitMs ?? FOLLOW_WAIT_MS, opts?.timer ?? systemTimer);
     try {
       await r.start();
       await r.offerExample();
@@ -932,13 +948,13 @@ export class Registry {
       this.goneNotices.push(make(this.knownDevices().get(purger)));
       return;
     }
-    this.heldNotices.set(id, { make, timer: setTimeout(() => this.settleNotice(id), this.followWaitMs) });
+    this.heldNotices.set(id, { make, cancel: this.timer.set(() => this.settleNotice(id), this.followWaitMs) });
   }
 
   private settleNotice(id: PlanId): void {
     const held = this.heldNotices.get(id);
     if (held === undefined) throw new Error(`No notice is held for plan ${id}`);
-    clearTimeout(held.timer);
+    held.cancel();
     this.heldNotices.delete(id);
     const purger = this.goneWriters().get(id) ?? null;
     this.goneNotices.push(held.make(purger === null ? undefined : this.knownDevices().get(purger)));
@@ -1238,7 +1254,7 @@ export class Registry {
 
   private async shutdown(): Promise<void> {
     this.closed = true;
-    this.heldNotices.forEach((h) => clearTimeout(h.timer));
+    this.heldNotices.forEach((h) => h.cancel());
     this.heldNotices.clear();
     this.offLocal?.();
     this.offLocal = null;
