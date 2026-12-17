@@ -600,3 +600,10 @@ test("endsBefore passes a box whose right edge stops at least the gap short of i
   assert.equal((await act(body(290), { endsBefore: [".t", ".h", 40] })).fail, ".t has its right edge at 322 px, not at least 40 px before its .h's content edge, 332 px");
   assert.equal((await act('<div class="t">T</div>', { endsBefore: [".t", ".h", 1] })).fail, ".t is not inside a .h");
 });
+
+test("within passes a sort arrow inside its head cell and names one that hangs out of it or a wrong count", async () => {
+  const body = (left) => `<table style="border-collapse: collapse; table-layout: fixed"><tr><th style="position: relative; width: 96px; height: 34px; padding: 0; overflow: hidden"><span class="sort-chev" style="position: absolute; top: 10px; left: ${left}px; width: 18px; height: 14px">▲</span></th></tr></table>`;
+  assert.deepEqual(await act(body(70), { within: [".sort-chev", "th", 1] }), { ok: true });
+  assert.equal((await act(body(90), { within: [".sort-chev", "th", 1] })).fail, '1 .sort-chev are empty or not inside their th: "▲"');
+  assert.equal((await act(body(70), { within: [".sort-chev", "th", 2] })).fail, ".sort-chev matches 1 elements, not 2");
+});

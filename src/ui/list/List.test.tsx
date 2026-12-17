@@ -957,7 +957,7 @@ describe("List columns with a mouse", () => {
       "vertical",
       "Resize Start",
       "88",
-      "72",
+      "78",
       "4000",
       0,
     ]);
@@ -969,12 +969,12 @@ describe("List columns with a mouse", () => {
     await list(t);
     headPointer(edge("start"), "down", 400);
     headPointer(edge("start"), "move", 450);
-    expect([colWidths()[3], one("table.list").style.width, edge("start").getAttribute("aria-valuenow"), stored(), document.documentElement.classList.contains("col-resizing")]).toEqual(["138px", "910px", "138", null, true]);
+    expect([colWidths()[3], one("table.list").style.width, edge("start").getAttribute("aria-valuenow"), stored(), document.documentElement.classList.contains("col-resizing")]).toEqual(["138px", "916px", "138", null, true]);
     headPointer(edge("start"), "up", 450);
     expect([stored()?.cols[3], colWidths()[3], sorted(), document.documentElement.classList.contains("col-resizing")]).toEqual([{ id: "start", w: 138 }, "138px", [], false]);
     headPointer(edge("start"), "down", 400);
     headPointer(edge("start"), "move", 200);
-    expect(colWidths()[3]).toBe("72px");
+    expect(colWidths()[3]).toBe("78px");
     escape();
     expect([colWidths()[3], document.documentElement.classList.contains("col-resizing")]).toEqual(["138px", false]);
     headPointer(edge("start"), "up", 200);
@@ -1026,7 +1026,7 @@ describe("List columns with a mouse", () => {
     expect([stored()?.cols[3], edge("start").getAttribute("aria-valuenow")]).toEqual([{ id: "start", w: 120 }, "120"]);
     press(edge("start"), "ArrowLeft", { shiftKey: true });
     press(edge("start"), "ArrowLeft", { shiftKey: true });
-    expect(stored()?.cols[3]).toEqual({ id: "start", w: 72 });
+    expect(stored()?.cols[3]).toEqual({ id: "start", w: 78 });
   });
 
   it("fits a column to its widest mounted cell and its title on a double click and on Return", async () => {
@@ -1049,7 +1049,7 @@ describe("List columns with a mouse", () => {
       });
       expect([stored()?.cols[0], sorted()]).toEqual([{ id: "name", w: 342 }, []]);
       press(edge("start"), "Enter");
-      expect(stored()?.cols[3]).toEqual({ id: "start", w: 72 });
+      expect(stored()?.cols[3]).toEqual({ id: "start", w: 78 });
       sortBy("assignees");
       press(edge("assignees"), "Enter");
       expect(stored()?.cols[2]).toEqual({ id: "assignees", w: 110 });
@@ -1604,6 +1604,16 @@ describe("List columns fill the scroller", () => {
     expect(menuRows()).toEqual(["Sort ascending", "Sort descending", "Hide column", "Size to fit", "Automatic width", "Columns…", "Reset columns"]);
     chooseRow("Automatic width");
     expect([stored()?.cols.map((c) => c.w), colWidths()]).toEqual([DEFAULT_IDS.map(() => null), px(layout(1440))]);
+  });
+
+  it("draws a stored width below the column's minimum at the minimum, and keeps the stored width", async () => {
+    scrollerWidth(400);
+    const record: ListPrefs = { ...DEFAULT_LIST_PREFS, cols: [{ id: "name", w: null }, { id: "late", w: 70 }] };
+    seedPrefs(record);
+    const t = await made(STATUS_SEED);
+    await list(t);
+    expect([colWidths()[1], edge("late").getAttribute("aria-valuenow"), edge("late").getAttribute("aria-valuemin")]).toEqual(["88px", "88", "88"]);
+    expect(stored()).toEqual(record);
   });
 
   it("starts a drag from the drawn width, which may pass 640, and stores past 640", async () => {

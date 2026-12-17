@@ -68,6 +68,8 @@ const FULL_MIN_WIDTH = constIn("src/ui/shell/formFactor.ts", "FULL_MIN_WIDTH", F
 const COLUMNS_TSX = readFileSync(new URL("../src/ui/list/columns.tsx", import.meta.url), "utf8");
 const LIST_MIN = Object.fromEntries([...COLUMNS_TSX.matchAll(/\{ id: "([a-z]+)", title: "[^"]+", minWidth: (\d+), defaultWidth: \d+/g)].map((m) => [m[1], Number(m[2])]));
 if (Object.keys(LIST_MIN).length !== 14) throw new Error(`layout-probe: src/ui/list/columns.tsx gave ${Object.keys(LIST_MIN).length} column minimums, not 14`);
+const LIST_DEFAULT = Object.fromEntries([...COLUMNS_TSX.matchAll(/\{ id: "([a-z]+)", title: "[^"]+", minWidth: \d+, defaultWidth: (\d+)/g)].map((m) => [m[1], Number(m[2])]));
+if (Object.keys(LIST_DEFAULT).length !== 14) throw new Error(`layout-probe: src/ui/list/columns.tsx gave ${Object.keys(LIST_DEFAULT).length} column default widths, not 14`);
 const COLUMN_OPS_TS = readFileSync(new URL("../src/ui/list/columnOps.ts", import.meta.url), "utf8");
 const TOUCH_HEAD_MIN = constIn("src/ui/list/columnOps.ts", "TOUCH_HEAD_MIN", COLUMN_OPS_TS, "\\d+");
 const TOUCH_EDGE_OVERHANG = constIn("src/ui/list/columnOps.ts", "TOUCH_EDGE_OVERHANG", COLUMN_OPS_TS, "\\d+");
@@ -579,15 +581,8 @@ function states() {
   const wide = (allow) => [viewExpect("list"), width("table.list", 2640, 2640), oneLine("table.list thead tr"), noOverhang(".list-wrap", "table.list", allow)];
   add("list/wide", "mesa", { place: listPlace, sizes: "standard", list: listPrefs({ cols: WIDE.map(([id, w]) => ({ id, w })) }), actions: wide(0) });
   add("list/wide/ipad", "mesa-ios-pad", { place: listPlace, sizes: "ipad-11-portrait", list: listPrefs({ cols: WIDE.map(([id, w]) => ({ id, w })) }), actions: wide(0) });
-  const allDefault = { v: 2, cols: ALL_COLUMNS.map(([id, w]) => ({ id, w })), scope: "all", chips: [], group: "outline" };
-  const NARROW = [
-    ["name", 180],
-    ["days", 64],
-    ["late", 84],
-    ["start", 88],
-    ["end", 88],
-    ["kind", 90],
-  ];
+  const allDefault = { v: 2, cols: ALL_COLUMNS.map(([id]) => ({ id, w: LIST_DEFAULT[id] })), scope: "all", chips: [], group: "outline" };
+  const NARROW = ["name", "days", "late", "start", "end", "kind"].map((id) => [id, id === "name" ? LIST_MIN.name : LIST_DEFAULT[id]]);
   const narrowDefault = { ...allDefault, cols: NARROW.map(([id, w]) => ({ id, w })) };
   const headsIpad = [viewExpect("list"), count("table.list thead th", NARROW.length), ...NARROW.slice(1).map(([id], i, rest) => width(`table.list thead th[data-col="${id}"]`, i === rest.length - 1 ? TOUCH_HEAD_MIN + TOUCH_EDGE_OVERHANG : TOUCH_HEAD_MIN, i === rest.length - 1 ? TOUCH_HEAD_MIN + TOUCH_EDGE_OVERHANG : TOUCH_HEAD_MIN)), unclipped("table.list thead .th-sort"), { hit44: ["table.list thead .th-sort", "table.list thead .th-edge", ".cols-btn"] }];
   add("list/heads/ipad", "mesa-ios-pad", { place: listPlace, sizes: "ipad-11-portrait", list: { ...narrowDefault, sort: [] }, actions: headsIpad });
@@ -666,13 +661,13 @@ function states() {
   add("list/ipad-last-min", "mesa-people-ios-pad", {
     place: listPlace,
     sizes: "ipad-11-portrait",
-    list: lastAtMin(["name", "step", "assignees", "start", "end", "status"], "status", 90),
+    list: lastAtMin(["name", "step", "assignees", "start", "end", "status"], "status", LIST_MIN.status),
     actions: [viewExpect("list"), width(listTh("status"), LAST_TOUCH_MIN, LAST_TOUCH_MIN), ...listFills, ...lastEdgeClear("status")],
   });
   add("list/ipad-last-min-end", "mesa-people-ios-pad", {
     place: listPlace,
     sizes: "ipad-11-portrait",
-    list: lastAtMin(["name", "step", "assignees", "end", "status", "start"], "start", 72),
+    list: lastAtMin(["name", "step", "assignees", "end", "status", "start"], "start", LIST_MIN.start),
     actions: [viewExpect("list"), count('table.list thead th.end[data-col="start"]:last-child', 1), width(listTh("start"), LAST_TOUCH_MIN, LAST_TOUCH_MIN), ...listFills, ...lastEdgeClear("start")],
   });
   const storedLast = (w) => ({ v: 2, cols: LIST_HEADS.map(([id]) => ({ id, w: id === "status" ? w : null })), sort: [], scope: "open", chips: [], group: "outline" });
@@ -690,6 +685,16 @@ function states() {
   });
   add("list/min-scroll", "mesa-people", { place: listPlace, sizes: "smallest", list: allAuto, actions: [viewExpect("list"), ...atMinimums((id) => LIST_MIN[id])] });
   add("list/min-scroll-ipad", "mesa-people-ios-pad", { place: listPlace, sizes: "ipad-11-portrait", list: allAuto, actions: [viewExpect("list"), ...atMinimums((id) => Math.max(LIST_MIN[id], TOUCH_HEAD_MIN) + (id === ALL_COLUMNS[ALL_COLUMNS.length - 1][0] ? TOUCH_EDGE_OVERHANG : 0))] });
+  const headsWhole = [unclipped("table.list thead .th-sort"), unclipped("table.list thead .th-in")];
+  const SORT_TRIPLES = [0, 3, 6, 9, 12].map((from) => ALL_COLUMNS.slice(from, from + 3).map(([id]) => ({ id, dir: "asc" })));
+  SORT_TRIPLES.forEach((sort, i) => {
+    add(`list/heads/min-sorted/${i + 1}`, "mesa-people", { place: listPlace, sizes: "smallest", list: { ...allAuto, sort }, actions: [viewExpect("list"), ...atMinimums((id) => LIST_MIN[id]), count("table.list thead .sort-rank", sort.length === 1 ? 0 : sort.length), ...headsWhole] });
+    add(`list/heads/min-sorted-ipad/${i + 1}`, "mesa-people-ios-pad", { place: listPlace, sizes: "ipad-11-portrait", list: { ...allAuto, sort }, actions: [viewExpect("list"), count("table.list thead th", ALL_COLUMNS.length), count("table.list thead .sort-rank", sort.length === 1 ? 0 : sort.length), unclipped("table.list thead .th-sort"), within_("table.list thead .sort-chev", "th", sort.length)] });
+  });
+  const BELOW_MIN = { late: 70, days: 56 };
+  const belowMin = [viewExpect("list"), count("table.list thead th", ALL_COLUMNS.length), width(listTh("late"), LIST_MIN.late, LIST_MIN.late), width(listTh("days"), LIST_MIN.days, LIST_MIN.days)];
+  add("list/stored-below-min", "mesa-people", { place: listPlace, sizes: "widest", list: { v: 2, cols: ALL_COLUMNS.map(([id]) => ({ id, w: BELOW_MIN[id] ?? null })), sort: [], scope: "all", chips: [], group: "outline" }, actions: belowMin });
+  add("list/stored-below-min-v1", "mesa-people", { place: listPlace, sizes: "widest", list: { ...allAuto, cols: ALL_COLUMNS.map(([id, w]) => ({ id, w: BELOW_MIN[id] ?? w })) }, actions: belowMin });
   add("list/resize-keeps-left", "mesa-people", {
     place: listPlace,
     sizes: "widest",

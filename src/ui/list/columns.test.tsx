@@ -80,17 +80,21 @@ describe("columns", () => {
       ["step", "Step", 90, 140, "start", false],
       ["status", "Status", 90, 110, "start", false],
       ["assignees", "Assignees", 110, 170, "start", false],
-      ["start", "Start", 72, 88, "end", false],
-      ["end", "End", 72, 88, "end", false],
-      ["days", "Days", 56, 64, "end", false],
-      ["progress", "Progress", 90, 110, "start", false],
-      ["late", "Late by", 70, 84, "end", false],
+      ["start", "Start", 78, 88, "end", false],
+      ["end", "End", 78, 88, "end", false],
+      ["days", "Days", 70, 72, "end", false],
+      ["progress", "Progress", 110, 110, "start", false],
+      ["late", "Late by", 88, 92, "end", false],
       ["deps", "Depends on", 120, 180, "start", false],
       ["blocks", "Blocks", 120, 180, "start", false],
       ["group", "Group", 110, 160, "start", false],
       ["kind", "Kind", 80, 90, "start", false],
       ["note", "Note", 140, 240, "start", false],
     ]);
+  });
+
+  it("never sets a column's default width below its minimum", () => {
+    expect(COLUMNS.filter((c) => c.defaultWidth < c.minWidth).map((c) => c.id)).toEqual([]);
   });
 
   it("throws instead of showing a date through a context that carries no date style, and still sorts and writes CSV through it", async () => {

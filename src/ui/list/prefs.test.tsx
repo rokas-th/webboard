@@ -80,13 +80,55 @@ describe("list prefs", () => {
     expect(readListPrefsRecord(JSON.stringify(FULL))).toEqual({ ok: true, value: FULL });
   });
 
-  it("takes every column once, each automatic, at its minimum and at 4000", () => {
+  it("takes every column once, each automatic, at its minimum, at 1 and at 4000", () => {
     const ids = ["name", "step", "status", "assignees", "start", "end", "days", "progress", "late", "deps", "blocks", "group", "kind", "note"];
-    const mins = [180, 90, 90, 110, 72, 72, 56, 90, 70, 120, 120, 110, 80, 140];
+    const mins = [180, 90, 90, 110, 78, 78, 70, 110, 88, 120, 120, 110, 80, 140];
     const at = (w: (i: number) => number | null) => ({ ...DEFAULT_LIST_PREFS, cols: ids.map((id, i) => ({ id, w: w(i) })) });
     expect(readListPrefsRecord(JSON.stringify(at(() => null))).ok).toBe(true);
     expect(readListPrefsRecord(JSON.stringify(at((i) => mins[i]))).ok).toBe(true);
+    expect(readListPrefsRecord(JSON.stringify(at(() => 1))).ok).toBe(true);
     expect(readListPrefsRecord(JSON.stringify(at(() => 4000))).ok).toBe(true);
+  });
+
+  it("keeps a version 2 width set below today's minimum, as a record written before the minimum rose holds it", () => {
+    const stored = { ...DEFAULT_LIST_PREFS, cols: [{ id: "name", w: null }, { id: "late", w: 70 }, { id: "days", w: 1 }] };
+    expect(readListPrefsRecord(JSON.stringify(stored))).toEqual({ ok: true, value: stored });
+  });
+
+  const V1_ALL = (over: Partial<Record<ColumnId, number>>) => ({
+    v: 1,
+    cols: (
+      [
+        ["name", 300],
+        ["step", 140],
+        ["status", 110],
+        ["assignees", 170],
+        ["start", 88],
+        ["end", 88],
+        ["days", 64],
+        ["progress", 110],
+        ["late", 84],
+        ["deps", 180],
+        ["blocks", 180],
+        ["group", 160],
+        ["kind", 90],
+        ["note", 240],
+      ] as const
+    ).map(([id, w]) => ({ id, w: over[id] ?? w })),
+    sort: [],
+    scope: "open",
+    chips: [],
+    group: "outline",
+  });
+
+  it("reads a version 1 record against the version 1 sizes: its defaults, also for days and late, become automatic", () => {
+    const read = readListPrefsRecord(JSON.stringify(V1_ALL({})));
+    expect(read.ok && read.value.cols.map((c) => c.w)).toEqual(Array.from({ length: 14 }, () => null));
+  });
+
+  it("keeps a version 1 width that lies below today's minimum as stored", () => {
+    const read = readListPrefsRecord(JSON.stringify(V1_ALL({ late: 70, days: 60, start: 72 })));
+    expect(read.ok && Object.fromEntries(read.value.cols.filter((c) => c.w !== null).map((c) => [c.id, c.w]))).toEqual({ late: 70, days: 60, start: 72 });
   });
 
   const V1 = {
@@ -145,12 +187,14 @@ describe("list prefs", () => {
   it.each([
     ["an unknown column id", raw({ cols: [{ id: "name", w: 300 }, { id: "owner", w: 100 }] }), "cols[1].id is \"owner\", not a List column"],
     ["name not first", raw({ cols: [{ id: "step", w: 140 }, { id: "name", w: 300 }], sort: [] }), "cols[0] is step, not name"],
-    ["a width under its minimum", raw({ cols: [{ id: "name", w: 179 }] , sort: []}), "cols[0].w is 179, not null or a whole number from 180 to 4000"],
-    ["a width over 4000", raw({ cols: [{ id: "name", w: 4001 }], sort: [] }), "cols[0].w is 4001, not null or a whole number from 180 to 4000"],
-    ["a fractional width", raw({ cols: [{ id: "name", w: 200.5 }], sort: [] }), "cols[0].w is 200.5, not null or a whole number from 180 to 4000"],
-    ["a width that is text", raw({ cols: [{ id: "name", w: "auto" }], sort: [] }), "cols[0].w is \"auto\", not null or a whole number from 180 to 4000"],
+    ["a width of 0", raw({ cols: [{ id: "name", w: 0 }], sort: [] }), "cols[0].w is 0, not null or a whole number from 1 to 4000"],
+    ["a negative width", raw({ cols: [{ id: "name", w: -5 }], sort: [] }), "cols[0].w is -5, not null or a whole number from 1 to 4000"],
+    ["a width over 4000", raw({ cols: [{ id: "name", w: 4001 }], sort: [] }), "cols[0].w is 4001, not null or a whole number from 1 to 4000"],
+    ["a fractional width", raw({ cols: [{ id: "name", w: 200.5 }], sort: [] }), "cols[0].w is 200.5, not null or a whole number from 1 to 4000"],
+    ["a width that is text", raw({ cols: [{ id: "name", w: "auto" }], sort: [] }), "cols[0].w is \"auto\", not null or a whole number from 1 to 4000"],
     ["a version 1 width over 640", JSON.stringify({ ...V1, cols: [{ id: "name", w: 641 }], sort: [] }), "cols[0].w is 641, not a whole number from 180 to 640"],
     ["a version 1 width under its minimum", JSON.stringify({ ...V1, cols: [{ id: "name", w: 179 }], sort: [] }), "cols[0].w is 179, not a whole number from 180 to 640"],
+    ["a version 1 days width under the version 1 minimum", JSON.stringify({ ...V1, cols: [{ id: "name", w: 300 }, { id: "days", w: 55 }], sort: [] }), "cols[1].w is 55, not a whole number from 56 to 640"],
     ["a version 1 automatic width", JSON.stringify({ ...V1, cols: [{ id: "name", w: null }], sort: [] }), "cols[0].w is null, not a whole number from 180 to 640"],
     ["a repeated column", raw({ cols: [{ id: "name", w: 300 }, { id: "step", w: 140 }, { id: "step", w: 140 }], sort: [] }), "cols[2] repeats step"],
     ["no columns", raw({ cols: [], sort: [] }), "cols holds 0 columns, not 1 to 14"],
@@ -184,7 +228,7 @@ describe("list prefs", () => {
   it.each([
     ["an unknown column id", raw({ cols: [{ id: "name", w: 300 }, { id: "owner", w: 100 }] }), "cols[1].id is \"owner\", not a List column"],
     ["name not first", raw({ cols: [{ id: "step", w: 140 }, { id: "name", w: 300 }], sort: [] }), "cols[0] is step, not name"],
-    ["a width under its minimum", raw({ cols: [{ id: "name", w: 120 }], sort: [] }), "cols[0].w is 120, not null or a whole number from 180 to 4000"],
+    ["a width of 0", raw({ cols: [{ id: "name", w: 0 }], sort: [] }), "cols[0].w is 0, not null or a whole number from 1 to 4000"],
     ["a sort id outside the columns", raw({ sort: [{ id: "status", dir: "asc" }] }), "sort[0].id is status, which is not among the columns"],
     ["an unknown scope", raw({ scope: "theirs" }), "scope is \"theirs\", not one of open, soon, late, blocked, unscheduled, unassigned, milestones, done, all, mine"],
     ["a bad chip", raw({ chips: [{ f: "kind", v: "group" }] }), "chips[0].v is \"group\", not task or milestone"],

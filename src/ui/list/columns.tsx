@@ -294,19 +294,19 @@ export const COLUMNS: readonly ColumnSpec[] = [
     },
   ),
   column(
-    { id: "start", title: "Start", minWidth: 72, defaultWidth: 88, align: "end" },
+    { id: "start", title: "Start", minWidth: 78, defaultWidth: 88, align: "end" },
     { value: (ctx, id) => fmtDay(startOf(ctx, id), styleOf(ctx)), csv: (ctx, id) => isoDay(startOf(ctx, id)), sortKey: startOf },
   ),
   column(
-    { id: "end", title: "End", minWidth: 72, defaultWidth: 88, align: "end" },
+    { id: "end", title: "End", minWidth: 78, defaultWidth: 88, align: "end" },
     { value: (ctx, id) => fmtDay(endOf(ctx, id), styleOf(ctx)), csv: (ctx, id) => isoDay(endOf(ctx, id)), sortKey: endOf },
   ),
   column(
-    { id: "days", title: "Days", minWidth: 56, defaultWidth: 64, align: "end" },
+    { id: "days", title: "Days", minWidth: 70, defaultWidth: 72, align: "end" },
     { value: (ctx, id) => numText(durOf(ctx, id)), sortKey: durOf },
   ),
   column(
-    { id: "progress", title: "Progress", minWidth: 90, defaultWidth: 110 },
+    { id: "progress", title: "Progress", minWidth: 110, defaultWidth: 110 },
     {
       value: (ctx, id) => {
         const p = progressOf(ctx, id);
@@ -317,7 +317,7 @@ export const COLUMNS: readonly ColumnSpec[] = [
     },
   ),
   column(
-    { id: "late", title: "Late by", minWidth: 70, defaultWidth: 84, align: "end" },
+    { id: "late", title: "Late by", minWidth: 88, defaultWidth: 92, align: "end" },
     {
       value: (ctx, id) => {
         const days = lateOf(ctx, id);

@@ -47,6 +47,23 @@ export const FIT_MAX = 640;
 
 const V1_MAX_WIDTH = 640;
 
+const V1_SIZES: { readonly [K in ColumnId]: readonly [min: number, defaultWidth: number] } = {
+  name: [180, 300],
+  step: [90, 140],
+  status: [90, 110],
+  assignees: [110, 170],
+  start: [72, 88],
+  end: [72, 88],
+  days: [56, 64],
+  progress: [90, 110],
+  late: [70, 84],
+  deps: [120, 180],
+  blocks: [120, 180],
+  group: [110, 160],
+  kind: [80, 90],
+  note: [140, 240],
+};
+
 const SHOWN_RAW = 200;
 const ID = /^[A-Za-z0-9_-]+$/;
 const RECORD_KEYS: readonly string[] = ["chips", "cols", "group", "scope", "sort", "v"];
@@ -67,12 +84,6 @@ export const DEFAULT_LIST_PREFS: ListPrefs = Object.freeze({
   chips: Object.freeze([]),
   group: "outline",
 });
-
-function specOf(id: ColumnId) {
-  const spec = COLUMNS.find((c) => c.id === id);
-  if (spec === undefined) throw new Error(`List prefs: no column ${id}`);
-  return spec;
-}
 
 export const listKey = (plan: PlanId): string => `webboard.list.${plan}`;
 
@@ -111,12 +122,12 @@ type Version = 1 | 2;
 const isWhole = (w: unknown, min: number, max: number): w is number => typeof w === "number" && Number.isSafeInteger(w) && w >= min && w <= max;
 
 function readWidth(w: unknown, id: ColumnId, at: string, version: Version): Read<number | null> {
-  const spec = specOf(id);
   if (version === 1) {
-    if (!isWhole(w, spec.minWidth, V1_MAX_WIDTH)) return fail(`${at}.w is ${valueOf(w)}, not a whole number from ${spec.minWidth} to ${V1_MAX_WIDTH}`);
-    return { ok: true, value: w === spec.defaultWidth ? null : w };
+    const [min, defaultWidth] = V1_SIZES[id];
+    if (!isWhole(w, min, V1_MAX_WIDTH)) return fail(`${at}.w is ${valueOf(w)}, not a whole number from ${min} to ${V1_MAX_WIDTH}`);
+    return { ok: true, value: w === defaultWidth ? null : w };
   }
-  if (w !== null && !isWhole(w, spec.minWidth, MAX_WIDTH)) return fail(`${at}.w is ${valueOf(w)}, not null or a whole number from ${spec.minWidth} to ${MAX_WIDTH}`);
+  if (w !== null && !isWhole(w, 1, MAX_WIDTH)) return fail(`${at}.w is ${valueOf(w)}, not null or a whole number from 1 to ${MAX_WIDTH}`);
   return { ok: true, value: w };
 }
 

@@ -47,7 +47,7 @@ describe("moveColumn", () => {
 describe("resizeColumn", () => {
   it("rounds and clamps to the column's minimum and the maximum width", () => {
     expect(resizeColumn(BASE, "start", 100.6).cols[3]).toEqual({ id: "start", w: 101 });
-    expect(resizeColumn(BASE, "start", 10).cols[3]).toEqual({ id: "start", w: 72 });
+    expect(resizeColumn(BASE, "start", 10).cols[3]).toEqual({ id: "start", w: 78 });
     expect(resizeColumn(BASE, "start", 5000).cols[3]).toEqual({ id: "start", w: MAX_WIDTH });
     expect(MAX_WIDTH).toBe(4000);
     expect(resizeColumn(BASE, "start", 1200).cols[3]).toEqual({ id: "start", w: 1200 });
@@ -119,7 +119,7 @@ describe("fitWidth", () => {
 
 describe("minWidthOn", () => {
   it("keeps a column's own minimum in system dates and lifts it for touch", () => {
-    expect([minWidthOn("start", false, "system"), minWidthOn("start", true, "system"), minWidthOn("name", true, "system")]).toEqual([72, TOUCH_HEAD_MIN, 180]);
+    expect([minWidthOn("start", false, "system"), minWidthOn("start", true, "system"), minWidthOn("name", true, "system"), minWidthOn("progress", true, "system")]).toEqual([78, TOUCH_HEAD_MIN, 180, 110]);
   });
 
   it("widens Start and End to a full date in ISO and D.M.YYYY, and nothing else", () => {
@@ -127,7 +127,7 @@ describe("minWidthOn", () => {
       DATE_HEAD_MIN,
       DATE_HEAD_MIN,
       DATE_HEAD_MIN,
-      56,
+      70,
       TOUCH_HEAD_MIN,
     ]);
     expect(DATE_HEAD_MIN).toBe(104);
