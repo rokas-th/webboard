@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { COLUMN_TINT, HEAD_TINT } from "../theme/derive";
+import { TOUCH_EDGE_OVERHANG } from "../ui/list/columnOps";
 
 type Decls = Record<string, string>;
 
@@ -1076,5 +1077,34 @@ describe("head buttons on the desktop board", () => {
       if (before === null) root.removeAttribute("data-os");
       else root.setAttribute("data-os", before);
     }
+  });
+});
+
+describe("board columns fill the lane", () => {
+  const board = parse(SHEETS["./board.css"]);
+
+  it("grows every column from a 280 px basis with a 280 px minimum, with no width and no cap", () => {
+    const cols = board.rules.filter((r) => r.selector === ".col");
+    expect(cols.map((r) => [r.conditions, r.decls.flex, r.decls["min-width"]])).toEqual([[[], "1 1 280px", "280px"]]);
+    expect(board.rules.filter((r) => r.selector.split(",").some((s) => /(^|\s)\.col(\.|:|$)/.test(s.trim()) && !s.includes(" .col-")) && ("width" in r.decls || "max-width" in r.decls || "flex-basis" in r.decls)).map((r) => r.selector)).toEqual([]);
+  });
+});
+
+describe("list column edges on iOS", () => {
+  const list = parse(SHEETS["./list.css"]);
+  const decls = (sel: string): Decls => Object.assign({}, ...list.rules.filter((r) => r.selector === sel && r.conditions.length === 0).map((r) => r.decls));
+  const px = (v: string | undefined): number => {
+    const m = /^(-?\d+)px$/.exec(v ?? "");
+    if (m === null) throw new Error(`not a px length: ${String(v)}`);
+    return Number(m[1]);
+  };
+
+  it("hangs an inner edge half its 44 pt past its column, and keeps the last column's edge inside it behind a head padding grown by the same overhang", () => {
+    const head = decls('html[data-os="ios"] table.list th');
+    const edge = decls('html[data-os="ios"] .th-edge');
+    expect([px(edge.width), px(edge.right)]).toEqual([2 * TOUCH_EDGE_OVERHANG, -TOUCH_EDGE_OVERHANG]);
+    expect(decls('html[data-os="ios"] table.list th:last-child .th-edge').right).toBe("0");
+    expect(decls('html[data-os="ios"] table.list th:last-child .th-edge::after').right).toBe("0");
+    expect(px(decls('html[data-os="ios"] table.list th:last-child')["padding-right"])).toBe(px(head["padding-right"]) + TOUCH_EDGE_OVERHANG);
   });
 });

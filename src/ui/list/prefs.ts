@@ -21,7 +21,7 @@ export type SortDir = "asc" | "desc";
 
 export interface ColumnPref {
   id: ColumnId;
-  w: number;
+  w: number | null;
 }
 
 export interface SortKey {
@@ -30,7 +30,7 @@ export interface SortKey {
 }
 
 export interface ListPrefs {
-  v: 1;
+  v: 2;
   cols: readonly ColumnPref[];
   sort: readonly SortKey[];
   scope: ScopeId;
@@ -42,7 +42,10 @@ export const SCOPE_IDS: readonly ScopeId[] = ["open", "soon", "late", "blocked",
 
 export const MAX_SORT = 3;
 export const MAX_CHIPS = 32;
-export const MAX_WIDTH = 640;
+export const MAX_WIDTH = 4000;
+export const FIT_MAX = 640;
+
+const V1_MAX_WIDTH = 640;
 
 const SHOWN_RAW = 200;
 const ID = /^[A-Za-z0-9_-]+$/;
@@ -57,8 +60,8 @@ const KINDS: readonly string[] = ["task", "milestone"];
 const DEFAULT_COLS: readonly ColumnId[] = ["name", "step", "assignees", "start", "end", "status"];
 
 export const DEFAULT_LIST_PREFS: ListPrefs = Object.freeze({
-  v: 1,
-  cols: Object.freeze(DEFAULT_COLS.map((id) => Object.freeze({ id, w: specOf(id).defaultWidth }))),
+  v: 2,
+  cols: Object.freeze(DEFAULT_COLS.map((id): ColumnPref => Object.freeze({ id, w: null }))),
   sort: Object.freeze([]),
   scope: "open",
   chips: Object.freeze([]),
@@ -103,7 +106,21 @@ const firstFailure = <T>(reads: readonly Read<T>[]): { ok: false; reason: string
 
 const valuesOf = <T>(reads: readonly Read<T>[]): T[] => reads.flatMap((r) => (r.ok ? [r.value] : []));
 
-function readCol(v: unknown, i: number, before: readonly unknown[]): Read<ColumnPref> {
+type Version = 1 | 2;
+
+const isWhole = (w: unknown, min: number, max: number): w is number => typeof w === "number" && Number.isSafeInteger(w) && w >= min && w <= max;
+
+function readWidth(w: unknown, id: ColumnId, at: string, version: Version): Read<number | null> {
+  const spec = specOf(id);
+  if (version === 1) {
+    if (!isWhole(w, spec.minWidth, V1_MAX_WIDTH)) return fail(`${at}.w is ${valueOf(w)}, not a whole number from ${spec.minWidth} to ${V1_MAX_WIDTH}`);
+    return { ok: true, value: w === spec.defaultWidth ? null : w };
+  }
+  if (w !== null && !isWhole(w, spec.minWidth, MAX_WIDTH)) return fail(`${at}.w is ${valueOf(w)}, not null or a whole number from ${spec.minWidth} to ${MAX_WIDTH}`);
+  return { ok: true, value: w };
+}
+
+function readCol(v: unknown, i: number, before: readonly unknown[], version: Version): Read<ColumnPref> {
   const at = `cols[${i}]`;
   if (!isObject(v) || !hasExactKeys(v, COL_KEYS)) return fail(`${at} is ${keysOf(v)}, not {id, w}`);
   const raw = field(v, "id");
@@ -111,17 +128,16 @@ function readCol(v: unknown, i: number, before: readonly unknown[]): Read<Column
   if (id === null) return fail(`${at}.id is ${valueOf(raw)}, not a List column`);
   if (i === 0 && id !== "name") return fail(`${at} is ${id}, not name`);
   if (before.some((b) => isObject(b) && field(b, "id") === id)) return fail(`${at} repeats ${id}`);
-  const w = field(v, "w");
-  const min = specOf(id).minWidth;
-  if (typeof w !== "number" || !Number.isSafeInteger(w) || w < min || w > MAX_WIDTH) return fail(`${at}.w is ${valueOf(w)}, not a whole number from ${min} to ${MAX_WIDTH}`);
-  return { ok: true, value: { id, w } };
+  const w = readWidth(field(v, "w"), id, at, version);
+  if (!w.ok) return w;
+  return { ok: true, value: { id, w: w.value } };
 }
 
-function readCols(v: unknown): Read<readonly ColumnPref[]> {
+function readCols(v: unknown, version: Version): Read<readonly ColumnPref[]> {
   if (!Array.isArray(v)) return fail(`cols is ${valueOf(v)}, not a list`);
   if (v.length < 1 || v.length > COLUMNS.length) return fail(`cols holds ${v.length} columns, not 1 to ${COLUMNS.length}`);
   const list: readonly unknown[] = v;
-  const reads = list.map((c, i) => readCol(c, i, list.slice(0, i)));
+  const reads = list.map((c, i) => readCol(c, i, list.slice(0, i), version));
   return firstFailure(reads) ?? { ok: true, value: valuesOf(reads) };
 }
 
@@ -184,9 +200,9 @@ export function readListPrefsRecord(raw: string): Read<ListPrefs> {
     throw e;
   }
   if (!isObject(v) || !hasExactKeys(v, RECORD_KEYS)) return fail(`the record is ${keysOf(v)}, not ${shape(RECORD_KEYS)}`);
-  const version = field(v, "v");
-  if (version !== 1) return fail(`v is ${valueOf(version)}, not 1`);
-  const cols = readCols(field(v, "cols"));
+  const rawVersion = field(v, "v");
+  if (rawVersion !== 1 && rawVersion !== 2) return fail(`v is ${valueOf(rawVersion)}, not 1 or 2`);
+  const cols = readCols(field(v, "cols"), rawVersion);
   if (!cols.ok) return cols;
   const sort = readSort(field(v, "sort"), cols.value);
   if (!sort.ok) return sort;
@@ -198,7 +214,7 @@ export function readListPrefsRecord(raw: string): Read<ListPrefs> {
   const rawGroup = field(v, "group");
   const group = oneOf(GROUPS, rawGroup);
   if (group === null) return fail(`group is ${valueOf(rawGroup)}, not outline, step, assignee or none`);
-  return { ok: true, value: { v: 1, cols: cols.value, sort: sort.value, scope, chips: chips.value, group } };
+  return { ok: true, value: { v: 2, cols: cols.value, sort: sort.value, scope, chips: chips.value, group } };
 }
 
 const listeners = new Set<() => void>();
@@ -241,7 +257,7 @@ export function writeListPrefs(storage: Storage, plan: PlanId, next: ListPrefs):
     toast(CHIP_LIMIT, "bad");
     return;
   }
-  const record: ListPrefs = { v: 1, cols: next.cols, sort: next.sort, scope: next.scope, chips: next.chips, group: next.group };
+  const record: ListPrefs = { v: 2, cols: next.cols, sort: next.sort, scope: next.scope, chips: next.chips, group: next.group };
   const text = JSON.stringify(record);
   const check = readListPrefsRecord(text);
   if (!check.ok) throw new Error(`List prefs for ${plan} would not read back: ${check.reason}`);

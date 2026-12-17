@@ -10,10 +10,12 @@ import { clearToasts } from "../common/Toast";
 import { DEFAULT_DEVICE, DEVICE_KEY } from "../device";
 import { useUi, type UiState } from "../state";
 import { LONG_PRESS_MS } from "../timeline/touch";
-import { DATE_HEAD_MIN } from "./columnOps";
+import { DATE_HEAD_MIN, minWidthOn, TOUCH_EDGE_OVERHANG } from "./columnOps";
+import { columnWidths } from "./columnLayout";
+import { columnById } from "./columns";
 import { statusLabel } from "./groups";
 import { listModel } from "./model";
-import { DEFAULT_LIST_PREFS, listKey, type ListPrefs } from "./prefs";
+import { DEFAULT_LIST_PREFS, listKey, MAX_WIDTH, type ListPrefs } from "./prefs";
 import { withSync } from "../../test/withSync";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
@@ -29,8 +31,21 @@ vi.mock("../state", async (importOriginal) => {
 
 const sessions: PlanSession[] = [];
 
+const DEFAULT_SUM = 896;
+
+const elementClientWidth = Object.getOwnPropertyDescriptor(Element.prototype, "clientWidth")?.get;
+
+const scrollerWidth = (w: number): void => {
+  const real = elementClientWidth;
+  if (real === undefined) throw new Error("Element has no clientWidth getter to stub");
+  vi.spyOn(Element.prototype, "clientWidth", "get").mockImplementation(function (this: Element) {
+    return this.classList.contains("list-wrap") ? w : real.call(this);
+  });
+};
+
 beforeEach(() => {
   window.localStorage.clear();
+  scrollerWidth(DEFAULT_SUM);
 });
 
 afterEach(async () => {
@@ -943,7 +958,7 @@ describe("List columns with a mouse", () => {
       "Resize Start",
       "88",
       "72",
-      "640",
+      "4000",
       0,
     ]);
     expect(edge("name").getAttribute("aria-label")).toBe("Resize Name");
@@ -954,7 +969,7 @@ describe("List columns with a mouse", () => {
     await list(t);
     headPointer(edge("start"), "down", 400);
     headPointer(edge("start"), "move", 450);
-    expect([colWidths()[3], one("table.list").style.width, edge("start").getAttribute("aria-valuenow"), stored(), document.documentElement.classList.contains("col-resizing")]).toEqual(["138px", "946px", "138", null, true]);
+    expect([colWidths()[3], one("table.list").style.width, edge("start").getAttribute("aria-valuenow"), stored(), document.documentElement.classList.contains("col-resizing")]).toEqual(["138px", "910px", "138", null, true]);
     headPointer(edge("start"), "up", 450);
     expect([stored()?.cols[3], colWidths()[3], sorted(), document.documentElement.classList.contains("col-resizing")]).toEqual([{ id: "start", w: 138 }, "138px", [], false]);
     headPointer(edge("start"), "down", 400);
@@ -992,6 +1007,7 @@ describe("List columns with a mouse", () => {
   });
 
   it("draws Start and End wide enough for a full date in ISO and D.M.YYYY, and resizes them no narrower", async () => {
+    scrollerWidth(DEFAULT_SUM + 2 * (DATE_HEAD_MIN - 88));
     window.localStorage.setItem(DEVICE_KEY, JSON.stringify({ ...DEFAULT_DEVICE, dates: "iso" }));
     const t = await made(STATUS_SEED);
     await list(t);
@@ -1200,6 +1216,29 @@ describe("List columns on iPad", () => {
     return unstub;
   };
 
+  it("gives the last shown column its own edge's overhang on top of the touch minimum, and the row the full scroller width", async () => {
+    scrollerWidth(300);
+    window.localStorage.setItem(listKey(TEST_PLAN), JSON.stringify({ ...DEFAULT_LIST_PREFS, cols: [{ id: "name", w: null }, { id: "status", w: null }, { id: "start", w: 72 }] }));
+    const unstub = await ipadList();
+    try {
+      expect([colWidths(), edge("status").getAttribute("aria-valuemin"), edge("start").getAttribute("aria-valuemin")]).toEqual([["180px", "96px", `${96 + TOUCH_EDGE_OVERHANG}px`], "96", String(96 + TOUCH_EDGE_OVERHANG)]);
+      press(edge("start"), "ArrowLeft", { shiftKey: true });
+      expect([stored()?.cols[2], colWidths()[2]]).toEqual([{ id: "start", w: 96 + TOUCH_EDGE_OVERHANG }, `${96 + TOUCH_EDGE_OVERHANG}px`]);
+    } finally {
+      unstub();
+    }
+  });
+
+  it("fills the scroller to its edge on iPad as on the desk", async () => {
+    scrollerWidth(1000);
+    const unstub = await ipadList();
+    try {
+      expect([one("table.list").style.width, colWidths().reduce((a, w) => a + parseFloat(w), 0)]).toEqual(["1000px", 1000]);
+    } finally {
+      unstub();
+    }
+  });
+
   it("sorts on a tap, reorders on a hold-drag with one haptic, and opens the native header menu on a still hold", async () => {
     const unstub = await ipadList();
     try {
@@ -1240,10 +1279,11 @@ describe("List columns on iPad", () => {
   });
 
   it("draws every header at least 96 pt wide, so a 44 pt title fits between the two 44 pt edges, and resizes no narrower", async () => {
+    scrollerWidth(920);
     const unstub = await ipadList();
     try {
-      expect([colWidths(), edge("start").getAttribute("aria-valuemin"), edge("name").getAttribute("aria-valuemin")]).toEqual([["300px", "140px", "170px", "96px", "96px", "110px"], "96", "180"]);
-      expect(one("table.list").style.width).toBe("912px");
+      expect([colWidths(), edge("start").getAttribute("aria-valuemin"), edge("name").getAttribute("aria-valuemin")]).toEqual([["300px", "140px", "170px", "96px", "96px", "118px"], "96", "180"]);
+      expect(one("table.list").style.width).toBe("920px");
       press(edge("start"), "ArrowRight");
       expect([stored()?.cols[3], colWidths()[3]]).toEqual([{ id: "start", w: 104 }, "104px"]);
       press(edge("start"), "ArrowLeft", { shiftKey: true });
@@ -1424,7 +1464,7 @@ describe("the Columns popover", () => {
     ]);
     toggleCol("days");
     expect(document.activeElement).toBe(checkOf(colsRow("days")));
-    expect([headIds(), stored()?.cols[5]]).toEqual([["name", "assignees", "start", "end", "status", "days"], { id: "days", w: 64 }]);
+    expect([headIds(), stored()?.cols[5]]).toEqual([["name", "assignees", "start", "end", "status", "days"], { id: "days", w: null }]);
     toggleCol("start");
     expect([headIds(), sorted(), stored()?.sort]).toEqual([["name", "assignees", "end", "status", "days"], [], []]);
     expect([checkOf(colsRow("name")).checked, checkOf(colsRow("name")).disabled]).toEqual([true, true]);
@@ -1492,5 +1532,90 @@ describe("the Columns popover", () => {
       fireEvent.keyDown(document, { key: "Escape" });
     });
     expect(colsPop()).toBeNull();
+  });
+});
+
+describe("List columns fill the scroller", () => {
+  const DEFAULT_IDS = DEFAULT_LIST_PREFS.cols.map((c) => c.id);
+  const layout = (available: number, fixed: Partial<Record<string, number>> = {}): number[] =>
+    columnWidths(
+      available,
+      DEFAULT_IDS.map((id) => ({ min: minWidthOn(id, false, "system"), weight: columnById(id).defaultWidth, fixed: fixed[id] ?? null })),
+      MAX_WIDTH,
+    );
+  const px = (ws: readonly number[]): string[] => ws.map((w) => `${w}px`);
+  const sumOf = (ws: readonly string[]): number => ws.reduce((a, w) => a + parseFloat(w), 0);
+
+  it("draws the columns at the layout's widths for the scroller's width, filling it exactly", async () => {
+    scrollerWidth(1440);
+    const t = await made(STATUS_SEED);
+    await list(t);
+    expect(colWidths()).toEqual(px([482, 225, 273, 141, 141, 178]));
+    expect([sumOf(colWidths()), one("table.list").style.width]).toEqual([1440, "1440px"]);
+  });
+
+  it("draws no column wider than the maximum width, so the edge's value never passes its maximum", async () => {
+    scrollerWidth(30000);
+    const t = await made(STATUS_SEED);
+    await list(t);
+    expect(colWidths()[0]).toBe(`${MAX_WIDTH}px`);
+    expect(all("thead .th-edge").filter((e) => Number(e.getAttribute("aria-valuenow")) > Number(e.getAttribute("aria-valuemax")))).toEqual([]);
+    headPointer(edge("name"), "down", 400);
+    headPointer(edge("name"), "move", 380);
+    headPointer(edge("name"), "up", 380);
+    expect(stored()?.cols[0]).toEqual({ id: "name", w: MAX_WIDTH - 20 });
+  });
+
+  it("sits every automatic column at its minimum when the scroller is narrower than their sum", async () => {
+    scrollerWidth(400);
+    const t = await made(STATUS_SEED);
+    await list(t);
+    expect(colWidths()).toEqual(px(DEFAULT_IDS.map((id) => minWidthOn(id, false, "system"))));
+  });
+
+  it("keeps the widths left of a dragged inner edge, moves that edge with the pointer, and lets the columns right of it take up the difference", async () => {
+    scrollerWidth(1440);
+    const t = await made(STATUS_SEED);
+    await list(t);
+    const before = layout(1440);
+    headPointer(edge("step"), "down", 400);
+    headPointer(edge("step"), "move", 460);
+    const live = colWidths();
+    expect([live[0], live[1], sumOf(live), stored()]).toEqual([`${before[0]}px`, `${before[1] + 60}px`, 1440, null]);
+    expect(live).toEqual(px(layout(1440, { step: before[1] + 60 })));
+    headPointer(edge("step"), "up", 460);
+    expect(colWidths()).toEqual(live);
+    expect(stored()?.cols).toEqual(DEFAULT_IDS.map((id) => ({ id, w: id === "step" ? before[1] + 60 : null })));
+  });
+
+  it("offers Automatic width on a column the person sized, and choosing it brings the fill back", async () => {
+    scrollerWidth(1440);
+    const t = await made(STATUS_SEED);
+    await list(t);
+    openHeadMenu("status");
+    expect(menuRows()).not.toContain("Automatic width");
+    escape();
+    act(() => {
+      fireEvent.keyDown(one('.context-menu[aria-label="Column"]'), { key: "Escape" });
+    });
+    press(edge("status"), "ArrowLeft", { shiftKey: true });
+    expect(sumOf(colWidths())).toBe(1440 - 32);
+    openHeadMenu("status");
+    expect(menuRows()).toEqual(["Sort ascending", "Sort descending", "Hide column", "Size to fit", "Automatic width", "Columns…", "Reset columns"]);
+    chooseRow("Automatic width");
+    expect([stored()?.cols.map((c) => c.w), colWidths()]).toEqual([DEFAULT_IDS.map(() => null), px(layout(1440))]);
+  });
+
+  it("starts a drag from the drawn width, which may pass 640, and stores past 640", async () => {
+    scrollerWidth(3000);
+    const t = await made(STATUS_SEED);
+    await list(t);
+    const drawn = layout(3000)[0];
+    expect(drawn).toBeGreaterThan(640);
+    expect(edge("name").getAttribute("aria-valuenow")).toBe(String(drawn));
+    headPointer(edge("name"), "down", 400);
+    headPointer(edge("name"), "move", 410);
+    headPointer(edge("name"), "up", 410);
+    expect(stored()?.cols[0]).toEqual({ id: "name", w: drawn + 10 });
   });
 });

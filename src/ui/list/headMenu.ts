@@ -1,7 +1,7 @@
 import type { PickRow, PickSection } from "../common/ContextMenu";
-import { addSortKey, hideColumn, removeSortKey, resetColumns, setSort } from "./columnOps";
+import { addSortKey, autoColumn, hideColumn, removeSortKey, resetColumns, setSort } from "./columnOps";
 import type { ColumnId, ListPrefs } from "./prefs";
-import { ADD_SECOND_KEY, ADD_THIRD_KEY, COLUMNS_MORE, HIDE_COLUMN, REMOVE_FROM_SORT, RESET_COLUMNS, SIZE_TO_FIT, SORT_ASCENDING, SORT_DESCENDING } from "./text";
+import { ADD_SECOND_KEY, ADD_THIRD_KEY, AUTO_WIDTH, COLUMNS_MORE, HIDE_COLUMN, REMOVE_FROM_SORT, RESET_COLUMNS, SIZE_TO_FIT, SORT_ASCENDING, SORT_DESCENDING } from "./text";
 
 export type HeadResult = { prefs: ListPrefs } | { columns: true } | { fit: true };
 
@@ -18,7 +18,8 @@ export function headMenu(prefs: ListPrefs, id: ColumnId): PickSection[] {
     ...(!sorts && keys === 2 ? [row("third", ADD_THIRD_KEY)] : []),
     ...(sorts ? [row("unsort", REMOVE_FROM_SORT)] : []),
   ];
-  const column: PickRow[] = [...(id === "name" ? [] : [row("hide", HIDE_COLUMN)]), row("fit", SIZE_TO_FIT)];
+  const set = prefs.cols.some((c) => c.id === id && c.w !== null);
+  const column: PickRow[] = [...(id === "name" ? [] : [row("hide", HIDE_COLUMN)]), row("fit", SIZE_TO_FIT), ...(set ? [row("auto", AUTO_WIDTH)] : [])];
   return [
     { title: null, rows: sort },
     { title: null, rows: column },
@@ -32,6 +33,7 @@ export function runHeadRow(prefs: ListPrefs, id: ColumnId, chosen: string): Head
   if (chosen === "unsort") return { prefs: removeSortKey(prefs, id) };
   if (chosen === "hide") return { prefs: hideColumn(prefs, id) };
   if (chosen === "fit") return { fit: true };
+  if (chosen === "auto") return { prefs: autoColumn(prefs, id) };
   if (chosen === "columns") return { columns: true };
   if (chosen === "reset") return { prefs: resetColumns(prefs) };
   throw new Error(`List: the header menu has no row ${JSON.stringify(chosen)}`);

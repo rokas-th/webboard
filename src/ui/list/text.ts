@@ -125,6 +125,8 @@ export const HIDE_COLUMN = "Hide column";
 
 export const SIZE_TO_FIT = "Size to fit";
 
+export const AUTO_WIDTH = "Automatic width";
+
 export const COLUMNS_MORE = "Columns…";
 
 export const RESET_COLUMNS = "Reset columns";

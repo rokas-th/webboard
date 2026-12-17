@@ -1,10 +1,12 @@
 import type { DateFormat } from "../../domain/dates";
 import { columnById } from "./columns";
-import { DEFAULT_LIST_PREFS, MAX_WIDTH, type ColumnId, type ColumnPref, type ListPrefs, type SortDir } from "./prefs";
+import { DEFAULT_LIST_PREFS, FIT_MAX, MAX_WIDTH, type ColumnId, type ColumnPref, type ListPrefs, type SortDir } from "./prefs";
 
 const clamp = (v: number, min: number, max: number): number => Math.min(max, Math.max(min, v));
 
 export const TOUCH_HEAD_MIN = 96;
+
+export const TOUCH_EDGE_OVERHANG = 22;
 
 export const DATE_HEAD_MIN = 104;
 
@@ -43,8 +45,13 @@ export function hideColumn(p: ListPrefs, id: ColumnId): ListPrefs {
 
 export function showColumn(p: ListPrefs, id: ColumnId): ListPrefs {
   if (p.cols.some((c) => c.id === id)) throw new Error(`List: ${id} is already shown`);
-  const added: ColumnPref = { id, w: columnById(id).defaultWidth };
+  const added: ColumnPref = { id, w: null };
   return { ...p, cols: [...p.cols, added] };
+}
+
+export function autoColumn(p: ListPrefs, id: ColumnId): ListPrefs {
+  if (p.cols[indexOf(p, id)].w === null) throw new Error(`List: ${id} already has an automatic width`);
+  return { ...p, cols: p.cols.map((c) => (c.id === id ? { id, w: null } : c)) };
 }
 
 export function resetColumns(p: ListPrefs): ListPrefs {
@@ -54,7 +61,7 @@ export function resetColumns(p: ListPrefs): ListPrefs {
 
 export function fitWidth(min: number, widths: readonly number[]): number {
   if (widths.length === 0) throw new Error("List: nothing to fit");
-  return clamp(Math.ceil(Math.max(...widths)), min, MAX_WIDTH);
+  return clamp(Math.ceil(Math.max(...widths)), min, FIT_MAX);
 }
 
 export function dropIndex(mids: readonly number[], at: number): number {

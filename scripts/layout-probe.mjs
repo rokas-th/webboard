@@ -65,6 +65,12 @@ const DEVICE_TS = readFileSync(new URL("../src/ui/device.ts", import.meta.url), 
 const TEXT_ZOOM = { small: constIn("src/ui/device.ts", "SMALL_TEXT_ZOOM", DEVICE_TS, "\\d+\\.\\d+"), default: 1 };
 const FORM_TS = readFileSync(new URL("../src/ui/shell/formFactor.ts", import.meta.url), "utf8");
 const FULL_MIN_WIDTH = constIn("src/ui/shell/formFactor.ts", "FULL_MIN_WIDTH", FORM_TS, "\\d+");
+const COLUMNS_TSX = readFileSync(new URL("../src/ui/list/columns.tsx", import.meta.url), "utf8");
+const LIST_MIN = Object.fromEntries([...COLUMNS_TSX.matchAll(/\{ id: "([a-z]+)", title: "[^"]+", minWidth: (\d+), defaultWidth: \d+/g)].map((m) => [m[1], Number(m[2])]));
+if (Object.keys(LIST_MIN).length !== 14) throw new Error(`layout-probe: src/ui/list/columns.tsx gave ${Object.keys(LIST_MIN).length} column minimums, not 14`);
+const COLUMN_OPS_TS = readFileSync(new URL("../src/ui/list/columnOps.ts", import.meta.url), "utf8");
+const TOUCH_HEAD_MIN = constIn("src/ui/list/columnOps.ts", "TOUCH_HEAD_MIN", COLUMN_OPS_TS, "\\d+");
+const TOUCH_EDGE_OVERHANG = constIn("src/ui/list/columnOps.ts", "TOUCH_EDGE_OVERHANG", COLUMN_OPS_TS, "\\d+");
 const zoomedSize = (w, h, zoom) => ({ width: Math.round(w / zoom), height: Math.round(h / zoom) });
 const formAt = (size, zoom) => (zoom === 1 || size.form === "phone" ? size.form : zoomedSize(size.size[0], size.size[1], zoom).width >= FULL_MIN_WIDTH ? "full" : "compact");
 const sizesIn = (name) => {
@@ -177,6 +183,12 @@ const edges = () => ({ edges: true });
 const shown = (selector, n) => ({ shown: [selector, n] });
 const width = (selector, min, max) => ({ width: [selector, min, max] });
 const height = (selector, min, max) => ({ height: [selector, min, max] });
+const widths = (selector, min, max) => ({ widths: [selector, min, max] });
+const scrollsX = (selector, scrolls) => ({ scrollsX: [selector, scrolls] });
+const movedBy = (selector, side, dx) => ({ movedBy: [selector, side, dx] });
+const widest = (selector, which) => ({ widest: [selector, which] });
+const shareOf = (selector, box, part, whole) => ({ shareOf: [selector, box, part, whole] });
+const endsBefore = (selector, box, gap) => ({ endsBefore: [selector, box, gap] });
 const heightShare = (selector, min, max) => ({ heightShare: [selector, min, max] });
 const peopleKeepHeight = (selector, min) => ({ peopleKeepHeight: [selector, min] });
 const chart = (min) => ({ chart: min });
@@ -419,6 +431,7 @@ function states() {
     ["kind", 90],
     ["note", 240],
   ];
+  const ALL_MIN_SUM = ALL_COLUMNS.reduce((sum, [id]) => sum + LIST_MIN[id], 0);
   add("list/all-columns", "mesa-people", {
     place: listPlace,
     list: { v: 1, cols: ALL_COLUMNS.map(([id, w]) => ({ id, w })), sort: [], scope: "all", chips: [], group: "outline" },
@@ -428,7 +441,7 @@ function states() {
       oneLine("table.list thead tr"),
       height('table.list thead th[data-col="deps"]', 34, 34),
       height('table.list thead th[data-col="late"]', 34, 34),
-      width("table.list", 2004, 2004),
+      width("table.list", ALL_MIN_SUM, ALL_MIN_SUM),
       expect('table.list thead th[data-col="late"] .th-sort', "Late by"),
       expect('table.list thead th[data-col="deps"] .th-sort', "Depends on"),
       height("table.list tbody tr[data-lrow]", 34, 34),
@@ -565,8 +578,8 @@ function states() {
   ];
   const wide = (allow) => [viewExpect("list"), width("table.list", 2640, 2640), oneLine("table.list thead tr"), noOverhang(".list-wrap", "table.list", allow)];
   add("list/wide", "mesa", { place: listPlace, sizes: "standard", list: listPrefs({ cols: WIDE.map(([id, w]) => ({ id, w })) }), actions: wide(0) });
-  add("list/wide/ipad", "mesa-ios-pad", { place: listPlace, sizes: "ipad-11-portrait", list: listPrefs({ cols: WIDE.map(([id, w]) => ({ id, w })) }), actions: wide(IOS_EDGE_HALF) });
-  const allDefault = { v: 1, cols: ALL_COLUMNS.map(([id, w]) => ({ id, w })), scope: "all", chips: [], group: "outline" };
+  add("list/wide/ipad", "mesa-ios-pad", { place: listPlace, sizes: "ipad-11-portrait", list: listPrefs({ cols: WIDE.map(([id, w]) => ({ id, w })) }), actions: wide(0) });
+  const allDefault = { v: 2, cols: ALL_COLUMNS.map(([id, w]) => ({ id, w })), scope: "all", chips: [], group: "outline" };
   const NARROW = [
     ["name", 180],
     ["days", 64],
@@ -576,7 +589,7 @@ function states() {
     ["kind", 90],
   ];
   const narrowDefault = { ...allDefault, cols: NARROW.map(([id, w]) => ({ id, w })) };
-  const headsIpad = [viewExpect("list"), count("table.list thead th", NARROW.length), ...NARROW.slice(1).map(([id]) => width(`table.list thead th[data-col="${id}"]`, 96, 96)), unclipped("table.list thead .th-sort"), { hit44: ["table.list thead .th-sort", "table.list thead .th-edge", ".cols-btn"] }];
+  const headsIpad = [viewExpect("list"), count("table.list thead th", NARROW.length), ...NARROW.slice(1).map(([id], i, rest) => width(`table.list thead th[data-col="${id}"]`, i === rest.length - 1 ? TOUCH_HEAD_MIN + TOUCH_EDGE_OVERHANG : TOUCH_HEAD_MIN, i === rest.length - 1 ? TOUCH_HEAD_MIN + TOUCH_EDGE_OVERHANG : TOUCH_HEAD_MIN)), unclipped("table.list thead .th-sort"), { hit44: ["table.list thead .th-sort", "table.list thead .th-edge", ".cols-btn"] }];
   add("list/heads/ipad", "mesa-ios-pad", { place: listPlace, sizes: "ipad-11-portrait", list: { ...narrowDefault, sort: [] }, actions: headsIpad });
   add("list/heads/ipad/sorted", "mesa-ios-pad", { place: listPlace, sizes: "ipad-11-portrait", list: { ...narrowDefault, sort: [{ id: "start", dir: "asc" }, { id: "days", dir: "desc" }, { id: "late", dir: "asc" }] }, actions: headsIpad });
   add("list/heads/mac/sorted", "mesa", {
@@ -630,6 +643,83 @@ function states() {
     expect(".cols-pop .cols-reset", "Reset columns"),
     inWindow(".popover.cols-pop"),
   ];
+  const LIST_WRAP = ".list-wrap";
+  const listFills = [trailsIn("table.list", LIST_WRAP, 0, null), scrollsX(LIST_WRAP, false)];
+  const listTh = (id) => `table.list thead th[data-col="${id}"]`;
+  const listEdge = (id) => `table.list thead .th-edge[data-col="${id}"]`;
+  const lastEdgeClear = (id) => [uncovered(listEdge(id)), inWindow(listEdge(id)), { hit44: ["table.list thead .th-sort", "table.list thead .th-edge"] }];
+  const allAuto = { v: 1, cols: ALL_COLUMNS.map(([id, w]) => ({ id, w })), sort: [], scope: "all", chips: [], group: "outline" };
+  const atMinimums = (minOf) => [count("table.list thead th", ALL_COLUMNS.length), ...ALL_COLUMNS.map(([id]) => width(listTh(id), minOf(id), minOf(id))), width("table.list", ALL_COLUMNS.reduce((sum, [id]) => sum + minOf(id), 0), ALL_COLUMNS.reduce((sum, [id]) => sum + minOf(id), 0)), scrollsX(LIST_WRAP, true)];
+  add("list/fill", "mesa-people", {
+    place: listPlace,
+    sizes: "widest",
+    actions: [viewExpect("list"), count("table.list thead th", LIST_HEADS.length), ...listFills, widest("table.list thead th", listTh("name")), shareOf(listTh("name"), LIST_WRAP, 300, 896), shareOf(listTh("step"), LIST_WRAP, 140, 896)],
+  });
+  add("list/fill-ipad", "mesa-people-ios-pad", {
+    place: listPlace,
+    sizes: "ipad-11-landscape",
+    panes: { closed: ["list", "inspector"] },
+    actions: [viewExpect("list"), count("table.list thead th", LIST_HEADS.length), ...listFills, widest("table.list thead th", listTh("name")), ...lastEdgeClear("status")],
+  });
+  const lastAtMin = (order, last, w) => ({ v: 2, cols: order.map((id) => ({ id, w: id === last ? w : null })), sort: [], scope: "open", chips: [], group: "outline" });
+  const LAST_TOUCH_MIN = TOUCH_HEAD_MIN + TOUCH_EDGE_OVERHANG;
+  add("list/ipad-last-min", "mesa-people-ios-pad", {
+    place: listPlace,
+    sizes: "ipad-11-portrait",
+    list: lastAtMin(["name", "step", "assignees", "start", "end", "status"], "status", 90),
+    actions: [viewExpect("list"), width(listTh("status"), LAST_TOUCH_MIN, LAST_TOUCH_MIN), ...listFills, ...lastEdgeClear("status")],
+  });
+  add("list/ipad-last-min-end", "mesa-people-ios-pad", {
+    place: listPlace,
+    sizes: "ipad-11-portrait",
+    list: lastAtMin(["name", "step", "assignees", "end", "status", "start"], "start", 72),
+    actions: [viewExpect("list"), count('table.list thead th.end[data-col="start"]:last-child', 1), width(listTh("start"), LAST_TOUCH_MIN, LAST_TOUCH_MIN), ...listFills, ...lastEdgeClear("start")],
+  });
+  const storedLast = (w) => ({ v: 2, cols: LIST_HEADS.map(([id]) => ({ id, w: id === "status" ? w : null })), sort: [], scope: "open", chips: [], group: "outline" });
+  add("list/last-stored-narrow", "mesa-people", {
+    place: listPlace,
+    sizes: "widest",
+    list: storedLast(90),
+    actions: [viewExpect("list"), width(listTh("status"), 90, 90), endsBefore("table.list", LIST_WRAP, 1), scrollsX(LIST_WRAP, false)],
+  });
+  add("list/last-stored-wide", "mesa-people", {
+    place: listPlace,
+    sizes: "widest",
+    list: storedLast(3000),
+    actions: [viewExpect("list"), width(listTh("status"), 3000, 3000), scrollsX(LIST_WRAP, true)],
+  });
+  add("list/min-scroll", "mesa-people", { place: listPlace, sizes: "smallest", list: allAuto, actions: [viewExpect("list"), ...atMinimums((id) => LIST_MIN[id])] });
+  add("list/min-scroll-ipad", "mesa-people-ios-pad", { place: listPlace, sizes: "ipad-11-portrait", list: allAuto, actions: [viewExpect("list"), ...atMinimums((id) => Math.max(LIST_MIN[id], TOUCH_HEAD_MIN) + (id === ALL_COLUMNS[ALL_COLUMNS.length - 1][0] ? TOUCH_EDGE_OVERHANG : 0))] });
+  add("list/resize-keeps-left", "mesa-people", {
+    place: listPlace,
+    sizes: "widest",
+    actions: [
+      viewExpect("list"),
+      ...listFills,
+      keep(listTh("name")),
+      keep(listTh("step")),
+      hold(listEdge("step"), 60),
+      kept(listTh("name")),
+      movedBy(listTh("step"), "right", 60),
+      ...listFills,
+      release(),
+      still(),
+      kept(listTh("name")),
+      movedBy(listTh("step"), "right", 60),
+      ...listFills,
+    ],
+  });
+  add("list/last-set-gap", "mesa-people", {
+    place: listPlace,
+    sizes: "widest",
+    actions: [viewExpect("list"), ...listFills, keep("table.list"), hold(listEdge("status"), -40), release(), still(), movedBy("table.list", "right", -40), trailsIn("table.list", LIST_WRAP, 40, null), scrollsX(LIST_WRAP, false)],
+  });
+  add("list/v1-set-width", "mesa-people", {
+    place: listPlace,
+    sizes: "widest",
+    list: listPrefs({ cols: LIST_HEADS.map(([id]) => ({ id, w: id === "step" ? 200 : ALL_COLUMNS.find(([c]) => c === id)[1] })) }),
+    actions: [viewExpect("list"), width(listTh("step"), 200, 200), width(listTh("name"), ALL_COLUMNS[0][1] + 1, 100000), ...listFills],
+  });
   add("list/columns-popover", "mesa", { place: listPlace, sizes: "standard", dialog: true, actions: columnsPopover });
   add("list/columns-popover/ipad", "mesa-ios-pad", { place: listPlace, sizes: "ipad-11-portrait", dialog: true, actions: [...columnsPopover, hitChrome("columnsPop")] });
   add("print/scale", "scale-print", {
@@ -1626,7 +1716,7 @@ function states() {
       viewExpect("board"),
       expect('.board-line[role="status"] [data-by-dates]', "Columns follow dates. Edit a step or drag a card to use your own steps."),
       count(".board-line .board-problem", 0),
-      width(".nnl > section.col", 280, 280),
+      widths(".nnl > section.col", 280, null),
       width('.nnl > .col-strip[data-strip="done"]', 40, 40),
       expect('.col-strip[data-strip="done"] .strip-count', "2"),
       style(".nnl", "overflow-x", "auto"),
@@ -1672,7 +1762,31 @@ function states() {
   add("board/done-open", "mesa", {
     place: boardPlace,
     board: { v: 1, hidden: [], doneOpen: true },
-    actions: [count(".nnl .col-strip", 0), width('.nnl > section.col[data-col="done"]', 280, 280), count('[data-col="done"] [data-card]', 2), count('[data-col="done"] .col-collapse', 1)],
+    actions: [count(".nnl .col-strip", 0), count('.nnl > section.col[data-col="done"]', 1), widths(".nnl > section.col", 280, null), count('[data-col="done"] [data-card]', 2), count('[data-col="done"] .col-collapse', 1)],
+  });
+  const laneFills = [widths(".nnl > section.col", 280, null), trailsIn(".nnl > :last-child", ".nnl", 0, ".nnl > :nth-last-child(2)"), scrollsX(".nnl", false)];
+  const laneScrolls = [widths(".nnl > section.col", 280, 280), scrollsX(".nnl", true)];
+  add("board/fill", "mesa-steps", {
+    sizes: "widest",
+    place: boardPlace,
+    panes: { closed: ["list", "inspector"] },
+    actions: [count(".nnl > section.col", 5), count('.nnl > section.col[data-col="no-step"]', 1), count('.nnl > :last-child[data-strip="done"]', 1), ...laneFills],
+  });
+  add("board/fill-ipad", "mesa-ios-pad", {
+    sizes: "ipad-pro",
+    place: boardPlace,
+    panes: { closed: ["list", "inspector"] },
+    actions: [count(".nnl > section.col", 3), count('.nnl > :last-child[data-strip="done"]', 1), ...laneFills],
+  });
+  add("board/min-scroll", "mesa-steps", {
+    sizes: "smallest",
+    place: boardPlace,
+    actions: [count(".nnl > section.col", 5), count('.nnl > section.col[data-col="no-step"]', 1), ...laneScrolls],
+  });
+  add("board/min-scroll-ipad", "mesa-steps-ios-pad", {
+    sizes: "ipad-11-landscape",
+    place: boardPlace,
+    actions: [count(".nnl > section.col", 5), ...laneScrolls, count('[data-col="next"] .col-head > .col-btn', 2), width('[data-col="next"] .col-head h2', 92, 98)],
   });
   const HEAD_ROWS = ["Rename", "Colour…", "Limit…", "Completes items", "Insert left", "Insert right", "Hide on this device", "Delete…"];
   const stepMenu = (col) => [click(`[data-col="${col}"] .col-head .col-more`), count('.context-menu[role="menu"]', 1)];
@@ -2508,7 +2622,6 @@ function states() {
       width('.nnl > .col-strip[data-strip="folded"]', 44, 44),
       count('[data-col="next"] .col-head > .col-btn', 2),
       count(".col-head .col-collapse", 0),
-      width('[data-col="next"] .col-head h2', 92, 98),
       hitChrome("boardHead"),
       click('.nnl > .col-strip[data-col="stepQa00001"]'),
       focusOn('.nnl > section.col[data-col="stepQa00001"] .col-head > .col-more'),
@@ -3550,7 +3663,7 @@ function states() {
     if (names.has(s.name)) throw new Error(`layout-probe: two states are named ${s.name}`);
     names.add(s.name);
     const last = s.actions[s.actions.length - 1];
-    if (last === undefined || (last.expect === undefined && last.count === undefined && last.loaded === undefined && last.shown === undefined && last.width === undefined && last.height === undefined && last.style === undefined && last.valued === undefined && last.ellipsed === undefined && last.unclipped === undefined && last.noOverhang === undefined && last.within === undefined && last.fitLabels === undefined && last.weekStart === undefined && last.monthCut === undefined && last.scaleClear === undefined && last.centred === undefined && last.nearCentre === undefined && last.edgeAt === undefined && last.oneLine === undefined && last.headRows === undefined && last.spare === undefined && last.hit44 === undefined && last.fontMin === undefined && last.kept === undefined && last.meets === undefined && last.centreOn === undefined && last.trailsIn === undefined && last.centredIn === undefined && last.centredAcross === undefined && last.corner === undefined && last.inWindow === undefined && last.uncovered === undefined && last.whole === undefined && last.nativeMenu === undefined && last.alerted === undefined && last.aligned === undefined && last.paged === undefined && last.tabBar === undefined && last.insetBy === undefined && last.placed === undefined && last.scrolledTo === undefined && last.stripClear === undefined)) {
+    if (last === undefined || (last.expect === undefined && last.count === undefined && last.loaded === undefined && last.shown === undefined && last.width === undefined && last.height === undefined && last.style === undefined && last.valued === undefined && last.ellipsed === undefined && last.unclipped === undefined && last.noOverhang === undefined && last.within === undefined && last.fitLabels === undefined && last.weekStart === undefined && last.monthCut === undefined && last.scaleClear === undefined && last.centred === undefined && last.nearCentre === undefined && last.edgeAt === undefined && last.oneLine === undefined && last.headRows === undefined && last.spare === undefined && last.hit44 === undefined && last.fontMin === undefined && last.kept === undefined && last.meets === undefined && last.centreOn === undefined && last.trailsIn === undefined && last.centredIn === undefined && last.centredAcross === undefined && last.corner === undefined && last.inWindow === undefined && last.uncovered === undefined && last.whole === undefined && last.nativeMenu === undefined && last.alerted === undefined && last.aligned === undefined && last.paged === undefined && last.tabBar === undefined && last.insetBy === undefined && last.placed === undefined && last.scrolledTo === undefined && last.stripClear === undefined && last.widths === undefined && last.scrollsX === undefined && last.movedBy === undefined && last.widest === undefined && last.shareOf === undefined && last.endsBefore === undefined)) {
       throw new Error(`layout-probe: state ${s.name} does not end with an expect`);
     }
   });
@@ -5057,14 +5170,73 @@ window.__probeAct = function (a) {
     if (trEl === undefined) return { fail: "no " + a.trailsIn[0] + " on screen to measure" };
     var trBox = trEl.parentElement === null ? null : trEl.parentElement.closest(a.trailsIn[1]);
     if (trBox === null) return { fail: a.trailsIn[0] + " is not inside a " + a.trailsIn[1] };
-    var trBefore = firstShown(a.trailsIn[3]);
+    var trBefore = a.trailsIn[3] === null ? null : firstShown(a.trailsIn[3]);
     if (trBefore === undefined) return { fail: "no " + a.trailsIn[3] + " on screen to measure" };
     var trCss = getComputedStyle(trBox);
     var trWant = trBox.getBoundingClientRect().right - parseFloat(trCss.borderRightWidth) - parseFloat(trCss.paddingRight) - a.trailsIn[2];
     var trR = trEl.getBoundingClientRect();
     if (Math.abs(trR.right - trWant) > 1) return { fail: a.trailsIn[0] + " has its right edge at " + tenth(trR.right) + " px, not at its " + a.trailsIn[1] + "'s content edge less " + a.trailsIn[2] + " px, " + tenth(trWant) + " px" };
+    if (trBefore === null) return { ok: true };
     var trPrev = trBefore.getBoundingClientRect().right;
     if (trR.left - trPrev <= 0.5) return { fail: a.trailsIn[0] + " touches " + a.trailsIn[3] + ": its left edge at " + tenth(trR.left) + " px, " + a.trailsIn[3] + "'s right edge at " + tenth(trPrev) + " px" };
+    return { ok: true };
+  }
+  if (a.movedBy !== undefined) {
+    var mbWas = (window.__probeKept || {})[a.movedBy[0]];
+    if (mbWas === undefined) return { fail: a.movedBy[0] + " was never kept" };
+    var mbEl = firstShown(a.movedBy[0]);
+    if (mbEl === undefined) return { fail: "no " + a.movedBy[0] + " on screen to compare" };
+    var mbNow = boxOf(mbEl)[a.movedBy[1]];
+    if (typeof mbNow !== "number") return { fail: "a box has no " + a.movedBy[1] + " edge" };
+    var mbBy = mbNow - mbWas[a.movedBy[1]];
+    if (Math.abs(mbBy - a.movedBy[2]) > 0.5) return { fail: a.movedBy[0] + " has its " + a.movedBy[1] + " edge " + tenth(mbBy) + " px from where it was kept, not " + a.movedBy[2] + " px" };
+    return { ok: true };
+  }
+  if (a.shareOf !== undefined) {
+    var soEl = firstShown(a.shareOf[0]);
+    if (soEl === undefined) return { fail: "no " + a.shareOf[0] + " on screen to measure" };
+    var soBox = firstShown(a.shareOf[1]);
+    if (soBox === undefined) return { fail: "no " + a.shareOf[1] + " on screen to measure" };
+    var soW = soEl.getBoundingClientRect().width;
+    var soWant = (soBox.clientWidth * a.shareOf[2]) / a.shareOf[3];
+    if (Math.abs(soW - soWant) > 1) return { fail: a.shareOf[0] + " is " + tenth(soW) + " px wide, not within 1 px of " + a.shareOf[2] + "/" + a.shareOf[3] + " of " + a.shareOf[1] + "'s " + soBox.clientWidth + " px, " + tenth(soWant) + " px" };
+    return { ok: true };
+  }
+  if (a.endsBefore !== undefined) {
+    var ebEl = firstShown(a.endsBefore[0]);
+    if (ebEl === undefined) return { fail: "no " + a.endsBefore[0] + " on screen to measure" };
+    var ebBox = ebEl.parentElement === null ? null : ebEl.parentElement.closest(a.endsBefore[1]);
+    if (ebBox === null) return { fail: a.endsBefore[0] + " is not inside a " + a.endsBefore[1] };
+    var ebCss = getComputedStyle(ebBox);
+    var ebEdge = ebBox.getBoundingClientRect().right - parseFloat(ebCss.borderRightWidth) - parseFloat(ebCss.paddingRight);
+    var ebRight = ebEl.getBoundingClientRect().right;
+    if (ebEdge - ebRight < a.endsBefore[2] - 0.5) return { fail: a.endsBefore[0] + " has its right edge at " + tenth(ebRight) + " px, not at least " + a.endsBefore[2] + " px before its " + a.endsBefore[1] + "'s content edge, " + tenth(ebEdge) + " px" };
+    return { ok: true };
+  }
+  if (a.widest !== undefined) {
+    var wdEl = firstShown(a.widest[1]);
+    if (wdEl === undefined) return { fail: "no " + a.widest[1] + " on screen to measure" };
+    var wdW = wdEl.getBoundingClientRect().width;
+    var wdOver = Array.prototype.slice.call(document.querySelectorAll(a.widest[0])).filter(onScreen).map(function (el) { return el.getBoundingClientRect().width; }).filter(function (w) { return w > wdW + 0.5; })[0];
+    if (wdOver !== undefined) return { fail: a.widest[1] + " is " + tenth(wdW) + " px wide, narrower than a " + a.widest[0] + " of " + tenth(wdOver) + " px" };
+    return { ok: true };
+  }
+  if (a.widths !== undefined) {
+    var wsAll = Array.prototype.slice.call(document.querySelectorAll(a.widths[0])).filter(onScreen).map(function (el) { return el.getBoundingClientRect().width; });
+    if (wsAll.length === 0) return { fail: "no " + a.widths[0] + " on screen to measure" };
+    var wsOut = wsAll.filter(function (w) { return w < a.widths[1] - 0.5 || (a.widths[2] !== null && w > a.widths[2] + 0.5); })[0];
+    if (wsOut !== undefined) return { fail: a.widths[0] + " is " + tenth(wsOut) + " px wide, not " + a.widths[1] + ".." + (a.widths[2] === null ? "" : a.widths[2]) + " px" };
+    var wsLo = Math.min.apply(null, wsAll);
+    var wsHi = Math.max.apply(null, wsAll);
+    if (wsHi - wsLo > 1) return { fail: a.widths[0] + " are " + tenth(wsLo) + ".." + tenth(wsHi) + " px wide, more than 1 px apart" };
+    return { ok: true };
+  }
+  if (a.scrollsX !== undefined) {
+    var sxEl = firstShown(a.scrollsX[0]);
+    if (sxEl === undefined) return { fail: "no " + a.scrollsX[0] + " on screen to measure" };
+    var sxSaid = sxEl.scrollWidth + " of " + sxEl.clientWidth + " px";
+    if (a.scrollsX[1] && sxEl.scrollWidth <= sxEl.clientWidth) return { fail: a.scrollsX[0] + " does not scroll sideways: " + sxSaid };
+    if (!a.scrollsX[1] && sxEl.scrollWidth !== sxEl.clientWidth) return { fail: a.scrollsX[0] + " scrolls sideways: " + sxSaid };
     return { ok: true };
   }
   if (a.centreOn !== undefined) {

@@ -49,8 +49,8 @@
 }
 
 .col {
-  flex: 0 0 280px;
-  width: 280px;
+  flex: 1 1 280px;
+  min-width: 280px;
   display: flex;
   flex-direction: column;
   min-height: 0;

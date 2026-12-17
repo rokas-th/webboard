@@ -23,11 +23,11 @@ const asc = (id: ColumnId): SortKey => ({ id, dir: "asc" });
 const toastTexts = (): (string | null)[] => Array.from(document.querySelectorAll<HTMLElement>(".toasts .toast")).map((e) => e.textContent);
 
 const FULL: ListPrefs = {
-  v: 1,
+  v: 2,
   cols: [
-    { id: "name", w: 300 },
-    { id: "step", w: 140 },
-    { id: "note", w: 240 },
+    { id: "name", w: null },
+    { id: "step", w: 160 },
+    { id: "note", w: null },
   ],
   sort: [
     { id: "step", dir: "asc" },
@@ -57,14 +57,14 @@ describe("list prefs", () => {
   it("keys a plan's record by its id and defaults to six columns, Plan order, Open, no chips, the outline", () => {
     expect(listKey(PLAN)).toBe("webboard.list.planMesa001");
     expect(DEFAULT_LIST_PREFS).toEqual({
-      v: 1,
+      v: 2,
       cols: [
-        { id: "name", w: 300 },
-        { id: "step", w: 140 },
-        { id: "assignees", w: 170 },
-        { id: "start", w: 88 },
-        { id: "end", w: 88 },
-        { id: "status", w: 110 },
+        { id: "name", w: null },
+        { id: "step", w: null },
+        { id: "assignees", w: null },
+        { id: "start", w: null },
+        { id: "end", w: null },
+        { id: "status", w: null },
       ],
       sort: [],
       scope: "open",
@@ -80,12 +80,54 @@ describe("list prefs", () => {
     expect(readListPrefsRecord(JSON.stringify(FULL))).toEqual({ ok: true, value: FULL });
   });
 
-  it("takes every column once, each at its minimum and at 640", () => {
+  it("takes every column once, each automatic, at its minimum and at 4000", () => {
     const ids = ["name", "step", "status", "assignees", "start", "end", "days", "progress", "late", "deps", "blocks", "group", "kind", "note"];
     const mins = [180, 90, 90, 110, 72, 72, 56, 90, 70, 120, 120, 110, 80, 140];
-    const at = (w: (i: number) => number) => ({ ...DEFAULT_LIST_PREFS, cols: ids.map((id, i) => ({ id, w: w(i) })) });
+    const at = (w: (i: number) => number | null) => ({ ...DEFAULT_LIST_PREFS, cols: ids.map((id, i) => ({ id, w: w(i) })) });
+    expect(readListPrefsRecord(JSON.stringify(at(() => null))).ok).toBe(true);
     expect(readListPrefsRecord(JSON.stringify(at((i) => mins[i]))).ok).toBe(true);
-    expect(readListPrefsRecord(JSON.stringify(at(() => 640))).ok).toBe(true);
+    expect(readListPrefsRecord(JSON.stringify(at(() => 4000))).ok).toBe(true);
+  });
+
+  const V1 = {
+    v: 1,
+    cols: [
+      { id: "name", w: 300 },
+      { id: "step", w: 160 },
+      { id: "note", w: 240 },
+      { id: "days", w: 640 },
+    ],
+    sort: [{ id: "step", dir: "asc" }],
+    scope: "late",
+    chips: [],
+    group: "step",
+  };
+
+  it("upgrades a version 1 record on read: a default width becomes automatic, any other width stays set", () => {
+    const upgraded: ListPrefs = {
+      v: 2,
+      cols: [
+        { id: "name", w: null },
+        { id: "step", w: 160 },
+        { id: "note", w: null },
+        { id: "days", w: 640 },
+      ],
+      sort: [{ id: "step", dir: "asc" }],
+      scope: "late",
+      chips: [],
+      group: "step",
+    };
+    expect(readListPrefsRecord(JSON.stringify(V1))).toEqual({ ok: true, value: upgraded });
+    window.localStorage.setItem(listKey(PLAN), JSON.stringify(V1));
+    expect(readListPrefs(window.localStorage, PLAN)).toEqual(upgraded);
+    expect(window.localStorage.getItem(listKey(PLAN))).toBe(JSON.stringify(V1));
+    writeListPrefs(window.localStorage, PLAN, { ...upgraded, scope: "done" });
+    expect(JSON.parse(window.localStorage.getItem(listKey(PLAN)) ?? "null")).toEqual({ ...upgraded, scope: "done" });
+  });
+
+  it("writes version 2 whatever the version it is handed", () => {
+    writeListPrefs(window.localStorage, PLAN, FULL);
+    expect(JSON.parse(window.localStorage.getItem(listKey(PLAN)) ?? "null").v).toBe(2);
   });
 
   it("accepts the mine scope, listed last", () => {
@@ -103,9 +145,13 @@ describe("list prefs", () => {
   it.each([
     ["an unknown column id", raw({ cols: [{ id: "name", w: 300 }, { id: "owner", w: 100 }] }), "cols[1].id is \"owner\", not a List column"],
     ["name not first", raw({ cols: [{ id: "step", w: 140 }, { id: "name", w: 300 }], sort: [] }), "cols[0] is step, not name"],
-    ["a width under its minimum", raw({ cols: [{ id: "name", w: 179 }] , sort: []}), "cols[0].w is 179, not a whole number from 180 to 640"],
-    ["a width over 640", raw({ cols: [{ id: "name", w: 641 }], sort: [] }), "cols[0].w is 641, not a whole number from 180 to 640"],
-    ["a fractional width", raw({ cols: [{ id: "name", w: 200.5 }], sort: [] }), "cols[0].w is 200.5, not a whole number from 180 to 640"],
+    ["a width under its minimum", raw({ cols: [{ id: "name", w: 179 }] , sort: []}), "cols[0].w is 179, not null or a whole number from 180 to 4000"],
+    ["a width over 4000", raw({ cols: [{ id: "name", w: 4001 }], sort: [] }), "cols[0].w is 4001, not null or a whole number from 180 to 4000"],
+    ["a fractional width", raw({ cols: [{ id: "name", w: 200.5 }], sort: [] }), "cols[0].w is 200.5, not null or a whole number from 180 to 4000"],
+    ["a width that is text", raw({ cols: [{ id: "name", w: "auto" }], sort: [] }), "cols[0].w is \"auto\", not null or a whole number from 180 to 4000"],
+    ["a version 1 width over 640", JSON.stringify({ ...V1, cols: [{ id: "name", w: 641 }], sort: [] }), "cols[0].w is 641, not a whole number from 180 to 640"],
+    ["a version 1 width under its minimum", JSON.stringify({ ...V1, cols: [{ id: "name", w: 179 }], sort: [] }), "cols[0].w is 179, not a whole number from 180 to 640"],
+    ["a version 1 automatic width", JSON.stringify({ ...V1, cols: [{ id: "name", w: null }], sort: [] }), "cols[0].w is null, not a whole number from 180 to 640"],
     ["a repeated column", raw({ cols: [{ id: "name", w: 300 }, { id: "step", w: 140 }, { id: "step", w: 140 }], sort: [] }), "cols[2] repeats step"],
     ["no columns", raw({ cols: [], sort: [] }), "cols holds 0 columns, not 1 to 14"],
     ["a sort id outside the columns", raw({ sort: [{ id: "status", dir: "asc" }] }), "sort[0].id is status, which is not among the columns"],
@@ -121,7 +167,8 @@ describe("list prefs", () => {
     ["33 chips", raw({ chips: Array.from({ length: 33 }, (_, i) => ({ f: "group", v: `g${i}` })) }), "chips holds 33 chips, not at most 32"],
     ["a bad group", raw({ group: "kind" }), "group is \"kind\", not outline, step, assignee or none"],
     ["an extra key", raw({ x: 1 }), "the record is {v, cols, sort, scope, chips, group, x}, not {chips, cols, group, scope, sort, v}"],
-    ["v 2", raw({ v: 2 }), "v is 2, not 1"],
+    ["v 3", raw({ v: 3 }), "v is 3, not 1 or 2"],
+    ["v 0", raw({ v: 0 }), "v is 0, not 1 or 2"],
     ["an array", "[]", "the record is [], not {chips, cols, group, scope, sort, v}"],
   ])("refuses %s with its reason", (_, text, reason) => {
     expect(readListPrefsRecord(text)).toEqual({ ok: false, reason });
@@ -137,7 +184,7 @@ describe("list prefs", () => {
   it.each([
     ["an unknown column id", raw({ cols: [{ id: "name", w: 300 }, { id: "owner", w: 100 }] }), "cols[1].id is \"owner\", not a List column"],
     ["name not first", raw({ cols: [{ id: "step", w: 140 }, { id: "name", w: 300 }], sort: [] }), "cols[0] is step, not name"],
-    ["a width under its minimum", raw({ cols: [{ id: "name", w: 120 }], sort: [] }), "cols[0].w is 120, not a whole number from 180 to 640"],
+    ["a width under its minimum", raw({ cols: [{ id: "name", w: 120 }], sort: [] }), "cols[0].w is 120, not null or a whole number from 180 to 4000"],
     ["a sort id outside the columns", raw({ sort: [{ id: "status", dir: "asc" }] }), "sort[0].id is status, which is not among the columns"],
     ["an unknown scope", raw({ scope: "theirs" }), "scope is \"theirs\", not one of open, soon, late, blocked, unscheduled, unassigned, milestones, done, all, mine"],
     ["a bad chip", raw({ chips: [{ f: "kind", v: "group" }] }), "chips[0].v is \"group\", not task or milestone"],

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PickSection } from "../common/ContextMenu";
+import { resizeColumn } from "./columnOps";
 import { headMenu, runHeadRow } from "./headMenu";
 import { DEFAULT_LIST_PREFS, type ColumnId, type ListPrefs, type SortKey } from "./prefs";
 
@@ -44,6 +45,14 @@ describe("headMenu", () => {
     expect(lines(headMenu(three, "step"))[0]).toEqual(["asc|Sort ascending ☐", "desc|Sort descending ☐", "unsort|Remove from sort"]);
   });
 
+  it("offers Automatic width after Size to fit only on a column whose width the person set", () => {
+    const set = resizeColumn(resizeColumn(DEFAULT_LIST_PREFS, "start", 120), "name", 400);
+    expect(lines(headMenu(set, "start"))[1]).toEqual(["hide|Hide column", "fit|Size to fit", "auto|Automatic width"]);
+    expect(lines(headMenu(set, "name"))[1]).toEqual(["fit|Size to fit", "auto|Automatic width"]);
+    expect(titles(set, "end")).not.toContain("Automatic width");
+    expect(titles(DEFAULT_LIST_PREFS, "start")).not.toContain("Automatic width");
+  });
+
   it("offers no Hide on Name", () => {
     expect(titles(DEFAULT_LIST_PREFS, "name")).not.toContain("Hide column");
     expect(lines(headMenu(DEFAULT_LIST_PREFS, "name"))[1]).toEqual(["fit|Size to fit"]);
@@ -81,6 +90,12 @@ describe("runHeadRow", () => {
   it("asks for a fit and for the Columns popover", () => {
     expect(runHeadRow(one, "start", "fit")).toEqual({ fit: true });
     expect(runHeadRow(one, "start", "columns")).toEqual({ columns: true });
+  });
+
+  it("makes the column's width automatic again", () => {
+    const set = resizeColumn(one, "start", 120);
+    expect(runHeadRow(set, "start", "auto")).toEqual({ prefs: one });
+    expect(() => runHeadRow(one, "start", "auto")).toThrow("List: start already has an automatic width");
   });
 
   it("resets the columns", () => {

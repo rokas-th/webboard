@@ -24,7 +24,8 @@ import { useDateStyle, useLook, useMe } from "../DeviceProvider";
 import { mineLine, MineNote } from "./MineNote";
 import { useUiValue } from "../state";
 import { isClick } from "../timeline/gesture";
-import { dropIndex, fitWidth, minWidthOn, moveColumn, resizeColumn } from "./columnOps";
+import { dropIndex, fitWidth, minWidthOn, moveColumn, resizeColumn, TOUCH_EDGE_OVERHANG } from "./columnOps";
+import { columnWidths } from "./columnLayout";
 import { columnById, rowContext, type ColumnSpec, type RowContext } from "./columns";
 import { ColumnsPopover } from "./ColumnsPopover";
 import { headMenu, runHeadRow } from "./headMenu";
@@ -40,6 +41,7 @@ type Entry = { kind: "group"; section: ListSection; count: number } | { kind: "r
 interface Port {
   top: number;
   height: number;
+  width: number;
 }
 
 interface Shown {
@@ -260,7 +262,7 @@ export function List(p: { session: PlanSession }) {
   const wrap = useRef<HTMLDivElement>(null);
   const head = useRef<HTMLTableSectionElement>(null);
   const scrolledFor = useRef<ItemId | null>(null);
-  const [port, setPort] = useState<Port>({ top: 0, height: 0 });
+  const [port, setPort] = useState<Port>({ top: 0, height: 0, width: 0 });
   const [drop, setDrop] = useState<Drop | null>(null);
   const [live, setLive] = useState<Live | null>(null);
   const [lifted, setLifted] = useState<ColumnId | null>(null);
@@ -281,14 +283,16 @@ export function List(p: { session: PlanSession }) {
   const match = useMemo(() => searchMatcher(ctx, q), [ctx, q]);
   const model = useMemo(() => listModel(ctx, prefs, match), [ctx, prefs, match]);
   const listed = useMemo(() => planOrder(ctx).length, [ctx]);
-  const cols: Shown[] = useMemo(
-    () =>
-      prefs.cols.map((c) => {
-        const min = minWidthOn(c.id, ios, style.format);
-        return { spec: columnById(c.id), w: Math.max(min, live !== null && live.id === c.id ? live.w : c.w), min };
-      }),
-    [prefs, live, ios, style.format],
-  );
+  const cols: Shown[] = useMemo(() => {
+    const last = prefs.cols.length - 1;
+    const slots = prefs.cols.map((c, i) => {
+      const spec = columnById(c.id);
+      const min = minWidthOn(c.id, ios, style.format) + (ios && i === last ? TOUCH_EDGE_OVERHANG : 0);
+      return { spec, min, weight: spec.defaultWidth, fixed: live !== null && live.id === c.id ? live.w : c.w };
+    });
+    const ws = columnWidths(port.width, slots, MAX_WIDTH);
+    return slots.map((s, i) => ({ spec: s.spec, w: ws[i], min: s.min }));
+  }, [prefs, live, ios, style.format, port.width]);
   const width = cols.reduce((sum, c) => sum + c.w, 0);
   const entries = useMemo(() => entriesOf(model.sections, ctx.ghosts), [model, ctx]);
   const rowH = rowPx(useLook().density);
@@ -298,7 +302,7 @@ export function List(p: { session: PlanSession }) {
   useLayoutEffect(() => {
     const el = wrap.current;
     if (el === null) throw new Error("List: no scroller");
-    const measure = (): void => setPort({ top: el.scrollTop, height: el.clientHeight });
+    const measure = (): void => setPort({ top: el.scrollTop, height: el.clientHeight, width: el.clientWidth });
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
@@ -319,7 +323,7 @@ export function List(p: { session: PlanSession }) {
     if (top < el.scrollTop) el.scrollTop = top;
     else if (bottom > el.scrollTop + el.clientHeight) el.scrollTop = bottom - el.clientHeight;
     else return;
-    setPort({ top: el.scrollTop, height: el.clientHeight });
+    setPort({ top: el.scrollTop, height: el.clientHeight, width: el.clientWidth });
   }, [ui.selected, selectedAt, rowH]);
 
   useLayoutEffect(() => {
@@ -731,7 +735,7 @@ export function List(p: { session: PlanSession }) {
     <>
       <ListBar ctx={ctx} prefs={prefs} model={model} searching={q !== ""} tools onPrefs={setPrefs} />
       <div className="list-body">
-        <div className="list-wrap" ref={wrap} onScroll={(e) => setPort({ top: e.currentTarget.scrollTop, height: e.currentTarget.clientHeight })}>
+        <div className="list-wrap" ref={wrap} onScroll={(e) => setPort({ top: e.currentTarget.scrollTop, height: e.currentTarget.clientHeight, width: e.currentTarget.clientWidth })}>
           <table className="list" style={tableStyle}>
             <colgroup>
               {cols.map(({ spec, w }) => (

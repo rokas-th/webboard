@@ -2,8 +2,8 @@ import { act, cleanup, render } from "@testing-library/react";
 import { createElement } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { clearToasts, Toasts } from "../common/Toast";
-import { addSortKey, DATE_HEAD_MIN, dropIndex, fitWidth, hideColumn, minWidthOn, moveColumn, removeSortKey, resetColumns, resizeColumn, setSort, showColumn, TOUCH_HEAD_MIN } from "./columnOps";
-import { DEFAULT_LIST_PREFS, MAX_WIDTH, readListPrefs, writeListPrefs, type ColumnId, type ListPrefs } from "./prefs";
+import { addSortKey, autoColumn, DATE_HEAD_MIN, dropIndex, fitWidth, hideColumn, minWidthOn, moveColumn, removeSortKey, resetColumns, resizeColumn, setSort, showColumn, TOUCH_HEAD_MIN } from "./columnOps";
+import { DEFAULT_LIST_PREFS, FIT_MAX, MAX_WIDTH, readListPrefs, writeListPrefs, type ColumnId, type ListPrefs } from "./prefs";
 import { SORT_LIMIT } from "./text";
 
 const PLAN = "planMesa001";
@@ -49,6 +49,12 @@ describe("resizeColumn", () => {
     expect(resizeColumn(BASE, "start", 100.6).cols[3]).toEqual({ id: "start", w: 101 });
     expect(resizeColumn(BASE, "start", 10).cols[3]).toEqual({ id: "start", w: 72 });
     expect(resizeColumn(BASE, "start", 5000).cols[3]).toEqual({ id: "start", w: MAX_WIDTH });
+    expect(MAX_WIDTH).toBe(4000);
+    expect(resizeColumn(BASE, "start", 1200).cols[3]).toEqual({ id: "start", w: 1200 });
+  });
+
+  it("sets a number for that column only and leaves the others automatic", () => {
+    expect(resizeColumn(BASE, "step", 200).cols).toEqual(BASE.cols.map((c) => (c.id === "step" ? { id: "step", w: 200 } : { id: c.id, w: null })));
   });
 
   it("throws for an absent column", () => {
@@ -68,8 +74,8 @@ describe("hideColumn and showColumn", () => {
     expect(() => hideColumn(BASE, "note")).toThrow("List: note is not a shown column");
   });
 
-  it("shows a column at the end at its default width, and refuses a shown one", () => {
-    expect(showColumn(BASE, "note").cols[6]).toEqual({ id: "note", w: 240 });
+  it("shows a column at the end with an automatic width, and refuses a shown one", () => {
+    expect(showColumn(BASE, "note").cols[6]).toEqual({ id: "note", w: null });
     expect(() => showColumn(BASE, "start")).toThrow("List: start is already shown");
   });
 });
@@ -79,16 +85,31 @@ describe("resetColumns", () => {
     const p: ListPrefs = { ...BASE, cols: [{ id: "name", w: 400 }, { id: "note", w: 300 }, { id: "end", w: 100 }], sort: [{ id: "note", dir: "asc" }, { id: "end", dir: "desc" }], scope: "all" };
     const r = resetColumns(p);
     expect(r.cols).toEqual(DEFAULT_LIST_PREFS.cols);
+    expect(r.cols.every((c) => c.w === null)).toBe(true);
     expect(r.sort).toEqual([{ id: "end", dir: "desc" }]);
     expect(r.scope).toBe("all");
   });
 });
 
+describe("autoColumn", () => {
+  it("makes a set column automatic again and leaves the others as they are", () => {
+    const p = resizeColumn(resizeColumn(BASE, "step", 200), "end", 120);
+    expect(autoColumn(p, "step").cols).toEqual(p.cols.map((c) => (c.id === "step" ? { id: "step", w: null } : c)));
+  });
+
+  it("throws for a column that is not shown or already automatic", () => {
+    expect(() => autoColumn(BASE, "note")).toThrow("List: note is not a shown column");
+    expect(() => autoColumn(BASE, "step")).toThrow("List: step already has an automatic width");
+  });
+});
+
 describe("fitWidth", () => {
-  it("rounds the widest up and clamps it to the minimum and the maximum", () => {
+  it("rounds the widest up and clamps it to the minimum and the fit bound of 640", () => {
     expect(fitWidth(120, [80.2, 150.1, 99])).toBe(151);
     expect(fitWidth(120, [30, 40])).toBe(120);
-    expect(fitWidth(120, [900])).toBe(MAX_WIDTH);
+    expect(FIT_MAX).toBe(640);
+    expect(fitWidth(120, [900])).toBe(FIT_MAX);
+    expect(fitWidth(120, [640])).toBe(640);
   });
 
   it("throws without a width to fit", () => {

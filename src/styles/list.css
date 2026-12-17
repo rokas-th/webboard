@@ -692,12 +692,16 @@ html[data-os="ios"] .th-edge::after {
   right: 21px;
 }
 
+html[data-os="ios"] table.list th:last-child {
+  padding-right: 44px;
+}
+
 html[data-os="ios"] table.list th:last-child .th-edge {
-  right: -22px;
+  right: 0;
 }
 
 html[data-os="ios"] table.list th:last-child .th-edge::after {
-  right: 21px;
+  right: 0;
 }
 
 html[data-os="ios"] .th-drop {

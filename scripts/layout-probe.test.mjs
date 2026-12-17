@@ -543,3 +543,60 @@ test("headRows passes a head split into kind and stepper over expand and close, 
   assert.deepEqual(await act(headOf(260, { wrap: true, split: true }), ROWS2), { ok: true });
   assert.equal((await act(headOf(400), ROWS2)).fail, '.detail-head is not split into kind and stepper over button.detail-expand, button.inspector-close with "9999 / 9999"');
 });
+
+test("widths passes boxes all inside the range and within 1 px of each other, and names the first one out of range, an uneven spread or none", async () => {
+  const body = (a, b) => `<div style="display: flex"><div class="w" style="flex: none; width: ${a}px; height: 10px"></div><div class="w" style="flex: none; width: ${b}px; height: 10px"></div></div>`;
+  assert.deepEqual(await act(body(150, 150.8), { widths: [".w", 100, null] }), { ok: true });
+  assert.deepEqual(await act(body(100, 100), { widths: [".w", 100, 100] }), { ok: true });
+  assert.equal((await act(body(150, 152), { widths: [".w", 100, null] })).fail, ".w are 150..152 px wide, more than 1 px apart");
+  assert.equal((await act(body(90, 90), { widths: [".w", 100, null] })).fail, ".w is 90 px wide, not 100.. px");
+  assert.equal((await act(body(120, 120), { widths: [".w", 100, 100] })).fail, ".w is 120 px wide, not 100..100 px");
+  assert.equal((await act("<p>x</p>", { widths: [".w", 100, null] })).fail, "no .w on screen to measure");
+});
+
+test("scrollsX passes a box that scrolls sideways when asked to and one that fits exactly when not, and names the other", async () => {
+  const body = (inner) => `<div class="s" style="width: 200px; overflow-x: auto"><div style="width: ${inner}px; height: 10px"></div></div>`;
+  assert.deepEqual(await act(body(300), { scrollsX: [".s", true] }), { ok: true });
+  assert.deepEqual(await act(body(200), { scrollsX: [".s", false] }), { ok: true });
+  assert.equal((await act(body(200), { scrollsX: [".s", true] })).fail, ".s does not scroll sideways: 200 of 200 px");
+  assert.equal((await act(body(201), { scrollsX: [".s", false] })).fail, ".s scrolls sideways: 201 of 200 px");
+  assert.equal((await act("<p>x</p>", { scrollsX: [".s", false] })).fail, "no .s on screen to measure");
+});
+
+test("movedBy passes an edge that moved by exactly the distance since it was kept, and names one that moved otherwise or was never kept", async () => {
+  const body = '<div class="m" style="position: absolute; left: 10px; top: 10px; width: 100px; height: 40px">M</div>';
+  const widen = (px) => `document.querySelector(".m").style.width = "${px}px"`;
+  assert.deepEqual(await actAll(body, [{ keep: ".m" }, widen(160), { movedBy: [".m", "right", 60] }, { movedBy: [".m", "left", 0] }]), [{ ok: true }, { ok: true }, { ok: true }]);
+  const off = await actAll(body, [{ keep: ".m" }, widen(150), { movedBy: [".m", "right", 60] }]);
+  assert.equal(off[1].fail, ".m has its right edge 50 px from where it was kept, not 60 px");
+  assert.equal((await act('<div class="n">N</div>', { movedBy: [".n", "right", 60] })).fail, ".n was never kept");
+});
+
+test("widest passes when the named box is the widest match and names the wider one otherwise", async () => {
+  const body = (a, b) => `<div style="display: flex"><div class="c a" style="flex: none; width: ${a}px; height: 10px"></div><div class="c b" style="flex: none; width: ${b}px; height: 10px"></div></div>`;
+  assert.deepEqual(await act(body(200, 120), { widest: [".c", ".a"] }), { ok: true });
+  assert.equal((await act(body(100, 120), { widest: [".c", ".a"] })).fail, ".a is 100 px wide, narrower than a .c of 120 px");
+  assert.equal((await act(body(100, 120), { widest: [".c", ".z"] })).fail, "no .z on screen to measure");
+});
+
+test("trailsIn with no control before it checks the content edge alone", async () => {
+  const body = (w) => `<div class="h" style="position: absolute; left: 20px; top: 10px; width: 300px; height: 40px; padding: 0 12px"><div class="t" style="width: ${w}px; height: 20px"></div></div>`;
+  assert.deepEqual(await act(body(300), { trailsIn: [".t", ".h", 0, null] }), { ok: true });
+  assert.deepEqual(await act(body(260), { trailsIn: [".t", ".h", 40, null] }), { ok: true });
+  assert.equal((await act(body(260), { trailsIn: [".t", ".h", 0, null] })).fail, ".t has its right edge at 292 px, not at its .h's content edge less 0 px, 332 px");
+});
+
+test("shareOf passes a box within 1 px of its share of another box's inner width and names one further off", async () => {
+  const body = (w) => `<div class="s" style="width: 896px; overflow: auto"><div class="c" style="width: ${w}px; height: 10px"></div></div>`;
+  assert.deepEqual(await act(body(300), { shareOf: [".c", ".s", 300, 896] }), { ok: true });
+  assert.deepEqual(await act(body(301), { shareOf: [".c", ".s", 300, 896] }), { ok: true });
+  assert.equal((await act(body(149), { shareOf: [".c", ".s", 300, 896] })).fail, ".c is 149 px wide, not within 1 px of 300/896 of .s's 896 px, 300 px");
+  assert.equal((await act("<p>x</p>", { shareOf: [".c", ".s", 300, 896] })).fail, "no .c on screen to measure");
+});
+
+test("endsBefore passes a box whose right edge stops at least the gap short of its box's content edge, and names one that reaches it", async () => {
+  const body = (w) => `<div class="h" style="position: absolute; left: 20px; top: 10px; width: 300px; height: 40px; padding: 0 12px"><div class="t" style="width: ${w}px; height: 20px"></div></div>`;
+  assert.deepEqual(await act(body(260), { endsBefore: [".t", ".h", 40] }), { ok: true });
+  assert.equal((await act(body(290), { endsBefore: [".t", ".h", 40] })).fail, ".t has its right edge at 322 px, not at least 40 px before its .h's content edge, 332 px");
+  assert.equal((await act('<div class="t">T</div>', { endsBefore: [".t", ".h", 1] })).fail, ".t is not inside a .h");
+});
