@@ -19,15 +19,20 @@ html[data-os="ios"] .tl-frame {
   left: calc(var(--grid-w) - 1px);
 }
 
-.tl-frame[data-pane-snap="outline"] {
-  --grid-w: 8px !important;
+.tl-frame[data-pane-snap="outline"] > [data-pane-divider="outline"] {
+  visibility: hidden;
 }
 
 .tl-frame[data-outline="collapsed"] .tl-corner,
 .tl-frame[data-outline="collapsed"] .tl-grid,
 .tl-frame[data-pane-snap="outline"] .tl-corner,
 .tl-frame[data-pane-snap="outline"] .tl-grid {
-  visibility: hidden;
+  display: none;
+}
+
+.tl-frame[data-outline="collapsed"] .tl-month-text,
+.tl-frame[data-pane-snap="outline"] .tl-month-text {
+  left: 8px;
 }
 
 .outline-strip {
@@ -38,14 +43,15 @@ html[data-os="ios"] .tl-frame {
   z-index: 21;
   display: grid;
   place-items: center;
-  width: 8px;
+  width: var(--grid-w);
   min-width: 0;
   padding: 0;
   border: none;
-  border-right: 1px solid var(--cyan-dim);
+  border-right: 1px solid transparent;
   border-radius: 0;
-  background: var(--panel);
+  background: transparent;
   color: var(--dim);
+  opacity: 0.38;
   font-family: var(--prose);
   font-size: 12px;
   font-weight: 400;
@@ -68,11 +74,32 @@ html[data-os="ios"] .tl-frame {
   }
 }
 
+.outline-strip:focus-visible {
+  opacity: 1;
+}
+
 @media (hover: hover) {
   .outline-strip:hover:not(:disabled) {
     color: var(--cyan);
-    background: var(--panel);
-    border-right-color: var(--cyan);
+    opacity: 1;
+  }
+}
+
+@media not all and (hover: hover) {
+  .outline-strip {
+    opacity: 1;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .outline-strip {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .outline-strip {
+    transition: opacity 150ms ease-out;
   }
 }
 

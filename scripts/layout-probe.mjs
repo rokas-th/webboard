@@ -180,7 +180,7 @@ const height = (selector, min, max) => ({ height: [selector, min, max] });
 const heightShare = (selector, min, max) => ({ heightShare: [selector, min, max] });
 const peopleKeepHeight = (selector, min) => ({ peopleKeepHeight: [selector, min] });
 const chart = (min) => ({ chart: min });
-const aligned = () => ({ aligned: true });
+const aligned = (mode) => ({ aligned: mode ?? true });
 const style = (selector, prop, value, pseudo) => ({ style: pseudo === undefined ? [selector, prop, value] : [selector, prop, value, pseudo] });
 const valued = (selector, text) => ({ valued: [selector, text] });
 const ellipsed = (selector) => ({ ellipsed: selector });
@@ -229,6 +229,9 @@ const barGeometry = (h) => ({ barGeometry: h });
 const insetBy = (h) => ({ insetBy: h });
 const placed = (view) => ({ placed: view });
 const scrolledTo = (selector, where) => ({ scrolledTo: [selector, where] });
+const stripClear = () => ({ stripClear: true });
+const hold = (selector, dx) => ({ hold: [selector, dx] });
+const release = () => ({ release: true });
 
 const VIEWS = [
   ["timeline-w", { view: "timeline", zoom: "W" }, ".tl-row .name"],
@@ -251,6 +254,14 @@ const panesFor = (place, o) => {
   return { v: 1, desk: set, padLandscape: set, padPortrait: set };
 };
 const OUTLINE_CLOSED = { closed: ["outline"] };
+const OUTLINE_TOGGLE = key("¬", "KeyL", 5);
+const STRIP = ".outline-strip";
+const L1_TICK = -383;
+const SNAP_FRAME = 9;
+const OUTLINE_STRIP_PX = 8;
+const L1_TODAY = 174.5;
+const L1_BAR = 70;
+const stripShut = [style(STRIP, "background-color", "rgba(0, 0, 0, 0)"), style(STRIP, "background-image", "none"), style(STRIP, "border-right-color", "rgba(0, 0, 0, 0)"), style(STRIP, "border-right-width", "1px"), width(STRIP, 8, 8)];
 
 const viewExpect = (view) =>
   view === "timeline" ? expect(".tl-canvas") : view === "board" ? count('.nnl:has(> .col-strip[data-strip="done"]):not(:has(> .col-strip[data-strip="done"] ~ .col-strip[data-strip="done"])) > section.col', 3) : expect("table.list tbody tr");
@@ -3372,11 +3383,13 @@ function states() {
       viewExpect("timeline"),
       count('.tl-frame[data-outline="collapsed"]', 1),
       count(OUTLINE_DIVIDER, 0),
-      width(".outline-strip", 8, 8),
+      ...stripShut,
+      style(STRIP, "opacity", "0.38"),
+      stripClear(),
       shown(".tl-row", 0),
       expect(".bar-label.group-label"),
       chart(480),
-      aligned(),
+      aligned("chart"),
       click(".outline-strip"),
       count('.tl-frame[data-outline="open"]', 1),
       width(".tl-grid", 300, 300),
@@ -3385,10 +3398,77 @@ function states() {
       aligned(),
     ],
   });
+  add("panes/outline-strip-clear", "mesa", {
+    sizes: "panes-1440",
+    panes: { closed: ["outline", "list", "inspector"] },
+    actions: [
+      viewExpect("timeline"),
+      count('.tl-frame[data-outline="collapsed"]', 1),
+      edgeAt(".tl-tick", "left", L1_TICK),
+      edgeAt(".tl-today-label", "left", L1_TODAY),
+      edgeAt('[data-bar="m1"]', "left", L1_BAR),
+      ...stripShut,
+      style(STRIP, "opacity", "0.38"),
+      stripClear(),
+    ],
+  });
+  add("panes/outline-strip-focus", "mesa", {
+    sizes: "panes-1440",
+    panes: OUTLINE_CLOSED,
+    actions: [viewExpect("timeline"), style(STRIP, "opacity", "0.38"), key("Tab", "Tab"), focus(STRIP), still(), focusOn(`${STRIP}:focus-visible`), style(STRIP, "opacity", "1")],
+  });
+  add("panes/outline-strip-contrast", "mesa", {
+    sizes: "panes-1440",
+    panes: OUTLINE_CLOSED,
+    actions: [viewExpect("timeline"), contrastMore(), still(), ...stripShut, style(STRIP, "opacity", "1")],
+  });
+  add("panes/outline-reopen-keeps-scroll", "mesa", {
+    sizes: "panes-1440",
+    actions: [
+      viewExpect("timeline"),
+      count('.tl-frame[data-outline="open"]', 1),
+      keep('[data-bar="m1"]'),
+      OUTLINE_TOGGLE,
+      still(),
+      count('.tl-frame[data-outline="collapsed"]', 1),
+      stripClear(),
+      OUTLINE_TOGGLE,
+      still(),
+      count('.tl-frame[data-outline="open"]', 1),
+      kept('[data-bar="m1"]'),
+    ],
+  });
+  add("panes/outline-snap-preview", "mesa", {
+    sizes: "panes-1440",
+    panes: { closed: ["list", "inspector"] },
+    actions: [
+      viewExpect("timeline"),
+      count('.tl-frame[data-outline="open"]', 1),
+      edgeAt(".tl-frame", "left", SNAP_FRAME),
+      hold(OUTLINE_DIVIDER, -200),
+      still(),
+      count('.tl-frame[data-outline="open"][data-pane-snap="outline"]', 1),
+      edgeAt(".tl-scroll", "left", SNAP_FRAME + OUTLINE_STRIP_PX),
+      style(".tl-grid", "display", "none"),
+      style(".tl-corner", "display", "none"),
+      keep('[data-bar="m1"]'),
+      keep(".tl-today-label"),
+      release(),
+      still(),
+      count('.tl-frame[data-outline="collapsed"]', 1),
+      count('.tl-frame[data-pane-snap]', 0),
+      count(STRIP, 1),
+      edgeAt(".tl-scroll", "left", SNAP_FRAME + OUTLINE_STRIP_PX),
+      ...stripShut,
+      stripClear(),
+      kept(".tl-today-label"),
+      kept('[data-bar="m1"]'),
+    ],
+  });
   add("panes/outline-strip-over-edge", "mesa-ios-pad", {
     sizes: "ipad-portraits",
     panes: OUTLINE_CLOSED,
-    actions: [viewExpect("timeline"), count(".list-edge", 1), count('.tl-frame[data-outline="collapsed"]', 1), uncovered(".outline-strip"), click(".outline-strip"), count('.tl-frame[data-outline="open"]', 1), count(".plan-overlay-layer", 0)],
+    actions: [viewExpect("timeline"), count(".list-edge", 1), count('.tl-frame[data-outline="collapsed"]', 1), uncovered(".outline-strip"), ...stripShut, style(STRIP, "opacity", "1"), stripClear(), click(".outline-strip"), count('.tl-frame[data-outline="open"]', 1), count(".plan-overlay-layer", 0)],
   });
   add("panes/outline-phone", "mesa-ios-phone", {
     place: listPlace,
@@ -3405,7 +3485,9 @@ function states() {
       style(".tl-row .dot", "display", "block"),
       aligned(),
       click(".outline-collapse"),
-      width(".outline-strip", 8, 8),
+      ...stripShut,
+      style(STRIP, "opacity", "1"),
+      stripClear(),
       count(".outline-collapse", 0),
       count(OUTLINE_DIVIDER, 0),
       click(".outline-strip"),
@@ -3468,7 +3550,7 @@ function states() {
     if (names.has(s.name)) throw new Error(`layout-probe: two states are named ${s.name}`);
     names.add(s.name);
     const last = s.actions[s.actions.length - 1];
-    if (last === undefined || (last.expect === undefined && last.count === undefined && last.loaded === undefined && last.shown === undefined && last.width === undefined && last.height === undefined && last.style === undefined && last.valued === undefined && last.ellipsed === undefined && last.unclipped === undefined && last.noOverhang === undefined && last.within === undefined && last.fitLabels === undefined && last.weekStart === undefined && last.monthCut === undefined && last.scaleClear === undefined && last.centred === undefined && last.nearCentre === undefined && last.edgeAt === undefined && last.oneLine === undefined && last.headRows === undefined && last.spare === undefined && last.hit44 === undefined && last.fontMin === undefined && last.kept === undefined && last.meets === undefined && last.centreOn === undefined && last.trailsIn === undefined && last.centredIn === undefined && last.centredAcross === undefined && last.corner === undefined && last.inWindow === undefined && last.uncovered === undefined && last.whole === undefined && last.nativeMenu === undefined && last.alerted === undefined && last.aligned === undefined && last.paged === undefined && last.tabBar === undefined && last.insetBy === undefined && last.placed === undefined && last.scrolledTo === undefined)) {
+    if (last === undefined || (last.expect === undefined && last.count === undefined && last.loaded === undefined && last.shown === undefined && last.width === undefined && last.height === undefined && last.style === undefined && last.valued === undefined && last.ellipsed === undefined && last.unclipped === undefined && last.noOverhang === undefined && last.within === undefined && last.fitLabels === undefined && last.weekStart === undefined && last.monthCut === undefined && last.scaleClear === undefined && last.centred === undefined && last.nearCentre === undefined && last.edgeAt === undefined && last.oneLine === undefined && last.headRows === undefined && last.spare === undefined && last.hit44 === undefined && last.fontMin === undefined && last.kept === undefined && last.meets === undefined && last.centreOn === undefined && last.trailsIn === undefined && last.centredIn === undefined && last.centredAcross === undefined && last.corner === undefined && last.inWindow === undefined && last.uncovered === undefined && last.whole === undefined && last.nativeMenu === undefined && last.alerted === undefined && last.aligned === undefined && last.paged === undefined && last.tabBar === undefined && last.insetBy === undefined && last.placed === undefined && last.scrolledTo === undefined && last.stripClear === undefined)) {
       throw new Error(`layout-probe: state ${s.name} does not end with an expect`);
     }
   });
@@ -4078,7 +4160,11 @@ const MEASURE = String.raw`
       var x = (ink.left + ink.right) / 2;
       var y = (ink.top + ink.bottom) / 2;
       if (x < 0 || y < 0 || x > vw || y > vh) continue;
-      var hits = document.elementsFromPoint(x, y);
+      var hits = document.elementsFromPoint(x, y).filter(function (h) {
+        if (!h.matches(".outline-strip")) return true;
+        var sb = h.getBoundingClientRect();
+        return x >= sb.left && x < sb.right && y >= sb.top && y < sb.bottom;
+      });
       var front = hits.length > 0 ? hits[0] : null;
       if (front !== null && (front === el || el.contains(front))) continue;
       if (front !== null && el.matches("table.list th") && front.matches("table.list th > .th-edge") && front.parentElement === el.previousElementSibling) {
@@ -4088,7 +4174,7 @@ const MEASURE = String.raw`
         if (past !== null && (past === el || el.contains(past))) continue;
       }
       var solid = hits.filter(function (h) { return h.closest("[data-pane-divider]") === null; })[0];
-      if (solid !== undefined && solid !== el && solid.closest(".tl-corner, .outline-strip") !== null && el.closest(".tl-scale") !== null) continue;
+      if (solid !== undefined && solid !== el && solid.closest(".tl-corner") !== null && el.closest(".tl-scale") !== null) continue;
       var popup = front === null ? null : front.closest(POPUPS);
       if (popup !== null && !popup.contains(el)) continue;
       var edgeOf = front !== null && front.matches("table.list th > .th-edge") ? front.getBoundingClientRect() : null;
@@ -4385,6 +4471,18 @@ window.__probeAct = function (a) {
     if (a.nativeDoubleClick !== undefined) return { nativeDouble: [ddx, ddy] };
     return a.doubleClick !== undefined ? { doubleClick: [ddx, ddy, dd[2]] } : { doubleTap: [ddx, ddy] };
   }
+  if (a.hold !== undefined) {
+    var hm = matching(a.hold[0]);
+    if (hm.hit === undefined) return { fail: missed(a.hold[0], undefined, hm.nodes) };
+    var hr = hm.hit.getBoundingClientRect();
+    var hx = (hr.left + hr.right) / 2;
+    var hy = (hr.top + hr.bottom) / 2;
+    var hfront = document.elementFromPoint(hx, hy);
+    if (hfront === null || !(hfront === hm.hit || hm.hit.contains(hfront))) {
+      return { fail: a.hold[0] + " is covered at " + Math.round(hx) + "," + Math.round(hy) + " by " + (hfront === null ? "nothing" : hfront.tagName.toLowerCase() + "." + String(hfront.className)) };
+    }
+    return { hold: [hx, hy, a.hold[1]] };
+  }
   if (a.swipe !== undefined) {
     var sw = matching(a.swipe[0]);
     if (sw.hit === undefined) return { fail: missed(a.swipe[0], undefined, sw.nodes) };
@@ -4677,6 +4775,35 @@ window.__probeAct = function (a) {
     if (plView !== a.placed) return { fail: "webboard.place holds the view " + JSON.stringify(plView) + ", not " + JSON.stringify(a.placed) };
     return { ok: true };
   }
+  if (a.stripClear !== undefined) {
+    var scStrip = document.querySelector(".outline-strip");
+    var scScroll = document.querySelector(".tl-scroll");
+    if (scStrip === null || scScroll === null) return { fail: "no .outline-strip and .tl-scroll to check the strip's clearance on" };
+    var scWas = scScroll.scrollLeft;
+    var scMax = scScroll.scrollWidth - scScroll.clientWidth;
+    if (scMax <= 0) return { fail: ".tl-scroll does not scroll horizontally, so nothing passes under the strip to check" };
+    var scOut = [];
+    var scFrame = function () { return new Promise(function (r) { requestAnimationFrame(function () { requestAnimationFrame(r); }); }); };
+    var scName = function (el) { return el.tagName.toLowerCase() + (typeof el.className === "string" && el.className !== "" ? "." + el.className.trim().split(/\s+/).join(".") : ""); };
+    return [["the middle", Math.round(scMax / 2)], ["the far end", scMax]].reduce(function (p, at) {
+      return p.then(function () {
+        scScroll.scrollLeft = at[1];
+        return scFrame().then(function () {
+          var s = scStrip.getBoundingClientRect();
+          var c = scScroll.getBoundingClientRect();
+          if (c.left < s.right - 0.5) scOut.push("at " + at[0] + " the scroller starts at " + tenth(c.left) + " px, inside the strip that ends at " + tenth(s.right) + " px");
+          var x = (s.left + s.right) / 2;
+          var under = Array.from({ length: 24 }, function (_, i) { return s.top + ((i + 0.5) * s.height) / 24; })
+            .map(function (y) { return [y, document.elementsFromPoint(x, y).filter(function (h) { return scScroll.contains(h); })[0]]; })
+            .filter(function (hit) { return hit[1] !== undefined; });
+          if (under.length > 0) scOut.push("at " + at[0] + " " + under.length + " of 24 points down the strip's centre hit the scroller, first " + scName(under[0][1]) + " at y " + Math.round(under[0][0]));
+        });
+      });
+    }, Promise.resolve()).then(function () {
+      scScroll.scrollLeft = scWas;
+      return scFrame().then(function () { return scOut.length === 0 ? { ok: true } : { fail: scOut.join("; ") }; });
+    });
+  }
   if (a.scrolledTo !== undefined) {
     var stEl = document.querySelector(a.scrolledTo[0]);
     if (stEl === null) return { fail: "no " + a.scrolledTo[0] + " to read the scroll of" };
@@ -4752,12 +4879,14 @@ window.__probeAct = function (a) {
     var alLines = Array.prototype.slice.call(document.querySelectorAll(".tl-rowline"));
     if (alRows.length === 0) return { fail: "no .tl-row to align with the chart" };
     if (alRows.length !== alLines.length) return { fail: alRows.length + " .tl-row against " + alLines.length + " .tl-rowline" };
+    if (a.aligned !== true && a.aligned !== "chart") throw new Error("aligned: no mode " + JSON.stringify(a.aligned));
+    var alGrid = a.aligned === true;
     var alChecked = 0;
     for (var ai = 0; ai < alRows.length; ai++) {
       var alId = alRows[ai].getAttribute("data-row");
       var alRow = alRows[ai].getBoundingClientRect();
       var alLine = alLines[ai].getBoundingClientRect();
-      if (Math.abs(alRow.top - alLine.top) > 0.5) return { fail: "row " + alId + " has its top at " + Math.round(alRow.top * 10) / 10 + " px, its chart row at " + Math.round(alLine.top * 10) / 10 + " px" };
+      if (alGrid && Math.abs(alRow.top - alLine.top) > 0.5) return { fail: "row " + alId + " has its top at " + Math.round(alRow.top * 10) / 10 + " px, its chart row at " + Math.round(alLine.top * 10) / 10 + " px" };
       var alMarks = Array.prototype.slice.call(document.querySelectorAll('[data-bar="' + alId + '"], [data-gbar="' + alId + '"], [data-group-label="' + alId + '"]'));
       for (var am = 0; am < alMarks.length; am++) {
         var alBox = alMarks[am].getBoundingClientRect();
@@ -5698,6 +5827,13 @@ async function touchSwipe(cdp, sessionId, [x, y, dx, dy]) {
 
 const describeAction = (a) => JSON.stringify(a);
 
+async function mouseHold(cdp, sessionId, [x, y, dx]) {
+  await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y }, sessionId);
+  await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", buttons: 1, clickCount: 1 }, sessionId);
+  for (const step of [1, 2, 3, 4]) await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: x + (dx * step) / 4, y, button: "left", buttons: 1 }, sessionId);
+  return [x + dx, y];
+}
+
 async function runState(cdp, sessionId, origin, state, errors, traffic) {
   errors.length = 0;
   traffic.current = freshTraffic();
@@ -5715,9 +5851,14 @@ async function runState(cdp, sessionId, origin, state, errors, traffic) {
   checked();
   if (first !== null) return unreached(first);
   await evaluate(cdp, sessionId, ACT);
+  let held = null;
   for (const action of state.actions) {
     if (action.key !== undefined) {
       await press(cdp, sessionId, action.key);
+    } else if (action.release !== undefined) {
+      if (held === null) return unreached("release: no mouse button is held");
+      await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: held[0], y: held[1], button: "left", buttons: 0, clickCount: 1 }, sessionId);
+      held = null;
     } else if (action.media !== undefined) {
       await cdp.send("Emulation.setEmulatedMedia", { media: action.media }, sessionId);
     } else if (action.contrastMore !== undefined) {
@@ -5731,6 +5872,7 @@ async function runState(cdp, sessionId, origin, state, errors, traffic) {
       if (got.doubleClick !== undefined) await mouseDouble(cdp, sessionId, got.doubleClick);
       if (got.nativeDouble !== undefined) await nativeDouble(cdp, sessionId, got.nativeDouble);
       if (got.doubleTap !== undefined) await touchDouble(cdp, sessionId, got.doubleTap);
+      if (got.hold !== undefined) held = await mouseHold(cdp, sessionId, got.hold);
     }
     const after = unsettled(await settle(cdp, sessionId));
     checked();

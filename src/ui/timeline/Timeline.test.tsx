@@ -1346,6 +1346,7 @@ describe("the outline", () => {
   ];
   const frame = (): HTMLElement => one(".tl-frame");
   const gridW = (): string => frame().style.getPropertyValue("--grid-w");
+  const inset = (): readonly [string, boolean] => [one(".tl-scroll").style.marginLeft, one(".tl-canvas").style.width.includes("--grid-w")];
   const resizer = (): HTMLElement => screen.getByRole("separator", { name: "Resize the outline" });
   const strip = (): HTMLElement => screen.getByRole("button", { name: "Show the outline" });
   const saved = (): PaneState => {
@@ -1394,6 +1395,7 @@ describe("the outline", () => {
     press(resizer(), "up", 260 - 160 - 49);
     expect(saved()).toEqual({ open: false, w: 260 });
     expect([frame().dataset.outline, gridW(), frame().hasAttribute("data-pane-snap")]).toEqual(["collapsed", "8px", false]);
+    expect(inset()).toEqual(["8px", false]);
     expect(screen.queryByRole("separator", { name: "Resize the outline" })).toBeNull();
     expect([strip().className, strip().textContent, strip().getAttribute("aria-controls")]).toEqual(["outline-strip", "›", "timeline-outline"]);
     act(() => {
@@ -1401,7 +1403,27 @@ describe("the outline", () => {
     });
     expect(saved()).toEqual({ open: true, w: 260 });
     expect([frame().dataset.outline, gridW()]).toEqual(["open", "260px"]);
+    expect(inset()).toEqual(["", true]);
     expect(document.querySelector(".outline-strip")).toBeNull();
+  });
+
+  it("previews the collapsed layout while a drag snaps the outline shut, and drops it when the drag comes back", async () => {
+    await shown(SEED, { today: "2026-11-10" });
+    expect(inset()).toEqual(["", true]);
+    press(resizer(), "down", 300);
+    press(resizer(), "move", 300 - 160 - 49);
+    await act(async () => {});
+    expect([frame().getAttribute("data-pane-snap"), ...inset()]).toEqual(["outline", "8px", false]);
+    press(resizer(), "move", 250);
+    await act(async () => {});
+    expect([frame().getAttribute("data-pane-snap"), gridW(), ...inset()]).toEqual([null, "250px", "", true]);
+    press(resizer(), "move", 300 - 160 - 49);
+    await act(async () => {});
+    act(() => {
+      fireEvent.keyDown(window, { key: "Escape" });
+    });
+    await act(async () => {});
+    expect([frame().getAttribute("data-pane-snap"), gridW(), ...inset()]).toEqual([null, "300px", "", true]);
   });
 
   it("fit zoom re-measures on release, not per frame", async () => {

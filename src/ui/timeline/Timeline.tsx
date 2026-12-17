@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { flushSync } from "react-dom";
 import { Refused, type Intent } from "../../actions/intents";
 import { toDay, type Day } from "../../domain/dates";
 import { haptic } from "../../services/haptics";
@@ -64,6 +65,7 @@ export interface OutlineControl {
 export const OUTLINE_ID = "timeline-outline";
 export const OUTLINE_STRIP = 8;
 const OUTLINE_DRAGGING = "outline-dragging";
+const OUTLINE_SNAP = "data-pane-snap";
 
 export function usePhoneOutline(): OutlineControl {
   const [open, setOpen] = useState(true);
@@ -159,6 +161,8 @@ export function Timeline(p: { session: PlanSession; outline: OutlineControl; rea
   const outline = p.outline;
   const outlineW = outline.open ? outline.width : OUTLINE_STRIP;
   const frame = useRef<HTMLDivElement>(null);
+  const [snapped, setSnapped] = useState(false);
+  const shut = !outline.open || snapped;
   const view = usePlanView(p.session);
   const { ui, setUi } = useUiValue();
   const { press } = useDetail();
@@ -186,6 +190,14 @@ export function Timeline(p: { session: PlanSession; outline: OutlineControl; rea
   const [temp, setTemp] = useState<TempLink | null>(null);
   const [dragging, setDragging] = useState<ItemId | null>(null);
   const empty = isEmptyPlan(view, rows.length);
+
+  useLayoutEffect(() => {
+    const host = frame.current;
+    if (host === null) throw new Error("Timeline: no frame to watch for the outline snapping shut");
+    const watch = new MutationObserver(() => flushSync(() => setSnapped(host.getAttribute(OUTLINE_SNAP) === "outline")));
+    watch.observe(host, { attributes: true, attributeFilter: [OUTLINE_SNAP] });
+    return () => watch.disconnect();
+  }, []);
 
   useLayoutEffect(() => {
     const el = scroller.current;
@@ -518,6 +530,7 @@ export function Timeline(p: { session: PlanSession; outline: OutlineControl; rea
       <div
         className="tl-scroll"
         ref={scroller}
+        style={shut && !empty ? { marginLeft: OUTLINE_STRIP } : undefined}
         onScroll={(e) => {
           const el = e.currentTarget;
           setScrollTop(el.scrollTop);
@@ -534,7 +547,7 @@ export function Timeline(p: { session: PlanSession; outline: OutlineControl; rea
         {empty ? (
           <p className="tl-empty">{EMPTY_PLAN}</p>
         ) : (
-          <div className="tl-canvas" style={{ width: `calc(var(--grid-w) + ${geo.width}px)` }}>
+          <div className="tl-canvas" style={{ width: shut ? `${geo.width}px` : `calc(var(--grid-w) + ${geo.width}px)` }}>
             <Scale geo={geo} today={today} missing={view.derived.missingYears} onHide={hideOutline} />
             <div className="tl-body">
               <Grid id={OUTLINE_ID} mounted={mounted} count={rows.length} view={view} geo={geo} marks={marks} ui={ui} setUi={setUi} match={match} />

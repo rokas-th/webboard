@@ -805,13 +805,47 @@ describe("the Cyberdeck look", () => {
     expect(sheet.rules.filter((r) => r.conditions.some((c) => c.startsWith("@container")) && !r.selector.startsWith('html:not([data-form="phone"]) '))).toEqual([]);
     const divider = under('.tl-frame > [data-pane-divider="outline"]', []);
     expect([divider["position"], divider["left"]]).toEqual(["absolute", "calc(var(--grid-w) - 1px)"]);
-    expect(under('.tl-frame[data-pane-snap="outline"]', [])["--grid-w"]).toBe("8px !important");
-    expect(['.tl-frame[data-outline="collapsed"] .tl-grid', '.tl-frame[data-pane-snap="outline"] .tl-corner'].map((sel) => under(sel, [])["visibility"])).toEqual(["hidden", "hidden"]);
+    expect(under('.tl-frame[data-pane-snap="outline"] > [data-pane-divider="outline"]', [])["visibility"]).toBe("hidden");
+    expect(sheet.rules.filter((r) => r.selector.includes(".tl-scroll") && r.decls["margin-left"] !== undefined)).toEqual([]);
+    expect([under(".tl-grid", [])["width"], under(".tl-corner", [])["width"]]).toEqual(["var(--grid-w)", "var(--grid-w)"]);
+    expect(['.tl-frame[data-outline="collapsed"] .tl-month-text', '.tl-frame[data-pane-snap="outline"] .tl-month-text'].map((sel) => under(sel, [])["left"])).toEqual(["8px", "8px"]);
+    const openGap = /^calc\(var\(--grid-w\) \+ (\d+(?:\.\d+)?px)\)$/.exec(under(".tl-month-text", [])["left"] ?? "");
+    expect([openGap?.[1], ...['.tl-frame[data-outline="collapsed"] .tl-month-text', '.tl-frame[data-pane-snap="outline"] .tl-month-text'].map((sel) => under(sel, [])["left"])]).toEqual(Array.from({ length: 3 }, () => openGap?.[1] ?? "no gap in the open rule"));
+    expect(
+      ['.tl-frame[data-outline="collapsed"] .tl-grid', '.tl-frame[data-outline="collapsed"] .tl-corner', '.tl-frame[data-pane-snap="outline"] .tl-grid', '.tl-frame[data-pane-snap="outline"] .tl-corner'].map((sel) => under(sel, [])["display"]),
+    ).toEqual(["none", "none", "none", "none"]);
+    expect(sheet.rules.filter((r) => /\.tl-(grid|corner)\b/.test(r.selector) && r.decls["visibility"] !== undefined)).toEqual([]);
+    expect(sheet.rules.filter((r) => Object.values(r.decls).some((v) => v.includes("!important")) && r.selector.includes(".tl-frame")).map((r) => r.selector)).toEqual([]);
     const strip = under(".outline-strip", []);
-    expect([strip["position"], strip["left"], strip["width"]]).toEqual(["absolute", "0", "8px"]);
+    expect([strip["position"], strip["left"], strip["width"]]).toEqual(["absolute", "0", "var(--grid-w)"]);
     expect(strip["z-index"]).toBe("21");
     expect([under(".outline-strip::before", [])["width"], under(".outline-strip::before", ["@media (pointer: coarse)"])["width"]]).toEqual(["28px", "44px"]);
     expect(under(".outline-collapse", [])["width"]).toBe("44px");
+  });
+
+  it("draws the collapsed outline strip with no fill and no line, its glyph faint at rest and whole on hover, focus, without hover and in more contrast", () => {
+    const under = (sel: string, conditions: readonly string[]): Decls =>
+      Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.join(" | ") === conditions.join(" | ")).map((r) => r.decls));
+    const strip = under(".outline-strip", []);
+    expect([strip["border"], strip["border-right"], strip["background"], strip["color"], strip["opacity"]]).toEqual(["none", "1px solid transparent", "transparent", "var(--dim)", "0.38"]);
+    const own = sheet.rules.filter((r) => r.selector.includes(".outline-strip") && !r.selector.includes("::before"));
+    expect(
+      own
+        .filter((r) => Object.entries(r.decls).some(([k, v]) => (k.startsWith("background") || k.startsWith("border") || k === "box-shadow") && v !== "transparent" && v !== "none" && v !== "1px solid transparent" && v !== "0"))
+        .map((r) => [r.selector, r.conditions]),
+    ).toEqual([]);
+    expect(sheet.rules.filter((r) => r.selector.includes(".outline-strip") && Object.keys(r.decls).some((k) => k.startsWith("outline"))).map((r) => [r.selector, r.conditions])).toEqual([]);
+    expect(own.filter((r) => r.decls["opacity"] !== undefined).map((r) => [r.selector, r.decls["opacity"], r.conditions])).toEqual([
+      [".outline-strip", "0.38", []],
+      [".outline-strip:focus-visible", "1", []],
+      [".outline-strip:hover:not(:disabled)", "1", ["@media (hover: hover)"]],
+      [".outline-strip", "1", ["@media not all and (hover: hover)"]],
+      [".outline-strip", "1", ["@media (prefers-contrast: more)"]],
+    ]);
+    expect(under(".outline-strip:hover:not(:disabled)", ["@media (hover: hover)"])["color"]).toBe("var(--cyan)");
+    expect(own.filter((r) => r.decls["transition"] !== undefined).map((r) => [r.selector, r.decls["transition"], r.conditions])).toEqual([
+      [".outline-strip", "opacity 150ms ease-out", ["@media (prefers-reduced-motion: no-preference)"]],
+    ]);
   });
 
   it("fills each link arrowhead from the token its path is stroked with", () => {

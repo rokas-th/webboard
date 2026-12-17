@@ -493,6 +493,18 @@ test("placed reads the view written to webboard.place", async () => {
   assert.equal((await act(stored(null), { placed: "list" })).fail, "no webboard.place was written");
 });
 
+test("aligned in chart mode skips the outline rows a collapsed outline does not lay out, and still fails a bar off its chart row", async () => {
+  const body = (barTop) =>
+    `<div style="display: none"><div class="tl-row" data-row="a">A</div><div class="tl-row" data-row="b">B</div></div>` +
+    `<div class="tl-rowline" style="position: absolute; left: 120px; top: 0; width: 200px; height: 34px"></div>` +
+    `<div class="tl-rowline" style="position: absolute; left: 120px; top: 34px; width: 200px; height: 34px"></div>` +
+    `<div data-bar="b" style="position: absolute; left: 140px; top: ${barTop}px; width: 40px; height: 18px"></div>`;
+  assert.equal((await act(body(42), { aligned: true })).fail, "row b has its top at 0 px, its chart row at 34 px");
+  assert.deepEqual(await act(body(42), { aligned: "chart" }), { ok: true });
+  assert.equal((await act(body(60), { aligned: "chart" })).fail, "the bar of row b spans 60..78 px, outside its chart row 34..68");
+  await assert.rejects(act(body(42), { aligned: "rows" }));
+});
+
 test("scrolledTo passes a scroller down or back at the top and fails one that is not", async () => {
   const box = (top) => `<div class="s" style="height: 50px; overflow: auto"><div style="height: 500px"></div></div><script>document.querySelector(".s").scrollTop = ${top};</script>`;
   assert.deepEqual(await act(box(100), { scrolledTo: [".s", "down"] }), { ok: true });
