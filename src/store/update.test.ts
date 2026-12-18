@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ChangeSet } from "../actions/update";
+import { changeCount, type ChangeSet, type UpdateFile } from "../actions/update";
 import type { Item, PlanState } from "../domain/model";
 import { derivedId } from "../log/derived";
 import { fixedClock } from "../services/clock";
@@ -252,6 +252,79 @@ describe("update from a file", () => {
     const result = session.applyUpdate(file, preview);
     if (result.kind !== "applied") throw new Error("the update was stale");
     expect(session.view().plan.links.size).toBe(1);
+  });
+
+  it("replaces the note of an item whose only difference is its note, as one changed item with one note row", async () => {
+    const { session } = await imported(FILE, ORIGINAL());
+    const survey = named(session.view().plan, "Survey").id;
+    const file = await readUpdateFile(source([{ ...SURVEY, info: "<p>Site access by the north gate</p>" }, BUILD, PAINT, HANDOVER]), FILE, "dev-A");
+    const preview = session.previewUpdate(file);
+    expect(summary(preview.set)).toEqual({ ...EMPTY, changed: [{ name: "Survey", fields: ["note: Site access → Site access by the north gate"] }] });
+    expect(changeCount(preview.set)).toBe(1);
+    expect(preview.set.replaced).toEqual([{ item: survey, plan: "Site access", file: "Site access by the north gate" }]);
+    const historyBefore = session.history().length;
+    const result = session.applyUpdate(file, preview);
+    if (result.kind !== "applied") throw new Error("the update was stale");
+    expect(result.built.action.w).toEqual([]);
+    expect(result.built.toast).toBe(`Updated from ${FILE}. Replaced 1 note; Undo does not bring it back.`);
+    expect(session.history()).toHaveLength(historyBefore + 1);
+    expect(session.history()[0].label).toBe(`Updated from ${FILE}`);
+    expect(session.note(survey).toString()).toBe("Site access by the north gate");
+  });
+
+  it("replaces a note together with a rename of the same item", async () => {
+    const { session } = await imported(FILE, ORIGINAL());
+    const survey = named(session.view().plan, "Survey").id;
+    const file = await readUpdateFile(source([{ ...SURVEY, TaskName: "Site survey", info: "<p>Gate code at the office</p>" }, BUILD, PAINT, HANDOVER]), FILE, "dev-A");
+    const preview = session.previewUpdate(file);
+    expect(summary(preview.set).changed).toEqual([{ name: "Survey", fields: ["name: Survey → Site survey", "note: Site access → Gate code at the office"] }]);
+    const result = session.applyUpdate(file, preview);
+    if (result.kind !== "applied") throw new Error("the update was stale");
+    expect(result.built.toast).toBe(`Updated from ${FILE}. Replaced 1 note; Undo does not bring it back.`);
+    expect(named(session.view().plan, "Site survey").id).toBe(survey);
+    expect(session.note(survey).toString()).toBe("Gate code at the office");
+  });
+
+  it("shows notes as one-line excerpts: long ones cut at 60 characters, line breaks as spaces, an empty note as empty", async () => {
+    const { session } = await imported(FILE, ORIGINAL());
+    const file = await readUpdateFile(ORIGINAL(), FILE, "dev-A");
+    const long = "The north gate is locked after six, so ask the office for the code before the survey starts";
+    const withNotes = (notes: [string, string][]): UpdateFile => ({ ...file, notes: new Map([...file.notes, ...notes]) });
+    const rows = (f: UpdateFile): string[] => summary(session.previewUpdate(f).set).changed.flatMap((c) => c.fields.map((x) => `${c.name} — ${x}`));
+    expect(rows(withNotes([["t2", long]]))).toEqual([`Survey — note: Site access → ${long.slice(0, 59)}…`]);
+    expect(`${long.slice(0, 59)}…`).toHaveLength(60);
+    expect(rows(withNotes([["t2", "Gate code\nat the office\r\nafter six"]]))).toEqual(["Survey — note: Site access → Gate code at the office after six"]);
+    expect(rows(withNotes([["t2", ""]]))).toEqual(["Survey — note: Site access → empty"]);
+    expect(rows(withNotes([["t3", "Frame first"]]))).toEqual(["Build — note: empty → Frame first"]);
+  });
+
+  it("a note edited between preview and Apply forces a new preview and replaces nothing", async () => {
+    const { session } = await imported(FILE, ORIGINAL());
+    const survey = named(session.view().plan, "Survey").id;
+    const file = await readUpdateFile(source([{ ...SURVEY, info: "<p>Site access by the north gate</p>" }, BUILD, PAINT, HANDOVER]), FILE, "dev-A");
+    const preview = session.previewUpdate(file);
+    session.note(survey).insert(0, "Call ahead. ");
+    const historyBefore = session.history().length;
+    const stale = session.applyUpdate(file, preview);
+    if (stale.kind !== "stale") throw new Error("the update was applied from a stale preview");
+    expect(session.history()).toHaveLength(historyBefore);
+    expect(session.note(survey).toString()).toBe("Call ahead. Site access");
+    expect(summary(stale.preview.set).changed).toEqual([{ name: "Survey", fields: ["note: Call ahead. Site access → Site access by the north gate"] }]);
+    const applied = session.applyUpdate(file, stale.preview);
+    expect(applied.kind).toBe("applied");
+    expect(session.note(survey).toString()).toBe("Site access by the north gate");
+  });
+
+  it("Undo after Apply restores the plan but keeps the replaced notes", async () => {
+    const { session } = await imported(FILE, ORIGINAL());
+    const survey = named(session.view().plan, "Survey").id;
+    const before = liveOf(session.view().plan);
+    const file = await readUpdateFile(source([{ ...SURVEY, TaskName: "Site survey", info: "<p>Gate code at the office</p>" }, BUILD, PAINT, HANDOVER]), FILE, "dev-A");
+    const result = session.applyUpdate(file, session.previewUpdate(file));
+    if (result.kind !== "applied") throw new Error("the update was stale");
+    session.undo();
+    expect(liveOf(session.view().plan)).toEqual(before);
+    expect(session.note(survey).toString()).toBe("Gate code at the office");
   });
 
   it("refuses a file that turns a group into a task, naming the item", async () => {

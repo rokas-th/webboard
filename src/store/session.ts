@@ -354,7 +354,7 @@ export class PlanSession implements HolidayHost {
   previewUpdate(file: UpdateFile): UpdatePreview {
     this.usable();
     const ctx = this.ctx();
-    const set = changeSetOf(ctx.view.plan, (item) => (this.planDoc.hasNote(item) ? this.planDoc.note(item).toString() : ""), file);
+    const set = changeSetOf(ctx.view.plan, (item) => this.noteText(item), file);
     if (changeCount(set) > 0) buildUpdate(ctx, set, (item) => this.planDoc.hasNote(item));
     return { set, basis: [...this.log.heads] };
   }
@@ -362,9 +362,14 @@ export class PlanSession implements HolidayHost {
   applyUpdate(file: UpdateFile, shown: UpdatePreview): UpdateOutcome {
     this.writable();
     const heads = [...this.log.heads];
-    if (heads.length !== shown.basis.length || heads.some((h) => !shown.basis.includes(h))) return { kind: "stale", preview: this.previewUpdate(file) };
+    const notesMoved = shown.set.replaced.some((r) => this.noteText(r.item) !== r.plan);
+    if (notesMoved || heads.length !== shown.basis.length || heads.some((h) => !shown.basis.includes(h))) return { kind: "stale", preview: this.previewUpdate(file) };
     if (changeCount(shown.set) === 0) throw new Error("applyUpdate: the preview holds nothing to apply");
     return { kind: "applied", built: this.pushed(buildUpdate(this.ctx(), shown.set, (item) => this.planDoc.hasNote(item))) };
+  }
+
+  private noteText(item: ItemId): string {
+    return this.planDoc.hasNote(item) ? this.planDoc.note(item).toString() : "";
   }
 
   undo(): Built | null {

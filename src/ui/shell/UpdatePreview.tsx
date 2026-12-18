@@ -5,6 +5,7 @@ import { Dialog } from "../common/Dialog";
 export const UPDATE_TITLE = "Update from file";
 export const MATCHES = "This plan already matches the file.";
 export const NO_MATCH = "No item in this file matches an item of this plan, so there is nothing to update: the plan was not imported from this file, or was imported before updates were possible.";
+export const NOTES_KEPT = "Undo brings back everything except replaced notes.";
 export const STALE = "The plan changed since the last preview; check the changes again.";
 
 export type UpdateAnswer = "apply" | "close";
@@ -105,6 +106,7 @@ export function UpdatePreview() {
       ) : (
         <p>{MATCHES}</p>
       )}
+      {offers && set.replaced.length > 0 ? <p className="update-warn">{NOTES_KEPT}</p> : null}
       <div className="modal-actions">
         {offers ? (
           <>

@@ -33,6 +33,12 @@ export interface ChangedItem extends UpdateItem {
   fields: readonly FieldChange[];
 }
 
+export interface NoteReplacement {
+  item: ItemId;
+  plan: string;
+  file: string;
+}
+
 export interface ChangeSet {
   fileName: string;
   noMatch: boolean;
@@ -43,6 +49,7 @@ export interface ChangeSet {
   notUpdated: readonly string[];
   writes: readonly Write[];
   notes: readonly (readonly [ItemId, string])[];
+  replaced: readonly NoteReplacement[];
 }
 
 export const changeCount = (s: ChangeSet): number => s.added.length + s.changed.length + s.people.length;
@@ -54,6 +61,14 @@ const own = (u: string, v: unknown): Write => ({ u, v, c: "own" });
 const byOrder = (a: Item, b: Item): number => cmp(a.place.order, b.place.order) || cmp(a.id, b.id);
 
 const lagText = (l: { type: string; lag: number }): string => `${l.type}${l.lag === 0 ? "" : l.lag > 0 ? `+${l.lag}` : String(l.lag)}`;
+
+const EXCERPT = 60;
+
+const excerpt = (text: string): string => {
+  if (text === "") return "empty";
+  const chars = [...text.replace(/\r\n|\r|\n/g, " ")];
+  return chars.length <= EXCERPT ? chars.join("") : `${chars.slice(0, EXCERPT - 1).join("")}…`;
+};
 
 const days = (n: number): string => `${n} ${n === 1 ? "day" : "days"}`;
 
@@ -100,7 +115,7 @@ export function changeSetOf(plan: PlanState, noteOf: (item: ItemId) => string, f
   const planItems = [...plan.items.values()].filter((i) => !i.trashed);
   const notInFile = planItems.filter((i) => !targets.has(i.id)).map((i): UpdateItem => ({ id: i.id, name: i.name }));
   const matched = fileItems.filter((f) => planLive(target(f.id)) !== undefined);
-  const nothing = { fileName: file.fileName, added: [], changed: [], notInFile, people: [], notUpdated: [], writes: [], notes: [] };
+  const nothing = { fileName: file.fileName, added: [], changed: [], notInFile, people: [], notUpdated: [], writes: [], notes: [], replaced: [] };
   if (matched.length === 0 && planItems.length > 0) return { ...nothing, noMatch: true };
 
   fileItems.forEach((f) => {
@@ -204,7 +219,7 @@ export function changeSetOf(plan: PlanState, noteOf: (item: ItemId) => string, f
   const addedItems: UpdateItem[] = [];
   const changed: ChangedItem[] = [];
   const notes: (readonly [ItemId, string])[] = [];
-  const noteChanges: string[] = [];
+  const replaced: NoteReplacement[] = [];
   fileItems.forEach((f) => {
     const t = target(f.id);
     const parent = parentOf(f);
@@ -261,8 +276,13 @@ export function changeSetOf(plan: PlanState, noteOf: (item: ItemId) => string, f
       itemWrites.push(own(key.pa(t), assignees.enc(wanted.length === 0 ? null : [...wanted].sort(cmp))));
     }
     fields.push(...(linkRows.get(t) ?? []));
+    const planNote = noteOf(t);
+    const fileNote = file.notes.get(f.id) ?? "";
+    if (planNote !== fileNote) {
+      fields.push({ field: "note", plan: excerpt(planNote), file: excerpt(fileNote) });
+      replaced.push({ item: t, plan: planNote, file: fileNote });
+    }
     if (fields.length > 0) changed.push({ id: t, name: p.name, fields });
-    if (noteOf(t) !== (file.notes.get(f.id) ?? "")) noteChanges.push(`note of ${q(p.name)}`);
   });
 
   const fileDefaults = file.plan.defaults;
@@ -283,7 +303,6 @@ export function changeSetOf(plan: PlanState, noteOf: (item: ItemId) => string, f
     ...(canon(calendarOf(plan)) === canon(calendarOf(file.plan)) ? [] : ["calendar"]),
     ...(canon(baselinesOf(plan, (id) => id)) === canon(baselinesOf(file.plan, target)) ? [] : ["baselines"]),
     ...(canon(defaultsOf(plan.defaults, (id) => id, planNameOf, plan.workflow.steps)) === canon(defaultsOf(fileDefaults, target, fileNameOf, file.plan.workflow.steps)) ? [] : ["defaults"]),
-    ...noteChanges,
   ];
   const peopleWrites = added.map(([, id, v]) => own(key.pp(id), person.enc(v)));
   return {
@@ -296,8 +315,12 @@ export function changeSetOf(plan: PlanState, noteOf: (item: ItemId) => string, f
     notUpdated,
     writes: [...peopleWrites, ...itemWrites, ...linkWrites],
     notes,
+    replaced,
   };
 }
+
+const replacedLine = (n: number): string[] =>
+  n === 0 ? [] : [n === 1 ? "Replaced 1 note; Undo does not bring it back." : `Replaced ${n} notes; Undo does not bring them back.`];
 
 export function buildUpdate(ctx: Ctx, set: ChangeSet, hasNote: (item: ItemId) => boolean): Built {
   const lbl = `Updated from ${set.fileName}`;
@@ -319,9 +342,9 @@ export function buildUpdate(ctx: Ctx, set: ChangeSet, hasNote: (item: ItemId) =>
   }
   return {
     action,
-    newNotes: set.notes.flatMap(([item]) => (hasNote(item) ? [] : [item])),
-    noteTexts: set.notes.filter(([item, text]) => text !== "" || hasNote(item)),
-    toast: toastOf(lbl, []),
+    newNotes: [...set.notes.map(([item]) => item), ...set.replaced.map((r) => r.item)].filter((item) => !hasNote(item)),
+    noteTexts: [...set.notes.filter(([item, text]) => text !== "" || hasNote(item)), ...set.replaced.map((r): readonly [ItemId, string] => [r.item, r.file])],
+    toast: toastOf(lbl, replacedLine(set.replaced.length)),
     preview: previewOf(ctx, after, { push: null, recal: null }, [], next),
   };
 }

@@ -712,7 +712,7 @@ const UPDATE_SOURCE = {
       color: "#999999",
       subtasks: [
         ganttTask(2, "Survey", "2026-09-07", "2026-09-11", 5, { Progress: 100, info: "<p>Site &amp; access</p>" }),
-        ganttTask(3, "Build the frame", "2026-09-15", "2026-09-21", 5, { Progress: 40, Predecessor: "2FS" }),
+        ganttTask(3, "Build the frame", "2026-09-15", "2026-09-21", 5, { Progress: 40, Predecessor: "2FS", info: "<p>Frame first, then the dome ring</p>" }),
         ganttTask(4, "Handover", "2026-09-21", "2026-09-21", 0, { Predecessor: "3FF" }),
         ganttTask(5, "Inspect", "2026-09-21", "2026-09-22", 2),
       ],

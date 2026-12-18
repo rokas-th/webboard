@@ -691,7 +691,7 @@ describe("backupFlow", () => {
 });
 
 describe("updateFlow", () => {
-  const SET: ChangeSet = { fileName: "Survey plan.gantt", noMatch: false, added: [{ id: "a1", name: "Inspect" }], changed: [], notInFile: [], people: [], notUpdated: [], writes: [], notes: [] };
+  const SET: ChangeSet = { fileName: "Survey plan.gantt", noMatch: false, added: [{ id: "a1", name: "Inspect" }], changed: [], notInFile: [], people: [], notUpdated: [], writes: [], notes: [], replaced: [] };
   const flush = async (): Promise<void> => {
     await new Promise<void>((r) => setTimeout(r, 0));
     await new Promise<void>((r) => setTimeout(r, 0));

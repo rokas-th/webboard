@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { ChangeSet } from "../../actions/update";
 import { MATCHES, NO_MATCH, STALE, UPDATE_TITLE, UpdatePreview, closeUpdate, showUpdate, shownUpdate, type UpdateAnswer } from "./UpdatePreview";
 
-const EMPTY: ChangeSet = { fileName: "Survey plan.gantt", noMatch: false, added: [], changed: [], notInFile: [], people: [], notUpdated: [], writes: [], notes: [] };
+const EMPTY: ChangeSet = { fileName: "Survey plan.gantt", noMatch: false, added: [], changed: [], notInFile: [], people: [], notUpdated: [], writes: [], notes: [], replaced: [] };
 
 const SET: ChangeSet = {
   ...EMPTY,
@@ -14,7 +14,7 @@ const SET: ChangeSet = {
   ],
   notInFile: [{ id: "n1", name: "Handover" }, { id: "n2", name: "App task" }],
   people: ["Ole Berg"],
-  notUpdated: ["baselines", "note of “Survey”"],
+  notUpdated: ["baselines", "defaults"],
 };
 
 afterEach(() => {
@@ -52,7 +52,7 @@ describe("UpdatePreview", () => {
       "Paint — start: 2026-09-14 → 2026-09-16",
       "Paint — duration: 2 days → 3 days",
       "Not in the file, left alone: Handover, App task",
-      "Not updated: baselines, note of “Survey”",
+      "Not updated: baselines, defaults",
     ]);
     expect(buttonsOf(dialog)).toEqual(["Close", "Cancel", "Apply"]);
     await act(async () => {
@@ -86,6 +86,24 @@ describe("UpdatePreview", () => {
     const { dialog } = opened({ ...EMPTY, noMatch: true, notInFile: SET.notInFile });
     expect(textOf(dialog)).toEqual(["From Survey plan.gantt", NO_MATCH]);
     expect(buttonsOf(dialog)).toEqual(["Close", "Close"]);
+  });
+
+  it("warns above the buttons that Undo keeps replaced notes, only when a note is replaced", () => {
+    const withNote: ChangeSet = {
+      ...SET,
+      changed: [...SET.changed, { id: "c3", name: "Build", fields: [{ field: "note", plan: "empty", file: "Frame first" }] }],
+      replaced: [{ item: "c3", plan: "", file: "Frame first" }],
+    };
+    const { dialog } = opened(withNote);
+    const warning = [...dialog.querySelectorAll("p.update-warn")];
+    expect(warning.map((p) => p.textContent)).toEqual(["Undo brings back everything except replaced notes."]);
+    expect(warning[0].nextElementSibling?.classList.contains("modal-actions")).toBe(true);
+    expect(textOf(dialog).slice(-1)[0]).toBe("Undo brings back everything except replaced notes.");
+    cleanup();
+    closeUpdate("close");
+    const plain = opened(SET);
+    expect(plain.dialog.querySelectorAll("p.update-warn")).toHaveLength(0);
+    expect(textOf(plain.dialog)).not.toContain("Undo brings back everything except replaced notes.");
   });
 
   it("says when the plan changed since the last preview", () => {
