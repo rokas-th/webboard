@@ -4,6 +4,7 @@ import { buildAction } from "../actions/build";
 import { deviceName } from "../actions/copy";
 import { Refused, type Built, type Ctx, type Intent, type Preview } from "../actions/intents";
 import { buildResolve, previewResolve, type Pick, type ResolveOptions, type ResolvePreview } from "../actions/resolve";
+import { buildUpdate, changeCount, changeSetOf, type ChangeSet, type UpdateFile } from "../actions/update";
 import { buildRevert, buildUndo, OfferRefused, undoChanges, undoOffer, type Offer } from "../actions/undo";
 import { yearOf, toDay, type IsoDate } from "../domain/dates";
 import { derive } from "../domain/derive";
@@ -34,6 +35,13 @@ export interface SessionDeps {
   onDevices(cb: () => void): () => void;
   onName(id: PlanId, name: string): void;
 }
+
+export interface UpdatePreview {
+  set: ChangeSet;
+  basis: readonly ActionId[];
+}
+
+export type UpdateOutcome = { kind: "applied"; built: Built } | { kind: "stale"; preview: UpdatePreview };
 
 export interface HistoryEntry {
   id: ActionId;
@@ -263,6 +271,12 @@ export class PlanSession implements HolidayHost {
       this.planDoc.ydoc.transact(() => {
         this.planDoc.append(built.action, built.newNotes);
         texts.forEach(([to, text]) => this.planDoc.note(to).insert(0, text));
+        (built.noteTexts ?? []).forEach(([item, text]) => {
+          const note = this.planDoc.note(item);
+          if (note.toString() === text) return;
+          note.delete(0, note.length);
+          note.insert(0, text);
+        });
       }, LOCAL);
       stacks();
     } catch (e) {
@@ -335,6 +349,22 @@ export class PlanSession implements HolidayHost {
   preview(intent: Intent): Preview {
     this.usable();
     return buildAction(this.ctx(), intent).preview;
+  }
+
+  previewUpdate(file: UpdateFile): UpdatePreview {
+    this.usable();
+    const ctx = this.ctx();
+    const set = changeSetOf(ctx.view.plan, (item) => (this.planDoc.hasNote(item) ? this.planDoc.note(item).toString() : ""), file);
+    if (changeCount(set) > 0) buildUpdate(ctx, set, (item) => this.planDoc.hasNote(item));
+    return { set, basis: [...this.log.heads] };
+  }
+
+  applyUpdate(file: UpdateFile, shown: UpdatePreview): UpdateOutcome {
+    this.writable();
+    const heads = [...this.log.heads];
+    if (heads.length !== shown.basis.length || heads.some((h) => !shown.basis.includes(h))) return { kind: "stale", preview: this.previewUpdate(file) };
+    if (changeCount(shown.set) === 0) throw new Error("applyUpdate: the preview holds nothing to apply");
+    return { kind: "applied", built: this.pushed(buildUpdate(this.ctx(), shown.set, (item) => this.planDoc.hasNote(item))) };
   }
 
   undo(): Built | null {

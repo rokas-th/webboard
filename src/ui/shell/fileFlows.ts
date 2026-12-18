@@ -2,9 +2,11 @@ import type { PersonId, PlanId } from "../../domain/model";
 import { AppError } from "../../services/ipc";
 import { q } from "../../actions/copy";
 import type { Clock } from "../../services/clock";
-import { exportBackup, exportIcs, exportListCsv, exportPlan, importPlan } from "../../store/file";
+import { Refused } from "../../actions/intents";
+import type { UpdateFile } from "../../actions/update";
+import { exportBackup, exportIcs, exportListCsv, exportPlan, importPlan, pickUpdateFile } from "../../store/file";
 import type { Registry } from "../../store/registry";
-import type { PlanSession } from "../../store/session";
+import type { PlanSession, UpdatePreview } from "../../store/session";
 import { countedConflicts } from "../choices/HeadCounts";
 import { toast } from "../common/Toast";
 import { rowContext } from "../list/columns";
@@ -13,6 +15,7 @@ import { mineLine } from "../list/MineNote";
 import { readSavedListPrefs } from "../list/prefs";
 import { showConverted } from "./ConvertedReport";
 import { icsOf } from "./ics";
+import { showUpdate } from "./UpdatePreview";
 
 type Outcome<T> = { ok: true; value: T } | { ok: false };
 
@@ -187,6 +190,52 @@ export function backupFlow(registry: Registry, clock: Clock): Promise<void> {
     backingUp = null;
   });
   backingUp = run;
+  return run;
+}
+
+const updating = new Map<PlanSession, Promise<void>>();
+
+function refusedHere<T>(work: () => T): Outcome<T> {
+  try {
+    return { ok: true, value: work() };
+  } catch (e) {
+    if (!(e instanceof AppError) && !(e instanceof Refused)) throw e;
+    toast(e.message, "bad");
+    return { ok: false };
+  }
+}
+
+async function reviewUpdate(session: PlanSession, file: UpdateFile, preview: UpdatePreview, stale: boolean): Promise<void> {
+  const answer = await showUpdate({ set: preview.set, stale });
+  if (answer === "close") return;
+  const outcome = refusedHere(() => session.applyUpdate(file, preview));
+  if (!outcome.ok) return;
+  if (outcome.value.kind === "applied") {
+    toast(outcome.value.built.toast);
+    return;
+  }
+  return reviewUpdate(session, file, outcome.value.preview, true);
+}
+
+async function updateOnce(session: PlanSession, registry: Registry): Promise<void> {
+  const reason = session.readOnlyReason;
+  if (reason !== null) {
+    toast(reason, "bad");
+    return;
+  }
+  const picked = await shown(pickUpdateFile(registry.device.deviceId));
+  if (!picked.ok || picked.value === null) return;
+  const file = picked.value;
+  const preview = refusedHere(() => session.previewUpdate(file));
+  if (!preview.ok) return;
+  await reviewUpdate(session, file, preview.value, false);
+}
+
+export function updateFlow(session: PlanSession, registry: Registry): Promise<void> {
+  const running = updating.get(session);
+  if (running !== undefined) return running;
+  const run = updateOnce(session, registry).finally(() => updating.delete(session));
+  updating.set(session, run);
   return run;
 }
 

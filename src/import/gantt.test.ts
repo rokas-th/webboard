@@ -4,6 +4,7 @@ import { peopleOf } from "../domain/people";
 import { LogState } from "../log/state";
 import { childrenOf, projectPlan } from "../plan/project";
 import { planRules } from "../plan/rules";
+import { derivedId } from "../log/derived";
 import { buildImport } from "../store/file";
 import { convertGantt, countsText, defaultPlanName, GanttError, htmlToText, importGantt, infoToText, localDate, readBack, standardOffset, trimmedText, type GanttPlan } from "./gantt";
 
@@ -276,7 +277,6 @@ describe("convertGantt", () => {
 
   it("names what it dropped", () => {
     expect(convert().dropped).toEqual([
-      "TaskID on 9 items",
       "color on 9 items",
       "group dates, duration and progress on 3 groups (WebBoard derives group spans)",
       "resources[].resourceId on 2 resources",
@@ -291,6 +291,25 @@ describe("convertGantt", () => {
   it("takes the start from the local date in the file's time zone", () => {
     const g = convert(source(mutate(2, { StartDate: "2026-09-06T22:30:00.000Z" })));
     expect(byName(project(g), "Design").schedule?.start).toBe("2026-09-07");
+  });
+});
+
+describe("convertGantt source ids", () => {
+  it("gives every item the id t<TaskID>, the same on every run", () => {
+    const first = convert();
+    const second = convert();
+    const ids = [...first.plan.items.values()].map((i) => `${i.id} ${i.name}`).sort();
+    expect(ids).toEqual(tasks().flatMap(function walk(t: Task): string[] {
+      return [`t${String(t.TaskID)} ${String(t.TaskName)}`, ...(t.subtasks as Task[]).flatMap(walk)];
+    }).sort());
+    expect([...second.plan.items.keys()].sort()).toEqual([...first.plan.items.keys()].sort());
+    expect([...second.plan.links.keys()].sort()).toEqual([...first.plan.links.keys()].sort());
+  });
+
+  it("an import of the converted file gives each item the id derived from the new plan and t<TaskID>", () => {
+    const g = convert();
+    const r = buildImport(g.bytes, FILE, "dev-G", "ses-G", 1000);
+    [...g.plan.items.keys()].forEach((source) => expect(r.idMap.get(source)).toBe(derivedId(r.planId, source)));
   });
 });
 

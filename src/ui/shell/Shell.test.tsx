@@ -25,7 +25,7 @@ import { clearToasts } from "../common/Toast";
 import { DEFAULT_LIST_PREFS, listKey } from "../list/prefs";
 import { forgetLastPlan, NO_PLAN_KEY, PLACE_KEY, PLACE_UNREADABLE, pickPlan, useUi, type UiState } from "../state";
 import { closeConverted, CONVERTED_TITLE, OPEN_PLAN, showConverted, shownConverted } from "./ConvertedReport";
-import { exportFlow, importFlow } from "./fileFlows";
+import { exportFlow, importFlow, updateFlow } from "./fileFlows";
 import { printNow } from "../print/print";
 import { OpenChoice } from "../run";
 import { PlanHead } from "./PlanHead";
@@ -45,7 +45,7 @@ vi.mock("../../store/file", async (importOriginal) => {
 });
 vi.mock("./fileFlows", async (importOriginal) => {
   const m = await importOriginal<typeof import("./fileFlows")>();
-  return { ...m, exportFlow: vi.fn(m.exportFlow), importFlow: vi.fn(m.importFlow) };
+  return { ...m, exportFlow: vi.fn(m.exportFlow), importFlow: vi.fn(m.importFlow), updateFlow: vi.fn(m.updateFlow) };
 });
 vi.mock("../print/print", () => ({ printNow: vi.fn(async () => undefined) }));
 vi.mock("../state", async (importOriginal) => {
@@ -297,7 +297,7 @@ describe("Shell on testSession(MESA_SEED)", () => {
     expect(screen.getByRole("dialog", { name: "Columns" })).toBeTruthy();
   });
 
-  it("lists Export plan…, Import plan… and Print… under ⋯, all enabled while read-only, and runs each flow", async () => {
+  it("lists Export plan…, Import plan…, Update from file… and Print… under ⋯, all enabled while read-only, and runs each flow", async () => {
     const t = await made(MESA_SEED);
     t.session.setReadOnly(true);
     const { ui, registry } = shellFor(t);
@@ -315,6 +315,7 @@ describe("Shell on testSession(MESA_SEED)", () => {
     expect(items.map((b) => [b.textContent, b.hasAttribute("disabled")])).toEqual([
       ["Export plan…", false],
       ["Import plan…", false],
+      ["Update from file…", false],
       ["Print…", false],
     ]);
     vi.mocked(exportFlow).mockResolvedValueOnce(undefined);
@@ -325,6 +326,11 @@ describe("Shell on testSession(MESA_SEED)", () => {
     vi.mocked(importFlow).mockResolvedValueOnce(undefined);
     fireEvent.click(within(screen.getByRole("menu", { name: "Plan" })).getByRole("menuitem", { name: "Import plan…" }));
     expect(vi.mocked(importFlow).mock.calls.map((c) => c[0])).toEqual([registry]);
+    expect(screen.queryByRole("menu")).toBeNull();
+    fireEvent.click(more);
+    vi.mocked(updateFlow).mockResolvedValueOnce(undefined);
+    fireEvent.click(within(screen.getByRole("menu", { name: "Plan" })).getByRole("menuitem", { name: "Update from file…" }));
+    expect(vi.mocked(updateFlow).mock.calls).toEqual([[t.session, registry]]);
     expect(screen.queryByRole("menu")).toBeNull();
     await settle();
   });
@@ -358,7 +364,7 @@ describe("Shell on testSession(MESA_SEED)", () => {
     await settle();
     setUiNow({ selected: "t3" });
     fireEvent.click(menuToggle());
-    const [exportItem, importItem, printItem] = menuItems();
+    const [exportItem, importItem, updateItem, printItem] = menuItems();
     expect(document.activeElement).toBe(exportItem);
     const press = (key: string): boolean => {
       let kept = true;
@@ -369,6 +375,8 @@ describe("Shell on testSession(MESA_SEED)", () => {
     };
     expect(press("ArrowDown")).toBe(false);
     expect(document.activeElement).toBe(importItem);
+    expect(press("ArrowDown")).toBe(false);
+    expect(document.activeElement).toBe(updateItem);
     expect(press("ArrowDown")).toBe(false);
     expect(document.activeElement).toBe(printItem);
     expect(press("ArrowDown")).toBe(false);
@@ -2427,7 +2435,7 @@ describe("Shell: print (product-8)", () => {
       await settle();
       expect(screen.queryByRole("menu", { name: "Plan" })).toBeNull();
       const asked = tauri.calls.filter((c) => c.cmd === "menu_show").map((c) => (c.args as { menu: { sections: { rows: { title: string }[] }[] } }).menu.sections.flatMap((s) => s.rows.map((r) => r.title)));
-      expect(asked).toEqual([["Export plan…", "Import plan…"]]);
+      expect(asked).toEqual([["Export plan…", "Import plan…", "Update from file…"]]);
     } finally {
       unstub();
     }

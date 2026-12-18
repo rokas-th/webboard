@@ -573,7 +573,6 @@ const droppedOf = (p: Parsed): string[] => {
   const staffing = staffed.map((s) => `${show(s.name)} has ${s.resources.map((r) => show(r.name)).join(", ")}`).join("; ");
   const top = `${plural(p.topResources.length, "entry", "entries")}${idle.length === 0 ? "" : `; on no task or milestone: ${idle.map(show).join(", ")}`}`;
   return [
-    `TaskID on ${plural(p.sources.length, "item")}`,
     ...(coloured === 0 ? [] : [`color on ${plural(coloured, "item")}`]),
     ...(groups === 0 ? [] : [`group dates, duration and progress on ${plural(groups, "group")} (WebBoard derives group spans)`]),
     ...(staffed.length === 0 ? [] : [`resources on ${plural(staffed.length, "group")} (WebBoard assigns people to tasks and milestones only): ${staffing}`]),
@@ -661,7 +660,7 @@ export function convertGantt(a: { text: string; fileName: string; name?: string;
   const parsed = parseSource(a.text, new Date(a.now).getUTCFullYear());
   const { sources } = parsed;
   const planName = checkedName("The plan name", "plan name", a.name ?? defaultPlanName(a.fileName));
-  const ids = new Map(sources.map((s): [number, ItemId] => [s.id, newId()]));
+  const ids = new Map(sources.map((s): [number, ItemId] => [s.id, `t${s.id}`]));
   const byTask = new Map(sources.map((s): [number, Source] => [s.id, s]));
   const idOf = (task: number): ItemId => lookup(ids, task, "item id");
   const parents = [...new Set(sources.map((s) => s.parent))];
@@ -755,7 +754,7 @@ export function readBack(bytes: Uint8Array, fileName: string, g: GanttPlan): Gan
   return checkImported(buildImport(bytes, fileName, newId(), newId(), Date.now()), g);
 }
 
-const textOfBytes = (bytes: Uint8Array): string => {
+export const textOfBytes = (bytes: Uint8Array): string => {
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch (e) {

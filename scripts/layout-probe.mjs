@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { extname, join, normalize } from "node:path";
-import { buildFixtures, CONVERTED_FILE, LONG_NAMES, PLAN_IDS, STEP_QA, UNREADABLE_LINE, UPDATE_CHECK_FAILED, UPDATE_VERSION } from "./layout-fixtures.mjs";
+import { buildFixtures, CONVERTED_FILE, LONG_NAMES, PLAN_IDS, STEP_QA, UNREADABLE_LINE, UPDATE_CHECK_FAILED, UPDATE_FILE, UPDATE_VERSION } from "./layout-fixtures.mjs";
 
 const DIST = fileURLToPath(new URL("../dist", import.meta.url));
 
@@ -2295,10 +2295,10 @@ function states() {
     actions: [
       click(".empty-state button", "Import plan…"),
       expect('[role="dialog"] p', `Plan “Probe plan” from ${CONVERTED_FILE}`),
-      count(".converted-dropped li", 5),
+      count(".converted-dropped li", 4),
       style(".converted-dropped", "list-style-type", "none"),
       style(".converted-dropped", "padding-left", "10px"),
-      within_(".converted-dropped li", ".converted-dropped", 5),
+      within_(".converted-dropped li", ".converted-dropped", 4),
       count(".converted-trimmed", 0),
     ],
   });
@@ -2322,10 +2322,41 @@ function states() {
       click(".empty-state button", "Import plan…"),
       expect('[role="dialog"] p', `Plan “Probe plan” from ${CONVERTED_FILE}`),
       expect('[role="dialog"] p', "1 group, 2 tasks, 1 milestone, 2 links, 1 note, 2 people, 3 assignments"),
-      count(".converted-dropped li", 7),
-      within_(".converted-dropped li", '[role="dialog"]', 7),
+      count(".converted-dropped li", 6),
+      within_(".converted-dropped li", '[role="dialog"]', 6),
       count(".converted-trimmed", 0),
     ],
+  });
+  const UPDATE_DIALOG = '[role="dialog"][aria-label="Update from file"]';
+  const UPDATE_CLOSE = `${UPDATE_DIALOG} .modal-head button[aria-label="Close"]`;
+  const updateShown = [
+    expect(`${UPDATE_DIALOG} p`, `From ${UPDATE_FILE}`),
+    expect(`${UPDATE_DIALOG} p.update-counts`, "1 added, 2 changed"),
+    count(".update-rows li", 4),
+    expect(".update-rows li", "Added: Inspect"),
+    expect(".update-rows li", "Build — name: Build → Build the frame"),
+    expect(".update-rows li", "Build — start: 2026-09-14 → 2026-09-15"),
+    expect(".update-rows li", "Handover — start: 2026-09-18 → 2026-09-21"),
+    within_(".update-rows li", ".update-rows", 4),
+    within_(".update-rows li", UPDATE_DIALOG, 4),
+    unclipped(".update-rows li"),
+    expect(`${UPDATE_DIALOG} p.update-left`, "Not updated: baselines"),
+    inWindow(UPDATE_CLOSE),
+    uncovered(UPDATE_CLOSE),
+    inWindow(`${UPDATE_DIALOG} .modal-actions`),
+    expect(`${UPDATE_DIALOG} .modal-actions button`, "Cancel"),
+    expect(`${UPDATE_DIALOG} .modal-actions button`, "Apply"),
+    uncovered(`${UPDATE_DIALOG} .modal-actions button.button-primary`),
+  ];
+  add("update-preview/desktop", "update", {
+    sizes: "desktop-and-compact",
+    dialog: true,
+    actions: [viewExpect("timeline"), click('.plan-head button[aria-label="Plan menu"]'), click('.plan-head [role="menuitem"]', "Update from file…"), ...updateShown],
+  });
+  add("update-preview/ipad", "update-ios-pad", {
+    sizes: "ipad-all",
+    dialog: true,
+    actions: [viewExpect("timeline"), click('.plan-head button[aria-label="Plan menu"]'), asked(["Export plan…", "Import plan…", "Update from file…"]), chooseNative("Update from file…"), ...updateShown],
   });
   const TOGGLE = 'button[aria-label="Plan list"]';
   const hiddenPlace = { view: "timeline", zoom: "W", sidebarOpen: false };
@@ -2419,7 +2450,7 @@ function states() {
   add("ios-fields/phone-settings", "mesa-ios-phone", { sizes: "phone", dialog: true, actions: phoneSettingsFields });
   const settingsFromMore = [click('.toolbar button[aria-label="More"]'), chooseNative("Settings")];
   const NEW_ROWS = ["New task", "New milestone", "New group"];
-  const PLAN_ROWS = ["Export plan…", "Import plan…"];
+  const PLAN_ROWS = ["Export plan…", "Import plan…", "Update from file…"];
   const INSPECTOR_DRAWER = '.inspector-overlay[role="dialog"][aria-label="Inspector"]';
   const padItem = [click(".tl-row .name", PICKED), still(), expect(`${INSPECTOR_DRAWER} .panel .kind`, "TASK"), count(".sheet", 0)];
   add("ios44/phone/plan", "mesa-ios-phone", { sizes: "phone", actions: [expect(".phone-head button", "Plans"), hitChrome("phoneBars")] });

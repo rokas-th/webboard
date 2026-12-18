@@ -130,7 +130,8 @@ html[data-form="compact"] .cal-grid > label {
 }
 
 .day-list,
-.converted-dropped {
+.converted-dropped,
+.update-rows {
   list-style: none;
   max-height: 200px;
   overflow-y: auto;

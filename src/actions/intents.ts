@@ -72,6 +72,7 @@ export interface Built {
   action: Action;
   newNotes: readonly ItemId[];
   noteCopies?: readonly NoteCopy[];
+  noteTexts?: readonly (readonly [ItemId, string])[];
   toast: string;
   preview: Preview;
 }

@@ -1,0 +1,263 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ChangeSet } from "../actions/update";
+import type { Item, PlanState } from "../domain/model";
+import { derivedId } from "../log/derived";
+import { fixedClock } from "../services/clock";
+import { AppError } from "../services/ipc";
+import { framed } from "../test/fixtures/framed";
+import { ganttBytes, ganttSource } from "../test/fixtures/gantt";
+import { memoryStore } from "../test/fixtures/store";
+import { VALID_WEBBOARD } from "../test/fixtures/webboard";
+import { offeredSettings, resetTauri } from "../test/tauriMock";
+import { importPlan, readUpdateFile } from "./file";
+import { Registry } from "./registry";
+import type { PlanSession } from "./session";
+
+vi.mock("@tauri-apps/api/core", () => import("../test/tauriMock"));
+
+type Task = Record<string, unknown>;
+
+const TODAY = "2026-09-01";
+const FILE = "Survey plan 20260901.gantt";
+
+const leaf = (id: number, name: string, start: string, end: string, dur: number, extra: Task = {}): Task => ({
+  TaskID: id,
+  TaskName: name,
+  StartDate: `${start}T06:00:00.000Z`,
+  EndDate: `${end}T15:00:00.000Z`,
+  Duration: dur,
+  DurationUnit: "day",
+  Progress: 0,
+  Predecessor: "",
+  resources: [],
+  color: "#3366ff",
+  info: "",
+  subtasks: [],
+  ...extra,
+});
+
+const phase = (subtasks: Task[]): Task => ({
+  TaskID: 1,
+  TaskName: "Phase",
+  StartDate: "2026-09-07T06:00:00.000Z",
+  EndDate: "2026-09-25T15:00:00.000Z",
+  Duration: 15,
+  DurationUnit: "day",
+  Progress: 0,
+  Predecessor: null,
+  resources: [],
+  color: "#999999",
+  info: "",
+  subtasks,
+});
+
+const SURVEY = leaf(2, "Survey", "2026-09-07", "2026-09-11", 5, { info: "<p>Site access</p>", resources: [{ resourceId: "r1", resourceName: "Mira Okafor" }] });
+const BUILD = leaf(3, "Build", "2026-09-14", "2026-09-18", 5, { Predecessor: "2FS" });
+const PAINT = leaf(4, "Paint", "2026-09-14", "2026-09-15", 2);
+const HANDOVER = leaf(5, "Handover", "2026-09-18", "2026-09-18", 0, { Predecessor: "3FF" });
+
+const source = (subtasks: Task[]): Uint8Array => ganttBytes(ganttSource([phase(subtasks)]));
+
+const ORIGINAL = (): Uint8Array => source([SURVEY, BUILD, PAINT, HANDOVER]);
+
+let picked: { name: string; bytes: Uint8Array } | null = null;
+
+function env(): void {
+  const mem = memoryStore();
+  let settings: unknown = offeredSettings();
+  resetTauri({
+    ...mem.answers,
+    settings_read: () => settings,
+    settings_write: (args) => {
+      settings = args !== undefined && !(args instanceof Uint8Array) && !(args instanceof ArrayBuffer) && !Array.isArray(args) ? args.settings : null;
+      return null;
+    },
+    device_info: () => ({ deviceId: "dev-A", platform: "macos" }),
+    holidays_year: () => {
+      throw { code: "holidays.offline", message: "No connection to the holiday source." };
+    },
+    plan_import: () => {
+      if (picked === null) throw new Error("this test picked no file");
+      return framed(picked.name, picked.bytes);
+    },
+  });
+}
+
+const opened: Registry[] = [];
+
+beforeEach(() => {
+  picked = null;
+  env();
+});
+
+afterEach(async () => {
+  await Promise.all(opened.splice(0).map((r) => r.close()));
+});
+
+async function imported(name: string, bytes: Uint8Array): Promise<{ reg: Registry; session: PlanSession }> {
+  const reg = await Registry.open({ clock: fixedClock(TODAY) });
+  opened.push(reg);
+  picked = { name, bytes };
+  const done = await importPlan(reg, () => Promise.resolve());
+  if (done === null) throw new Error("importPlan resolved null");
+  return { reg, session: await reg.session(done.planId) };
+}
+
+const liveOf = (plan: PlanState): PlanState => ({ ...plan, items: new Map([...plan.items].filter(([, i]) => !i.trashed)) });
+
+const named = (plan: PlanState, name: string): Item => {
+  const hits = [...plan.items.values()].filter((i) => i.name === name && !i.trashed);
+  if (hits.length !== 1) throw new Error(`${hits.length} live items are named ${name}`);
+  return hits[0];
+};
+
+const summary = (set: ChangeSet) => ({
+  noMatch: set.noMatch,
+  added: set.added.map((r) => r.name),
+  changed: set.changed.map((r) => ({ name: r.name, fields: r.fields.map((f) => `${f.field}: ${f.plan} → ${f.file}`) })),
+  notInFile: set.notInFile.map((r) => r.name).sort(),
+  people: set.people,
+  notUpdated: set.notUpdated,
+});
+
+const EMPTY = { noMatch: false, added: [], changed: [], notInFile: [], people: [], notUpdated: [] };
+
+describe("update from a file", () => {
+  it("an unchanged plan updated from its own .gantt file has an empty change set", async () => {
+    const { session } = await imported(FILE, ORIGINAL());
+    const file = await readUpdateFile(ORIGINAL(), FILE, "dev-A");
+    expect(summary(session.previewUpdate(file).set)).toEqual(EMPTY);
+  });
+
+  it("an unchanged plan updated from its own .webboard file has an empty change set", async () => {
+    const { session } = await imported("Bridge.webboard", VALID_WEBBOARD.bytes);
+    const file = await readUpdateFile(VALID_WEBBOARD.bytes, "Bridge.webboard", "dev-A");
+    expect(summary(session.previewUpdate(file).set)).toEqual(EMPTY);
+  });
+
+  it("finds one rename, one moved date, one new task and two items not in the file, and leaves those two alone", async () => {
+    const { session } = await imported(FILE, ORIGINAL());
+    session.apply({ t: "create", kind: "task", name: "App task", parent: null, after: null, start: "2026-09-21", dur: 1 });
+    const before = session.view().plan;
+    const changedFile = source([{ ...SURVEY, TaskName: "Site survey" }, BUILD, leaf(4, "Paint", "2026-09-16", "2026-09-17", 2), leaf(6, "Inspect", "2026-09-21", "2026-09-22", 2)]);
+    const file = await readUpdateFile(changedFile, FILE, "dev-A");
+    const preview = session.previewUpdate(file);
+    expect(summary(preview.set)).toEqual({
+      ...EMPTY,
+      added: ["Inspect"],
+      changed: [
+        { name: "Survey", fields: ["name: Survey → Site survey"] },
+        { name: "Paint", fields: ["start: 2026-09-14 → 2026-09-16"] },
+      ],
+      notInFile: ["App task", "Handover"],
+      notUpdated: ["baselines"],
+    });
+    const result = session.applyUpdate(file, preview);
+    if (result.kind !== "applied") throw new Error("the update was stale");
+    expect(result.built.action.lbl).toBe(`Updated from ${FILE}`);
+    expect(result.built.action.meta).toBeUndefined();
+    const after = session.view().plan;
+    expect(named(after, "Site survey").id).toBe(named(before, "Survey").id);
+    expect(named(after, "Paint").schedule?.start).toBe("2026-09-16");
+    expect(named(after, "Inspect").id).toBe(derivedId(after.id, "t6"));
+    expect(named(after, "Handover")).toEqual(named(before, "Handover"));
+    expect(named(after, "App task")).toEqual(named(before, "App task"));
+    expect(session.history()[0].label).toBe(`Updated from ${FILE}`);
+  });
+
+  it("Undo after Apply restores the plan's projected state", async () => {
+    const { session } = await imported(FILE, ORIGINAL());
+    const before = liveOf(session.view().plan);
+    const changedFile = source([
+      { ...SURVEY, TaskName: "Site survey", resources: [{ resourceId: "r2", resourceName: "Ole Berg" }] },
+      { ...BUILD, Predecessor: "2FS+1 days", StartDate: "2026-09-15T06:00:00.000Z", EndDate: "2026-09-21T15:00:00.000Z" },
+      leaf(6, "Inspect", "2026-09-21", "2026-09-22", 2),
+    ]);
+    const file = await readUpdateFile(changedFile, FILE, "dev-A");
+    const result = session.applyUpdate(file, session.previewUpdate(file));
+    if (result.kind !== "applied") throw new Error("the update was stale");
+    expect(liveOf(session.view().plan)).not.toEqual(before);
+    session.undo();
+    expect(liveOf(session.view().plan)).toEqual(before);
+  });
+
+  it("a .gantt file re-converted after a task was inserted in the middle matches every other item", async () => {
+    const { session } = await imported(FILE, ORIGINAL());
+    const file = await readUpdateFile(source([SURVEY, leaf(7, "Prime", "2026-09-14", "2026-09-14", 1), BUILD, PAINT, HANDOVER]), FILE, "dev-A");
+    const preview = session.previewUpdate(file);
+    expect(summary(preview.set)).toEqual({ ...EMPTY, added: ["Prime"], notUpdated: ["baselines"] });
+    const result = session.applyUpdate(file, preview);
+    if (result.kind !== "applied") throw new Error("the update was stale");
+    const plan = session.view().plan;
+    const phaseId = named(plan, "Phase").id;
+    const order = [...plan.items.values()].filter((i) => i.place.parent === phaseId).sort((a, b) => (a.place.order < b.place.order ? -1 : 1));
+    expect(order.map((i) => i.name)).toEqual(["Survey", "Prime", "Build", "Paint", "Handover"]);
+  });
+
+  it("a plan whose ids were not derived from the file matches nothing and offers nothing", async () => {
+    const old = await imported("Bridge.webboard", VALID_WEBBOARD.bytes);
+    const file = await readUpdateFile(ORIGINAL(), FILE, "dev-A");
+    const none = old.session.previewUpdate(file).set;
+    expect(none.noMatch).toBe(true);
+    expect(summary(none)).toEqual({ ...EMPTY, noMatch: true, notInFile: none.notInFile.map((r) => r.name).sort() });
+    expect(none.notInFile.length).toBe([...old.session.view().plan.items.values()].filter((i) => !i.trashed).length);
+    expect(none.writes).toEqual([]);
+  });
+
+  it("a change made between preview and Apply forces a new preview and applies nothing", async () => {
+    const { session } = await imported(FILE, ORIGINAL());
+    const file = await readUpdateFile(source([{ ...SURVEY, TaskName: "Site survey" }, BUILD, PAINT, HANDOVER]), FILE, "dev-A");
+    const preview = session.previewUpdate(file);
+    session.apply({ t: "rename", item: named(session.view().plan, "Survey").id, name: "Survey of the site" });
+    const historyBefore = session.history().length;
+    const stale = session.applyUpdate(file, preview);
+    if (stale.kind !== "stale") throw new Error("the update was applied from a stale preview");
+    expect(session.history()).toHaveLength(historyBefore);
+    expect(summary(stale.preview.set).changed).toEqual([{ name: "Survey of the site", fields: ["name: Survey of the site → Site survey"] }]);
+    const applied = session.applyUpdate(file, stale.preview);
+    expect(applied.kind).toBe("applied");
+    expect(named(session.view().plan, "Site survey").id).toBe(derivedId(session.view().plan.id, "t2"));
+  });
+
+  it("adds people the plan lacks and compares assignees by name", async () => {
+    const { session } = await imported(FILE, ORIGINAL());
+    const file = await readUpdateFile(source([{ ...SURVEY, resources: [{ resourceName: "Mira Okafor" }, { resourceName: "Ole Berg" }] }, BUILD, PAINT, HANDOVER]), FILE, "dev-A");
+    const preview = session.previewUpdate(file);
+    expect(summary(preview.set)).toEqual({ ...EMPTY, changed: [{ name: "Survey", fields: ["assignees: Mira Okafor → Mira Okafor, Ole Berg"] }], people: ["Ole Berg"] });
+    const result = session.applyUpdate(file, preview);
+    if (result.kind !== "applied") throw new Error("the update was stale");
+    const plan = session.view().plan;
+    const names = [...plan.people.persons.values()].flatMap((p) => (p === null ? [] : [p.n])).sort();
+    expect(names).toEqual(["Mira Okafor", "Ole Berg"]);
+    expect(plan.people.assignees.get(named(plan, "Survey").id)).toHaveLength(2);
+  });
+
+  it("refuses, before any preview, a link that would close a loop through links made in the app", async () => {
+    const { session } = await imported(FILE, ORIGINAL());
+    const created = session.apply({ t: "create", kind: "task", name: "App task", parent: null, after: null, start: "2026-09-21", dur: 1 });
+    const app = created.newNotes[0];
+    const plan = session.view().plan;
+    session.apply({ t: "link", from: named(plan, "Paint").id, to: app, type: "FS", lag: 0 });
+    session.apply({ t: "link", from: app, to: named(plan, "Survey").id, type: "FS", lag: 0 });
+    const file = await readUpdateFile(source([SURVEY, BUILD, { ...PAINT, Predecessor: "3SS" }, HANDOVER]), FILE, "dev-A");
+    expect(() => session.previewUpdate(file)).toThrow(AppError);
+    expect(() => session.previewUpdate(file)).toThrow(/loop of links: .*“Build” → “Paint”/);
+  });
+
+  it("removes a link between two items of the file that the file no longer has", async () => {
+    const { session } = await imported(FILE, ORIGINAL());
+    const file = await readUpdateFile(source([SURVEY, { ...BUILD, Predecessor: "" }, PAINT, HANDOVER]), FILE, "dev-A");
+    const preview = session.previewUpdate(file);
+    expect(summary(preview.set).changed).toEqual([{ name: "Build", fields: ["link from Survey: FS → none"] }]);
+    const result = session.applyUpdate(file, preview);
+    if (result.kind !== "applied") throw new Error("the update was stale");
+    expect(session.view().plan.links.size).toBe(1);
+  });
+
+  it("refuses a file that turns a group into a task, naming the item", async () => {
+    const { session } = await imported(FILE, ORIGINAL());
+    const file = await readUpdateFile(source([{ ...SURVEY, subtasks: [leaf(8, "Walk", "2026-09-07", "2026-09-11", 5)] }, { ...BUILD, Predecessor: "" }, PAINT, HANDOVER]), FILE, "dev-A");
+    expect(() => session.previewUpdate(file)).toThrow(AppError);
+    expect(() => session.previewUpdate(file)).toThrow(/“Survey” is a task in this plan and a group/);
+  });
+});

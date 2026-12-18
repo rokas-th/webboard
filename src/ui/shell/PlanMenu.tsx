@@ -4,7 +4,7 @@ import { usesNativeMenu, type NativeMenuSection } from "../../services/nativeMen
 import type { Registry } from "../../store/registry";
 import type { PlanSession } from "../../store/session";
 import { MENU_LIST, moved, useNativeMenu } from "../common/menu";
-import { exportFlow, importFlow } from "./fileFlows";
+import { exportFlow, importFlow, updateFlow } from "./fileFlows";
 
 const mounted = (b: HTMLButtonElement | null, missing: string): HTMLButtonElement => {
   if (b === null) throw new Error(missing);
@@ -26,6 +26,7 @@ const PLAN_ROWS: readonly NativeMenuSection[] = [
     rows: [
       { id: "export", title: "Export plan…", checked: false },
       { id: "import", title: "Import plan…", checked: false },
+      { id: "update", title: "Update from file…", checked: false },
     ],
   },
 ];
@@ -33,6 +34,7 @@ const PLAN_ROWS: readonly NativeMenuSection[] = [
 function runRow(p: Props, id: string): void {
   if (id === "export") void exportFlow(p.session);
   else if (id === "import") void importFlow(p.registry, p.onOpen);
+  else if (id === "update") void updateFlow(p.session, p.registry);
   else throw new Error(`PlanMenu: the native menu chose ${JSON.stringify(id)}, which is no row of the Plan menu`);
 }
 
@@ -83,12 +85,14 @@ function HtmlPlanMenu(p: Props) {
   const toggle = useRef<HTMLButtonElement>(null);
   const exportItem = useRef<HTMLButtonElement>(null);
   const importItem = useRef<HTMLButtonElement>(null);
+  const updateItem = useRef<HTMLButtonElement>(null);
   const printItem = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLDivElement>(null);
 
   const items = (): HTMLButtonElement[] => [
     mounted(exportItem.current, "PlanMenu opened without its first item"),
     mounted(importItem.current, "PlanMenu opened without its Import item"),
+    mounted(updateItem.current, "PlanMenu opened without its Update item"),
     ...(p.onPrint === undefined ? [] : [mounted(printItem.current, "PlanMenu opened without its Print item")]),
   ];
 
@@ -142,6 +146,11 @@ function HtmlPlanMenu(p: Props) {
     void importFlow(p.registry, p.onOpen);
   };
 
+  const updatePlan = (): void => {
+    onOpenChange(false);
+    void updateFlow(p.session, p.registry);
+  };
+
   const onPrint = p.onPrint;
   const printPlan =
     onPrint === undefined
@@ -171,6 +180,9 @@ function HtmlPlanMenu(p: Props) {
           </button>
           <button type="button" role="menuitem" ref={importItem} className="choice-row" onClick={importPlan}>
             Import plan…
+          </button>
+          <button type="button" role="menuitem" ref={updateItem} className="choice-row" onClick={updatePlan}>
+            Update from file…
           </button>
           {printPlan !== null && (
             <button type="button" role="menuitem" ref={printItem} className="choice-row" onClick={printPlan}>

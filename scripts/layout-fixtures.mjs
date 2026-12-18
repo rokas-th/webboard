@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import * as Y from "yjs";
 
 const LETTER = { own: "o", push: "p", recalendar: "r", undo: "u", revert: "v", resolution: "s" };
@@ -15,6 +16,7 @@ export const PLAN_IDS = {
   phone: "planPhone01",
   status: "planStatus1",
   example: "planExample",
+  update: "planUpdate1",
 };
 
 export const OUT_OF_RANGE = { code: "holidays.out_of_range", message: "OpenHolidays has CH holidays for 2020–2030, not 2031" };
@@ -700,6 +702,58 @@ const GANTT_TRIMMED_SOURCE = {
   data: GANTT_SOURCE.data.map((g) => ({ ...g, subtasks: g.subtasks.map((t) => (t.TaskName === "Build" ? { ...t, TaskName: "Build " } : t)) })),
 };
 
+export const UPDATE_FILE = "Probe plan 20260921.gantt";
+
+const UPDATE_SOURCE = {
+  ...GANTT_SOURCE,
+  data: [
+    ganttTask(1, "Phase", "2026-09-07", "2026-09-22", 12, {
+      Predecessor: null,
+      color: "#999999",
+      subtasks: [
+        ganttTask(2, "Survey", "2026-09-07", "2026-09-11", 5, { Progress: 100, info: "<p>Site &amp; access</p>" }),
+        ganttTask(3, "Build the frame", "2026-09-15", "2026-09-21", 5, { Progress: 40, Predecessor: "2FS" }),
+        ganttTask(4, "Handover", "2026-09-21", "2026-09-21", 0, { Predecessor: "3FF" }),
+        ganttTask(5, "Inspect", "2026-09-21", "2026-09-22", 2),
+      ],
+    }),
+  ],
+};
+
+const derivedItem = (plan, source) => createHash("sha256").update(`${plan}:${source}`).digest("base64url").slice(0, 11);
+
+function updateLog() {
+  const item = (n) => derivedItem(PLAN_IDS.update, `t${n}`);
+  const leafOf = (n, name, start, dur, status, progress, order, kind = "task") => [
+    own(`e:${item(n)}`, { k: kind, t: false }),
+    own(`n:${item(n)}`, name),
+    own(`s:${item(n)}`, [start, dur, status, progress, "later"]),
+    own(`p:${item(n)}`, [item(1), order]),
+  ];
+  const log = new Log("updt", START);
+  log.act({
+    lbl: `Imported from ${CONVERTED_FILE}`,
+    w: [
+      ...rootWrites("Probe plan", null),
+      own(`e:${item(1)}`, { k: "group", t: false }),
+      own(`n:${item(1)}`, "Phase"),
+      own(`p:${item(1)}`, [null, "a0"]),
+      ...leafOf(2, "Survey", "2026-09-07", 5, "done", 100, "a0"),
+      ...leafOf(3, "Build", "2026-09-14", 5, "doing", 40, "a1"),
+      ...leafOf(4, "Handover", "2026-09-18", 0, "todo", 0, "a2", "milestone"),
+      linkWrite(item(2), item(3)),
+      linkWrite(item(3), item(4), "FF"),
+    ],
+    notes: [
+      [item(1), ""],
+      [item(2), "Site & access"],
+      [item(3), ""],
+      [item(4), ""],
+    ],
+  });
+  return log;
+}
+
 function picked(name, file) {
   const encoded = Buffer.from(name, "utf8");
   const length = Buffer.alloc(4);
@@ -716,6 +770,11 @@ function converted(source) {
       plan_import: { __bytes: picked(CONVERTED_FILE, Buffer.from(JSON.stringify(source))).toString("base64") },
     },
   };
+}
+
+function updating() {
+  const f = fixtureOf([{ id: PLAN_IDS.update, name: "Probe plan", log: updateLog() }]);
+  return { ...f, ipc: { ...f.ipc, plan_import: { __bytes: picked(UPDATE_FILE, Buffer.from(JSON.stringify(UPDATE_SOURCE))).toString("base64") } } };
 }
 
 function syncLocal() {
@@ -799,6 +858,8 @@ export function buildFixtures() {
     converted: converted(GANTT_SOURCE),
     "converted-people": converted(GANTT_PEOPLE_SOURCE),
     "converted-trimmed": converted(GANTT_TRIMMED_SOURCE),
+    update: updating(),
+    "update-ios-pad": onIosPad(updating()),
     "sync-receiving": inSpace(unreadable, false),
     "sync-removed": removed,
     "sync-removed-ios-pad": onIosPad(removed),

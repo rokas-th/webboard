@@ -24,7 +24,7 @@ import { deviced } from "../../test/theme";
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
 vi.mock("@tauri-apps/api/event", () => import("../../test/tauriMock"));
 
-const flows = vi.hoisted(() => ({ exported: [] as unknown[], imported: [] as unknown[] }));
+const flows = vi.hoisted(() => ({ exported: [] as unknown[], imported: [] as unknown[], updated: [] as unknown[] }));
 vi.mock("../shell/fileFlows", () => ({
   exportFlow: (session: unknown) => {
     flows.exported.push(session);
@@ -32,6 +32,10 @@ vi.mock("../shell/fileFlows", () => ({
   },
   importFlow: (registry: unknown) => {
     flows.imported.push(registry);
+    return Promise.resolve();
+  },
+  updateFlow: (session: unknown, registry: unknown) => {
+    flows.updated.push([session, registry]);
     return Promise.resolve();
   },
 }));
@@ -413,7 +417,7 @@ describe("the plan head menu on iOS", () => {
     return made;
   };
 
-  it("sends Export plan… and Import plan…, reports open and closed, and runs the chosen flow", async () => {
+  it("sends Export plan…, Import plan… and Update from file…, reports open and closed, and runs the chosen flow", async () => {
     const { session, registry } = props();
     const opened: boolean[] = [];
     const Host = () => {
@@ -435,6 +439,7 @@ describe("the plan head menu on iOS", () => {
         [
           ["export", "Export plan…", false],
           ["import", "Import plan…", false],
+          ["update", "Update from file…", false],
         ],
       ],
     ]);
@@ -445,6 +450,10 @@ describe("the plan head menu on iOS", () => {
     await settle();
     choose("import");
     expect(flows.imported).toEqual([registry]);
+    fireEvent.click(button("Plan menu"));
+    await settle();
+    choose("update");
+    expect(flows.updated).toEqual([[session, registry]]);
   });
 
   const Controlled = ({ opened, open }: { opened: boolean[]; open?: boolean }) => {
@@ -639,14 +648,14 @@ describe("the HTML menus on macOS", () => {
     expect(tauri.calls.map((c) => c.cmd)).toEqual([]);
   });
 
-  it("lists Export, Import and Print in the plan head list", async () => {
+  it("lists Export, Import, Update and Print in the plan head list", async () => {
     const { session: plan, registry: plans } = await planned();
     const from = tauri.calls.length;
     let open = false;
     const { rerender } = render(<PlanMenu session={plan} registry={plans} open={open} onOpenChange={(o) => (open = o)} onOpen={() => undefined} onPrint={() => undefined} />);
     fireEvent.click(button("Plan menu"));
     rerender(<PlanMenu session={plan} registry={plans} open={open} onOpenChange={(o) => (open = o)} onOpen={() => undefined} onPrint={() => undefined} />);
-    expect(screen.getAllByRole("menuitem").map((b) => b.textContent)).toEqual(["Export plan…", "Import plan…", "Print…"]);
+    expect(screen.getAllByRole("menuitem").map((b) => b.textContent)).toEqual(["Export plan…", "Import plan…", "Update from file…", "Print…"]);
     expect(commandsSince(from)).toEqual([]);
   });
 });

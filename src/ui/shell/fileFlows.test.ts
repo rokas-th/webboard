@@ -3,15 +3,17 @@ import type { PlanId } from "../../domain/model";
 import { AppError } from "../../services/ipc";
 import { encodeAction } from "../../store/doc";
 import { fixedClock } from "../../services/clock";
-import { exportBackup, exportIcs, exportListCsv, exportPlan, importPlan } from "../../store/file";
-import type { PlanSession } from "../../store/session";
+import type { ChangeSet, UpdateFile } from "../../actions/update";
+import { exportBackup, exportIcs, exportListCsv, exportPlan, importPlan, pickUpdateFile } from "../../store/file";
+import type { PlanSession, UpdatePreview } from "../../store/session";
 import { fs, testSession, type SeedItem, type TestSession, type TestSessionOpts } from "../../test/session";
 import { testRegistry } from "../../test/shell";
 import { hold, tauri } from "../../test/tauriMock";
 import { clearToasts, toast } from "../common/Toast";
 import { closeConverted, showConverted, shownConverted } from "./ConvertedReport";
 import { listKey } from "../list/prefs";
-import { backupFlow, exportFlow, exportIcsFlow, exportListCsvFlow, importFlow } from "./fileFlows";
+import { backupFlow, exportFlow, exportIcsFlow, exportListCsvFlow, importFlow, updateFlow } from "./fileFlows";
+import { closeUpdate, shownUpdate } from "./UpdatePreview";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
 vi.mock("../../store/file", async (importOriginal) => {
@@ -23,6 +25,7 @@ vi.mock("../../store/file", async (importOriginal) => {
     exportIcs: vi.fn(m.exportIcs),
     exportBackup: vi.fn(m.exportBackup),
     importPlan: vi.fn(m.importPlan),
+    pickUpdateFile: vi.fn(m.pickUpdateFile),
   };
 });
 vi.mock("../common/Toast", async (importOriginal) => {
@@ -39,6 +42,7 @@ afterEach(async () => {
   vi.mocked(exportIcs).mockClear();
   vi.mocked(exportBackup).mockClear();
   vi.mocked(importPlan).mockClear();
+  vi.mocked(pickUpdateFile).mockClear();
   window.localStorage.clear();
   vi.mocked(toast).mockClear();
   vi.restoreAllMocks();
@@ -683,5 +687,64 @@ describe("backupFlow", () => {
     await Promise.all([first, second]);
     await backupFlow(p.registry, CLOCK);
     expect(exports() - from).toBe(2);
+  });
+});
+
+describe("updateFlow", () => {
+  const SET: ChangeSet = { fileName: "Survey plan.gantt", noMatch: false, added: [{ id: "a1", name: "Inspect" }], changed: [], notInFile: [], people: [], notUpdated: [], writes: [], notes: [] };
+  const flush = async (): Promise<void> => {
+    await new Promise<void>((r) => setTimeout(r, 0));
+    await new Promise<void>((r) => setTimeout(r, 0));
+  };
+
+  const picking = async (): Promise<{ t: TestSession; file: UpdateFile }> => {
+    const t = await made([]);
+    const file: UpdateFile = { fileName: "Survey plan.gantt", plan: t.session.view().plan, notes: new Map() };
+    vi.mocked(pickUpdateFile).mockResolvedValueOnce(file);
+    return { t, file };
+  };
+
+  it("shows a stale preview again, marked stale, and applies only after a second Apply", async () => {
+    const { t, file } = await picking();
+    const first: UpdatePreview = { set: SET, basis: ["x"] };
+    const second: UpdatePreview = { set: { ...SET, added: [], changed: [{ id: "c1", name: "Survey", fields: [{ field: "name", plan: "A", file: "B" }] }] }, basis: ["y"] };
+    vi.spyOn(t.session, "previewUpdate").mockReturnValueOnce(first);
+    const apply = vi.spyOn(t.session, "applyUpdate");
+    apply.mockReturnValueOnce({ kind: "stale", preview: second });
+    const run = updateFlow(t.session, testRegistry(t));
+    await flush();
+    expect(shownUpdate()).toEqual({ set: first.set, stale: false });
+    closeUpdate("apply");
+    await flush();
+    expect(apply.mock.calls).toEqual([[file, first]]);
+    expect(shownUpdate()).toEqual({ set: second.set, stale: true });
+    apply.mockImplementationOnce(() => {
+      throw new AppError("update.refused", "refused for the test");
+    });
+    closeUpdate("apply");
+    await run;
+    expect(apply.mock.calls).toEqual([
+      [file, first],
+      [file, second],
+    ]);
+    expect(toasts()).toEqual([["refused for the test", "bad"]]);
+  });
+
+  it("toasts a refusal before any preview and shows none", async () => {
+    const { t } = await picking();
+    vi.spyOn(t.session, "previewUpdate").mockImplementationOnce(() => {
+      throw new AppError("update.loop", "a loop");
+    });
+    await updateFlow(t.session, testRegistry(t));
+    expect(shownUpdate()).toBeNull();
+    expect(toasts()).toEqual([["a loop", "bad"]]);
+  });
+
+  it("refuses a read-only plan before asking for a file", async () => {
+    const t = await made([]);
+    t.session.setReadOnly(true);
+    await updateFlow(t.session, testRegistry(t));
+    expect(vi.mocked(pickUpdateFile)).not.toHaveBeenCalled();
+    expect(toasts()).toEqual([[t.session.readOnlyReason, "bad"]]);
   });
 });

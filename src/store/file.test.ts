@@ -5,6 +5,7 @@ import type { Closure } from "../domain/calendar";
 import { derive } from "../domain/derive";
 import { stepModeOf } from "../domain/steps";
 import { linkKey, type Baseline, type Item, type ItemId, type Link, type PersonId, type PlanState, type StepId } from "../domain/model";
+import { derivedId } from "../log/derived";
 import { LogState } from "../log/state";
 import type { Action, Write } from "../log/types";
 import { choices } from "../plan/choices";
@@ -615,6 +616,15 @@ describe("fresh ids", () => {
     expect(r.action.w.some((w) => w.u === "pd")).toBe(false);
   });
 
+  it("gives each item the id derived from the new plan and its id in the file, and closures and baselines random ones", () => {
+    const r = importOf(freshFile());
+    ["G", "T1", "T2"].forEach((source) => expect(r.idMap.get(source)).toBe(derivedId(r.planId, source)));
+    ["C1", "B1"].forEach((source) => {
+      expect(r.idMap.get(source)).not.toBe(derivedId(r.planId, source));
+      expect(r.idMap.get(source)).toMatch(/^[A-Za-z0-9_-]{11}$/);
+    });
+  });
+
   it("a second import shares no id with the first", () => {
     const a = importOf(freshFile());
     const b = importOf(freshFile());
@@ -954,7 +964,7 @@ describe("import of a .gantt file", () => {
       fileName: GANTT_FILE,
       name: "Fixture Plan",
       counts: { groups: 1, tasks: 2, milestones: 1, links: 2, notes: 1, people: 0, assignments: 0 },
-      dropped: expect.arrayContaining(["TaskID on 4 items", "color on 4 items", "advanced.workTime"]),
+      dropped: expect.arrayContaining(["color on 4 items", "advanced.workTime"]),
       trimmed: { items: 0, people: 0 },
     });
     const session = await reg.session(imported.planId);

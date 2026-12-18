@@ -68,6 +68,7 @@ import { paneDevice, usePanes, type PaneDevice, type PaneKey, type PaneSet, type
 import { NOT_A_PANE_OVERLAY, PaneOverlay } from "./PlanOverlay";
 import { useShellShape, type PlanListMode, type ToolbarTier } from "./planListMode";
 import { ConvertedReport } from "./ConvertedReport";
+import { UpdatePreview } from "./UpdatePreview";
 import { PurgeConfirm } from "./PurgeConfirm";
 import { ReloadConfirm } from "./ReloadConfirm";
 import { moveAllToSpace } from "./moving";
@@ -1033,6 +1034,7 @@ function WideBody(p: ShellProps & { listMode: WideMode; tier: ToolbarTier | null
         )}
         {ui.dialog !== null && ui.dialog.t === "palette" && <Palette commands={commands(ctx)} onClose={closeDialog} />}
         <ConvertedReport />
+        <UpdatePreview />
         {purging !== null && <PurgeConfirm registry={registry} id={purging} onClose={() => setPurging((cur) => (cur === purging ? null : cur))} />}
         {printing && session !== null && <PrintSheet view={session.view()} onDone={() => setPrinting(false)} />}
         <Toasts />

@@ -1,0 +1,126 @@
+import { useSyncExternalStore } from "react";
+import { changeCount, type ChangeSet } from "../../actions/update";
+import { Dialog } from "../common/Dialog";
+
+export const UPDATE_TITLE = "Update from file";
+export const MATCHES = "This plan already matches the file.";
+export const NO_MATCH = "No item in this file matches an item of this plan, so there is nothing to update: the plan was not imported from this file, or was imported before updates were possible.";
+export const STALE = "The plan changed since the last preview; check the changes again.";
+
+export type UpdateAnswer = "apply" | "close";
+
+export interface UpdateShown {
+  set: ChangeSet;
+  stale: boolean;
+}
+
+interface Shown {
+  preview: UpdateShown;
+  settle: (answer: UpdateAnswer) => void;
+}
+
+const listeners = new Set<() => void>();
+let shown: Shown | null = null;
+
+const publish = (next: Shown | null): void => {
+  shown = next;
+  [...listeners].forEach((cb) => cb());
+};
+
+export function showUpdate(preview: UpdateShown): Promise<UpdateAnswer> {
+  if (shown !== null) throw new Error("An update preview is already open");
+  const settlers: ((answer: UpdateAnswer) => void)[] = [];
+  const done = new Promise<UpdateAnswer>((resolve) => settlers.push(resolve));
+  publish({ preview, settle: (answer) => settlers.forEach((s) => s(answer)) });
+  return done;
+}
+
+export function closeUpdate(answer: UpdateAnswer): void {
+  const open = shown;
+  if (open === null) throw new Error("No update preview is open");
+  publish(null);
+  open.settle(answer);
+}
+
+export const shownUpdate = (): UpdateShown | null => (shown === null ? null : shown.preview);
+
+const subscribe = (cb: () => void): (() => void) => {
+  listeners.add(cb);
+  return () => {
+    listeners.delete(cb);
+  };
+};
+
+const snapshot = (): Shown | null => shown;
+
+const countsText = (s: ChangeSet): string =>
+  [`${s.added.length} added`, `${s.changed.length} changed`, ...(s.notInFile.length === 0 ? [] : [`${s.notInFile.length} not in the file (left alone)`])].join(", ");
+
+function Changes(p: { set: ChangeSet }) {
+  const s = p.set;
+  return (
+    <>
+      <p className="update-counts">{countsText(s)}</p>
+      {s.people.length === 0 ? null : <p>{`People added: ${s.people.join(", ")}`}</p>}
+      <ul className="update-rows">
+        {s.added.map((a) => (
+          <li key={`a:${a.id}`}>{`Added: ${a.name}`}</li>
+        ))}
+        {s.changed.flatMap((c) =>
+          c.fields.map((f) => (
+            <li key={`c:${c.id}:${f.field}`}>{`${c.name} — ${f.field}: ${f.plan} → ${f.file}`}</li>
+          )),
+        )}
+      </ul>
+    </>
+  );
+}
+
+function Leftovers(p: { set: ChangeSet }) {
+  const s = p.set;
+  return (
+    <>
+      {s.notInFile.length === 0 ? null : <p className="update-left">{`Not in the file, left alone: ${s.notInFile.map((i) => i.name).join(", ")}`}</p>}
+      {s.notUpdated.length === 0 ? null : <p className="update-left">{`Not updated: ${s.notUpdated.join(", ")}`}</p>}
+    </>
+  );
+}
+
+export function UpdatePreview() {
+  const current = useSyncExternalStore(subscribe, snapshot);
+  if (current === null) return null;
+  const { set, stale } = current.preview;
+  const offers = !set.noMatch && changeCount(set) > 0;
+  return (
+    <Dialog label={UPDATE_TITLE} wide onClose={() => closeUpdate("close")}>
+      <p>{`From ${set.fileName}`}</p>
+      {stale ? <p className="update-stale">{STALE}</p> : null}
+      {set.noMatch ? (
+        <p>{NO_MATCH}</p>
+      ) : offers ? (
+        <>
+          <Changes set={set} />
+          <Leftovers set={set} />
+        </>
+      ) : (
+        <p>{MATCHES}</p>
+      )}
+      <div className="modal-actions">
+        {offers ? (
+          <>
+            <button type="button" onClick={() => closeUpdate("close")}>
+              Cancel
+            </button>
+            <button type="button" className="button-primary" onClick={() => closeUpdate("apply")}>
+              Apply
+            </button>
+          </>
+        ) : (
+          <button type="button" className="button-primary" onClick={() => closeUpdate("close")}>
+            Close
+          </button>
+        )}
+      </div>
+    </Dialog>
+  );
+}

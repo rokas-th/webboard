@@ -3,6 +3,7 @@ import type { Baseline, BaselineId, Item, ItemId, Link, LinkKey, People, PersonI
 import { linkKey } from "../domain/model";
 import type { Closure } from "../domain/calendar";
 import type { IsoDate } from "../domain/dates";
+import { derivedId } from "../log/derived";
 import { newId } from "../log/ids";
 import { LogState } from "../log/state";
 import type { Action, DeviceId, SessionId, Write } from "../log/types";
@@ -13,6 +14,7 @@ import { AppError, callBytes, callName } from "../services/ipc";
 import { decodeAction } from "./doc";
 import { newPlanId } from "./plan-id";
 import type { GanttReport } from "../import/gantt";
+import type { UpdateFile } from "../actions/update";
 import type { Registry } from "./registry";
 import type { PlanSession } from "./session";
 import { zipOf } from "./zip";
@@ -189,23 +191,25 @@ function readPlan(
 
 function remap(plan: PlanState, planId: PlanId): { plan: PlanState; idMap: ReadonlyMap<string, string> } {
   const idMap = new Map<string, string>();
-  const fresh = (old: string): string => {
+  const mapped = (make: (old: string) => string) => (old: string): string => {
     const known = idMap.get(old);
     if (known !== undefined) return known;
-    const made = newId();
+    const made = make(old);
     idMap.set(old, made);
     return made;
   };
+  const fresh = mapped(() => newId());
+  const item = mapped((old) => derivedId(planId, old));
   const items = new Map(
     [...plan.items.values()].map((i): [ItemId, Item] => {
-      const id = fresh(i.id);
-      return [id, { ...i, id, place: { parent: i.place.parent === null ? null : fresh(i.place.parent), order: i.place.order } }];
+      const id = item(i.id);
+      return [id, { ...i, id, place: { parent: i.place.parent === null ? null : item(i.place.parent), order: i.place.order } }];
     }),
   );
   const links = new Map(
     [...plan.links.values()].map((l): [LinkKey, Link] => {
-      const from = fresh(l.from);
-      const to = fresh(l.to);
+      const from = item(l.from);
+      const to = item(l.to);
       return [linkKey(from, to), { ...l, from, to }];
     }),
   );
@@ -218,19 +222,19 @@ function remap(plan: PlanState, planId: PlanId): { plan: PlanState; idMap: Reado
   const baselines = new Map(
     [...plan.baselines.values()].map((b): [BaselineId, Baseline] => {
       const id = fresh(b.id);
-      return [id, { ...b, id, dates: Object.fromEntries(Object.entries(b.dates).map(([item, d]) => [fresh(item), { ...d }])) }];
+      return [id, { ...b, id, dates: Object.fromEntries(Object.entries(b.dates).map(([dated, d]) => [item(dated), { ...d }])) }];
     }),
   );
   const workflow: Workflow = {
     steps: plan.workflow.steps,
-    items: new Map([...plan.workflow.items].map(([item, step]): [ItemId, StepId | null] => [fresh(item), step])),
+    items: new Map([...plan.workflow.items].map(([stepped, step]): [ItemId, StepId | null] => [item(stepped), step])),
   };
   const people: People = {
     persons: plan.people.persons,
-    assignees: new Map([...plan.people.assignees].map(([item, ids]): [ItemId, readonly PersonId[] | null] => [fresh(item), ids])),
+    assignees: new Map([...plan.people.assignees].map(([assigned, ids]): [ItemId, readonly PersonId[] | null] => [item(assigned), ids])),
   };
   const group = plan.defaults?.group ?? null;
-  const defaults = plan.defaults === null ? null : { ...plan.defaults, group: group !== null && plan.items.has(group) ? fresh(group) : null };
+  const defaults = plan.defaults === null ? null : { ...plan.defaults, group: group !== null && plan.items.has(group) ? item(group) : null };
   return { plan: { id: planId, name: plan.name, items, links, calendar: { ...plan.calendar, closures }, baselines, workflow, people, defaults }, idMap };
 }
 
@@ -363,6 +367,29 @@ export function unframe(b: Uint8Array): { name: string; bytes: Uint8Array } {
 export interface Imported {
   planId: PlanId;
   converted: GanttReport | null;
+}
+
+export async function readUpdateFile(bytes: Uint8Array, fileName: string, dev: DeviceId): Promise<UpdateFile> {
+  if (fileName.toLowerCase().endsWith(GANTT_EXTENSION)) {
+    const gantt = await import("../import/gantt");
+    try {
+      const g = gantt.convertGantt({ text: gantt.textOfBytes(bytes), fileName, dev, ses: newId(), now: Date.now() });
+      return { fileName, plan: g.plan, notes: g.notes };
+    } catch (e) {
+      if (e instanceof gantt.GanttError) throw new AppError("import.gantt", e.message);
+      throw e;
+    }
+  }
+  const { header, update } = decodeWbx(bytes);
+  const { plan, notes } = readPlan(header.planId, update);
+  return { fileName, plan, notes };
+}
+
+export async function pickUpdateFile(dev: DeviceId): Promise<UpdateFile | null> {
+  const answer = await callBytes("plan_import");
+  if (answer.length === 0) return null;
+  const { name, bytes } = unframe(answer);
+  return readUpdateFile(bytes, name, dev);
 }
 
 async function fromGantt(bytes: Uint8Array, fileName: string, dev: DeviceId): Promise<{ result: ImportResult; report: GanttReport }> {

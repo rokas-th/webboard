@@ -121,6 +121,10 @@ export class PlanDoc {
     return () => this.notes.unobserveDeep(observer);
   }
 
+  hasNote(item: ItemId): boolean {
+    return this.notes.has(item);
+  }
+
   note(item: ItemId): Y.Text {
     const text = this.notes.get(item);
     if (text === undefined) throw new Error(`Item ${item} has no note: it was created without one`);
