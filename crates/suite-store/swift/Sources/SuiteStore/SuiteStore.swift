@@ -261,10 +261,7 @@ struct SSPresenter {
 
     @MainActor
     func manage() async throws {
-        guard #available(macOS 27.3, *) else {
-            throw SSFailure(code: "licence.unavailable", detail: "The App Store shows its subscription sheet inside an app from macOS 27.3; manage the subscription in the App Store app.")
-        }
-        try await AppStore.showManageSubscriptions(from: window)
+        throw SSFailure(code: "licence.unavailable", detail: "A Mac app manages the subscription on the App Store's subscriptions page.")
     }
 }
 #endif
