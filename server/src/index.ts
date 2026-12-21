@@ -51,14 +51,18 @@ const BAD_DOC = 'The document id is not valid. Update WebBoard on this device.';
 const WRONG_ACCOUNT = 'This plan belongs to another sync account.';
 const BAD_DEVICE_ID = 'The device id is not valid. Update WebBoard on this device.';
 const MOVE_NOT_BUILT = 'This device is already in a sync account. Moving it to another account is not available yet.';
+const BAD_TICKET = 'The connection ticket is unknown, used or expired. Connect again.';
 
 const UNKNOWN: Failure = { ok: false, status: 401, error: 'unauthorized', message: UNKNOWN_DEVICE };
 
-interface Located {
+interface Parsed {
   ok: true;
   account: string;
-  stub: DurableObjectStub<Space>;
   secret: string;
+}
+
+interface Located extends Parsed {
+  stub: DurableObjectStub<Space>;
 }
 
 function refuse(status: number, error: ErrorCode, message: string, retryAfter?: number): Response {
@@ -88,17 +92,32 @@ function accountSpace(env: Env, account: string): DurableObjectStub<Space> {
   return account === ORIGINAL_SPACE ? space(env) : env.Space.getByName(account);
 }
 
-function locate(env: Env, token: string): Located | Failure {
+function parseToken(token: string): Parsed | Failure {
   const dot = token.indexOf('.');
   if (dot === -1) {
-    return { ok: true, account: ORIGINAL_SPACE, stub: space(env), secret: token };
+    return { ok: true, account: ORIGINAL_SPACE, secret: token };
   }
   const account = token.slice(0, dot);
   const secret = token.slice(dot + 1);
   if (!ACCOUNT_ID.test(account) || !TOKEN_SECRET.test(secret)) {
     return UNKNOWN;
   }
-  return { ok: true, account, stub: env.Space.getByName(account), secret };
+  return { ok: true, account, secret };
+}
+
+async function reach(env: Env, parsed: Parsed): Promise<Located | Failure> {
+  if (parsed.account === ORIGINAL_SPACE) {
+    return { ...parsed, stub: space(env) };
+  }
+  if (!(await directory(env).knows(parsed.account))) {
+    return UNKNOWN;
+  }
+  return { ...parsed, stub: env.Space.getByName(parsed.account) };
+}
+
+async function locate(env: Env, token: string): Promise<Located | Failure> {
+  const parsed = parseToken(token);
+  return parsed.ok ? reach(env, parsed) : parsed;
 }
 
 function tokenOf(account: string, secret: string): string {
@@ -116,12 +135,18 @@ function docRefusal(account: string, doc: string): Response | null {
   return match[1] === account ? null : refuse(403, 'wrong_account', WRONG_ACCOUNT);
 }
 
-function roomOwner(env: Env, name: string): DurableObjectStub<Space> | null {
+async function roomOwner(env: Env, name: string): Promise<DurableObjectStub<Space> | Response> {
   if (!name.includes('.')) {
     return space(env);
   }
   const match = ACCOUNT_ROOM.exec(name);
-  return match === null ? null : env.Space.getByName(match[1]);
+  if (match === null) {
+    return refuse(400, 'bad_request', BAD_DOC);
+  }
+  if (!(await directory(env).knows(match[1]))) {
+    return refuse(401, 'unauthorized', BAD_TICKET);
+  }
+  return env.Space.getByName(match[1]);
 }
 
 function joined(account: string, linked: Result<Linked>): Response {
@@ -275,13 +300,17 @@ const ROUTES: readonly Route[] = [
       if (fields === null || typeof fields.doc !== 'string') {
         return refuse(400, 'bad_request', MALFORMED);
       }
-      const located = locate(env, token);
-      if (!located.ok) {
-        return answer(located);
+      const parsed = parseToken(token);
+      if (!parsed.ok) {
+        return answer(parsed);
       }
-      const refusal = docRefusal(located.account, fields.doc);
+      const refusal = docRefusal(parsed.account, fields.doc);
       if (refusal !== null) {
         return refusal;
+      }
+      const located = await reach(env, parsed);
+      if (!located.ok) {
+        return answer(located);
       }
       return answer(await located.stub.ticket(located.secret, fields.doc));
     },
@@ -294,7 +323,7 @@ const ROUTES: readonly Route[] = [
       if (token === null) {
         return refuse(401, 'unauthorized', UNKNOWN_DEVICE);
       }
-      const located = locate(env, token);
+      const located = await locate(env, token);
       if (!located.ok) {
         return answer(located);
       }
@@ -309,7 +338,7 @@ const ROUTES: readonly Route[] = [
       if (token === null) {
         return refuse(401, 'unauthorized', UNKNOWN_DEVICE);
       }
-      const located = locate(env, token);
+      const located = await locate(env, token);
       if (!located.ok) {
         return answer(located);
       }
@@ -324,13 +353,17 @@ const ROUTES: readonly Route[] = [
       if (token === null) {
         return refuse(401, 'unauthorized', UNKNOWN_DEVICE);
       }
-      const located = locate(env, token);
-      if (!located.ok) {
-        return answer(located);
+      const parsed = parseToken(token);
+      if (!parsed.ok) {
+        return answer(parsed);
       }
-      const refusal = docRefusal(located.account, match[1]);
+      const refusal = docRefusal(parsed.account, match[1]);
       if (refusal !== null) {
         return refusal;
+      }
+      const located = await reach(env, parsed);
+      if (!located.ok) {
+        return answer(located);
       }
       return answer(await located.stub.purgePlan(located.secret, match[1]));
     },
@@ -361,6 +394,21 @@ const ROUTES: readonly Route[] = [
     },
   },
   {
+    path: /^\/v1\/entitlement$/,
+    method: 'GET',
+    run: async ({ env, req }) => {
+      const token = bearer(req);
+      if (token === null) {
+        return refuse(401, 'unauthorized', UNKNOWN_DEVICE);
+      }
+      const located = await locate(env, token);
+      if (!located.ok) {
+        return answer(located);
+      }
+      return answer(await located.stub.entitlement(located.secret));
+    },
+  },
+  {
     path: /^\/v1\/link\/code$/,
     method: 'POST',
     run: async ({ env, req }) => {
@@ -368,7 +416,7 @@ const ROUTES: readonly Route[] = [
       if (token === null) {
         return refuse(401, 'unauthorized', UNKNOWN_DEVICE);
       }
-      const located = locate(env, token);
+      const located = await locate(env, token);
       if (!located.ok) {
         return answer(located);
       }
@@ -414,7 +462,7 @@ const ROUTES: readonly Route[] = [
       if (token === null) {
         return refuse(401, 'unauthorized', UNKNOWN_DEVICE);
       }
-      const located = locate(env, token);
+      const located = await locate(env, token);
       if (!located.ok) {
         return answer(located);
       }
@@ -455,9 +503,9 @@ async function admit(req: Request, lobby: Lobby<Env>, env: Env): Promise<Request
   if (ticket === null) {
     return refuse(401, 'unauthorized', NO_TICKET);
   }
-  const owner = roomOwner(env, lobby.name);
-  if (owner === null) {
-    return refuse(400, 'bad_request', BAD_DOC);
+  const owner = await roomOwner(env, lobby.name);
+  if (owner instanceof Response) {
+    return owner;
   }
   const consumed = await owner.consumeTicket(ticket, lobby.name);
   if (!consumed.ok) {

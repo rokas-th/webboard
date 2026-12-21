@@ -340,6 +340,12 @@ export class Room extends YServer {
     return open.length;
   }
 
+  async lapse(): Promise<number> {
+    const open = [...this.getConnections()];
+    open.forEach((conn) => conn.close(4402, 'Sync lapsed'));
+    return open.length;
+  }
+
   async restoreDevice(deviceId: string): Promise<void> {
     if (this.isGone()) {
       return;

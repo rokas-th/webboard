@@ -1,7 +1,9 @@
 import { DurableObject } from 'cloudflare:workers';
 import * as auth from './auth';
-import type { Admission, DeviceEntry, DeviceInfo, Enrolled, Failure, Joined, Linked, Result } from './auth';
+import type { Admission, DeviceEntry, DeviceInfo, EntitlementAnswer, Enrolled, Failure, Joined, Linked, Result } from './auth';
 import { directory } from './directory';
+import * as purchases from './purchases';
+import type { SourceInput } from './purchases';
 
 const CLOSE_CHUNK = 50;
 const PURGE_RETRY_MS = 60_000;
@@ -45,6 +47,7 @@ export interface RoomCalls {
   close(doc: string, deviceId: string): Promise<number>;
   restore(doc: string, deviceId: string): Promise<void>;
   purge(doc: string): Promise<number>;
+  lapse(doc: string): Promise<number>;
 }
 
 export class Space extends DurableObject<Env> {
@@ -52,6 +55,7 @@ export class Space extends DurableObject<Env> {
     close: (doc, deviceId) => this.env.Room.getByName(doc).closeDevice(deviceId),
     restore: (doc, deviceId) => this.env.Room.getByName(doc).restoreDevice(deviceId),
     purge: (doc) => this.env.Room.getByName(doc).purge(),
+    lapse: (doc) => this.env.Room.getByName(doc).lapse(),
   };
 
   private readonly queues = new Map<string, Promise<void>>();
@@ -115,9 +119,38 @@ export class Space extends DurableObject<Env> {
   }
 
   async createAccount(accountId: string, linkId: string, device: DeviceInfo): Promise<Result<Linked>> {
-    return this.serialised(device.id, async () =>
-      this.linked(await auth.createAccount(this.ctx.storage, Date.now(), accountId, linkId, device)),
-    );
+    return this.serialised(device.id, async () => {
+      const created = await this.linked(await auth.createAccount(this.ctx.storage, Date.now(), accountId, linkId, device));
+      await this.arm();
+      return created;
+    });
+  }
+
+  async entitlement(token: string): Promise<Result<EntitlementAnswer>> {
+    return auth.entitlementFor(this.ctx.storage, Date.now(), token);
+  }
+
+  async recordSource(input: SourceInput, now: number): Promise<'stored' | 'stale'> {
+    const outcome = this.ctx.storage.transactionSync(() => purchases.writeSource(this.ctx.storage.sql, now, input));
+    await this.review(now);
+    return outcome;
+  }
+
+  async review(now: number): Promise<void> {
+    const step = this.ctx.storage.transactionSync(() => purchases.reviewStep(this.ctx.storage.sql, now));
+    if (step.kind === 'erase') {
+      const { account, rooms } = auth.beginLapseErase(this.ctx.storage, now);
+      if ((await this.finishErase(account, rooms)) === 0) {
+        return;
+      }
+    }
+    if (step.kind === 'close') {
+      const settled = await this.inChunks(step.rooms, (doc) => this.rooms.lapse(doc));
+      if (this.logFailures('lapse', step.account, step.rooms, settled) === 0) {
+        purchases.markRoomsClosed(this.ctx.storage.sql, now);
+      }
+    }
+    await this.arm(now);
   }
 
   async join(device: DeviceInfo): Promise<Result<Linked>> {
@@ -134,16 +167,25 @@ export class Space extends DurableObject<Env> {
       return begun;
     }
     const { account, rooms } = begun.value;
+    const unerased = await this.finishErase(account, rooms);
+    if (unerased > 0) {
+      await this.arm();
+      return eraseFailed(unerased);
+    }
+    return { ok: true, value: { account } };
+  }
+
+  private async finishErase(account: string, rooms: readonly string[]): Promise<number> {
     const settled = await this.inChunks(rooms, (doc) => this.rooms.purge(doc));
     const unerased = this.logFailures('purge', account, rooms, settled);
     if (unerased > 0) {
-      return eraseFailed(unerased);
+      return unerased;
     }
     await directory(this.env).forget(account);
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
     auth.schema(this.ctx.storage.sql);
-    return { ok: true, value: { account } };
+    return 0;
   }
 
   private async linked(joined: Result<Joined>): Promise<Result<Linked>> {
@@ -168,7 +210,7 @@ export class Space extends DurableObject<Env> {
       await done;
       await this.erase(device, doc);
     }, Promise.resolve());
-    await this.arm();
+    await this.review(Date.now());
   }
 
   private async erase(device: string, doc: string): Promise<number | null> {
@@ -182,11 +224,13 @@ export class Space extends DurableObject<Env> {
     return outcome.value;
   }
 
-  private async arm(): Promise<void> {
+  private async arm(now: number = Date.now()): Promise<void> {
     const retry = auth.nextUntoldRetry(this.ctx.storage);
+    const review = purchases.nextReview(this.ctx.storage.sql, now, PURGE_RETRY_MS);
     const wanted = [
       ...(retry === null ? [] : [retry]),
-      ...(auth.unerased(this.ctx.storage).length > 0 ? [Date.now() + PURGE_RETRY_MS] : []),
+      ...(auth.unerased(this.ctx.storage).length > 0 ? [now + PURGE_RETRY_MS] : []),
+      ...(review === null ? [] : [review]),
     ];
     if (wanted.length === 0) {
       return;

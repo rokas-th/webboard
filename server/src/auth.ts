@@ -1,4 +1,5 @@
-import { int, text } from './sql';
+import { entitlementView, holdsSync, type EntitlementView } from './purchases';
+import { int, metaValue, text } from './sql';
 
 export type ErrorCode =
   | 'unauthorized'
@@ -15,11 +16,12 @@ export type ErrorCode =
   | 'not_configured'
   | 'device_limit'
   | 'wrong_account'
+  | 'lapsed'
   | 'internal';
 
 export type Failure = {
   ok: false;
-  status: 400 | 401 | 403 | 404 | 405 | 409 | 410 | 413 | 429 | 500 | 503;
+  status: 400 | 401 | 402 | 403 | 404 | 405 | 409 | 410 | 413 | 429 | 500 | 503;
   error: ErrorCode;
   message: string;
   retryAfter?: number;
@@ -168,6 +170,12 @@ const DEVICE_LIMIT: Failure = {
   error: 'device_limit',
   message: `This account already has ${MAX_DEVICES} devices. Remove one first.`,
 };
+const LAPSED: Failure = {
+  ok: false,
+  status: 402,
+  error: 'lapsed',
+  message: 'This account does not hold WebBoard Sync. Subscribe or restore a purchase to sync again.',
+};
 const ERASING: Failure = { ok: false, status: 410, error: 'gone', message: 'This account is being deleted.' };
 export const NOT_AN_ACCOUNT: Failure = {
   ok: false,
@@ -251,8 +259,7 @@ function spaceIdOf(sql: SqlStorage): string | null {
 }
 
 function metaOf(sql: SqlStorage, key: string): string | null {
-  const rows = sql.exec('SELECT value FROM meta WHERE key = ?', key).toArray();
-  return rows.length === 0 ? null : text(rows[0], 'value');
+  return metaValue(sql, key);
 }
 
 function prefixOf(sql: SqlStorage): string {
@@ -555,6 +562,9 @@ export async function ticket(
     if (!isPlanIn(prefix, doc) && doc !== index) {
       return BAD_DOC;
     }
+    if (!holdsSync(sql, now)) {
+      return LAPSED;
+    }
     if (doc !== index && isPurged(sql, doc)) {
       return GONE;
     }
@@ -604,7 +614,10 @@ export async function consumeTicket(
     if (device.length === 0) {
       throw new Error('Space: ticket for unknown device ' + deviceId);
     }
-    return int(device[0], 'revoked') === 1 ? REVOKED : ok({ deviceId });
+    if (int(device[0], 'revoked') === 1) {
+      return REVOKED;
+    }
+    return holdsSync(sql, now) ? ok({ deviceId }) : LAPSED;
   });
 }
 
@@ -815,11 +828,42 @@ export async function beginErase(
     if (account === null) {
       return NOT_AN_ACCOUNT;
     }
-    sql.exec("INSERT INTO meta (key, value) VALUES ('erasing', ?) ON CONFLICT (key) DO NOTHING", String(now));
-    const rooms = sql
-      .exec('SELECT doc FROM joins UNION SELECT doc FROM purged WHERE erased_at IS NULL ORDER BY doc')
-      .toArray()
-      .map((row) => text(row, 'doc'));
-    return ok({ account, rooms });
+    return ok(markErasing(sql, now, account));
+  });
+}
+
+function markErasing(sql: SqlStorage, now: number, account: string): { account: string; rooms: string[] } {
+  sql.exec("INSERT INTO meta (key, value) VALUES ('erasing', ?) ON CONFLICT (key) DO NOTHING", String(now));
+  const rooms = sql
+    .exec('SELECT doc FROM joins UNION SELECT doc FROM purged WHERE erased_at IS NULL ORDER BY doc')
+    .toArray()
+    .map((row) => text(row, 'doc'));
+  return { account, rooms };
+}
+
+export function beginLapseErase(storage: DurableObjectStorage, now: number): { account: string; rooms: string[] } {
+  return inTransaction(storage, (sql) => {
+    const account = metaOf(sql, 'account');
+    if (account === null) {
+      throw new Error('Space: the original sync space is never erased');
+    }
+    return markErasing(sql, now, account);
+  });
+}
+
+export type EntitlementAnswer = EntitlementView & { devices: number; deviceLimit: number };
+
+export async function entitlementFor(storage: DurableObjectStorage, now: number, token: string): Promise<Result<EntitlementAnswer>> {
+  const tokenHash = await sha256Hex(token);
+  return inTransaction(storage, (sql): Result<EntitlementAnswer> => {
+    const who = caller(sql, tokenHash);
+    if (!who.ok) {
+      return who;
+    }
+    if (isErasing(sql)) {
+      return ERASING;
+    }
+    const count = int(sql.exec('SELECT COUNT(*) AS n FROM devices WHERE revoked_at IS NULL').one(), 'n');
+    return ok({ ...entitlementView(sql, now), devices: count, deviceLimit: MAX_DEVICES });
   });
 }

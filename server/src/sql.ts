@@ -20,3 +20,8 @@ export function text(row: Record<string, SqlStorageValue>, column: string): stri
   }
   return value;
 }
+
+export function metaValue(sql: SqlStorage, key: string): string | null {
+  const rows = sql.exec('SELECT value FROM meta WHERE key = ?', key).toArray();
+  return rows.length === 0 ? null : text(rows[0], 'value');
+}

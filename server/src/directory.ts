@@ -127,6 +127,10 @@ export class Directory extends DurableObject<Env> {
     });
   }
 
+  async knows(account: string): Promise<boolean> {
+    return this.ctx.storage.sql.exec('SELECT 1 FROM links WHERE account = ? LIMIT 1', account).toArray().length > 0;
+  }
+
   async forget(account: string): Promise<void> {
     this.ctx.storage.transactionSync(() => {
       ['purchases', 'links', 'codes', 'recovery'].forEach((table) =>

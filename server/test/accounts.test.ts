@@ -3,6 +3,7 @@ import { exports } from 'cloudflare:workers';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAccount, purgePlan, randomBase64url, schema, ticket } from '../src/auth';
 import { DIRECTORY_NAME } from '../src/directory';
+import type { SourceInput } from '../src/purchases';
 import type { Space } from '../src/space';
 import { connectDoc, type TestClient } from './client';
 import { newDoc, roomExists } from './helpers';
@@ -145,6 +146,26 @@ async function spaceIds(): Promise<number> {
   return (await listDurableObjectIds(env.Space)).length;
 }
 
+function entitle(space: Space): Promise<'stored' | 'stale'> {
+  const now = Date.now();
+  const purchase: SourceInput = {
+    id: 'manual:tester',
+    provider: 'manual',
+    environment: 'production',
+    plan: 'webboard.year',
+    state: 'active',
+    until: now + 365 * 86_400_000,
+    renews: false,
+    providerRef: null,
+    eventAt: now,
+  };
+  return space.recordSource(purchase, now);
+}
+
+function entitled(account: string): Promise<'stored' | 'stale'> {
+  return runInDurableObject(env.Space.getByName(account), (space: Space) => entitle(space));
+}
+
 function directoryRows(table: string, account: string): Promise<number> {
   return runInDurableObject(env.Directory.getByName(DIRECTORY_NAME), (_directory, state) =>
     Number(state.storage.sql.exec(`SELECT COUNT(*) AS n FROM ${table} WHERE account = ?`, account).one().n),
@@ -249,6 +270,7 @@ describe('accounts', () => {
     expect(second.account).toBe(first.account);
     expect(second.linkId).toBe(first.linkId);
     expect(second.token.startsWith(first.account + '.')).toBe(true);
+    await entitled(first.account);
     await syncs(first.account + '.' + newDoc(), first.token, second.token);
     expect(await ticketFor(second.token, `${first.account}.ix-${first.account}`)).toMatch(TOKEN);
     const listed = await json(await send('/devices', { token: second.token }));
@@ -280,6 +302,7 @@ describe('accounts', () => {
     await refused(await send('/ticket', { method: 'POST', token: a.token, body: { doc: bare } }), 403, WRONG_ACCOUNT);
     await refused(await send('/ticket', { method: 'POST', token: owner, body: { doc: planA } }), 403, WRONG_ACCOUNT);
     await refused(await send('/plans/' + planB, { method: 'DELETE', token: a.token }), 403, WRONG_ACCOUNT);
+    await entitled(a.account);
     const ticketA = await ticketFor(a.token, planA);
     await refused(await upgrade(planB, ticketA), 401, BAD_TICKET);
     await refused(await upgrade(bare, ticketA), 401, BAD_TICKET);
@@ -371,6 +394,7 @@ describe('accounts', () => {
     await linkCode(first.token);
     const plan = first.account + '.' + newDoc();
     const index = `${first.account}.ix-${first.account}`;
+    await entitled(first.account);
     const client = await connectDoc(async () => upgrade(plan, await ticketFor(first.token, plan)));
     await client.synced;
     client.ydoc.getMap('plan').set('title', 'MESA 1.0');
@@ -393,6 +417,7 @@ describe('accounts', () => {
   it('DELETE /v1/account keeps the account when a room cannot be erased, and a retry finishes it', async () => {
     const first = await newAccount();
     const plan = first.account + '.' + newDoc();
+    await entitled(first.account);
     await ticketFor(first.token, plan);
     let failing = true;
     await runInDurableObject(env.Space.getByName(first.account), (instance: Space) => {
@@ -448,6 +473,7 @@ describe('accounts', () => {
         throw new Error(created.message);
       }
       const token = created.value.admission.enrolled.token;
+      await entitle(_space);
       const plan = newDoc();
       return {
         own: (await ticket(state.storage, Date.now(), token, accountId + '.' + plan)).ok,
