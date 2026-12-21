@@ -1,6 +1,9 @@
 #[cfg(all(feature = "store", not(target_os = "macos")))]
 compile_error!("the store feature builds the Mac App Store app only");
 
+#[cfg(any(target_os = "ios", all(target_os = "macos", feature = "store")))]
+extern crate suite_store;
+
 mod commands;
 #[cfg(target_os = "macos")]
 mod glass;
@@ -1233,8 +1236,8 @@ mod tests {
             "an update or guard plugin became optional, so a capability naming it no longer resolves in the direct build"
         );
         assert!(
-            MANIFEST.contains("\n[features]\nprobe = []\nstore = []\n"),
-            "src-tauri/Cargo.toml does not declare the store feature as store = []"
+            MANIFEST.contains("\n[features]\nprobe = []\nstore = [\"suite-store/macos\"]\n"),
+            "src-tauri/Cargo.toml does not declare the store feature as store = [\"suite-store/macos\"]"
         );
     }
 

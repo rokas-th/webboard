@@ -10,7 +10,7 @@ crate-type = ["staticlib", "rlib"]
 
 [features]
 probe = []
-store = []
+store = ["suite-store/macos"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -51,6 +51,7 @@ objc2-core-foundation = { version = "0.3", default-features = false, features = 
 
 [target.'cfg(target_vendor = "apple")'.dependencies]
 keyring = { version = "=3.6.3", features = ["apple-native"] }
+suite-store = { path = "../crates/suite-store" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "=3.6.3", features = ["sync-secret-service", "crypto-rust"] }
