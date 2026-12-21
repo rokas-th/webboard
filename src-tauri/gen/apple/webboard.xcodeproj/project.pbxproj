@@ -12,6 +12,7 @@
 		3EB6FEE219513EEBBF066118 /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 3C4C5CD0A14CAD0668BB5F80 /* UIKit.framework */; };
 		40DE0A4CECEB3CCA00B25FDE /* main.mm in Sources */ = {isa = PBXBuildFile; fileRef = E371ED94914CD2C005BF25C5 /* main.mm */; };
 		42363F8EECC6EE96B85B9BD7 /* CoreGraphics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 8359E636D29A055D6A37961F /* CoreGraphics.framework */; };
+		5C7FB10B6DF58C016E008105 /* StoreKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 112BBC73BDF3DBFD4999A5D6 /* StoreKit.framework */; };
 		676E28AC05135AFD5142A06F /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 9A621965959ABB9155BE4E15 /* QuartzCore.framework */; };
 		8434B02361CC9DB590E0E018 /* assets in Resources */ = {isa = PBXBuildFile; fileRef = DA0B2AE1E1171C281D09BB99 /* assets */; };
 		905F6F62227A5F2A53FEB5EA /* WebKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 41B7D5BF9D55C1BE3074F082 /* WebKit.framework */; };
@@ -24,6 +25,7 @@
 
 /* Begin PBXFileReference section */
 		03E9103F890E596352C88EB4 /* lib.rs */ = {isa = PBXFileReference; path = lib.rs; sourceTree = "<group>"; };
+		112BBC73BDF3DBFD4999A5D6 /* StoreKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = StoreKit.framework; path = System/Library/Frameworks/StoreKit.framework; sourceTree = SDKROOT; };
 		14A2F3826658BD1B9462F287 /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
 		150B42032214993FD3BDDBD7 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		1B007A0D679C4BA1076CB3ED /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
@@ -57,6 +59,7 @@
 		D6E02C53A5C0A3CC34A56104 /* platform.rs */ = {isa = PBXFileReference; path = platform.rs; sourceTree = "<group>"; };
 		DA0B2AE1E1171C281D09BB99 /* assets */ = {isa = PBXFileReference; lastKnownFileType = folder; path = assets; sourceTree = SOURCE_ROOT; };
 		E371ED94914CD2C005BF25C5 /* main.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = main.mm; sourceTree = "<group>"; };
+		EB1F437115AFF23741BD1B86 /* licence.rs */ = {isa = PBXFileReference; path = licence.rs; sourceTree = "<group>"; };
 		F323AF100168BD9EAE8D7C5E /* menu.rs */ = {isa = PBXFileReference; path = menu.rs; sourceTree = "<group>"; };
 		F646E1A2C386CB2F64094685 /* probe.rs */ = {isa = PBXFileReference; path = probe.rs; sourceTree = "<group>"; };
 		F7F3A34AB47882D1E92C1AFB /* MetalKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MetalKit.framework; path = System/Library/Frameworks/MetalKit.framework; sourceTree = SDKROOT; };
@@ -74,6 +77,7 @@
 				E1D7480C12BCCC6B5729BD3E /* MetalKit.framework in Frameworks */,
 				676E28AC05135AFD5142A06F /* QuartzCore.framework in Frameworks */,
 				0BDAE790F6DF977FA2134066 /* Security.framework in Frameworks */,
+				5C7FB10B6DF58C016E008105 /* StoreKit.framework in Frameworks */,
 				3EB6FEE219513EEBBF066118 /* UIKit.framework in Frameworks */,
 				905F6F62227A5F2A53FEB5EA /* WebKit.framework in Frameworks */,
 			);
@@ -107,6 +111,7 @@
 				F7F3A34AB47882D1E92C1AFB /* MetalKit.framework */,
 				9A621965959ABB9155BE4E15 /* QuartzCore.framework */,
 				A5BA71A119B4C7E8AECCB34E /* Security.framework */,
+				112BBC73BDF3DBFD4999A5D6 /* StoreKit.framework */,
 				3C4C5CD0A14CAD0668BB5F80 /* UIKit.framework */,
 				41B7D5BF9D55C1BE3074F082 /* WebKit.framework */,
 			);
@@ -187,6 +192,7 @@
 				3C03A1D554590B0F54CE22F2 /* file.rs */,
 				83DDBED907AE644F2E9CB689 /* haptic.rs */,
 				82BF278D4A1F3E5219BC3916 /* holidays.rs */,
+				EB1F437115AFF23741BD1B86 /* licence.rs */,
 				F323AF100168BD9EAE8D7C5E /* menu.rs */,
 				89B44342A863F79F3C1F62DB /* mod.rs */,
 				6F8772FCA17A65788448F0D6 /* print.rs */,
