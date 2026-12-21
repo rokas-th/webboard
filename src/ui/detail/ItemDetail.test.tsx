@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Refused, type Built, type Intent } from "../../actions/intents";
 import type { ItemId } from "../../domain/model";
+import { projectBoard, stepsOf } from "../../domain/steps";
 import { NEWER_PLAN, type PlanSession } from "../../store/session";
 import { fs, testSession, type SeedItem, type TestSession, type TestSessionOpts } from "../../test/session";
 import { themed } from "../../test/theme";
@@ -869,6 +870,146 @@ describe("ItemDetail's body, from the phone's item sheet", () => {
       cleanup();
       shown(t, "S4");
       expect(inDetail().queryByRole("combobox", { name: "Horizon" })).toBeNull();
+    });
+
+    describe("Step", () => {
+      const STEP_SEED: readonly SeedItem[] = [
+        { id: "u", name: "Undated", horizon: "next" },
+        { id: "a", name: "Dated", start: "2026-11-10", dur: 3 },
+        { id: "free", name: "Free gate", kind: "milestone", start: "2026-11-24" },
+        { id: "tied", name: "Tied gate", kind: "milestone", start: "2026-11-25", deps: [fs("a")] },
+        { id: "g", name: "Group", kind: "group" },
+      ];
+      const OPEN_STEPS = ["Now", "Next", "Later", "QA", "Done"];
+      const withQa = async (): Promise<{ t: TestSession; qa: string }> => {
+        const t = await live(STEP_SEED);
+        t.session.apply({ t: "step", op: "add", name: "QA", colour: "amber", after: "later" });
+        return { t, qa: stepId(t, "QA") };
+      };
+      const stepId = (t: TestSession, name: string): string => {
+        const found = stepsOf(t.session.view().plan).find((s) => s.name === name);
+        if (found === undefined) throw new Error("no step " + name);
+        return found.id;
+      };
+      const options = (): (string | null)[] => [...select("Step").options].map((o) => o.textContent);
+      const picked = (): string | null | undefined => select("Step").selectedOptions[0]?.textContent;
+      const pick = (value: string): void => {
+        fireEvent.change(select("Step"), { target: { value } });
+      };
+      const columnOf = (t: TestSession, id: ItemId) => projectBoard(t.session.view().plan, t.session.view().derived).columnOf.get(id);
+
+      it.each([
+        ["an undated task", "u", "Next"],
+        ["a dated task", "a", "Now"],
+        ["a milestone", "free", "Next"],
+      ])("offers an added step on %s and moves it there", async (_, id, from) => {
+        const { t, qa } = await withQa();
+        const { apply } = shown(t, id);
+        expect([options(), picked()]).toEqual([OPEN_STEPS, from]);
+        pick(qa);
+        expect(intents(apply)).toEqual([{ t: "toStep", items: [id], step: qa }]);
+        expect([picked(), columnOf(t, id)]).toEqual(["QA", qa]);
+      });
+
+      it("sits directly above Status, and is absent by dates and on a group", async () => {
+        const t = await live(STEP_SEED);
+        shown(t, "u");
+        expect(inDetail().queryByLabelText("Step")).toBeNull();
+        act(() => {
+          t.session.apply({ t: "step", op: "add", name: "QA", colour: "amber", after: "later" });
+        });
+        const fields = [...root().querySelectorAll<HTMLElement>("select[data-detail-field]")].map((e) => e.dataset.detailField);
+        expect(fields.slice(0, 2)).toEqual(["step", "status"]);
+        expect(inDetail().queryByLabelText("Horizon")).toBeNull();
+        cleanup();
+        shown(t, "g");
+        expect(inDetail().queryByLabelText("Step")).toBeNull();
+      });
+
+      it("shows No step for a task whose step another device deleted, without offering it", async () => {
+        const { t, qa } = await withQa();
+        const phone = await t.peer("iphone");
+        sessions.push(phone.session);
+        phone.session.apply({ t: "toStep", items: ["u"], step: qa });
+        t.session.apply({ t: "step", op: "delete", step: qa, to: null });
+        shown(t, "u");
+        act(() => phone.sync());
+        const none = select("Step").selectedOptions[0];
+        expect([none?.textContent, none?.disabled, none?.hidden, columnOf(t, "u")]).toEqual(["No step", true, true, null]);
+        pick("later");
+        expect([options(), picked()]).toEqual([["Now", "Next", "Later", "Done"], "Later"]);
+      });
+
+      it("shows No step for a done task when no step completes, and reopens it into a picked step", async () => {
+        const { t, qa } = await withQa();
+        t.session.apply({ t: "schedule", item: "u", set: { status: "done" } });
+        t.session.apply({ t: "step", op: "noneCompletes" });
+        shown(t, "u");
+        expect([picked(), columnOf(t, "u"), projectBoard(t.session.view().plan, t.session.view().derived).hiddenDone]).toEqual(["No step", undefined, 1]);
+        pick(qa);
+        expect([picked(), select("Status").value]).toEqual(["QA", "todo"]);
+      });
+
+      it("sets a task done from the completing step", async () => {
+        const { t } = await withQa();
+        shown(t, "a");
+        pick("done");
+        expect([picked(), select("Status").value]).toEqual(["Done", "done"]);
+      });
+
+      it("shows the refusal and keeps the real step when a milestone waits for its predecessors", async () => {
+        const { t } = await withQa();
+        shown(t, "tied");
+        pick("done");
+        expect(toastPairs()).toEqual([["“Tied gate” is done when its predecessors are done.", "toast bad"]]);
+        expect([select("Step").value, columnOf(t, "tied")]).toEqual(["next", "next"]);
+      });
+
+      it("follows a step added, renamed and deleted, and a move, while it is open", async () => {
+        const { t, qa } = await withQa();
+        shown(t, "u");
+        act(() => {
+          t.session.apply({ t: "step", op: "add", name: "Ship", colour: "lime", after: qa });
+        });
+        expect(options()).toEqual(["Now", "Next", "Later", "QA", "Ship", "Done"]);
+        act(() => {
+          t.session.apply({ t: "step", op: "rename", step: qa, name: "Review" });
+        });
+        expect(options()).toEqual(["Now", "Next", "Later", "Review", "Ship", "Done"]);
+        act(() => {
+          t.session.apply({ t: "toStep", items: ["u"], step: qa });
+        });
+        expect(picked()).toBe("Review");
+        act(() => {
+          t.session.apply({ t: "step", op: "delete", step: qa, to: "later" });
+        });
+        expect([options(), picked()]).toEqual([["Now", "Next", "Later", "Ship", "Done"], "Later"]);
+      });
+
+      it("follows a rename and a move from another device", async () => {
+        const { t, qa } = await withQa();
+        const phone = await t.peer("iphone");
+        sessions.push(phone.session);
+        shown(t, "u");
+        phone.session.apply({ t: "step", op: "rename", step: qa, name: "Review" });
+        phone.session.apply({ t: "toStep", items: ["u"], step: qa });
+        act(() => phone.sync());
+        expect([options(), picked()]).toEqual([["Now", "Next", "Later", "Review", "Done"], "Review"]);
+      });
+
+      it("shows the step as text read-only and in the Trash", async () => {
+        const { t, qa } = await withQa();
+        t.session.apply({ t: "toStep", items: ["u"], step: qa });
+        shown(t, "u");
+        act(() => t.session.setReadOnly(true));
+        expect(inDetail().queryByRole("combobox", { name: "Step" })).toBeNull();
+        expect(root().textContent).toContain("StepQAStatus");
+        act(() => t.session.setReadOnly(false));
+        act(() => {
+          t.session.apply({ t: "trash", items: ["u"] });
+        });
+        expect(root().textContent).toContain("StepQAStatus");
+      });
     });
 
     it("Delete moves the item to the Trash", async () => {

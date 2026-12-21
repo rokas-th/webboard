@@ -1,8 +1,8 @@
 import { useContext, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { fmtNear, isCalendarDate, toIso, type DateStyle, type Day, type IsoDate } from "../../domain/dates";
 import { MAX_TASK_DUR, type Horizon, type Item, type ItemId, type PlanState, type Schedule, type Status } from "../../domain/model";
-import { statusPreds } from "../../domain/derive";
-import { stepModeOf } from "../../domain/steps";
+import { goneSet, statusPreds } from "../../domain/derive";
+import { projectBoard, stepModeOf, storedStepOf } from "../../domain/steps";
 import { childrenOf } from "../../plan/project";
 import type { PlanView } from "../../store/doc";
 import { usePlanView, type PlanSession } from "../../store/session";
@@ -12,6 +12,7 @@ import { FixActions } from "../choices/FixActions";
 import { pressStep } from "../common/stepFocus";
 import { toast } from "../common/Toast";
 import { planGroupPath } from "../list/groups";
+import { NO_STEP } from "../list/text";
 import { OpenChoice, useRun, type Run } from "../run";
 import { useDateStyle } from "../DeviceProvider";
 import { duplicateRow } from "../duplicate";
@@ -164,6 +165,42 @@ function HorizonField(p: { item: Item; horizon: Horizon; readOnly: boolean; run:
   );
 }
 
+function StepField(p: { view: PlanView; item: Item; readOnly: boolean; run: Run }) {
+  const id = useId();
+  const board = projectBoard(p.view.plan, p.view.derived);
+  const at = goneSet(p.view.plan).has(p.item.id) ? storedStepOf(p.view.plan, p.item) : board.columnOf.get(p.item.id);
+  const current = board.steps.find((s) => s.id === at);
+  return (
+    <>
+      <label htmlFor={id}>Step</label>
+      {p.readOnly ? (
+        <span className="val">{current === undefined ? NO_STEP : current.name}</span>
+      ) : (
+        <select
+          id={id}
+          data-detail-field="step"
+          value={current === undefined ? "" : current.id}
+          onChange={(e) => {
+            const next = e.target.value;
+            if (current === undefined || next !== current.id) p.run.run({ t: "toStep", items: [p.item.id], step: next });
+          }}
+        >
+          {current === undefined && (
+            <option value="" disabled hidden>
+              {NO_STEP}
+            </option>
+          )}
+          {board.steps.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name}
+            </option>
+          ))}
+        </select>
+      )}
+    </>
+  );
+}
+
 function ScheduleFields(p: { view: PlanView; item: Item; readOnly: boolean; run: Run }) {
   const it = p.item;
   const sc = scheduleOf(it);
@@ -248,6 +285,7 @@ function ScheduleFields(p: { view: PlanView; item: Item; readOnly: boolean; run:
           )}
         </>
       )}
+      {stepModeOf(p.view.plan) === "steps" && <StepField view={p.view} item={it} readOnly={p.readOnly} run={p.run} />}
       <label htmlFor={statusId}>Status</label>
       {derivedFromPreds ? (
         <span className="val">
