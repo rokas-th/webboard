@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import * as auth from './auth';
-import type { Admission, DeviceEntry, Enrolled, Failure, Result } from './auth';
+import type { Admission, DeviceEntry, DeviceInfo, Enrolled, Failure, Joined, Linked, Result } from './auth';
+import { directory } from './directory';
 
 const CLOSE_CHUNK = 50;
 const PURGE_RETRY_MS = 60_000;
@@ -27,6 +28,16 @@ function roomRestoreFailed(untold: number): Failure {
     status: 500,
     error: 'internal',
     message: `This device did not join: ${plans} not told to let it connect again. Join again.`,
+  };
+}
+
+function eraseFailed(unerased: number): Failure {
+  const plans = unerased === 1 ? '1 plan was' : `${unerased} plans were`;
+  return {
+    ok: false,
+    status: 500,
+    error: 'internal',
+    message: `The account was not deleted: ${plans} not erased. Delete the account again.`,
   };
 }
 
@@ -101,6 +112,46 @@ export class Space extends DurableObject<Env> {
       return auth.PURGE_PENDING;
     }
     return { ok: true, value: { closed: erased } };
+  }
+
+  async createAccount(accountId: string, linkId: string, device: DeviceInfo): Promise<Result<Linked>> {
+    return this.serialised(device.id, async () =>
+      this.linked(await auth.createAccount(this.ctx.storage, Date.now(), accountId, linkId, device)),
+    );
+  }
+
+  async join(device: DeviceInfo): Promise<Result<Linked>> {
+    return this.serialised(device.id, async () => this.linked(await auth.join(this.ctx.storage, Date.now(), device)));
+  }
+
+  async whoIs(token: string): Promise<Result<{ deviceId: string }>> {
+    return auth.whoIs(this.ctx.storage, token);
+  }
+
+  async eraseAccount(token: string): Promise<Result<{ account: string }>> {
+    const begun = await auth.beginErase(this.ctx.storage, Date.now(), token);
+    if (!begun.ok) {
+      return begun;
+    }
+    const { account, rooms } = begun.value;
+    const settled = await this.inChunks(rooms, (doc) => this.rooms.purge(doc));
+    const unerased = this.logFailures('purge', account, rooms, settled);
+    if (unerased > 0) {
+      return eraseFailed(unerased);
+    }
+    await directory(this.env).forget(account);
+    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.deleteAll();
+    auth.schema(this.ctx.storage.sql);
+    return { ok: true, value: { account } };
+  }
+
+  private async linked(joined: Result<Joined>): Promise<Result<Linked>> {
+    if (!joined.ok) {
+      return joined;
+    }
+    const enrolled = await this.readmit({ ok: true, value: joined.value.admission });
+    return enrolled.ok ? { ok: true, value: { ...enrolled.value, linkId: joined.value.linkId } } : enrolled;
   }
 
   async alarm(): Promise<void> {

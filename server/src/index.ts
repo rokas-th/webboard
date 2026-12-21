@@ -1,8 +1,10 @@
 import { routePartykitRequest, type Lobby } from 'partyserver';
-import { configuredSecret, type ErrorCode, type Result } from './auth';
+import { configuredSecret, DEVICE_ID, randomBase64url, type DeviceInfo, type ErrorCode, type Failure, type Linked, type Result } from './auth';
+import { directory, ORIGINAL_SPACE } from './directory';
 import type { Space } from './space';
 import { DEVICE_HEADER } from './limits';
 
+export { Directory } from './directory';
 export { Room } from './room';
 export { Space } from './space';
 
@@ -29,6 +31,12 @@ const BEARER = /^Bearer (.+)$/i;
 const PROPS_HEADER = 'x-partykit-props';
 const CONNECTION_PARAM = '_pk';
 const UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false });
+const ACCOUNT_ID = /^[A-Za-z0-9_-]{11}$/;
+const TOKEN_SECRET = /^[A-Za-z0-9_-]{43}$/;
+const ACCOUNT_ROOM = /^([A-Za-z0-9_-]{11})\.(?:[A-Za-z0-9_-]{11}|ix-[A-Za-z0-9_-]{11})$/;
+const APPS = ['webboard', 'webhub', 'websync'];
+const PLATFORMS = ['ios', 'macos', 'linux', 'windows'];
+const CHANNELS = ['store', 'direct'];
 
 const NOT_FOUND = 'There is nothing at this address on the WebBoard server.';
 const WRONG_METHOD = 'This address does not take that method.';
@@ -39,6 +47,19 @@ const EMPTY_NAME = 'The name is empty. Type at least one character.';
 const BAD_SECRET = 'The setup secret is not correct.';
 const UNKNOWN_DEVICE = 'This device is not known to the space. Set up sync again.';
 const NO_TICKET = 'The connection has no ticket. Connect again.';
+const BAD_DOC = 'The document id is not valid. Update WebBoard on this device.';
+const WRONG_ACCOUNT = 'This plan belongs to another sync account.';
+const BAD_DEVICE_ID = 'The device id is not valid. Update WebBoard on this device.';
+const MOVE_NOT_BUILT = 'This device is already in a sync account. Moving it to another account is not available yet.';
+
+const UNKNOWN: Failure = { ok: false, status: 401, error: 'unauthorized', message: UNKNOWN_DEVICE };
+
+interface Located {
+  ok: true;
+  account: string;
+  stub: DurableObjectStub<Space>;
+  secret: string;
+}
 
 function refuse(status: number, error: ErrorCode, message: string, retryAfter?: number): Response {
   const headers = new Headers({ 'Content-Type': JSON_TYPE });
@@ -61,6 +82,58 @@ function hasSecret(env: Config): env is Env {
 
 function space(env: Env): DurableObjectStub<Space> {
   return env.Space.getByName(SPACE_NAME);
+}
+
+function accountSpace(env: Env, account: string): DurableObjectStub<Space> {
+  return account === ORIGINAL_SPACE ? space(env) : env.Space.getByName(account);
+}
+
+function locate(env: Env, token: string): Located | Failure {
+  const dot = token.indexOf('.');
+  if (dot === -1) {
+    return { ok: true, account: ORIGINAL_SPACE, stub: space(env), secret: token };
+  }
+  const account = token.slice(0, dot);
+  const secret = token.slice(dot + 1);
+  if (!ACCOUNT_ID.test(account) || !TOKEN_SECRET.test(secret)) {
+    return UNKNOWN;
+  }
+  return { ok: true, account, stub: env.Space.getByName(account), secret };
+}
+
+function tokenOf(account: string, secret: string): string {
+  return account === ORIGINAL_SPACE ? secret : account + '.' + secret;
+}
+
+function docRefusal(account: string, doc: string): Response | null {
+  if (!doc.includes('.')) {
+    return account === ORIGINAL_SPACE ? null : refuse(403, 'wrong_account', WRONG_ACCOUNT);
+  }
+  const match = ACCOUNT_ROOM.exec(doc);
+  if (match === null) {
+    return refuse(400, 'bad_request', BAD_DOC);
+  }
+  return match[1] === account ? null : refuse(403, 'wrong_account', WRONG_ACCOUNT);
+}
+
+function roomOwner(env: Env, name: string): DurableObjectStub<Space> | null {
+  if (!name.includes('.')) {
+    return space(env);
+  }
+  const match = ACCOUNT_ROOM.exec(name);
+  return match === null ? null : env.Space.getByName(match[1]);
+}
+
+function joined(account: string, linked: Result<Linked>): Response {
+  if (!linked.ok) {
+    return answer(linked);
+  }
+  const { deviceId, token, linkId } = linked.value;
+  return answer({ ok: true, value: { account, linkId, deviceId, token: tokenOf(account, token) } });
+}
+
+function oneOf(value: unknown, allowed: readonly string[]): value is string {
+  return typeof value === 'string' && allowed.includes(value);
 }
 
 function bearer(req: Request): string | null {
@@ -114,6 +187,23 @@ function address(req: Request): string | null {
 
 function named(name: string): boolean {
   return name.trim().length > 0;
+}
+
+function deviceFrom(value: unknown): DeviceInfo | Response {
+  if (!isRecord(value) || typeof value.id !== 'string' || typeof value.name !== 'string') {
+    return refuse(400, 'bad_request', MALFORMED);
+  }
+  const { id, name, app, platform, channel } = value;
+  if (!oneOf(app, APPS) || !oneOf(platform, PLATFORMS) || !oneOf(channel, CHANNELS)) {
+    return refuse(400, 'bad_request', MALFORMED);
+  }
+  if (!named(name)) {
+    return refuse(400, 'bad_request', EMPTY_NAME);
+  }
+  if (!DEVICE_ID.test(id)) {
+    return refuse(400, 'bad_request', BAD_DEVICE_ID);
+  }
+  return { id, name, app, platform, channel };
 }
 
 const ROUTES: readonly Route[] = [
@@ -185,7 +275,15 @@ const ROUTES: readonly Route[] = [
       if (fields === null || typeof fields.doc !== 'string') {
         return refuse(400, 'bad_request', MALFORMED);
       }
-      return answer(await space(env).ticket(token, fields.doc));
+      const located = locate(env, token);
+      if (!located.ok) {
+        return answer(located);
+      }
+      const refusal = docRefusal(located.account, fields.doc);
+      if (refusal !== null) {
+        return refusal;
+      }
+      return answer(await located.stub.ticket(located.secret, fields.doc));
     },
   },
   {
@@ -196,7 +294,11 @@ const ROUTES: readonly Route[] = [
       if (token === null) {
         return refuse(401, 'unauthorized', UNKNOWN_DEVICE);
       }
-      return answer(await space(env).devices(token));
+      const located = locate(env, token);
+      if (!located.ok) {
+        return answer(located);
+      }
+      return answer(await located.stub.devices(located.secret));
     },
   },
   {
@@ -207,7 +309,11 @@ const ROUTES: readonly Route[] = [
       if (token === null) {
         return refuse(401, 'unauthorized', UNKNOWN_DEVICE);
       }
-      return answer(await space(env).removeDevice(token, match[1]));
+      const located = locate(env, token);
+      if (!located.ok) {
+        return answer(located);
+      }
+      return answer(await located.stub.removeDevice(located.secret, match[1]));
     },
   },
   {
@@ -218,7 +324,105 @@ const ROUTES: readonly Route[] = [
       if (token === null) {
         return refuse(401, 'unauthorized', UNKNOWN_DEVICE);
       }
-      return answer(await space(env).purgePlan(token, match[1]));
+      const located = locate(env, token);
+      if (!located.ok) {
+        return answer(located);
+      }
+      const refusal = docRefusal(located.account, match[1]);
+      if (refusal !== null) {
+        return refusal;
+      }
+      return answer(await located.stub.purgePlan(located.secret, match[1]));
+    },
+  },
+  {
+    path: /^\/v1\/accounts$/,
+    method: 'POST',
+    run: async ({ env, req, body }) => {
+      const ip = address(req);
+      if (ip === null) {
+        return refuse(400, 'bad_request', NO_ADDRESS);
+      }
+      const fields = parse(body);
+      if (fields === null) {
+        return refuse(400, 'bad_request', MALFORMED);
+      }
+      const device = deviceFrom(fields.device);
+      if (device instanceof Response) {
+        return device;
+      }
+      const accountId = randomBase64url(8);
+      const linkId = crypto.randomUUID();
+      const opened = await directory(env).openAccount(accountId, linkId, ip);
+      if (!opened.ok) {
+        return answer(opened);
+      }
+      return joined(accountId, await env.Space.getByName(accountId).createAccount(accountId, linkId, device));
+    },
+  },
+  {
+    path: /^\/v1\/link\/code$/,
+    method: 'POST',
+    run: async ({ env, req }) => {
+      const token = bearer(req);
+      if (token === null) {
+        return refuse(401, 'unauthorized', UNKNOWN_DEVICE);
+      }
+      const located = locate(env, token);
+      if (!located.ok) {
+        return answer(located);
+      }
+      const who = await located.stub.whoIs(located.secret);
+      if (!who.ok) {
+        return answer(who);
+      }
+      return answer(await directory(env).issueCode(located.account));
+    },
+  },
+  {
+    path: /^\/v1\/link\/claim$/,
+    method: 'POST',
+    run: async ({ env, req, body }) => {
+      const ip = address(req);
+      if (ip === null) {
+        return refuse(400, 'bad_request', NO_ADDRESS);
+      }
+      if (req.headers.has('Authorization')) {
+        return refuse(400, 'bad_request', MOVE_NOT_BUILT);
+      }
+      const fields = parse(body);
+      if (fields === null || typeof fields.code !== 'string') {
+        return refuse(400, 'bad_request', MALFORMED);
+      }
+      const device = deviceFrom(fields.device);
+      if (device instanceof Response) {
+        return device;
+      }
+      const claimed = await directory(env).claimCode(fields.code, ip);
+      if (!claimed.ok) {
+        return answer(claimed);
+      }
+      const { account } = claimed.value;
+      return joined(account, await accountSpace(env, account).join(device));
+    },
+  },
+  {
+    path: /^\/v1\/account$/,
+    method: 'DELETE',
+    run: async ({ env, req }) => {
+      const token = bearer(req);
+      if (token === null) {
+        return refuse(401, 'unauthorized', UNKNOWN_DEVICE);
+      }
+      const located = locate(env, token);
+      if (!located.ok) {
+        return answer(located);
+      }
+      const erased = await located.stub.eraseAccount(located.secret);
+      if (!erased.ok) {
+        return answer(erased);
+      }
+      return new Response(null, { status: 204 });
     },
   },
 ];
@@ -251,7 +455,11 @@ async function admit(req: Request, lobby: Lobby<Env>, env: Env): Promise<Request
   if (ticket === null) {
     return refuse(401, 'unauthorized', NO_TICKET);
   }
-  const consumed = await space(env).consumeTicket(ticket, lobby.name);
+  const owner = roomOwner(env, lobby.name);
+  if (owner === null) {
+    return refuse(400, 'bad_request', BAD_DOC);
+  }
+  const consumed = await owner.consumeTicket(ticket, lobby.name);
   if (!consumed.ok) {
     return answer(consumed);
   }

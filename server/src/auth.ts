@@ -13,6 +13,8 @@ export type ErrorCode =
   | 'gone'
   | 'purge_pending'
   | 'not_configured'
+  | 'device_limit'
+  | 'wrong_account'
   | 'internal';
 
 export type Failure = {
@@ -29,6 +31,23 @@ export interface Enrolled {
   spaceId: string;
   deviceId: string;
   token: string;
+}
+
+export interface DeviceInfo {
+  id: string;
+  name: string;
+  app: string;
+  platform: string;
+  channel: string;
+}
+
+export interface Linked extends Enrolled {
+  linkId: string | null;
+}
+
+export interface Joined {
+  admission: Admission;
+  linkId: string | null;
 }
 
 export interface DeviceEntry {
@@ -71,10 +90,11 @@ const MIN_SECRET_BYTES = 32;
 const MAX_PLANS_PER_DEVICE = 500;
 const UNTOLD_FIRST_RETRY_MS = 60_000;
 const UNTOLD_MAX_RETRY_MS = 3_600_000;
+const MAX_DEVICES = 10;
 
 const CODE_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const CODE_LENGTH = 8;
-const DEVICE_ID = /^[A-Za-z0-9_-]{11}$/;
+export const DEVICE_ID = /^[A-Za-z0-9_-]{11}$/;
 const PLAN_DOC = /^[A-Za-z0-9_-]{11}$/;
 
 const NOT_CONFIGURED: Failure = {
@@ -142,6 +162,19 @@ export const PURGE_PENDING: Failure = {
 };
 const REMOVE_SELF: Failure = { ok: false, status: 400, error: 'bad_request', message: 'Remove this device from another device.' };
 const NO_SUCH_DEVICE: Failure = { ok: false, status: 404, error: 'not_found', message: 'This device is not in the space.' };
+const DEVICE_LIMIT: Failure = {
+  ok: false,
+  status: 409,
+  error: 'device_limit',
+  message: `This account already has ${MAX_DEVICES} devices. Remove one first.`,
+};
+const ERASING: Failure = { ok: false, status: 410, error: 'gone', message: 'This account is being deleted.' };
+export const NOT_AN_ACCOUNT: Failure = {
+  ok: false,
+  status: 400,
+  error: 'bad_request',
+  message: 'The original sync space cannot be deleted.',
+};
 
 function ok<T>(value: T): Result<T> {
   return { ok: true, value };
@@ -185,8 +218,8 @@ export function normalizeCode(input: string): string {
   return input.toUpperCase().replace(/[-\s]/g, '').replaceAll('O', '0').replace(/[IL]/g, '1');
 }
 
-function newCode(): string {
-  return Array.from(crypto.getRandomValues(new Uint8Array(CODE_LENGTH)), (b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join('');
+export function newCode(length: number = CODE_LENGTH): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(length)), (b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join('');
 }
 
 export function schema(sql: SqlStorage): void {
@@ -215,6 +248,45 @@ function inTransaction<T>(storage: DurableObjectStorage, run: (sql: SqlStorage) 
 function spaceIdOf(sql: SqlStorage): string | null {
   const rows = sql.exec("SELECT value FROM meta WHERE key = 'spaceId'").toArray();
   return rows.length === 0 ? null : text(rows[0], 'value');
+}
+
+function metaOf(sql: SqlStorage, key: string): string | null {
+  const rows = sql.exec('SELECT value FROM meta WHERE key = ?', key).toArray();
+  return rows.length === 0 ? null : text(rows[0], 'value');
+}
+
+function prefixOf(sql: SqlStorage): string {
+  const account = metaOf(sql, 'account');
+  return account === null ? '' : account + '.';
+}
+
+function isPlanIn(prefix: string, doc: string): boolean {
+  return doc.startsWith(prefix) && PLAN_DOC.test(doc.slice(prefix.length));
+}
+
+function isErasing(sql: SqlStorage): boolean {
+  return metaOf(sql, 'erasing') !== null;
+}
+
+function deviceColumns(sql: SqlStorage): void {
+  const present = new Set(
+    sql
+      .exec("SELECT name FROM pragma_table_info('devices')")
+      .toArray()
+      .map((row) => text(row, 'name')),
+  );
+  [
+    ['app', 'webboard'],
+    ['platform', 'unknown'],
+    ['channel', 'direct'],
+  ]
+    .filter(([column]) => !present.has(column))
+    .forEach(([column, initial]) => sql.exec(`ALTER TABLE devices ADD COLUMN ${column} TEXT NOT NULL DEFAULT '${initial}'`));
+}
+
+function describeDevice(sql: SqlStorage, device: DeviceInfo): void {
+  deviceColumns(sql);
+  sql.exec('UPDATE devices SET app = ?, platform = ?, channel = ? WHERE id = ?', device.app, device.platform, device.channel, device.id);
 }
 
 function requireSpaceId(sql: SqlStorage): string {
@@ -475,8 +547,12 @@ export async function ticket(
     if (!who.ok) {
       return who;
     }
-    const index = 'ix-' + requireSpaceId(sql);
-    if (!PLAN_DOC.test(doc) && doc !== index) {
+    if (isErasing(sql)) {
+      return ERASING;
+    }
+    const prefix = prefixOf(sql);
+    const index = prefix + 'ix-' + requireSpaceId(sql);
+    if (!isPlanIn(prefix, doc) && doc !== index) {
       return BAD_DOC;
     }
     if (doc !== index && isPurged(sql, doc)) {
@@ -641,7 +717,7 @@ export async function purgePlan(
     if (!who.ok) {
       return who;
     }
-    if (!PLAN_DOC.test(doc)) {
+    if (!isPlanIn(prefixOf(sql), doc)) {
       return BAD_DOC;
     }
     if (!isPurged(sql, doc) && sql.exec('SELECT 1 FROM joins WHERE doc = ? LIMIT 1', doc).toArray().length === 0) {
@@ -663,4 +739,87 @@ export function unerased(storage: DurableObjectStorage): { doc: string; device: 
     .exec('SELECT doc, device FROM purged WHERE erased_at IS NULL ORDER BY at, doc')
     .toArray()
     .map((row) => ({ doc: text(row, 'doc'), device: text(row, 'device') }));
+}
+
+export async function createAccount(
+  storage: DurableObjectStorage,
+  now: number,
+  accountId: string,
+  linkId: string,
+  device: DeviceInfo,
+): Promise<Result<Joined>> {
+  if (!DEVICE_ID.test(device.id)) {
+    return BAD_DEVICE_ID;
+  }
+  const token = randomBase64url(32);
+  const tokenHash = await sha256Hex(token);
+  return inTransaction(storage, (sql): Result<Joined> => {
+    if (spaceIdOf(sql) !== null) {
+      throw new Error('Space: account ' + accountId + ' already exists');
+    }
+    [
+      ['spaceId', accountId],
+      ['account', accountId],
+      ['link_id', linkId],
+    ].forEach(([key, value]) => sql.exec('INSERT INTO meta (key, value) VALUES (?, ?)', key, value));
+    const admission = admit(sql, accountId, device.id, device.name, token, tokenHash, now, null);
+    describeDevice(sql, device);
+    return ok({ admission, linkId });
+  });
+}
+
+export async function join(storage: DurableObjectStorage, now: number, device: DeviceInfo): Promise<Result<Joined>> {
+  if (!DEVICE_ID.test(device.id)) {
+    return BAD_DEVICE_ID;
+  }
+  const token = randomBase64url(32);
+  const tokenHash = await sha256Hex(token);
+  return inTransaction(storage, (sql): Result<Joined> => {
+    if (isErasing(sql)) {
+      return ERASING;
+    }
+    const spaceId = requireSpaceId(sql);
+    const others = int(sql.exec('SELECT COUNT(*) AS n FROM devices WHERE revoked_at IS NULL AND id != ?', device.id).one(), 'n');
+    if (others >= MAX_DEVICES) {
+      return DEVICE_LIMIT;
+    }
+    const admission = admit(sql, spaceId, device.id, device.name, token, tokenHash, now, null);
+    describeDevice(sql, device);
+    return ok({ admission, linkId: metaOf(sql, 'link_id') });
+  });
+}
+
+export async function whoIs(storage: DurableObjectStorage, token: string): Promise<Result<{ deviceId: string }>> {
+  const tokenHash = await sha256Hex(token);
+  return inTransaction(storage, (sql): Result<{ deviceId: string }> => {
+    if (isErasing(sql)) {
+      return ERASING;
+    }
+    const who = caller(sql, tokenHash);
+    return who.ok ? ok({ deviceId: who.id }) : who;
+  });
+}
+
+export async function beginErase(
+  storage: DurableObjectStorage,
+  now: number,
+  token: string,
+): Promise<Result<{ account: string; rooms: string[] }>> {
+  const tokenHash = await sha256Hex(token);
+  return inTransaction(storage, (sql): Result<{ account: string; rooms: string[] }> => {
+    const who = caller(sql, tokenHash);
+    if (!who.ok) {
+      return who;
+    }
+    const account = metaOf(sql, 'account');
+    if (account === null) {
+      return NOT_AN_ACCOUNT;
+    }
+    sql.exec("INSERT INTO meta (key, value) VALUES ('erasing', ?) ON CONFLICT (key) DO NOTHING", String(now));
+    const rooms = sql
+      .exec('SELECT doc FROM joins UNION SELECT doc FROM purged WHERE erased_at IS NULL ORDER BY doc')
+      .toArray()
+      .map((row) => text(row, 'doc'));
+    return ok({ account, rooms });
+  });
 }

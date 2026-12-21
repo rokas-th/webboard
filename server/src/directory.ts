@@ -1,0 +1,137 @@
+import { DurableObject } from 'cloudflare:workers';
+import { newCode, normalizeCode, sha256Hex, type Failure, type Result } from './auth';
+import { int, text } from './sql';
+
+declare global {
+  namespace Cloudflare {
+    interface Env {
+      Directory: DurableObjectNamespace<Directory>;
+    }
+  }
+  interface Env {
+    Directory: DurableObjectNamespace<Directory>;
+  }
+}
+
+export const DIRECTORY_NAME = 'directory';
+export const ORIGINAL_SPACE = 'space';
+
+const LINK_CODE_LENGTH = 10;
+const LINK_CODE_TTL_MS = 600_000;
+const MAX_LIVE_LINK_CODES = 3;
+const ACCOUNT_WINDOW_MS = 3_600_000;
+const MAX_ACCOUNTS_PER_IP = 5;
+const CLAIM_WINDOW_MS = 600_000;
+const MAX_CLAIM_FAILURES_PER_IP = 5;
+const LONGEST_WINDOW_MS = Math.max(ACCOUNT_WINDOW_MS, CLAIM_WINDOW_MS);
+
+const BAD_LINK_CODE: Failure = {
+  ok: false,
+  status: 404,
+  error: 'bad_code',
+  message: 'The link code is wrong, used or expired. Show a new code on a device in the account.',
+};
+
+function limited(message: string, retryAfter: number): Failure {
+  return { ok: false, status: 429, error: 'rate_limited', message, retryAfter };
+}
+
+export function directorySchema(sql: SqlStorage): void {
+  sql.exec('CREATE TABLE IF NOT EXISTS purchases (key TEXT PRIMARY KEY, account TEXT NOT NULL)');
+  sql.exec('CREATE TABLE IF NOT EXISTS links (link_id TEXT PRIMARY KEY, account TEXT NOT NULL)');
+  sql.exec('CREATE TABLE IF NOT EXISTS codes (hash TEXT PRIMARY KEY, account TEXT NOT NULL, expires_at INTEGER NOT NULL, used_at INTEGER)');
+  sql.exec('CREATE TABLE IF NOT EXISTS recovery (hash TEXT PRIMARY KEY, account TEXT NOT NULL)');
+  sql.exec('CREATE TABLE IF NOT EXISTS attempts (scope TEXT NOT NULL, at INTEGER NOT NULL)');
+  sql.exec('CREATE INDEX IF NOT EXISTS attempts_scope ON attempts (scope, at)');
+  sql.exec('CREATE INDEX IF NOT EXISTS codes_account ON codes (account)');
+  sql.exec('CREATE INDEX IF NOT EXISTS links_account ON links (account)');
+}
+
+function retryAfter(sql: SqlStorage, scope: string, limit: number, window: number, now: number): number | null {
+  const times = sql
+    .exec('SELECT at FROM attempts WHERE scope = ? AND at > ? ORDER BY at', scope, now - window)
+    .toArray()
+    .map((row) => int(row, 'at'));
+  return times.length < limit ? null : Math.ceil((times[times.length - limit] + window - now) / 1000);
+}
+
+function record(sql: SqlStorage, scope: string, now: number): void {
+  sql.exec('DELETE FROM attempts WHERE at <= ?', now - LONGEST_WINDOW_MS);
+  sql.exec('INSERT INTO attempts (scope, at) VALUES (?, ?)', scope, now);
+}
+
+export function directory(env: Env): DurableObjectStub<Directory> {
+  return env.Directory.getByName(DIRECTORY_NAME);
+}
+
+export class Directory extends DurableObject<Env> {
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    void ctx.blockConcurrencyWhile(async () => directorySchema(ctx.storage.sql));
+  }
+
+  async openAccount(accountId: string, linkId: string, ip: string): Promise<Result<{ account: string }>> {
+    const now = Date.now();
+    const scope = 'account:' + ip;
+    return this.ctx.storage.transactionSync((): Result<{ account: string }> => {
+      const sql = this.ctx.storage.sql;
+      const wait = retryAfter(sql, scope, MAX_ACCOUNTS_PER_IP, ACCOUNT_WINDOW_MS, now);
+      if (wait !== null) {
+        return limited('Too many new accounts from this address.', wait);
+      }
+      record(sql, scope, now);
+      sql.exec('INSERT INTO links (link_id, account) VALUES (?, ?)', linkId, accountId);
+      return { ok: true, value: { account: accountId } };
+    });
+  }
+
+  async issueCode(account: string): Promise<Result<{ code: string; expiresAt: number }>> {
+    const now = Date.now();
+    const code = newCode(LINK_CODE_LENGTH);
+    const hash = await sha256Hex(code);
+    return this.ctx.storage.transactionSync((): Result<{ code: string; expiresAt: number }> => {
+      const sql = this.ctx.storage.sql;
+      sql.exec('DELETE FROM codes WHERE expires_at <= ?', now);
+      const live = sql
+        .exec('SELECT expires_at FROM codes WHERE account = ? AND used_at IS NULL ORDER BY expires_at', account)
+        .toArray()
+        .map((row) => int(row, 'expires_at'));
+      if (live.length >= MAX_LIVE_LINK_CODES) {
+        return limited('Three link codes are already live. Use one or wait until one expires.', Math.ceil((live[0] - now) / 1000));
+      }
+      const expiresAt = now + LINK_CODE_TTL_MS;
+      sql.exec('INSERT INTO codes (hash, account, expires_at, used_at) VALUES (?, ?, ?, NULL)', hash, account, expiresAt);
+      return { ok: true, value: { code: code.slice(0, 5) + '-' + code.slice(5), expiresAt } };
+    });
+  }
+
+  async claimCode(code: string, ip: string): Promise<Result<{ account: string }>> {
+    const now = Date.now();
+    const hash = await sha256Hex(normalizeCode(code));
+    const scope = 'claim:' + ip;
+    return this.ctx.storage.transactionSync((): Result<{ account: string }> => {
+      const sql = this.ctx.storage.sql;
+      const found = sql
+        .exec('SELECT account FROM codes WHERE hash = ? AND used_at IS NULL AND expires_at > ?', hash, now)
+        .toArray();
+      if (found.length > 0) {
+        sql.exec('UPDATE codes SET used_at = ? WHERE hash = ?', now, hash);
+        return { ok: true, value: { account: text(found[0], 'account') } };
+      }
+      const wait = retryAfter(sql, scope, MAX_CLAIM_FAILURES_PER_IP, CLAIM_WINDOW_MS, now);
+      if (wait !== null) {
+        return limited('Too many wrong link codes.', wait);
+      }
+      record(sql, scope, now);
+      return BAD_LINK_CODE;
+    });
+  }
+
+  async forget(account: string): Promise<void> {
+    this.ctx.storage.transactionSync(() => {
+      ['purchases', 'links', 'codes', 'recovery'].forEach((table) =>
+        this.ctx.storage.sql.exec(`DELETE FROM ${table} WHERE account = ?`, account),
+      );
+    });
+  }
+}

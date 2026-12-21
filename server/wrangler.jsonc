@@ -10,11 +10,13 @@
   "durable_objects": {
     "bindings": [
       { "name": "Room", "class_name": "Room" },
-      { "name": "Space", "class_name": "Space" }
+      { "name": "Space", "class_name": "Space" },
+      { "name": "Directory", "class_name": "Directory" }
     ]
   },
   "exports": {
     "Room": { "type": "durable-object", "storage": "sqlite" },
-    "Space": { "type": "durable-object", "storage": "sqlite" }
+    "Space": { "type": "durable-object", "storage": "sqlite" },
+    "Directory": { "type": "durable-object", "storage": "sqlite" }
   }
 }
