@@ -9,6 +9,7 @@ fn main() {
     if !(os == "ios" || (os == "macos" && macos)) {
         return;
     }
+    std::env::remove_var("SDKROOT");
     swift_rs::SwiftLinker::new(MACOS_MIN)
         .with_ios(IOS_MIN)
         .with_package("SuiteStore", "swift")
