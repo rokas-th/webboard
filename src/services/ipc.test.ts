@@ -12,6 +12,12 @@ import {
   syncStatus,
   syncMarkRevoked,
   syncReset,
+  syncCreateAccount,
+  syncLinkClaim,
+  syncLinkCode,
+  syncEntitlement,
+  syncDeleteAccount,
+  syncTurnOn,
   type SpaceInfo,
 } from "./ipc";
 import { resetTauri, commandsSince, hold, tauri } from "../test/tauriMock";
@@ -204,5 +210,51 @@ describe("sync commands", () => {
     const e = await syncTicket("ix-sp000000000").catch((x: unknown) => x);
     expect(e).toBeInstanceOf(AppError);
     expect(e).toMatchObject({ code: "keychain.missing" });
+  });
+
+  it("each account wrapper calls its command with the Rust argument names", async () => {
+    const account: SpaceInfo = { ...space, spaceId: "acc00000001", account: "acc00000001", linkId: "link-0001", syncOff: true };
+    const entitlement = {
+      products: { webboard: { state: "active", until: 5, renews: true, via: "apple" } },
+      sources: [{ provider: "apple", plan: "webboard.yearly", state: "active", until: 5, renews: true }],
+      devices: 1,
+      deviceLimit: 10,
+    };
+    resetTauri({
+      sync_create_account: () => account,
+      sync_link_claim: () => ({ ...account, syncOff: undefined }),
+      sync_link_code: () => ({ code: "K7M2Q-9QXD4", expiresAt: 5 }),
+      sync_entitlement: () => entitlement,
+      sync_delete_account: () => null,
+      sync_turn_on: () => ({ ...account, syncOff: undefined }),
+    });
+    await expect(syncCreateAccount("https://webboard.rokass.org", "Mac")).resolves.toEqual(account);
+    await expect(syncLinkClaim("https://webboard.rokass.org", "K7M2Q-9QXD4", "Mac")).resolves.toMatchObject({ account: "acc00000001" });
+    await expect(syncLinkCode()).resolves.toEqual({ code: "K7M2Q-9QXD4", expiresAt: 5 });
+    await expect(syncEntitlement()).resolves.toEqual(entitlement);
+    await expect(syncDeleteAccount()).resolves.toBeUndefined();
+    await expect(syncTurnOn()).resolves.toMatchObject({ account: "acc00000001" });
+    expect(tauri.calls.map((c) => [c.cmd, c.args])).toEqual([
+      ["sync_create_account", { server: "https://webboard.rokass.org", deviceName: "Mac" }],
+      ["sync_link_claim", { server: "https://webboard.rokass.org", code: "K7M2Q-9QXD4", deviceName: "Mac" }],
+      ["sync_link_code", undefined],
+      ["sync_entitlement", undefined],
+      ["sync_delete_account", undefined],
+      ["sync_turn_on", undefined],
+    ]);
+  });
+
+  it("the server's account error codes reach the caller unchanged", async () => {
+    const codes = ["sync.lapsed", "sync.unknown_account", "sync.device_limit", "sync.bad_code", "sync.wrong_account", "sync.rate_limited", "sync.off"];
+    for (const code of codes) {
+      resetTauri({
+        sync_link_claim: () => {
+          throw { code, message: "m" };
+        },
+      });
+      const e = await syncLinkClaim("https://webboard.rokass.org", "K7M2Q-9QXD4", "Mac").catch((x: unknown) => x);
+      expect(e).toBeInstanceOf(AppError);
+      expect(e).toMatchObject({ code, message: "m" });
+    }
   });
 });

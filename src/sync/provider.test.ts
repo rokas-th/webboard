@@ -55,6 +55,14 @@ describe("yProviderFactory", () => {
     provider.destroy();
   });
 
+  it("an account room keeps its dot in the path", async () => {
+    vi.stubGlobal("WebSocket", StubSocket);
+    const provider = yProviderFactory("webboard.rokass.org", "acc00000001.ix-acc00000001", new Y.Doc(), async () => ({ ticket: "tk_1" }));
+    await provider.connect();
+    expect(new URL(StubSocket.urls[0]).pathname).toBe("/parties/room/acc00000001.ix-acc00000001");
+    provider.destroy();
+  });
+
   it("does not connect until asked", () => {
     vi.stubGlobal("WebSocket", StubSocket);
     const params = vi.fn(async () => ({ ticket: "tk_1" }));

@@ -10,7 +10,7 @@ const PLAIN: readonly SyncState[] = [{ kind: "off" }, { kind: "offline", waiting
 
 describe("reload rules", () => {
   it("canReload follows refinement 32", () => {
-    const no: SyncState[] = [{ kind: "off" }, { kind: "offline", waiting: 0 }, ...(["revoked", "unauthorized", "keychain", "not-configured", "limited", "unreachable", "failed"] as const).map((c) => err(c))];
+    const no: SyncState[] = [{ kind: "off" }, { kind: "offline", waiting: 0 }, ...(["revoked", "unknown-account", "unauthorized", "lapsed", "keychain", "not-configured", "limited", "unreachable", "failed"] as const).map((c) => err(c))];
     const yes: SyncState[] = [{ kind: "synced" }, { kind: "syncing" }, { kind: "receiving" }, ...(["local-failed", "store-failed", "rejected", "too-large"] as const).map((c) => err(c))];
     expect(no.map(canReload)).toEqual(no.map(() => false));
     expect(yes.map(canReload)).toEqual(yes.map(() => true));
@@ -19,7 +19,7 @@ describe("reload rules", () => {
   it("stopsArrival follows refinement 46", () => {
     const yes: SyncState[] = [
       ...(["too-large", "rejected", "store-failed", "failed"] as const).map((c) => err(c, "S")),
-      ...(["revoked", "unauthorized", "not-configured", "keychain", "failed", "local-failed"] as const).map((c) => err(c)),
+      ...(["revoked", "unknown-account", "unauthorized", "lapsed", "not-configured", "keychain", "failed", "local-failed"] as const).map((c) => err(c)),
     ];
     const no: SyncState[] = [
       ...(["too-large", "rejected", "store-failed"] as const).flatMap((c) => [err(c, "L"), err(c, "ix-sp000000000")]),
@@ -39,6 +39,9 @@ describe("reload rules", () => {
       ]),
       [err("revoked"), true, []],
       [err("unauthorized"), true, []],
+      [err("unknown-account"), true, []],
+      [err("lapsed"), true, []],
+      [err("lapsed"), false, []],
       [err("local-failed", "ix-sp000000000"), true, []],
       [err("local-failed", "ix-sp000000000"), false, []],
       [err("local-failed"), true, ["reset", "retry"]],

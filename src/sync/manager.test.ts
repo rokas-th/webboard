@@ -1778,3 +1778,118 @@ describe("SyncManager: delete forever", () => {
     expect(m.state()).toEqual({ kind: "synced" });
   });
 });
+
+describe("SyncManager: accounts", () => {
+  const ACCT = "acc00000001";
+  const AIX = "ix-" + ACCT;
+  const ROOM_IX = `${ACCT}.${AIX}`;
+  const ROOM_P = `${ACCT}.P`;
+  const ACCOUNT = { ...SPACE, spaceId: ACCT, account: ACCT, linkId: "link-0001" };
+  const LAPSED = "Sync is paused because the subscription ended. Your plans are still on this device.";
+
+  const seedAccount = (w: World): void => {
+    seedIndex(w.mem, AIX, [ixAct("a-P", [], [ip("P", false)])]);
+    seedPlan(w.mem, "P", "Launch", { items: ["A"] });
+  };
+
+  const startedAccount = (o: { space?: unknown; before?: (w: World) => void } = {}) =>
+    started({
+      base: false,
+      before: (w) => {
+        seedAccount(w);
+        w.status = () => ({ space: o.space ?? ACCOUNT, revoked: false });
+        o.before?.(w);
+      },
+    });
+
+  const anyTicket = (from: number): number => tauri.calls.slice(from).filter((c) => c.cmd === "sync_ticket").length;
+
+  it("an account device opens rooms under its account prefix and asks tickets by plan id", async () => {
+    const { f, m } = await startedAccount();
+    expect([...f.providers.keys()].sort()).toEqual([ROOM_IX, ROOM_P].sort());
+    expect(tickets(0, AIX)).toBe(1);
+    expect(tickets(0, "P")).toBe(1);
+    expect(tickets(0, ROOM_IX) + tickets(0, ROOM_P)).toBe(0);
+    syncAll(f);
+    expect(m.state()).toEqual({ kind: "synced" });
+  });
+
+  it("a device of the first space keeps bare room names", async () => {
+    const { f } = await started();
+    expect([...f.providers.keys()].sort()).toEqual([IX, "P", "P2"].sort());
+    expect([...f.providers.keys()].some((k) => k.includes("."))).toBe(false);
+  });
+
+  it("a new account with sync off starts nothing by itself", async () => {
+    const { f, m } = await startedAccount({ space: { ...ACCOUNT, syncOff: true } });
+    expect(m.state()).toEqual({ kind: "off" });
+    expect(f.all).toHaveLength(0);
+    expect(anyTicket(0)).toBe(0);
+    await advance(60_000);
+    expect(f.all).toHaveLength(0);
+    expect(anyTicket(0)).toBe(0);
+  });
+
+  it("a status whose account fields do not fit is an error and opens nothing", async () => {
+    const shapes = [
+      { ...ACCOUNT, account: "acc00000002" },
+      { ...ACCOUNT, account: 7 },
+      { ...SPACE, linkId: "link-0001" },
+      { ...SPACE, syncOff: true },
+      { ...ACCOUNT, syncOff: false },
+    ];
+    for (const space of shapes) {
+      const { f, m } = await startedAccount({ space });
+      expect(errorOf(m.state())).toMatchObject({ code: "failed", cause: "ipc.shape" });
+      expect(f.all).toHaveLength(0);
+      m.stop();
+      await settle();
+      await Promise.all(registries.splice(0).map((x) => x.close()));
+    }
+  });
+
+  it("a 402 lapsed on a ticket stops sync once, erases nothing and keeps plans writable", async () => {
+    const { r, f, m } = await startedAccount({ before: (w) => (w.ticket = fail({ code: "sync.lapsed", message: "This account does not hold WebBoard Sync." })) });
+    expect(errorOf(m.state())).toMatchObject({ code: "lapsed", doc: null, message: LAPSED, cause: "sync.lapsed" });
+    expect(chipText(m.state(), NAME(r))).toBe("Sync paused — subscription ended");
+    for (const doc of f.providers.keys()) await stopped(f, doc);
+    expect(marks(0)).toBe(0);
+    expect(tauri.calls.filter((c) => c.cmd === "store_delete")).toHaveLength(0);
+    expect(r.spaceReadOnly()).toBe(false);
+    const p = await r.session("P");
+    expect(p.readOnly).toBe(false);
+    const from = tauri.calls.length;
+    const a = p.view().plan.items.keys().next().value as ItemId;
+    p.apply({ t: "rename", item: a, name: "Kickoff" });
+    await settle();
+    expect(appendsTo(from, "P").length).toBeGreaterThan(0);
+    await advance(600_000);
+    expect(anyTicket(from)).toBe(0);
+  });
+
+  it("a 4402 close stops every room without a reconnect and erases nothing", async () => {
+    const { r, f, m } = await startedAccount();
+    syncAll(f);
+    const from = tauri.calls.length;
+    prov(f, ROOM_IX).closeWith(4402, "Sync lapsed");
+    prov(f, ROOM_P).closeWith(4402, "Sync lapsed");
+    await settle();
+    expect(errorOf(m.state())).toMatchObject({ code: "lapsed", doc: null, message: LAPSED, cause: null });
+    for (const doc of f.providers.keys()) await stopped(f, doc);
+    await advance(600_000);
+    expect(anyTicket(from)).toBe(0);
+    expect(marks(0)).toBe(0);
+    expect(tauri.calls.filter((c) => c.cmd === "store_delete")).toHaveLength(0);
+    expect(r.plans().map((p) => p.id)).toContain("P");
+    expect((await r.session("P")).readOnly).toBe(false);
+  });
+
+  it("a 401 for an unknown account is its own state and stops sync", async () => {
+    const message = "This device is not known to the space. Set up sync again.";
+    const { r, f, m } = await startedAccount({ before: (w) => (w.ticket = fail({ code: "sync.unknown_account", message })) });
+    expect(errorOf(m.state())).toMatchObject({ code: "unknown-account", message, cause: "sync.unknown_account" });
+    expect(chipText(m.state(), NAME(r))).toBe("No longer signed in to this sync space — set up sync again");
+    for (const doc of f.providers.keys()) await stopped(f, doc);
+    expect(marks(0)).toBe(0);
+  });
+});

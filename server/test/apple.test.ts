@@ -379,8 +379,9 @@ describe('POST /v1/apple/claim', () => {
     const first = await claim(jws, api.deps);
     expect(first.status).toBe(200);
     const joined = await json(first);
-    expect(Object.keys(joined).sort()).toEqual(['account', 'deviceId', 'linkId', 'token']);
+    expect(Object.keys(joined).sort()).toEqual(['account', 'deviceId', 'linkId', 'spaceId', 'token']);
     const account = String(joined.account);
+    expect(joined.spaceId).toBe(account);
     expect(String(joined.token).startsWith(account + '.')).toBe(true);
     expect(await holderOf('apple:' + otid)).toBe(account);
     expect(await sourceRows(account)).toEqual([expect.objectContaining({ plan: 'webboard.year', environment: 'sandbox', state: 'active', until: expires, renews: 1 })]);

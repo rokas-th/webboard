@@ -24,12 +24,12 @@ export function stopsArrival(s: SyncState, plan: PlanId): boolean {
   if (s.kind !== "error") return false;
   if (s.doc === plan && (s.code === "too-large" || s.code === "rejected" || s.code === "store-failed" || s.code === "failed")) return true;
   if (s.code === "local-failed") return s.doc === null;
-  return s.code === "revoked" || s.code === "unauthorized" || s.code === "not-configured" || s.code === "keychain" || s.code === "failed";
+  return s.code === "revoked" || s.code === "unknown-account" || s.code === "unauthorized" || s.code === "lapsed" || s.code === "not-configured" || s.code === "keychain" || s.code === "failed";
 }
 
 export function syncActions(s: SyncState, holds: boolean): readonly SyncAction[] {
   if (s.kind !== "error") return [];
-  if (s.code === "revoked" || s.code === "unauthorized") return [];
+  if (s.code === "revoked" || s.code === "unknown-account" || s.code === "unauthorized" || s.code === "lapsed") return [];
   if (s.code === "local-failed") return s.doc === null ? ["reset", "retry"] : [];
   if ((s.code === "rejected" || s.code === "too-large" || s.code === "store-failed") && s.doc !== null && !isIndex(s.doc) && holds) return ["export", "retry"];
   return ["retry"];

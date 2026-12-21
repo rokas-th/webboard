@@ -2,7 +2,9 @@ use std::path::PathBuf;
 
 use tauri::State;
 use webboard_core::error::Result;
-use webboard_core::sync::{DeviceEntry, PairCode, SpaceInfo, SyncClient, SyncStatus, Ticket};
+use webboard_core::sync::{
+    Device, DeviceEntry, Entitlement, PairCode, SpaceInfo, SyncClient, SyncStatus, Ticket,
+};
 use webboard_core::CommandError;
 
 pub struct SyncState {
@@ -23,6 +25,81 @@ impl SyncState {
         .await?;
         Ok(info.device_id)
     }
+
+    async fn device(&self, cmd: &str, name: String) -> Result<Device> {
+        let id = self.device_id(cmd).await?;
+        Ok(Device::webboard(
+            id,
+            name,
+            crate::platform::device_platform(),
+            crate::platform::channel(),
+        ))
+    }
+}
+
+#[tauri::command]
+pub async fn sync_create_account(
+    sync: State<'_, super::Started<SyncState>>,
+    server: String,
+    device_name: String,
+) -> Result<SpaceInfo> {
+    let sync = sync.get()?;
+    let device = sync.device("sync_create_account", device_name).await?;
+    sync.client
+        .create_account(&server, &device)
+        .await
+        .map_err(CommandError::from)
+}
+
+#[tauri::command]
+pub async fn sync_link_claim(
+    sync: State<'_, super::Started<SyncState>>,
+    server: String,
+    code: String,
+    device_name: String,
+) -> Result<SpaceInfo> {
+    let sync = sync.get()?;
+    let device = sync.device("sync_link_claim", device_name).await?;
+    sync.client
+        .link_claim(&server, &code, &device)
+        .await
+        .map_err(CommandError::from)
+}
+
+#[tauri::command]
+pub async fn sync_link_code(sync: State<'_, super::Started<SyncState>>) -> Result<PairCode> {
+    sync.get()?
+        .client
+        .link_code()
+        .await
+        .map_err(CommandError::from)
+}
+
+#[tauri::command]
+pub async fn sync_entitlement(sync: State<'_, super::Started<SyncState>>) -> Result<Entitlement> {
+    sync.get()?
+        .client
+        .entitlement()
+        .await
+        .map_err(CommandError::from)
+}
+
+#[tauri::command]
+pub async fn sync_delete_account(sync: State<'_, super::Started<SyncState>>) -> Result<()> {
+    sync.get()?
+        .client
+        .delete_account()
+        .await
+        .map_err(CommandError::from)
+}
+
+#[tauri::command]
+pub async fn sync_turn_on(sync: State<'_, super::Started<SyncState>>) -> Result<SpaceInfo> {
+    sync.get()?
+        .client
+        .turn_on()
+        .await
+        .map_err(CommandError::from)
 }
 
 #[tauri::command]
@@ -173,7 +250,13 @@ mod tests {
                 sync_status,
                 sync_mark_revoked,
                 sync_reset,
-                sync_purge_plan
+                sync_purge_plan,
+                sync_create_account,
+                sync_link_claim,
+                sync_link_code,
+                sync_entitlement,
+                sync_delete_account,
+                sync_turn_on
             ])
             .build(mock_context(noop_assets()))
             .expect("mock app");
@@ -281,6 +364,56 @@ mod tests {
             invoke(&h, "sync_purge_plan", json!({ "doc": "pl0000000001" })),
             not_joined.clone()
         );
+        assert_eq!(invoke(&h, "sync_link_code", json!({})), not_joined.clone());
+        assert_eq!(
+            invoke(&h, "sync_entitlement", json!({})),
+            not_joined.clone()
+        );
+        assert_eq!(
+            invoke(&h, "sync_delete_account", json!({})),
+            not_joined.clone()
+        );
+        assert_eq!(invoke(&h, "sync_turn_on", json!({})), not_joined.clone());
         assert_eq!(invoke(&h, "sync_mark_revoked", json!({})), not_joined);
+    }
+
+    #[test]
+    fn create_account_and_link_claim_read_the_device_id_then_refuse_another_host() {
+        let h = harness();
+        assert_eq!(
+            invoke(
+                &h,
+                "sync_create_account",
+                json!({ "server": "https://example.org", "deviceName": "Mac" })
+            ),
+            Err(json!({ "code": "sync.host", "message": HOST }))
+        );
+        assert!(h.tmp.path().join("device.json").is_file());
+        assert_eq!(
+            invoke(
+                &h,
+                "sync_link_claim",
+                json!({ "server": "https://example.org", "code": "K7M2Q-9QXD4", "deviceName": "Mac" })
+            ),
+            Err(json!({ "code": "sync.host", "message": HOST }))
+        );
+        assert!(!h.tmp.path().join("sync.json").exists());
+    }
+
+    #[test]
+    fn the_device_names_this_platform_and_channel() {
+        let platform = crate::platform::device_platform();
+        assert!(["ios", "macos", "linux", "windows"].contains(&platform));
+        assert_eq!(
+            crate::platform::channel(),
+            if cfg!(any(
+                target_os = "ios",
+                all(target_os = "macos", feature = "store")
+            )) {
+                "store"
+            } else {
+                "direct"
+            }
+        );
     }
 }

@@ -11,7 +11,9 @@ import type { ProviderFactory, ProviderLike, ProviderStatus } from "./provider";
 
 type ErrorCode =
   | "revoked"
+  | "unknown-account"
   | "unauthorized"
+  | "lapsed"
   | "keychain"
   | "local-failed"
   | "not-configured"
@@ -53,7 +55,9 @@ export interface SyncManagerDeps {
 
 const PRECEDENCE: readonly ErrorCode[] = [
   "revoked",
+  "unknown-account",
   "unauthorized",
+  "lapsed",
   "keychain",
   "local-failed",
   "not-configured",
@@ -84,6 +88,7 @@ const MESSAGES = {
   store: "The server could not store a change from this device. Try again.",
   storeIndex: "The server could not store a change to the plan list. Try again.",
   indexGone: "The server says this space’s plan list was deleted. Sync is stopped.",
+  lapsed: "Sync is paused because the subscription ended. Your plans are still on this device.",
 } as const;
 
 export function holdsPlan(registry: Registry, doc: string): boolean {
@@ -110,6 +115,10 @@ function errorText(s: ErrorState, docName: (doc: string) => string | null): stri
       return "Device removed";
     case "unauthorized":
       return "Not in the space — set up sync again";
+    case "unknown-account":
+      return "No longer signed in to this sync space — set up sync again";
+    case "lapsed":
+      return "Sync paused — subscription ended";
     case "keychain":
       return "Keychain unavailable";
     case "local-failed":
@@ -168,7 +177,20 @@ function parseStatus(raw: unknown): { space: SpaceInfo | null; revoked: boolean 
     "deviceName" in space &&
     typeof space.deviceName === "string"
   ) {
-    return { space: { server: space.server, spaceId: space.spaceId, deviceId: space.deviceId, deviceName: space.deviceName }, revoked: raw.revoked };
+    const info: SpaceInfo = { server: space.server, spaceId: space.spaceId, deviceId: space.deviceId, deviceName: space.deviceName };
+    if ("account" in space) {
+      if (typeof space.account !== "string" || space.account !== space.spaceId) throw bad();
+      info.account = space.account;
+    }
+    if ("linkId" in space) {
+      if (typeof space.linkId !== "string" || info.account === undefined) throw bad();
+      info.linkId = space.linkId;
+    }
+    if ("syncOff" in space) {
+      if (space.syncOff !== true || info.account === undefined) throw bad();
+      info.syncOff = true;
+    }
+    return { space: info, revoked: raw.revoked };
   }
   throw bad();
 }
@@ -288,6 +310,11 @@ export class SyncManager {
     return SPACE_PREFIX + this.space.spaceId;
   }
 
+  private room(doc: string): string {
+    if (this.space === null) throw new Error("No space is joined");
+    return this.space.account === undefined ? doc : `${this.space.account}.${doc}`;
+  }
+
   private fault(code: ErrorCode, doc: string | null, message: string | null, cause: string | null, op: Fault["op"] = null): Fault {
     return { code, since: this.deps.now(), doc, message, cause, op };
   }
@@ -323,7 +350,7 @@ export class SyncManager {
     }
     if (gen !== this.gen) return;
     const space = status.space;
-    if (space === null) {
+    if (space === null || space.syncOff === true) {
       await this.attachTheOnlyOne();
       if (gen === this.gen) this.emit();
       return;
@@ -573,7 +600,7 @@ export class SyncManager {
     };
     map.observe(observer);
     this.carried.delete(doc);
-    const provider = this.deps.factory(this.host, doc, persisted.ydoc, () => this.params(link));
+    const provider = this.deps.factory(this.host, this.room(doc), persisted.ydoc, () => this.params(link));
     link.provider = provider;
     provider.on("status", (s) => this.onStatus(link, s.status));
     provider.on("synced", (on) => this.onSynced(link, on));
@@ -625,6 +652,12 @@ export class SyncManager {
       case "sync.unauthorized":
       case "keychain.missing":
         this.stopAll(this.fault("unauthorized", null, e.message, e.code));
+        return;
+      case "sync.unknown_account":
+        this.stopAll(this.fault("unknown-account", null, e.message, e.code));
+        return;
+      case "sync.lapsed":
+        this.stopAll(this.fault("lapsed", null, MESSAGES.lapsed, e.code));
         return;
       case "keychain.unavailable":
       case "keychain.io":
@@ -729,6 +762,9 @@ export class SyncManager {
     switch (ev.code) {
       case 4403:
         void this.markRevoked();
+        return;
+      case 4402:
+        this.stopAll(this.fault("lapsed", null, MESSAGES.lapsed, null));
         return;
       case 4410:
         if (isIndex(link.doc)) this.stopAll(this.fault("failed", null, MESSAGES.indexGone, null));

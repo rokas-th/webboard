@@ -224,6 +224,12 @@ pub fn run() {
             commands::sync::sync_mark_revoked,
             commands::sync::sync_reset,
             commands::sync::sync_purge_plan,
+            commands::sync::sync_create_account,
+            commands::sync::sync_link_claim,
+            commands::sync::sync_link_code,
+            commands::sync::sync_entitlement,
+            commands::sync::sync_delete_account,
+            commands::sync::sync_turn_on,
             #[cfg(target_os = "ios")]
             commands::alert::alert_ask,
             #[cfg(target_os = "ios")]

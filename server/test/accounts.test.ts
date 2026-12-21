@@ -45,6 +45,7 @@ interface Call {
 
 interface Account {
   account: string;
+  spaceId: string;
   linkId: string | null;
   deviceId: string;
   token: string;
@@ -96,14 +97,14 @@ async function refused(response: Response, status: number, body: unknown): Promi
 }
 
 function asAccount(body: Record<string, unknown>): Account {
-  const { account, linkId, deviceId, token } = body;
-  if (typeof account !== 'string' || typeof deviceId !== 'string' || typeof token !== 'string') {
+  const { account, spaceId, linkId, deviceId, token } = body;
+  if (typeof account !== 'string' || typeof spaceId !== 'string' || typeof deviceId !== 'string' || typeof token !== 'string') {
     throw new Error('Not a joined answer: ' + JSON.stringify(body));
   }
   if (linkId !== null && typeof linkId !== 'string') {
     throw new Error('Not a link id: ' + JSON.stringify(body));
   }
-  return { account, linkId, deviceId, token };
+  return { account, spaceId, linkId, deviceId, token };
 }
 
 async function newAccount(id: string = newDevice()): Promise<Account> {
@@ -258,9 +259,10 @@ describe('accounts', () => {
     const created = await send('/v1/accounts', { method: 'POST', body: { device: device() } });
     expect(created.status).toBe(200);
     const body = await json(created);
-    expect(Object.keys(body).sort()).toEqual(['account', 'deviceId', 'linkId', 'token']);
+    expect(Object.keys(body).sort()).toEqual(['account', 'deviceId', 'linkId', 'spaceId', 'token']);
     const first = asAccount(body);
     expect(first.account).toMatch(ACCOUNT);
+    expect(first.spaceId).toBe(first.account);
     expect(first.linkId).toMatch(UUID);
     expect(first.token.startsWith(first.account + '.')).toBe(true);
     expect(first.token.slice(first.account.length + 1)).toMatch(TOKEN);
@@ -268,6 +270,7 @@ describe('accounts', () => {
     expect(code).toMatch(LINK_CODE);
     const second = await linked(code.toLowerCase().replace('-', ' '));
     expect(second.account).toBe(first.account);
+    expect(second.spaceId).toBe(first.account);
     expect(second.linkId).toBe(first.linkId);
     expect(second.token.startsWith(first.account + '.')).toBe(true);
     await entitled(first.account);
@@ -372,8 +375,11 @@ describe('accounts', () => {
     const owner = await enrol(newDevice());
     const joined = await linked(await linkCode(owner.token));
     expect(joined.account).toBe('space');
+    expect(joined.spaceId).toBe(owner.body.spaceId);
+    expect(joined.spaceId).toMatch(ACCOUNT);
     expect(joined.linkId).toBeNull();
     expect(joined.token).toMatch(TOKEN);
+    expect(await ticketFor(joined.token, `ix-${joined.spaceId}`)).toMatch(TOKEN);
     await syncs(newDoc(), owner.token, joined.token);
   });
 

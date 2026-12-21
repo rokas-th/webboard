@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::PathBuf;
@@ -25,6 +25,10 @@ const MISSING: &str = "This device has no sync key. Join the space again with a 
 const REVOKED: &str = "This device was removed from the space.";
 const NOT_CONFIGURED: &str =
     "Sync is not set up on the server: its owner runs wrangler secret put SETUP_SECRET.";
+const SYNC_OFF: &str = "Sync is not turned on on this device.";
+const ORIGINAL_SPACE: &str = "space";
+const APP: &str = "webboard";
+const ACCOUNT_ID_LEN: usize = 11;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SyncError {
@@ -104,6 +108,114 @@ pub struct SpaceInfo {
     pub space_id: String,
     pub device_id: String,
     pub device_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link_id: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sync_off: bool,
+}
+
+impl SpaceInfo {
+    fn original(server: String, space_id: String, device_id: String, device_name: String) -> Self {
+        Self {
+            server,
+            space_id,
+            device_id,
+            device_name,
+            account: None,
+            link_id: None,
+            sync_off: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Device {
+    pub id: String,
+    pub name: String,
+    pub app: &'static str,
+    pub platform: &'static str,
+    pub channel: &'static str,
+}
+
+impl Device {
+    pub fn webboard(
+        id: impl Into<String>,
+        name: impl Into<String>,
+        platform: &'static str,
+        channel: &'static str,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+            app: APP,
+            platform,
+            channel,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Product {
+    Webboard,
+    Webhub,
+    Websync,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Provider {
+    Apple,
+    Paddle,
+    Manual,
+    Owner,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ProductState {
+    Active,
+    Grace,
+    Ending,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SourceState {
+    Active,
+    Grace,
+    Lapsed,
+    Revoked,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProductAccess {
+    pub state: ProductState,
+    pub until: Option<i64>,
+    pub renews: bool,
+    pub via: Provider,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PurchaseSource {
+    pub provider: Provider,
+    pub plan: String,
+    pub state: SourceState,
+    pub until: Option<i64>,
+    pub renews: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Entitlement {
+    pub products: BTreeMap<Product, ProductAccess>,
+    pub sources: Vec<PurchaseSource>,
+    pub devices: u32,
+    pub device_limit: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -154,6 +266,17 @@ struct Enrolled {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Joined {
+    account: String,
+    link_id: Option<String>,
+    device_id: String,
+    token: String,
+    #[serde(default)]
+    space_id: Option<String>,
+}
+
+#[derive(Deserialize)]
 struct Devices {
     devices: Vec<DeviceEntry>,
 }
@@ -176,6 +299,88 @@ struct Member {
     server: Url,
     space_id: String,
     token: String,
+    account: Option<String>,
+    sync_off: bool,
+}
+
+impl Member {
+    fn room(&self, doc: &str) -> Result<String, SyncError> {
+        match &self.account {
+            None => Ok(doc.to_string()),
+            Some(_) if doc.contains('.') => Err(SyncError::new(
+                "sync.bad_doc",
+                format!("{doc} already names a room; pass the plan id, the account adds its own prefix."),
+            )),
+            Some(account) => Ok(format!("{account}.{doc}")),
+        }
+    }
+}
+
+fn is_account_id(id: &str) -> bool {
+    id.len() == ACCOUNT_ID_LEN
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+fn joined_space(
+    server: &Url,
+    joined: Joined,
+    device: &Device,
+    sync_off: bool,
+) -> Result<(SpaceInfo, String), SyncError> {
+    if joined.device_id != device.id {
+        return Err(http(format!(
+            "The server enrolled device {} instead of {}.",
+            joined.device_id, device.id
+        )));
+    }
+    let server = server.origin().ascii_serialization();
+    if joined.account == ORIGINAL_SPACE {
+        let space_id = joined.space_id.ok_or_else(|| {
+            http("The server joined this device to the original space without naming the space.")
+        })?;
+        if joined.token.contains('.') {
+            return Err(http(
+                "The server gave a device of the original space an account token.",
+            ));
+        }
+        let space = SpaceInfo::original(server, space_id, device.id.clone(), device.name.clone());
+        return Ok((space, joined.token));
+    }
+    if !is_account_id(&joined.account) {
+        return Err(http(format!(
+            "The server named an account id that is not valid: {}.",
+            joined.account
+        )));
+    }
+    let prefix = format!("{}.", joined.account);
+    if !joined.token.starts_with(&prefix) {
+        return Err(http(format!(
+            "The server gave a token that does not belong to account {}.",
+            joined.account
+        )));
+    }
+    if let Some(named) = joined
+        .space_id
+        .as_deref()
+        .filter(|id| *id != joined.account)
+    {
+        return Err(http(format!(
+            "The server named space {named} for account {}.",
+            joined.account
+        )));
+    }
+    let space = SpaceInfo {
+        server,
+        space_id: joined.account.clone(),
+        device_id: device.id.clone(),
+        device_name: device.name.clone(),
+        account: Some(joined.account),
+        link_id: joined.link_id,
+        sync_off,
+    };
+    Ok((space, joined.token))
 }
 
 pub fn http_client() -> Result<reqwest::Client, SyncError> {
@@ -399,6 +604,10 @@ impl Local {
 
     fn reset(&self) -> Result<(), SyncError> {
         let _guard = self.guard()?;
+        self.set_aside()
+    }
+
+    fn set_aside(&self) -> Result<(), SyncError> {
         let current = self.dir.join(FILE);
         match fs::symlink_metadata(&current) {
             Ok(_) => {}
@@ -448,7 +657,32 @@ impl Local {
             server,
             space_id: stored.space.space_id,
             token,
+            account: stored.space.account,
+            sync_off: stored.space.sync_off,
         })
+    }
+
+    fn turn_on(&self) -> Result<SpaceInfo, SyncError> {
+        let _guard = self.guard()?;
+        let mut stored = self.read()?.ok_or_else(not_joined)?;
+        if stored.revoked {
+            return Err(SyncError::new("sync.revoked", REVOKED));
+        }
+        if stored.space.sync_off {
+            stored.space.sync_off = false;
+            self.write(&stored)?;
+        }
+        Ok(stored.space)
+    }
+
+    fn forget(&self, space_id: &str) -> Result<bool, SyncError> {
+        let _guard = self.guard()?;
+        if self.read()?.map(|s| s.space.space_id).as_deref() != Some(space_id) {
+            return Ok(false);
+        }
+        self.tokens.delete(space_id)?;
+        self.set_aside()?;
+        Ok(true)
     }
 
     fn enrol(&self, space: SpaceInfo, token: &str) -> Result<SpaceInfo, SyncError> {
@@ -585,7 +819,11 @@ impl SyncClient {
             )
         };
         match (status.as_u16(), caller) {
+            (401, Caller::Member(member)) if member.account.is_some() => {
+                SyncError::new("sync.unknown_account", body.message)
+            }
             (401, _) => SyncError::new("sync.unauthorized", body.message),
+            (402, _) if body.error == "lapsed" => SyncError::new("sync.lapsed", body.message),
             (403, Caller::Member(member)) if body.error == "revoked" => {
                 let member = member.clone();
                 match self.off(move |l| l.revoke(Some(&member))).await {
@@ -593,6 +831,9 @@ impl SyncClient {
                     Ok(false) => http(answered(&body)),
                     Err(e) => e,
                 }
+            }
+            (403, _) if body.error == "wrong_account" => {
+                SyncError::new("sync.wrong_account", body.message)
             }
             (403, _) => forbidden(format!(
                 "Server answered 403 {}: {}",
@@ -604,6 +845,9 @@ impl SyncClient {
             }
             (409, _) if body.error == "too_many_plans" => {
                 SyncError::new("sync.too_many_plans", body.message)
+            }
+            (409, _) if body.error == "device_limit" => {
+                SyncError::new("sync.device_limit", body.message)
             }
             (410, _) if body.error == "gone" => SyncError::new("sync.gone", body.message),
             (500, _) if body.error == "purge_pending" => {
@@ -630,13 +874,16 @@ impl SyncClient {
                 enrolled.device_id
             )));
         }
-        let space = SpaceInfo {
-            server: server.origin().ascii_serialization(),
-            space_id: enrolled.space_id,
-            device_id: device_id.to_string(),
-            device_name: device_name.to_string(),
-        };
-        let token = enrolled.token;
+        let space = SpaceInfo::original(
+            server.origin().ascii_serialization(),
+            enrolled.space_id,
+            device_id.to_string(),
+            device_name.to_string(),
+        );
+        self.store(space, enrolled.token).await
+    }
+
+    async fn store(&self, space: SpaceInfo, token: String) -> Result<SpaceInfo, SyncError> {
         self.off(move |l| l.enrol(space, &token)).await
     }
 
@@ -707,10 +954,14 @@ impl SyncClient {
 
     pub async fn ticket(&self, doc: &str) -> Result<Ticket, SyncError> {
         let member = self.member().await?;
+        if member.sync_off {
+            return Err(SyncError::new("sync.off", SYNC_OFF));
+        }
+        let room = member.room(doc)?;
         let url = endpoint(&member.server, &["ticket"])?;
         let request = self
             .authorised(&member, reqwest::Method::POST, &url)
-            .json(&serde_json::json!({ "doc": doc }));
+            .json(&serde_json::json!({ "doc": room }));
         self.exchange(&url, request, Caller::Member(&member)).await
     }
 
@@ -736,12 +987,104 @@ impl SyncClient {
 
     pub async fn purge_plan(&self, doc: &str) -> Result<(), SyncError> {
         let member = self.member().await?;
-        let url = endpoint(&member.server, &["plans", doc])?;
+        let room = member.room(doc)?;
+        let url = endpoint(&member.server, &["plans", &room])?;
         let request = self.authorised(&member, reqwest::Method::DELETE, &url);
         let _: IgnoredAny = self
             .exchange(&url, request, Caller::Member(&member))
             .await?;
         Ok(())
+    }
+
+    async fn exchange_empty(
+        &self,
+        url: &Url,
+        request: RequestBuilder,
+        caller: Caller<'_>,
+    ) -> Result<(), SyncError> {
+        let response = request
+            .timeout(self.timeout)
+            .send()
+            .await
+            .map_err(|e| transport(url, self.timeout, &e))?;
+        let status = response.status();
+        if status == StatusCode::NO_CONTENT {
+            return Ok(());
+        }
+        Err(self.refusal(url, response, caller).await)
+    }
+
+    async fn ready(&self, server: &str) -> Result<Url, SyncError> {
+        let server = server_url(server)?;
+        self.readable().await?;
+        self.probe().await?;
+        Ok(server)
+    }
+
+    pub async fn create_account(
+        &self,
+        server: &str,
+        device: &Device,
+    ) -> Result<SpaceInfo, SyncError> {
+        let server = self.ready(server).await?;
+        let url = endpoint(&server, &["v1", "accounts"])?;
+        let request = self
+            .http
+            .post(url.clone())
+            .json(&serde_json::json!({ "device": device }));
+        let joined: Joined = self.exchange(&url, request, Caller::Setup).await?;
+        if joined.account == ORIGINAL_SPACE {
+            return Err(http(
+                "The server answered a new account with the original space.",
+            ));
+        }
+        let (space, token) = joined_space(&server, joined, device, true)?;
+        self.store(space, token).await
+    }
+
+    pub async fn link_claim(
+        &self,
+        server: &str,
+        code: &str,
+        device: &Device,
+    ) -> Result<SpaceInfo, SyncError> {
+        let server = self.ready(server).await?;
+        let url = endpoint(&server, &["v1", "link", "claim"])?;
+        let request = self
+            .http
+            .post(url.clone())
+            .json(&serde_json::json!({ "code": code, "device": device }));
+        let joined: Joined = self.exchange(&url, request, Caller::Claim).await?;
+        let (space, token) = joined_space(&server, joined, device, false)?;
+        self.store(space, token).await
+    }
+
+    pub async fn link_code(&self) -> Result<PairCode, SyncError> {
+        let member = self.member().await?;
+        let url = endpoint(&member.server, &["v1", "link", "code"])?;
+        let request = self.authorised(&member, reqwest::Method::POST, &url);
+        self.exchange(&url, request, Caller::Member(&member)).await
+    }
+
+    pub async fn entitlement(&self) -> Result<Entitlement, SyncError> {
+        let member = self.member().await?;
+        let url = endpoint(&member.server, &["v1", "entitlement"])?;
+        let request = self.authorised(&member, reqwest::Method::GET, &url);
+        self.exchange(&url, request, Caller::Member(&member)).await
+    }
+
+    pub async fn delete_account(&self) -> Result<(), SyncError> {
+        let member = self.member().await?;
+        let url = endpoint(&member.server, &["v1", "account"])?;
+        let request = self.authorised(&member, reqwest::Method::DELETE, &url);
+        self.exchange_empty(&url, request, Caller::Member(&member))
+            .await?;
+        let space_id = member.space_id.clone();
+        self.off(move |l| l.forget(&space_id).map(|_| ())).await
+    }
+
+    pub async fn turn_on(&self) -> Result<SpaceInfo, SyncError> {
+        self.off(Local::turn_on).await
     }
 }
 
@@ -795,12 +1138,7 @@ mod tests {
         }
 
         fn space(&self) -> SpaceInfo {
-            SpaceInfo {
-                server: self.url(),
-                space_id: SPACE.into(),
-                device_id: DEVICE.into(),
-                device_name: "Mac".into(),
-            }
+            SpaceInfo::original(self.url(), SPACE.into(), DEVICE.into(), "Mac".into())
         }
 
         fn join(&self) {
@@ -2603,5 +2941,759 @@ mod tests {
             CommandError::from(err("sync.revoked", REVOKED)),
             CommandError::new("sync.revoked", REVOKED)
         );
+    }
+
+    const ACCT: &str = "acc00000001";
+    const ACCT_TOKEN: &str = "acc00000001.tok_ACCOUNT_SECRET";
+    const LINK: &str = "link-0001";
+    const LAPSED: &str =
+        "This account does not hold WebBoard Sync. Subscribe or restore a purchase to sync again.";
+
+    fn device() -> Device {
+        Device::webboard(DEVICE, "Mac", "macos", "direct")
+    }
+
+    fn device_json() -> Value {
+        json!({ "id": DEVICE, "name": "Mac", "app": "webboard", "platform": "macos", "channel": "direct" })
+    }
+
+    fn account_joined() -> Value {
+        json!({ "account": ACCT, "spaceId": ACCT, "linkId": LINK, "deviceId": DEVICE, "token": ACCT_TOKEN })
+    }
+
+    impl Fixture {
+        fn account_space(&self, sync_off: bool) -> SpaceInfo {
+            SpaceInfo {
+                server: self.url(),
+                space_id: ACCT.into(),
+                device_id: DEVICE.into(),
+                device_name: "Mac".into(),
+                account: Some(ACCT.into()),
+                link_id: Some(LINK.into()),
+                sync_off,
+            }
+        }
+
+        fn join_account(&self, sync_off: bool) {
+            let mut stored = json!({
+                "server": self.url(),
+                "spaceId": ACCT,
+                "deviceId": DEVICE,
+                "deviceName": "Mac",
+                "account": ACCT,
+                "linkId": LINK,
+                "revoked": false
+            });
+            if sync_off {
+                stored["syncOff"] = json!(true);
+            }
+            fs::write(self.dir.path().join("sync.json"), stored.to_string())
+                .expect("write sync.json");
+            self.tokens.put(ACCT, ACCT_TOKEN).expect("store the token");
+        }
+
+        fn account_token(&self) -> Option<String> {
+            self.tokens.get(ACCT).expect("read the memory token")
+        }
+
+        fn stored(&self) -> Value {
+            serde_json::from_slice(&self.sync_json().expect("sync.json")).expect("json")
+        }
+    }
+
+    fn keys(v: &Value) -> Vec<String> {
+        let mut keys: Vec<String> = v.as_object().expect("an object").keys().cloned().collect();
+        keys.sort();
+        keys
+    }
+
+    #[tokio::test]
+    async fn a_device_of_the_first_space_keeps_its_requests_rooms_and_stored_state() {
+        let mut f = Fixture::new().await;
+        let claim = f
+            .server
+            .mock("POST", "/pair/claim")
+            .match_body(Matcher::Exact(
+                r#"{"code":"ABCD2345","deviceId":"devA0000000","deviceName":"Mac"}"#.into(),
+            ))
+            .with_status(200)
+            .with_body(enrolled(TOKEN).to_string())
+            .expect(1)
+            .create_async()
+            .await;
+        f.client()
+            .pair_join(&f.url(), "ABCD2345", DEVICE, "Mac")
+            .await
+            .expect("pair_join");
+        claim.assert_async().await;
+        let stored = String::from_utf8(f.sync_json().expect("sync.json")).expect("utf-8");
+        assert_eq!(
+            stored,
+            format!(
+                r#"{{"server":"{}","spaceId":"sp000000000","deviceId":"devA0000000","deviceName":"Mac","revoked":false}}"#,
+                f.url()
+            )
+        );
+        let status =
+            serde_json::to_value(f.client().status().await.expect("status")).expect("json");
+        assert_eq!(
+            keys(&status["space"]),
+            ["deviceId", "deviceName", "server", "spaceId"]
+        );
+        let bearer = format!("Bearer {TOKEN}");
+        let tickets = [
+            ("ix-sp000000000", r#"{"doc":"ix-sp000000000"}"#),
+            ("pl000000001", r#"{"doc":"pl000000001"}"#),
+        ];
+        for (doc, body) in tickets {
+            let m = f
+                .server
+                .mock("POST", "/ticket")
+                .match_header("authorization", bearer.as_str())
+                .match_body(Matcher::Exact(body.into()))
+                .with_status(200)
+                .with_body(json!({ "ticket": "tk_1", "expiresAt": 5 }).to_string())
+                .expect(1)
+                .create_async()
+                .await;
+            f.client().ticket(doc).await.expect("ticket");
+            m.assert_async().await;
+        }
+        let purge = f
+            .server
+            .mock("DELETE", "/plans/pl000000001")
+            .match_header("authorization", bearer.as_str())
+            .with_status(200)
+            .with_body(json!({ "purged": true }).to_string())
+            .expect(1)
+            .create_async()
+            .await;
+        f.client().purge_plan("pl000000001").await.expect("purge");
+        purge.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn an_account_names_its_rooms_with_its_prefix() {
+        let mut f = Fixture::new().await;
+        f.join_account(false);
+        let bearer = format!("Bearer {ACCT_TOKEN}");
+        let tickets = [
+            ("ix-acc00000001", r#"{"doc":"acc00000001.ix-acc00000001"}"#),
+            ("pl000000001", r#"{"doc":"acc00000001.pl000000001"}"#),
+        ];
+        for (doc, body) in tickets {
+            let m = f
+                .server
+                .mock("POST", "/ticket")
+                .match_header("authorization", bearer.as_str())
+                .match_body(Matcher::Exact(body.into()))
+                .with_status(200)
+                .with_body(json!({ "ticket": "tk_1", "expiresAt": 5 }).to_string())
+                .expect(1)
+                .create_async()
+                .await;
+            f.client().ticket(doc).await.expect("ticket");
+            m.assert_async().await;
+        }
+        let purge = f
+            .server
+            .mock("DELETE", "/plans/acc00000001.pl000000001")
+            .match_header("authorization", bearer.as_str())
+            .with_status(200)
+            .with_body(json!({ "purged": true }).to_string())
+            .expect(1)
+            .create_async()
+            .await;
+        f.client().purge_plan("pl000000001").await.expect("purge");
+        purge.assert_async().await;
+        let status = f.client().status().await.expect("status");
+        assert_eq!(status.space, Some(f.account_space(false)));
+    }
+
+    #[tokio::test]
+    async fn an_account_refuses_a_doc_that_already_names_a_room() {
+        let mut f = Fixture::new().await;
+        f.join_account(false);
+        let mocks = f.nothing().await;
+        for doc in ["acc00000001.pl000000001", "other.ix-x"] {
+            assert_eq!(
+                f.client().ticket(doc).await.map_err(|e| e.code),
+                Err("sync.bad_doc")
+            );
+            assert_eq!(
+                f.client().purge_plan(doc).await.map_err(|e| e.code),
+                Err("sync.bad_doc")
+            );
+        }
+        assert_all(mocks).await;
+    }
+
+    #[tokio::test]
+    async fn a_new_account_is_stored_with_sync_off_and_takes_no_ticket_until_turned_on() {
+        let mut f = Fixture::new().await;
+        let create = f
+            .server
+            .mock("POST", "/v1/accounts")
+            .match_header("authorization", Matcher::Missing)
+            .match_body(Matcher::Json(json!({ "device": device_json() })))
+            .with_status(200)
+            .with_body(account_joined().to_string())
+            .expect(1)
+            .create_async()
+            .await;
+        let space = f
+            .client()
+            .create_account(&f.url(), &device())
+            .await
+            .expect("create_account");
+        create.assert_async().await;
+        assert_eq!(space, f.account_space(true));
+        assert_eq!(f.account_token().as_deref(), Some(ACCT_TOKEN));
+        assert_eq!(f.stored()["syncOff"], json!(true));
+        assert_eq!(f.stored()["account"], json!(ACCT));
+        assert_eq!(f.stored()["linkId"], json!(LINK));
+        let status =
+            serde_json::to_value(f.client().status().await.expect("status")).expect("json");
+        assert_eq!(status["space"]["syncOff"], json!(true));
+        let none = f.nothing().await;
+        assert_eq!(
+            f.client().ticket("ix-acc00000001").await,
+            Err(err("sync.off", SYNC_OFF))
+        );
+        assert_all(none).await;
+        f.server.reset();
+        let on = f.client().turn_on().await.expect("turn_on");
+        assert_eq!(on, f.account_space(false));
+        assert_eq!(f.stored().get("syncOff"), None);
+        let ticket = f
+            .server
+            .mock("POST", "/ticket")
+            .match_body(Matcher::Json(
+                json!({ "doc": "acc00000001.ix-acc00000001" }),
+            ))
+            .with_status(200)
+            .with_body(json!({ "ticket": "tk_1", "expiresAt": 5 }).to_string())
+            .expect(1)
+            .create_async()
+            .await;
+        f.client().ticket("ix-acc00000001").await.expect("ticket");
+        ticket.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn turning_on_needs_a_space_that_is_not_revoked() {
+        let f = Fixture::new().await;
+        assert_eq!(f.client().turn_on().await, Err(not_joined()));
+        f.join_account(true);
+        f.client().mark_revoked().await.expect("mark_revoked");
+        assert_eq!(
+            f.client().turn_on().await,
+            Err(err("sync.revoked", REVOKED))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_new_account_carries_the_servers_refusals() {
+        let cases = [
+            (
+                429,
+                json!({ "error": "rate_limited", "message": "Too many new accounts." }),
+                err(
+                    "sync.rate_limited",
+                    "Too many new accounts. Try again later.",
+                ),
+            ),
+            (
+                400,
+                json!({ "error": "bad_request", "message": "The device id is not valid." }),
+                err(
+                    "sync.refused",
+                    "Server answered 400 bad_request: The device id is not valid.",
+                ),
+            ),
+            (
+                500,
+                json!({ "error": "internal", "message": "Directory failed." }),
+                err(
+                    "sync.http",
+                    "Server answered 500 internal: Directory failed.",
+                ),
+            ),
+        ];
+        for (status, body, expected) in cases {
+            let mut f = Fixture::new().await;
+            f.answer("POST", "/v1/accounts", status, body).await;
+            assert_eq!(
+                f.client().create_account(&f.url(), &device()).await,
+                Err(expected)
+            );
+            assert_eq!(f.sync_json(), None);
+            assert_eq!(f.account_token(), None);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_new_account_answer_that_does_not_fit_is_refused_and_nothing_is_stored() {
+        let answers = [
+            json!({ "account": "space", "linkId": null, "deviceId": DEVICE, "token": TOKEN, "spaceId": SPACE }),
+            json!({ "account": ACCT, "linkId": LINK, "deviceId": DEVICE, "token": "other000001.tok" }),
+            json!({ "account": ACCT, "linkId": LINK, "deviceId": "devB0000000", "token": ACCT_TOKEN }),
+            json!({ "account": "acc.0000001", "linkId": LINK, "deviceId": DEVICE, "token": "acc.0000001.tok" }),
+            json!({ "account": ACCT, "linkId": LINK, "deviceId": DEVICE, "token": ACCT_TOKEN, "spaceId": SPACE }),
+        ];
+        for answer in answers {
+            let mut f = Fixture::new().await;
+            f.answer("POST", "/v1/accounts", 200, answer.clone()).await;
+            let e = f
+                .client()
+                .create_account(&f.url(), &device())
+                .await
+                .expect_err("a refused answer");
+            assert_eq!(e.code, "sync.http", "{answer}: {e:?}");
+            assert_eq!(f.sync_json(), None, "{answer}");
+            assert_eq!(f.account_token(), None, "{answer}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_link_claim_joins_the_account_with_sync_on() {
+        let mut f = Fixture::new().await;
+        let claim = f
+            .server
+            .mock("POST", "/v1/link/claim")
+            .match_header("authorization", Matcher::Missing)
+            .match_body(Matcher::Json(
+                json!({ "code": "K7M2Q-9QXD4", "device": device_json() }),
+            ))
+            .with_status(200)
+            .with_body(account_joined().to_string())
+            .expect(1)
+            .create_async()
+            .await;
+        let space = f
+            .client()
+            .link_claim(&f.url(), "K7M2Q-9QXD4", &device())
+            .await
+            .expect("link_claim");
+        claim.assert_async().await;
+        assert_eq!(space, f.account_space(false));
+        assert_eq!(f.account_token().as_deref(), Some(ACCT_TOKEN));
+        assert_eq!(f.stored().get("syncOff"), None);
+    }
+
+    #[tokio::test]
+    async fn a_link_claim_into_the_first_space_stores_it_as_the_first_space() {
+        let mut f = Fixture::new().await;
+        f.answer(
+            "POST",
+            "/v1/link/claim",
+            200,
+            json!({ "account": "space", "linkId": null, "deviceId": DEVICE, "token": TOKEN, "spaceId": SPACE }),
+        )
+        .await;
+        let space = f
+            .client()
+            .link_claim(&f.url(), "K7M2Q-9QXD4", &device())
+            .await
+            .expect("link_claim");
+        assert_eq!(space, f.space());
+        assert_eq!(f.token().as_deref(), Some(TOKEN));
+        assert_eq!(
+            keys(&f.stored()),
+            ["deviceId", "deviceName", "revoked", "server", "spaceId"]
+        );
+        let bearer = format!("Bearer {TOKEN}");
+        for (doc, body) in [
+            ("ix-sp000000000", r#"{"doc":"ix-sp000000000"}"#),
+            ("pl000000001", r#"{"doc":"pl000000001"}"#),
+        ] {
+            let m = f
+                .server
+                .mock("POST", "/ticket")
+                .match_header("authorization", bearer.as_str())
+                .match_body(Matcher::Exact(body.into()))
+                .with_status(200)
+                .with_body(json!({ "ticket": "tk_1", "expiresAt": 5 }).to_string())
+                .expect(1)
+                .create_async()
+                .await;
+            f.client().ticket(doc).await.expect("ticket");
+            m.assert_async().await;
+        }
+    }
+
+    #[tokio::test]
+    async fn a_link_claim_into_the_first_space_that_does_not_name_it_is_refused() {
+        let answers = [
+            json!({ "account": "space", "linkId": null, "deviceId": DEVICE, "token": TOKEN }),
+            json!({ "account": "space", "linkId": null, "deviceId": DEVICE, "token": ACCT_TOKEN, "spaceId": SPACE }),
+        ];
+        for answer in answers {
+            let mut f = Fixture::new().await;
+            f.answer("POST", "/v1/link/claim", 200, answer.clone())
+                .await;
+            let e = f
+                .client()
+                .link_claim(&f.url(), "K7M2Q-9QXD4", &device())
+                .await
+                .expect_err("a refused answer");
+            assert_eq!(e.code, "sync.http", "{answer}: {e:?}");
+            assert_eq!(f.sync_json(), None);
+            assert_eq!(f.token(), None);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_link_claim_carries_the_servers_refusals() {
+        let cases = [
+            (
+                404,
+                json!({ "error": "bad_code", "message": "This code is wrong, used or expired." }),
+                err("sync.bad_code", "This code is wrong, used or expired."),
+            ),
+            (
+                409,
+                json!({ "error": "device_limit", "message": "This account already has 10 devices. Remove one first." }),
+                err(
+                    "sync.device_limit",
+                    "This account already has 10 devices. Remove one first.",
+                ),
+            ),
+            (
+                429,
+                json!({ "error": "rate_limited", "message": "Too many wrong codes." }),
+                err(
+                    "sync.rate_limited",
+                    "Too many wrong codes. Try again later.",
+                ),
+            ),
+            (
+                400,
+                json!({ "error": "bad_request", "message": "Moving is not available yet." }),
+                err(
+                    "sync.refused",
+                    "Server answered 400 bad_request: Moving is not available yet.",
+                ),
+            ),
+        ];
+        for (status, body, expected) in cases {
+            let mut f = Fixture::new().await;
+            f.answer("POST", "/v1/link/claim", status, body).await;
+            assert_eq!(
+                f.client()
+                    .link_claim(&f.url(), "K7M2Q-9QXD4", &device())
+                    .await,
+                Err(expected)
+            );
+            assert_eq!(f.sync_json(), None);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_link_code_is_asked_with_the_token() {
+        let mut f = Fixture::new().await;
+        f.join_account(true);
+        let m = f
+            .server
+            .mock("POST", "/v1/link/code")
+            .match_header("authorization", format!("Bearer {ACCT_TOKEN}").as_str())
+            .with_status(200)
+            .with_body(json!({ "code": "K7M2Q-9QXD4", "expiresAt": 600 }).to_string())
+            .expect(1)
+            .create_async()
+            .await;
+        assert_eq!(
+            f.client().link_code().await,
+            Ok(PairCode {
+                code: "K7M2Q-9QXD4".into(),
+                expires_at: 600
+            })
+        );
+        m.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn a_link_code_carries_the_servers_refusals() {
+        let unknown = "This device is not known to the space. Set up sync again.";
+        let cases = [
+            (
+                401,
+                json!({ "error": "unauthorized", "message": unknown }),
+                err("sync.unknown_account", unknown),
+            ),
+            (
+                429,
+                json!({ "error": "rate_limited", "message": "Three codes are live." }),
+                err(
+                    "sync.rate_limited",
+                    "Three codes are live. Try again later.",
+                ),
+            ),
+            (
+                410,
+                json!({ "error": "gone", "message": "This account is being deleted." }),
+                err("sync.gone", "This account is being deleted."),
+            ),
+        ];
+        for (status, body, expected) in cases {
+            let mut f = Fixture::new().await;
+            f.join_account(false);
+            f.answer("POST", "/v1/link/code", status, body).await;
+            assert_eq!(f.client().link_code().await, Err(expected));
+            assert_eq!(f.account_token().as_deref(), Some(ACCT_TOKEN));
+        }
+    }
+
+    #[tokio::test]
+    async fn the_entitlement_is_read_into_its_types() {
+        let mut f = Fixture::new().await;
+        f.join_account(false);
+        let body = json!({
+            "products": { "webboard": { "state": "grace", "until": 1_800_000_000_000_i64, "renews": true, "via": "apple" } },
+            "sources": [{ "provider": "apple", "plan": "webboard.yearly", "state": "grace", "until": 1_800_000_000_000_i64, "renews": true }],
+            "devices": 2,
+            "deviceLimit": 10
+        });
+        let m = f
+            .server
+            .mock("GET", "/v1/entitlement")
+            .match_header("authorization", format!("Bearer {ACCT_TOKEN}").as_str())
+            .with_status(200)
+            .with_body(body.to_string())
+            .expect(1)
+            .create_async()
+            .await;
+        let got = f.client().entitlement().await.expect("entitlement");
+        m.assert_async().await;
+        assert_eq!(
+            got,
+            Entitlement {
+                products: BTreeMap::from([(
+                    Product::Webboard,
+                    ProductAccess {
+                        state: ProductState::Grace,
+                        until: Some(1_800_000_000_000),
+                        renews: true,
+                        via: Provider::Apple
+                    }
+                )]),
+                sources: vec![PurchaseSource {
+                    provider: Provider::Apple,
+                    plan: "webboard.yearly".into(),
+                    state: SourceState::Grace,
+                    until: Some(1_800_000_000_000),
+                    renews: true
+                }],
+                devices: 2,
+                device_limit: 10
+            }
+        );
+        assert_eq!(serde_json::to_value(&got).expect("json"), body);
+    }
+
+    #[tokio::test]
+    async fn the_first_space_reads_its_owner_entitlement() {
+        let mut f = Fixture::new().await;
+        f.join_with_token();
+        let owned = json!({ "state": "active", "until": null, "renews": false, "via": "owner" });
+        let body = json!({
+            "products": { "webboard": owned, "webhub": owned, "websync": owned },
+            "sources": [{ "provider": "owner", "plan": "owner", "state": "active", "until": null, "renews": false }],
+            "devices": 3,
+            "deviceLimit": 10
+        });
+        f.answer("GET", "/v1/entitlement", 200, body).await;
+        let got = f.client().entitlement().await.expect("entitlement");
+        assert_eq!(got.products.len(), 3);
+        assert!(got
+            .products
+            .values()
+            .all(|p| p.via == Provider::Owner && p.until.is_none()));
+    }
+
+    #[tokio::test]
+    async fn an_entitlement_that_does_not_fit_or_is_refused_is_an_error() {
+        let unknown = "This device is not known to the space. Set up sync again.";
+        let cases = [
+            (
+                200,
+                json!({ "products": { "webpad": { "state": "active", "until": null, "renews": false, "via": "apple" } }, "sources": [], "devices": 1, "deviceLimit": 10 }),
+                "sync.http",
+            ),
+            (
+                200,
+                json!({ "products": {}, "sources": [], "devices": 1 }),
+                "sync.http",
+            ),
+            (
+                401,
+                json!({ "error": "unauthorized", "message": unknown }),
+                "sync.unknown_account",
+            ),
+        ];
+        for (status, body, code) in cases {
+            let mut f = Fixture::new().await;
+            f.join_account(false);
+            f.answer("GET", "/v1/entitlement", status, body.clone())
+                .await;
+            let e = f.client().entitlement().await.expect_err("an error");
+            assert_eq!(e.code, code, "{body}: {e:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn deleting_the_account_forgets_it_on_this_device() {
+        let mut f = Fixture::new().await;
+        f.join_account(false);
+        let m = f
+            .server
+            .mock("DELETE", "/v1/account")
+            .match_header("authorization", format!("Bearer {ACCT_TOKEN}").as_str())
+            .with_status(204)
+            .expect(1)
+            .create_async()
+            .await;
+        f.client().delete_account().await.expect("delete_account");
+        m.assert_async().await;
+        assert_eq!(f.account_token(), None);
+        assert_eq!(f.sync_json(), None);
+        assert_eq!(bad_files(f.dir.path()).len(), 1);
+        assert_eq!(
+            f.client().status().await.expect("status"),
+            SyncStatus {
+                space: None,
+                revoked: false
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn a_refused_or_odd_delete_keeps_the_account_on_this_device() {
+        let cases = [
+            (400, json!({ "error": "bad_request", "message": "The original sync space cannot be deleted." }).to_string(), err("sync.refused", "Server answered 400 bad_request: The original sync space cannot be deleted.")),
+            (500, json!({ "error": "internal", "message": "A room could not be erased." }).to_string(), err("sync.http", "Server answered 500 internal: A room could not be erased.")),
+            (200, json!({ "deleted": true }).to_string(), err("sync.http", "Server answered 200 with an unexpected response.")),
+        ];
+        for (status, body, expected) in cases {
+            let mut f = Fixture::new().await;
+            f.join_account(false);
+            f.server
+                .mock("DELETE", "/v1/account")
+                .with_status(status)
+                .with_header("content-type", "application/json")
+                .with_body(body)
+                .create_async()
+                .await;
+            assert_eq!(f.client().delete_account().await, Err(expected));
+            assert_eq!(f.account_token().as_deref(), Some(ACCT_TOKEN));
+            assert_eq!(f.stored()["account"], json!(ACCT));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_402_lapsed_is_sync_lapsed_and_keeps_the_device() {
+        let mut f = Fixture::new().await;
+        f.join_account(false);
+        f.answer(
+            "POST",
+            "/ticket",
+            402,
+            json!({ "error": "lapsed", "message": LAPSED }),
+        )
+        .await;
+        assert_eq!(
+            f.client().ticket("ix-acc00000001").await,
+            Err(err("sync.lapsed", LAPSED))
+        );
+        assert_eq!(f.account_token().as_deref(), Some(ACCT_TOKEN));
+        assert_eq!(f.stored()["revoked"], json!(false));
+        assert_eq!(
+            f.client().status().await.expect("status").space,
+            Some(f.account_space(false))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_402_that_is_not_lapsed_is_sync_refused() {
+        let mut f = Fixture::new().await;
+        f.join_account(false);
+        f.answer(
+            "POST",
+            "/ticket",
+            402,
+            json!({ "error": "other", "message": "pay" }),
+        )
+        .await;
+        assert_eq!(
+            f.client().ticket("ix-acc00000001").await,
+            Err(err("sync.refused", "Server answered 402 other: pay"))
+        );
+    }
+
+    #[tokio::test]
+    async fn an_unknown_account_is_its_own_error_and_the_first_space_keeps_unauthorized() {
+        let unknown = "This device is not known to the space. Set up sync again.";
+        let mut f = Fixture::new().await;
+        f.join_account(false);
+        f.answer(
+            "POST",
+            "/ticket",
+            401,
+            json!({ "error": "unauthorized", "message": unknown }),
+        )
+        .await;
+        assert_eq!(
+            f.client().ticket("ix-acc00000001").await,
+            Err(err("sync.unknown_account", unknown))
+        );
+        let mut g = Fixture::new().await;
+        g.join_with_token();
+        g.answer(
+            "POST",
+            "/ticket",
+            401,
+            json!({ "error": "unauthorized", "message": unknown }),
+        )
+        .await;
+        assert_eq!(
+            g.client().ticket("ix-sp000000000").await,
+            Err(err("sync.unauthorized", unknown))
+        );
+    }
+
+    #[tokio::test]
+    async fn the_new_refusal_codes_have_their_own_names() {
+        let mut f = Fixture::new().await;
+        f.join_account(false);
+        f.answer(
+            "POST",
+            "/ticket",
+            403,
+            json!({ "error": "wrong_account", "message": "This plan belongs to another sync account." }),
+        )
+        .await;
+        assert_eq!(
+            f.client().ticket("pl000000001").await,
+            Err(err(
+                "sync.wrong_account",
+                "This plan belongs to another sync account."
+            ))
+        );
+        assert_eq!(f.account_token().as_deref(), Some(ACCT_TOKEN));
+    }
+
+    #[test]
+    fn an_older_sync_json_without_the_account_fields_still_loads() {
+        let stored: Stored = serde_json::from_value(json!({
+            "server": "https://webboard.rokass.org",
+            "spaceId": SPACE,
+            "deviceId": DEVICE,
+            "deviceName": "Mac",
+            "revoked": false
+        }))
+        .expect("an older sync.json");
+        assert_eq!(stored.space.account, None);
+        assert_eq!(stored.space.link_id, None);
+        assert!(!stored.space.sync_off);
     }
 }

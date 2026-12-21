@@ -73,6 +73,34 @@ export interface SpaceInfo {
   spaceId: string;
   deviceId: string;
   deviceName: string;
+  account?: string;
+  linkId?: string;
+  syncOff?: true;
+}
+
+export type Product = "webboard" | "webhub" | "websync";
+export type PurchaseProvider = "apple" | "paddle" | "manual" | "owner";
+
+export interface ProductAccess {
+  state: "active" | "grace" | "ending";
+  until: number | null;
+  renews: boolean;
+  via: PurchaseProvider;
+}
+
+export interface PurchaseSource {
+  provider: PurchaseProvider;
+  plan: string;
+  state: "active" | "grace" | "lapsed" | "revoked";
+  until: number | null;
+  renews: boolean;
+}
+
+export interface Entitlement {
+  products: Partial<Record<Product, ProductAccess>>;
+  sources: PurchaseSource[];
+  devices: number;
+  deviceLimit: number;
 }
 
 export interface SyncStatus {
@@ -127,6 +155,22 @@ export async function syncReset(): Promise<void> {
 export async function syncPurgePlan(doc: string): Promise<void> {
   await call<null>("sync_purge_plan", { doc });
 }
+
+export const syncCreateAccount = (server: string, deviceName: string): Promise<SpaceInfo> =>
+  call<SpaceInfo>("sync_create_account", { server, deviceName });
+
+export const syncLinkClaim = (server: string, code: string, deviceName: string): Promise<SpaceInfo> =>
+  call<SpaceInfo>("sync_link_claim", { server, code, deviceName });
+
+export const syncLinkCode = (): Promise<PairCode> => call<PairCode>("sync_link_code");
+
+export const syncEntitlement = (): Promise<Entitlement> => call<Entitlement>("sync_entitlement");
+
+export async function syncDeleteAccount(): Promise<void> {
+  await call<null>("sync_delete_account");
+}
+
+export const syncTurnOn = (): Promise<SpaceInfo> => call<SpaceInfo>("sync_turn_on");
 
 export async function storeDelete(doc: string): Promise<void> {
   await call<null>("store_delete", { doc });

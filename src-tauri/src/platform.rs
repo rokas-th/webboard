@@ -66,6 +66,34 @@ fn updates() -> &'static str {
     "self"
 }
 
+pub(crate) fn channel() -> &'static str {
+    match updates() {
+        "store" => "store",
+        "self" => "direct",
+        other => unreachable!("the update channel {other} has no sync channel"),
+    }
+}
+
+#[cfg(target_os = "ios")]
+pub(crate) fn device_platform() -> &'static str {
+    "ios"
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn device_platform() -> &'static str {
+    "macos"
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn device_platform() -> &'static str {
+    "linux"
+}
+
+#[cfg(target_os = "windows")]
+pub(crate) fn device_platform() -> &'static str {
+    "windows"
+}
+
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) fn glass() -> &'static str {
     crate::glass::backend()

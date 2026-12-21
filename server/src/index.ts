@@ -195,8 +195,8 @@ function joined(account: string, linked: Result<Linked>): Response {
   if (!linked.ok) {
     return answer(linked);
   }
-  const { deviceId, token, linkId } = linked.value;
-  return answer({ ok: true, value: { account, linkId, deviceId, token: tokenOf(account, token) } });
+  const { deviceId, token, linkId, spaceId } = linked.value;
+  return answer({ ok: true, value: { account, linkId, deviceId, token: tokenOf(account, token), spaceId } });
 }
 
 function oneOf(value: unknown, allowed: readonly string[]): value is string {
