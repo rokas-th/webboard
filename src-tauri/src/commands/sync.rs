@@ -9,7 +9,7 @@ use webboard_core::CommandError;
 
 pub struct SyncState {
     dir: PathBuf,
-    client: SyncClient,
+    pub(crate) client: SyncClient,
 }
 
 impl SyncState {
@@ -26,7 +26,7 @@ impl SyncState {
         Ok(info.device_id)
     }
 
-    async fn device(&self, cmd: &str, name: String) -> Result<Device> {
+    pub(crate) async fn device(&self, cmd: &str, name: String) -> Result<Device> {
         let id = self.device_id(cmd).await?;
         Ok(Device::webboard(
             id,

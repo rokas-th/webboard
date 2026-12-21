@@ -849,6 +849,16 @@ impl SyncClient {
             (409, _) if body.error == "device_limit" => {
                 SyncError::new("sync.device_limit", body.message)
             }
+            (409, _) if body.error == "held_elsewhere" => {
+                SyncError::new("sync.held_elsewhere", body.message)
+            }
+            (400, _) if body.error == "bad_proof" => SyncError::new("sync.bad_proof", body.message),
+            (500, _) if body.error == "apple_not_configured" => {
+                SyncError::new("sync.apple_not_configured", body.message)
+            }
+            (500, _) if body.error == "apple_key_refused" => {
+                SyncError::new("sync.apple_key_refused", body.message)
+            }
             (410, _) if body.error == "gone" => SyncError::new("sync.gone", body.message),
             (500, _) if body.error == "purge_pending" => {
                 SyncError::new("sync.purge_pending", body.message)
@@ -1085,6 +1095,37 @@ impl SyncClient {
 
     pub async fn turn_on(&self) -> Result<SpaceInfo, SyncError> {
         self.off(Local::turn_on).await
+    }
+
+    pub async fn apple_transaction(&self, jws: &str) -> Result<Entitlement, SyncError> {
+        let member = self.member().await?;
+        let url = endpoint(&member.server, &["v1", "apple", "transactions"])?;
+        let request = self
+            .authorised(&member, reqwest::Method::POST, &url)
+            .json(&serde_json::json!({ "jws": jws }));
+        self.exchange(&url, request, Caller::Member(&member)).await
+    }
+
+    pub async fn apple_claim(
+        &self,
+        server: &str,
+        jws: &str,
+        device: &Device,
+    ) -> Result<SpaceInfo, SyncError> {
+        let server = self.ready(server).await?;
+        let url = endpoint(&server, &["v1", "apple", "claim"])?;
+        let request = self
+            .http
+            .post(url.clone())
+            .json(&serde_json::json!({ "jws": jws, "device": device }));
+        let joined: Joined = self.exchange(&url, request, Caller::Setup).await?;
+        if joined.account == ORIGINAL_SPACE {
+            return Err(http(
+                "The server answered a restored purchase with the original space.",
+            ));
+        }
+        let (space, token) = joined_space(&server, joined, device, false)?;
+        self.store(space, token).await
     }
 }
 
@@ -3680,6 +3721,252 @@ mod tests {
             ))
         );
         assert_eq!(f.account_token().as_deref(), Some(ACCT_TOKEN));
+    }
+
+    const JWS: &str = "eyJhbGciOiJFUzI1NiJ9.eyJ0cmFuc2FjdGlvbklkIjoiMSJ9.c2ln";
+    const HELD: &str =
+        "Another account holds this purchase. Use Restore Purchases on a device of that account.";
+
+    fn entitlement_body() -> Value {
+        json!({
+            "products": { "webboard": { "state": "active", "until": 1_800_000_000_000_i64, "renews": true, "via": "apple" } },
+            "sources": [{ "provider": "apple", "plan": "webboard.month", "state": "active", "until": 1_800_000_000_000_i64, "renews": true }],
+            "devices": 1,
+            "deviceLimit": 10
+        })
+    }
+
+    #[tokio::test]
+    async fn a_transaction_is_posted_with_the_token_and_answers_the_entitlement() {
+        let mut f = Fixture::new().await;
+        f.join_account(true);
+        let m = f
+            .server
+            .mock("POST", "/v1/apple/transactions")
+            .match_header("authorization", format!("Bearer {ACCT_TOKEN}").as_str())
+            .match_body(Matcher::Json(json!({ "jws": JWS })))
+            .with_status(200)
+            .with_body(entitlement_body().to_string())
+            .expect(1)
+            .create_async()
+            .await;
+        let got = f.client().apple_transaction(JWS).await.expect("posted");
+        m.assert_async().await;
+        assert_eq!(
+            serde_json::to_value(&got).expect("json"),
+            entitlement_body()
+        );
+        assert_eq!(f.stored()["syncOff"], json!(true));
+    }
+
+    #[tokio::test]
+    async fn a_transaction_needs_a_space_and_makes_no_request_without_one() {
+        let mut f = Fixture::new().await;
+        let none = f.nothing().await;
+        assert_eq!(
+            f.client().apple_transaction(JWS).await,
+            Err(err("sync.not_joined", NOT_JOINED))
+        );
+        assert_all(none).await;
+    }
+
+    #[tokio::test]
+    async fn a_transaction_carries_the_servers_refusals_by_code() {
+        let unknown = "This device is not known to the space. Set up sync again.";
+        let cases = [
+            (
+                409,
+                json!({ "error": "held_elsewhere", "message": HELD }),
+                err("sync.held_elsewhere", HELD),
+            ),
+            (
+                400,
+                json!({ "error": "bad_proof", "message": "The App Store does not confirm this purchase: expired." }),
+                err(
+                    "sync.bad_proof",
+                    "The App Store does not confirm this purchase: expired.",
+                ),
+            ),
+            (
+                500,
+                json!({ "error": "apple_not_configured", "message": "The server cannot ask the App Store: APPLE_IAP_KEY is not set." }),
+                err(
+                    "sync.apple_not_configured",
+                    "The server cannot ask the App Store: APPLE_IAP_KEY is not set.",
+                ),
+            ),
+            (
+                500,
+                json!({ "error": "apple_key_refused", "message": "The App Store refused the server's In-App Purchase key (401)." }),
+                err(
+                    "sync.apple_key_refused",
+                    "The App Store refused the server's In-App Purchase key (401).",
+                ),
+            ),
+            (
+                403,
+                json!({ "error": "wrong_account", "message": "This purchase names another account." }),
+                err("sync.wrong_account", "This purchase names another account."),
+            ),
+            (
+                401,
+                json!({ "error": "unauthorized", "message": unknown }),
+                err("sync.unknown_account", unknown),
+            ),
+            (
+                400,
+                json!({ "error": "bad_request", "message": "The original space has no account." }),
+                err(
+                    "sync.refused",
+                    "Server answered 400 bad_request: The original space has no account.",
+                ),
+            ),
+            (
+                503,
+                json!({ "error": "internal", "message": "Down." }),
+                err("sync.http", "Server answered 503 internal: Down."),
+            ),
+        ];
+        for (status, body, expected) in cases {
+            let mut f = Fixture::new().await;
+            f.join_account(false);
+            f.answer("POST", "/v1/apple/transactions", status, body)
+                .await;
+            assert_eq!(f.client().apple_transaction(JWS).await, Err(expected));
+            assert_eq!(f.account_token().as_deref(), Some(ACCT_TOKEN));
+        }
+    }
+
+    #[tokio::test]
+    async fn an_unreachable_server_is_sync_http_for_a_transaction() {
+        let f = Fixture::new().await;
+        f.join_account(false);
+        let dead = {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+            let port = listener.local_addr().expect("addr").port();
+            drop(listener);
+            format!("http://127.0.0.1:{port}")
+        };
+        let mut stored = f.stored();
+        stored["server"] = json!(dead);
+        fs::write(f.dir.path().join("sync.json"), stored.to_string()).expect("write");
+        let e = f
+            .client()
+            .apple_transaction(JWS)
+            .await
+            .expect_err("no server");
+        assert_eq!(e.code, "sync.http", "{e:?}");
+        assert!(e.message.starts_with("Could not reach 127.0.0.1"), "{e:?}");
+    }
+
+    #[tokio::test]
+    async fn a_claim_joins_the_account_with_sync_on_and_sends_no_token() {
+        let mut f = Fixture::new().await;
+        let claim = f
+            .server
+            .mock("POST", "/v1/apple/claim")
+            .match_header("authorization", Matcher::Missing)
+            .match_body(Matcher::Json(
+                json!({ "jws": JWS, "device": device_json() }),
+            ))
+            .with_status(200)
+            .with_body(account_joined().to_string())
+            .expect(1)
+            .create_async()
+            .await;
+        let space = f
+            .client()
+            .apple_claim(&f.url(), JWS, &device())
+            .await
+            .expect("claimed");
+        claim.assert_async().await;
+        assert_eq!(space, f.account_space(false));
+        assert_eq!(f.account_token().as_deref(), Some(ACCT_TOKEN));
+        assert_eq!(f.stored().get("syncOff"), None);
+    }
+
+    #[tokio::test]
+    async fn a_claim_answered_with_the_first_space_or_another_device_is_refused() {
+        let answers = [
+            json!({ "account": "space", "linkId": null, "deviceId": DEVICE, "token": TOKEN, "spaceId": SPACE }),
+            json!({ "account": ACCT, "linkId": LINK, "deviceId": "devB0000000", "token": ACCT_TOKEN }),
+        ];
+        for answer in answers {
+            let mut f = Fixture::new().await;
+            f.answer("POST", "/v1/apple/claim", 200, answer.clone())
+                .await;
+            let e = f
+                .client()
+                .apple_claim(&f.url(), JWS, &device())
+                .await
+                .expect_err("a refused answer");
+            assert_eq!(e.code, "sync.http", "{answer}: {e:?}");
+            assert_eq!(f.sync_json(), None);
+            assert_eq!(f.account_token(), None);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_claim_carries_the_servers_refusals_and_stores_nothing() {
+        let cases = [
+            (
+                400,
+                json!({ "error": "bad_proof", "message": "The signed transaction does not chain to Apple's root certificate." }),
+                err(
+                    "sync.bad_proof",
+                    "The signed transaction does not chain to Apple's root certificate.",
+                ),
+            ),
+            (
+                500,
+                json!({ "error": "apple_not_configured", "message": "The server cannot ask the App Store." }),
+                err(
+                    "sync.apple_not_configured",
+                    "The server cannot ask the App Store.",
+                ),
+            ),
+            (
+                500,
+                json!({ "error": "apple_key_refused", "message": "The App Store refused the key (403)." }),
+                err(
+                    "sync.apple_key_refused",
+                    "The App Store refused the key (403).",
+                ),
+            ),
+            (
+                429,
+                json!({ "error": "rate_limited", "message": "Too many new accounts." }),
+                err(
+                    "sync.rate_limited",
+                    "Too many new accounts. Try again later.",
+                ),
+            ),
+        ];
+        for (status, body, expected) in cases {
+            let mut f = Fixture::new().await;
+            f.answer("POST", "/v1/apple/claim", status, body).await;
+            assert_eq!(
+                f.client().apple_claim(&f.url(), JWS, &device()).await,
+                Err(expected)
+            );
+            assert_eq!(f.sync_json(), None);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_claim_is_refused_for_another_host_before_any_request() {
+        let mut f = Fixture::new().await;
+        let none = f.nothing().await;
+        assert_eq!(
+            f.client()
+                .apple_claim("https://example.org", JWS, &device())
+                .await,
+            Err(err(
+                "sync.host",
+                "This build syncs only with webboard.rokass.org."
+            ))
+        );
+        assert_all(none).await;
     }
 
     #[test]

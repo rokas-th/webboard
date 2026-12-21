@@ -8,12 +8,14 @@ fn main() {
     };
     let release =
         std::env::var("PROFILE").expect("cargo sets PROFILE for a build script") == "release";
-    if let Err(e) = store_build::check(
-        std::env::var_os("CARGO_FEATURE_STORE").is_some(),
-        release,
-        overlay.as_deref(),
-    ) {
+    let store = std::env::var_os("CARGO_FEATURE_STORE").is_some();
+    if let Err(e) = store_build::check(store, release, overlay.as_deref()) {
         panic!("{e}");
+    }
+    if store
+        && std::env::var("CARGO_CFG_TARGET_OS").expect("cargo sets CARGO_CFG_TARGET_OS") == "macos"
+    {
+        println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
     }
     tauri_build::build()
 }

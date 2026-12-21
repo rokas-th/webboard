@@ -1,4 +1,5 @@
 import { invoke, type InvokeArgs, type InvokeOptions } from "@tauri-apps/api/core";
+import { readPlatform } from "../platform";
 
 export class AppError extends Error {
   readonly code: string;
@@ -171,6 +172,63 @@ export async function syncDeleteAccount(): Promise<void> {
 }
 
 export const syncTurnOn = (): Promise<SpaceInfo> => call<SpaceInfo>("sync_turn_on");
+
+export interface StoreProduct {
+  id: string;
+  name: string;
+  displayPrice: string;
+  period: { unit: "day" | "week" | "month" | "year"; value: number } | null;
+}
+
+export interface LicenceProducts {
+  products: StoreProduct[];
+  missing: string[];
+}
+
+export interface LicencePurchase {
+  outcome: "purchased" | "pending" | "cancelled";
+  entitlement: Entitlement | null;
+  created: SpaceInfo | null;
+}
+
+export interface LicenceRestore {
+  outcome: "restored" | "nothing" | "cancelled";
+  entitlement: Entitlement | null;
+  joined: SpaceInfo | null;
+  unverified: number;
+}
+
+export type LicenceChanged =
+  | { kind: "posted"; entitlement: Entitlement }
+  | { kind: "unclaimed"; productId: string }
+  | { kind: "failed"; code: string; message: string };
+
+export const LICENCE_CHANGED = "licence-changed";
+
+function storeOnly(cmd: string): void {
+  const { updates } = readPlatform(window);
+  if (updates !== "store") throw new AppError("licence.platform", `${cmd} exists only in App Store builds; this build updates itself and sells no In-App Purchase`);
+}
+
+export async function licenceProducts(): Promise<LicenceProducts> {
+  storeOnly("licence_products");
+  return call<LicenceProducts>("licence_products");
+}
+
+export async function licencePurchase(productId: string, server: string, deviceName: string): Promise<LicencePurchase> {
+  storeOnly("licence_purchase");
+  return call<LicencePurchase>("licence_purchase", { productId, server, deviceName });
+}
+
+export async function licenceRestore(server: string, deviceName: string): Promise<LicenceRestore> {
+  storeOnly("licence_restore");
+  return call<LicenceRestore>("licence_restore", { server, deviceName });
+}
+
+export async function licenceManage(): Promise<void> {
+  storeOnly("licence_manage");
+  await callNull("licence_manage");
+}
 
 export async function storeDelete(doc: string): Promise<void> {
   await call<null>("store_delete", { doc });

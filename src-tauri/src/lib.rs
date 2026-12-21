@@ -194,6 +194,8 @@ pub fn run() {
                 app.path().document_dir(),
             );
             manage_services(app, built);
+            #[cfg(any(target_os = "ios", all(target_os = "macos", feature = "store")))]
+            commands::licence::start(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -233,6 +235,16 @@ pub fn run() {
             commands::sync::sync_entitlement,
             commands::sync::sync_delete_account,
             commands::sync::sync_turn_on,
+            #[cfg(any(target_os = "ios", all(target_os = "macos", feature = "store")))]
+            commands::licence::licence_products,
+            #[cfg(any(target_os = "ios", all(target_os = "macos", feature = "store")))]
+            commands::licence::licence_purchase,
+            #[cfg(any(target_os = "ios", all(target_os = "macos", feature = "store")))]
+            commands::licence::licence_restore,
+            #[cfg(any(target_os = "ios", all(target_os = "macos", feature = "store")))]
+            commands::licence::licence_manage,
+            #[cfg(any(target_os = "ios", all(target_os = "macos", feature = "store")))]
+            commands::licence::licence_status,
             #[cfg(target_os = "ios")]
             commands::alert::alert_ask,
             #[cfg(target_os = "ios")]
@@ -740,6 +752,62 @@ mod tests {
     }
 
     #[test]
+    fn run_offers_the_licence_commands_and_starts_the_listener_only_where_the_bridge_is_built() {
+        const BRIDGE: &str =
+            "#[cfg(any(target_os = \"ios\", all(target_os = \"macos\", feature = \"store\")))]";
+        let body = run_body();
+        let named = [
+            "commands::licence::start(app.handle());",
+            "commands::licence::licence_products,",
+            "commands::licence::licence_purchase,",
+            "commands::licence::licence_restore,",
+            "commands::licence::licence_manage,",
+            "commands::licence::licence_status,",
+        ];
+        for item in named {
+            let at = body
+                .find(item)
+                .unwrap_or_else(|| panic!("run() does not name {item}"));
+            let attr = body[..at]
+                .lines()
+                .rev()
+                .find(|line| !line.trim().is_empty())
+                .unwrap_or_default();
+            assert_eq!(
+                attr.trim(),
+                BRIDGE,
+                "{item} is under {attr}, not the bridge cfg: the direct Mac build and Linux would name a module they do not compile"
+            );
+        }
+        assert_eq!(
+            body.matches("commands::licence::").count(),
+            named.len(),
+            "run() names the licence module somewhere this test does not check"
+        );
+        let modules = include_str!("commands/mod.rs");
+        assert!(
+            modules.contains(
+                "#[cfg(any(\n    target_os = \"ios\",\n    all(target_os = \"macos\", feature = \"store\"),\n    all(test, target_vendor = \"apple\")\n))]\npub mod licence;"
+            ),
+            "commands/mod.rs does not declare the licence module under the bridge cfg (and Apple tests)"
+        );
+        let licence = include_str!("commands/licence.rs");
+        assert_eq!(
+            licence.matches("mod real {").count(),
+            1,
+            "commands/licence.rs has no single real module"
+        );
+        assert!(
+            licence.contains(&format!("{BRIDGE}\nmod real {{")),
+            "the StoreKit commands in commands/licence.rs are not under the bridge cfg"
+        );
+        assert!(
+            licence.contains(&format!("{BRIDGE}\npub use real::*;")),
+            "the StoreKit commands are exported outside the bridge cfg"
+        );
+    }
+
+    #[test]
     fn run_offers_the_native_alert_on_ios_only() {
         let body = run_body();
         let handler = body
@@ -795,8 +863,8 @@ mod tests {
             );
         });
         assert!(
-            modules.contains("#[cfg(any(target_os = \"ios\", test))]\npub(crate) mod main_thread {"),
-            "commands/mod.rs does not declare the shared main-thread helper under the iOS (and test) cfg"
+            modules.contains("#[cfg(any(target_os = \"ios\", all(target_os = \"macos\", feature = \"store\"), test))]\npub(crate) mod main_thread {"),
+            "commands/mod.rs does not declare the shared main-thread helper under the iOS, Mac App Store (and test) cfg"
         );
     }
 

@@ -7,6 +7,12 @@ pub mod file;
 #[cfg(any(target_os = "ios", test))]
 pub mod haptic;
 pub mod holidays;
+#[cfg(any(
+    target_os = "ios",
+    all(target_os = "macos", feature = "store"),
+    all(test, target_vendor = "apple")
+))]
+pub mod licence;
 #[cfg(any(target_os = "ios", test))]
 pub mod menu;
 #[cfg(target_os = "macos")]
@@ -41,7 +47,7 @@ pub(crate) async fn blocking<T: Send + 'static>(
         .map_err(|e| webboard_core::CommandError::new(code, format!("{cmd} stopped: {e}")))?
 }
 
-#[cfg(any(target_os = "ios", test))]
+#[cfg(any(target_os = "ios", all(target_os = "macos", feature = "store"), test))]
 pub(crate) mod main_thread {
     use std::sync::mpsc::{Receiver, RecvTimeoutError, SendError};
     use std::time::Duration;
