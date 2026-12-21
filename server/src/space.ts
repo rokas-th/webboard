@@ -1,9 +1,21 @@
 import { DurableObject } from 'cloudflare:workers';
+import {
+  appleSecrets,
+  appleWrite,
+  eventTime,
+  PRODUCTION_APPLE,
+  RECHECK_MS,
+  subscriptionStatus,
+  type AppleDeps,
+  type AppleSecrets,
+  type AppleWrite,
+} from './apple';
 import * as auth from './auth';
 import type { Admission, DeviceEntry, DeviceInfo, EntitlementAnswer, Enrolled, Failure, Joined, Linked, Result } from './auth';
 import { directory } from './directory';
 import * as purchases from './purchases';
-import type { SourceInput } from './purchases';
+import type { AppleCheck, SourceInput } from './purchases';
+import { metaValue } from './sql';
 
 const CLOSE_CHUNK = 50;
 const PURGE_RETRY_MS = 60_000;
@@ -57,6 +69,10 @@ export class Space extends DurableObject<Env> {
     purge: (doc) => this.env.Room.getByName(doc).purge(),
     lapse: (doc) => this.env.Room.getByName(doc).lapse(),
   };
+
+  apple: AppleDeps = PRODUCTION_APPLE;
+
+  appleKeys = (): Result<AppleSecrets> => appleSecrets(this.env);
 
   private readonly queues = new Map<string, Promise<void>>();
 
@@ -136,7 +152,61 @@ export class Space extends DurableObject<Env> {
     return outcome;
   }
 
+  async applyApple(write: AppleWrite, now: number): Promise<'stored' | 'stale' | 'repeat'> {
+    const outcome = this.ctx.storage.transactionSync(() => purchases.writeApple(this.ctx.storage.sql, now, write));
+    await this.review(now);
+    return outcome;
+  }
+
+  private async reconcile(now: number): Promise<void> {
+    if (!purchases.isAccount(this.ctx.storage.sql) || metaValue(this.ctx.storage.sql, 'erasing') !== null) {
+      return;
+    }
+    const due = purchases.appleChecks(this.ctx.storage.sql).filter((check) => check.due <= now);
+    await due.reduce<Promise<void>>(async (done, check) => {
+      await done;
+      try {
+        await this.reconcileOne(check, now);
+      } catch (error) {
+        console.error(`Space: Apple reconcile of ${check.id} failed`, error);
+        this.postpone(check, now);
+      }
+    }, Promise.resolve());
+  }
+
+  private postpone(check: AppleCheck, now: number): void {
+    purchases.scheduleCheck(this.ctx.storage.sql, check.id, check.environment, check.bundleId, now + RECHECK_MS);
+  }
+
+  private async reconcileOne(check: AppleCheck, now: number): Promise<void> {
+    const postpone = (): void => this.postpone(check, now);
+    const secrets = this.appleKeys();
+    if (!secrets.ok) {
+      console.error(`Space: Apple reconcile of ${check.id} cannot ask the App Store: ${secrets.message}`);
+      postpone();
+      return;
+    }
+    const answered = await subscriptionStatus(this.apple, secrets.value, check.environment, check.bundleId, check.originalTransactionId, now);
+    if (!answered.ok) {
+      console.error(`Space: Apple reconcile of ${check.id} was refused: ${answered.error}: ${answered.message}`);
+      postpone();
+      return;
+    }
+    const pair = answered.value;
+    if (pair === null) {
+      postpone();
+      return;
+    }
+    this.ctx.storage.transactionSync(() => {
+      const outcome = purchases.writeApple(this.ctx.storage.sql, now, appleWrite(pair, now, eventTime(pair), null, true));
+      if (outcome !== 'stored') {
+        postpone();
+      }
+    });
+  }
+
   async review(now: number): Promise<void> {
+    await this.reconcile(now);
     const step = this.ctx.storage.transactionSync(() => purchases.reviewStep(this.ctx.storage.sql, now));
     if (step.kind === 'erase') {
       const { account, rooms } = auth.beginLapseErase(this.ctx.storage, now);

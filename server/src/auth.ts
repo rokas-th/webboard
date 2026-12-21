@@ -17,6 +17,10 @@ export type ErrorCode =
   | 'device_limit'
   | 'wrong_account'
   | 'lapsed'
+  | 'bad_proof'
+  | 'held_elsewhere'
+  | 'apple_not_configured'
+  | 'apple_key_refused'
   | 'internal';
 
 export type Failure = {

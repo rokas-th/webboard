@@ -60,6 +60,18 @@ function record(sql: SqlStorage, scope: string, now: number): void {
   sql.exec('INSERT INTO attempts (scope, at) VALUES (?, ?)', scope, now);
 }
 
+export type Attached = 'attached' | 'held_elsewhere' | 'wrong_account';
+
+function holderOf(sql: SqlStorage, key: string): string | null {
+  const rows = sql.exec('SELECT account FROM purchases WHERE key = ?', key).toArray();
+  return rows.length === 0 ? null : text(rows[0], 'account');
+}
+
+function linkOwner(sql: SqlStorage, linkId: string): string | null {
+  const rows = sql.exec('SELECT account FROM links WHERE link_id = ?', linkId).toArray();
+  return rows.length === 0 ? null : text(rows[0], 'account');
+}
+
 export function directory(env: Env): DurableObjectStub<Directory> {
   return env.Directory.getByName(DIRECTORY_NAME);
 }
@@ -124,6 +136,63 @@ export class Directory extends DurableObject<Env> {
       }
       record(sql, scope, now);
       return BAD_LINK_CODE;
+    });
+  }
+
+  async attachPurchase(key: string, account: string, linkId: string | null): Promise<Attached> {
+    return this.ctx.storage.transactionSync((): Attached => {
+      const sql = this.ctx.storage.sql;
+      const holder = holderOf(sql, key);
+      if (holder !== null) {
+        return holder === account ? 'attached' : 'held_elsewhere';
+      }
+      const named = linkId === null ? account : linkOwner(sql, linkId);
+      if (named !== account) {
+        return named === null ? 'wrong_account' : 'held_elsewhere';
+      }
+      sql.exec('INSERT INTO purchases (key, account) VALUES (?, ?)', key, account);
+      return 'attached';
+    });
+  }
+
+  async restorePurchase(
+    key: string,
+    linkId: string | null,
+    fresh: { account: string; linkId: string },
+    ip: string,
+  ): Promise<Result<{ account: string; created: boolean }>> {
+    const now = Date.now();
+    const scope = 'account:' + ip;
+    return this.ctx.storage.transactionSync((): Result<{ account: string; created: boolean }> => {
+      const sql = this.ctx.storage.sql;
+      const holder = holderOf(sql, key) ?? (linkId === null ? null : linkOwner(sql, linkId));
+      if (holder !== null) {
+        sql.exec('INSERT INTO purchases (key, account) VALUES (?, ?) ON CONFLICT (key) DO NOTHING', key, holder);
+        return { ok: true, value: { account: holder, created: false } };
+      }
+      const wait = retryAfter(sql, scope, MAX_ACCOUNTS_PER_IP, ACCOUNT_WINDOW_MS, now);
+      if (wait !== null) {
+        return limited('Too many new accounts from this address.', wait);
+      }
+      record(sql, scope, now);
+      sql.exec('INSERT INTO links (link_id, account) VALUES (?, ?)', fresh.linkId, fresh.account);
+      sql.exec('INSERT INTO purchases (key, account) VALUES (?, ?)', key, fresh.account);
+      return { ok: true, value: { account: fresh.account, created: true } };
+    });
+  }
+
+  async notifiedPurchase(key: string, linkId: string | null): Promise<string | null> {
+    return this.ctx.storage.transactionSync((): string | null => {
+      const sql = this.ctx.storage.sql;
+      const holder = holderOf(sql, key);
+      if (holder !== null) {
+        return holder;
+      }
+      const named = linkId === null ? null : linkOwner(sql, linkId);
+      if (named !== null) {
+        sql.exec('INSERT INTO purchases (key, account) VALUES (?, ?)', key, named);
+      }
+      return named;
     });
   }
 

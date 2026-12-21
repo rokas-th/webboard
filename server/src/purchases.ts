@@ -1,3 +1,4 @@
+import { dueAfter, type AppleWrite } from './apple';
 import { grantsOf, PRODUCTS, type Product } from './catalogue';
 import { entitlement, heldThrough, PROVIDERS, SOURCE_STATES, type Entitlement, type Provider, type Source, type SourceState } from './entitlement';
 import { int, metaValue, text } from './sql';
@@ -7,6 +8,7 @@ const DAY_MS = 86_400_000;
 export const OWNER_PLAN = 'owner';
 export const RETENTION_MS = 90 * DAY_MS;
 export const EMPTY_ACCOUNT_MS = 7 * DAY_MS;
+export const SEEN_EVENT_MS = 30 * DAY_MS;
 
 export const ENVIRONMENTS = ['production', 'sandbox'] as const;
 
@@ -55,7 +57,7 @@ export function isAccount(sql: SqlStorage): boolean {
 }
 
 function hasSourcesTable(sql: SqlStorage): boolean {
-  return sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sources'").toArray().length > 0;
+  return hasTable(sql, 'sources');
 }
 
 function sourcesTable(sql: SqlStorage): void {
@@ -151,6 +153,71 @@ export function writeSource(sql: SqlStorage, now: number, input: SourceInput): '
     now,
   );
   return 'stored';
+}
+
+function appleTables(sql: SqlStorage): void {
+  sql.exec('CREATE TABLE IF NOT EXISTS seen_events (id TEXT PRIMARY KEY, at INTEGER NOT NULL)');
+  sql.exec('CREATE TABLE IF NOT EXISTS apple_checks (id TEXT PRIMARY KEY, environment TEXT NOT NULL, bundle_id TEXT NOT NULL, due INTEGER NOT NULL)');
+}
+
+function hasTable(sql: SqlStorage, name: string): boolean {
+  return sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", name).toArray().length > 0;
+}
+
+export function writeApple(sql: SqlStorage, now: number, write: AppleWrite): 'stored' | 'stale' | 'repeat' {
+  appleTables(sql);
+  if (write.eventId !== null) {
+    sql.exec('DELETE FROM seen_events WHERE at <= ?', now - SEEN_EVENT_MS);
+    if (sql.exec('SELECT 1 FROM seen_events WHERE id = ?', write.eventId).toArray().length > 0) {
+      return 'repeat';
+    }
+  }
+  const outcome = writeSource(sql, now, write.input);
+  if (write.eventId !== null) {
+    sql.exec('INSERT INTO seen_events (id, at) VALUES (?, ?)', write.eventId, now);
+  }
+  if (outcome === 'stored') {
+    scheduleCheck(sql, write.input.id, write.input.environment, write.bundleId, dueAfter(write.input, write.confirmed, now));
+  }
+  return outcome;
+}
+
+export function scheduleCheck(sql: SqlStorage, id: string, environment: Environment, bundleId: string, due: number | null): void {
+  if (due === null) {
+    sql.exec('DELETE FROM apple_checks WHERE id = ?', id);
+    return;
+  }
+  sql.exec(
+    'INSERT INTO apple_checks (id, environment, bundle_id, due) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET environment = excluded.environment, bundle_id = excluded.bundle_id, due = excluded.due',
+    id,
+    environment,
+    bundleId,
+    due,
+  );
+}
+
+export interface AppleCheck {
+  id: string;
+  originalTransactionId: string;
+  environment: Environment;
+  bundleId: string;
+  due: number;
+}
+
+export function appleChecks(sql: SqlStorage): AppleCheck[] {
+  if (!hasTable(sql, 'apple_checks')) {
+    return [];
+  }
+  return sql
+    .exec('SELECT id, environment, bundle_id, due FROM apple_checks ORDER BY due, id')
+    .toArray()
+    .map((row) => ({
+      id: text(row, 'id'),
+      originalTransactionId: text(row, 'id').slice('apple:'.length),
+      environment: stored(row, 'environment', ENVIRONMENTS),
+      bundleId: text(row, 'bundle_id'),
+      due: int(row, 'due'),
+    }));
 }
 
 export function entitlementView(sql: SqlStorage, now: number): EntitlementView {
@@ -256,6 +323,7 @@ export function nextReview(sql: SqlStorage, now: number, retryMs: number): numbe
     ...(closePending(sql, held) ? [now + retryMs] : []),
     ...(lapsedAt === null ? [] : [lapsedAt + RETENTION_MS]),
     ...(empty === null ? [] : [empty + EMPTY_ACCOUNT_MS]),
+    ...appleChecks(sql).map((check) => check.due),
   ];
   return times.length === 0 ? null : Math.min(...times);
 }

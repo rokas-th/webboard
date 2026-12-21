@@ -1,4 +1,21 @@
 import { routePartykitRequest, type Lobby } from 'partyserver';
+import {
+  appleSecrets,
+  appleWrite,
+  eventTime,
+  HANDLED_NOTIFICATIONS,
+  PRODUCTION_APPLE,
+  purchaseKey,
+  subscriptionStatus,
+  verifyNotification,
+  verifyPair,
+  verifyTransaction,
+  type AppleDeps,
+  type AppleSecrets,
+  type AppleTransaction,
+  type AppleWrite,
+} from './apple';
+import type { ProofReason } from './x509';
 import { configuredSecret, DEVICE_ID, randomBase64url, type DeviceInfo, type ErrorCode, type Failure, type Linked, type Result } from './auth';
 import { directory, ORIGINAL_SPACE } from './directory';
 import type { Space } from './space';
@@ -15,15 +32,19 @@ interface Call {
   req: Request;
   match: RegExpExecArray;
   body: Uint8Array;
+  apple: AppleDeps;
 }
 
 interface Route {
   path: RegExp;
   method: string;
+  maxBody?: number;
   run(call: Call): Promise<Response>;
 }
 
 const MAX_BODY_BYTES = 4096;
+const SIGNED_BODY_BYTES = 16_384;
+const CALLBACK_BODY_BYTES = 65_536;
 const SPACE_NAME = 'space';
 const ROOM_PATH = /^\/parties\/room\/[^/]+$/;
 const JSON_TYPE = 'application/json';
@@ -40,7 +61,28 @@ const CHANNELS = ['store', 'direct'];
 
 const NOT_FOUND = 'There is nothing at this address on the WebBoard server.';
 const WRONG_METHOD = 'This address does not take that method.';
-const TOO_LARGE = 'The request body is larger than 4 KB.';
+const NOT_AN_ACCOUNT = 'The original sync space holds every product and takes no purchase.';
+const HELD_ELSEWHERE = 'Another sync account holds this purchase. Restore Purchases moves this device there.';
+const FOREIGN_PURCHASE = 'This purchase was made for a sync account that is not this one. Use Restore Purchases.';
+const PROOF_MESSAGES: Readonly<Record<ProofReason, string>> = {
+  malformed: 'The signed transaction is not in the form the App Store signs. Update the app on this device.',
+  wrong_algorithm: 'The signed transaction is not signed with ES256.',
+  wrong_chain: 'The signed transaction does not carry three certificates.',
+  wrong_root: "The signed transaction does not chain to Apple's root certificate.",
+  bad_chain: 'A certificate of the signed transaction is not signed by the one above it.',
+  expired: 'A certificate of the signed transaction was not valid when the transaction was signed.',
+  not_apple: "The certificates of the signed transaction are not the App Store's.",
+  bad_signature: 'The signature of the signed transaction does not verify.',
+  wrong_bundle: 'The purchase was made in an app this server does not serve.',
+  unknown_product: 'The purchase is for a product this server does not sell.',
+  not_subscription: 'The purchase is not an auto-renewable subscription.',
+  wrong_environment: 'The purchase comes from a store environment this server does not accept.',
+  wrong_transaction: 'The renewal information belongs to another subscription.',
+};
+
+function tooLarge(limit: number): string {
+  return `The request body is larger than ${limit / 1024} KB.`;
+}
 const NO_ADDRESS = 'The request carries no client address.';
 const MALFORMED = 'The request body is not what this server expects. Update WebBoard on this device.';
 const EMPTY_NAME = 'The name is empty. Type at least one character.';
@@ -184,7 +226,7 @@ function parse(body: Uint8Array): Record<string, unknown> | null {
   return isRecord(value) ? value : null;
 }
 
-async function readBody(req: Request): Promise<Uint8Array | null> {
+async function readBody(req: Request, limit: number): Promise<Uint8Array | null> {
   if (req.body === null) {
     return new Uint8Array(0);
   }
@@ -192,7 +234,7 @@ async function readBody(req: Request): Promise<Uint8Array | null> {
   let size = 0;
   for await (const chunk of req.body) {
     size += chunk.byteLength;
-    if (size > MAX_BODY_BYTES) {
+    if (size > limit) {
       return null;
     }
     parts.push(chunk);
@@ -229,6 +271,67 @@ function deviceFrom(value: unknown): DeviceInfo | Response {
     return refuse(400, 'bad_request', BAD_DEVICE_ID);
   }
   return { id, name, app, platform, channel };
+}
+
+function proofRefused(reason: ProofReason): Response {
+  return refuse(400, 'bad_proof', PROOF_MESSAGES[reason]);
+}
+
+interface ProvenPurchase {
+  secrets: AppleSecrets;
+  transaction: AppleTransaction;
+}
+
+async function provenPurchase(env: Env, apple: AppleDeps, jws: string): Promise<ProvenPurchase | Response> {
+  const secrets = appleSecrets(env);
+  if (!secrets.ok) {
+    return answer(secrets);
+  }
+  const proof = await verifyTransaction(jws, apple.rootSha256);
+  if (!proof.ok) {
+    return proofRefused(proof.reason);
+  }
+  return { secrets: secrets.value, transaction: proof.value };
+}
+
+async function freshWrite(apple: AppleDeps, purchase: ProvenPurchase, now: number): Promise<Result<AppleWrite>> {
+  const { transaction } = purchase;
+  const answered = await subscriptionStatus(
+    apple,
+    purchase.secrets,
+    transaction.environment,
+    transaction.bundleId,
+    transaction.originalTransactionId,
+    now,
+  );
+  if (!answered.ok) {
+    return answered;
+  }
+  if (answered.value === null) {
+    return { ok: true, value: appleWrite({ transaction, renewal: null }, now, transaction.signedDate, null, false) };
+  }
+  return { ok: true, value: appleWrite(answered.value, now, eventTime(answered.value), null, true) };
+}
+
+async function openedAccount(env: Env, account: string, linkId: string, device: DeviceInfo): Promise<Result<Linked>> {
+  let linked: Result<Linked>;
+  try {
+    linked = await env.Space.getByName(account).createAccount(account, linkId, device);
+  } catch (error) {
+    await directory(env).forget(account);
+    throw error;
+  }
+  if (!linked.ok) {
+    await directory(env).forget(account);
+  }
+  return linked;
+}
+
+function purchaseHolder(env: Env, account: string): DurableObjectStub<Space> {
+  if (account === ORIGINAL_SPACE) {
+    throw new Error('The directory names the original space as the holder of a purchase');
+  }
+  return env.Space.getByName(account);
 }
 
 const ROUTES: readonly Route[] = [
@@ -390,7 +493,7 @@ const ROUTES: readonly Route[] = [
       if (!opened.ok) {
         return answer(opened);
       }
-      return joined(accountId, await env.Space.getByName(accountId).createAccount(accountId, linkId, device));
+      return joined(accountId, await openedAccount(env, accountId, linkId, device));
     },
   },
   {
@@ -455,6 +558,143 @@ const ROUTES: readonly Route[] = [
     },
   },
   {
+    path: /^\/v1\/apple\/claim$/,
+    method: 'POST',
+    maxBody: SIGNED_BODY_BYTES,
+    run: async ({ env, req, body, apple }) => {
+      const ip = address(req);
+      if (ip === null) {
+        return refuse(400, 'bad_request', NO_ADDRESS);
+      }
+      if (req.headers.has('Authorization')) {
+        return refuse(400, 'bad_request', MOVE_NOT_BUILT);
+      }
+      const fields = parse(body);
+      if (fields === null || typeof fields.jws !== 'string') {
+        return refuse(400, 'bad_request', MALFORMED);
+      }
+      const device = deviceFrom(fields.device);
+      if (device instanceof Response) {
+        return device;
+      }
+      const purchase = await provenPurchase(env, apple, fields.jws);
+      if (purchase instanceof Response) {
+        return purchase;
+      }
+      const now = Date.now();
+      const written = await freshWrite(apple, purchase, now);
+      if (!written.ok) {
+        return answer(written);
+      }
+      const write = written.value;
+      const fresh = { account: randomBase64url(8), linkId: crypto.randomUUID() };
+      const restored = await directory(env).restorePurchase(write.input.id, purchase.transaction.appAccountToken, fresh, ip);
+      if (!restored.ok) {
+        return answer(restored);
+      }
+      const { account, created } = restored.value;
+      const stub = purchaseHolder(env, account);
+      if (created) {
+        const linked = await openedAccount(env, account, fresh.linkId, device);
+        if (linked.ok) {
+          await stub.applyApple(write, now);
+        }
+        return joined(account, linked);
+      }
+      await stub.applyApple(write, now);
+      return joined(account, await stub.join(device));
+    },
+  },
+  {
+    path: /^\/v1\/apple\/transactions$/,
+    method: 'POST',
+    maxBody: SIGNED_BODY_BYTES,
+    run: async ({ env, req, body, apple }) => {
+      const token = bearer(req);
+      if (token === null) {
+        return refuse(401, 'unauthorized', UNKNOWN_DEVICE);
+      }
+      const located = await locate(env, token);
+      if (!located.ok) {
+        return answer(located);
+      }
+      if (located.account === ORIGINAL_SPACE) {
+        return refuse(400, 'bad_request', NOT_AN_ACCOUNT);
+      }
+      const who = await located.stub.whoIs(located.secret);
+      if (!who.ok) {
+        return answer(who);
+      }
+      const fields = parse(body);
+      if (fields === null || typeof fields.jws !== 'string') {
+        return refuse(400, 'bad_request', MALFORMED);
+      }
+      const purchase = await provenPurchase(env, apple, fields.jws);
+      if (purchase instanceof Response) {
+        return purchase;
+      }
+      const now = Date.now();
+      const written = await freshWrite(apple, purchase, now);
+      if (!written.ok) {
+        return answer(written);
+      }
+      const write = written.value;
+      const attached = await directory(env).attachPurchase(write.input.id, located.account, purchase.transaction.appAccountToken);
+      if (attached === 'held_elsewhere') {
+        return refuse(409, 'held_elsewhere', HELD_ELSEWHERE);
+      }
+      if (attached === 'wrong_account') {
+        return refuse(403, 'wrong_account', FOREIGN_PURCHASE);
+      }
+      await located.stub.applyApple(write, now);
+      return answer(await located.stub.entitlement(located.secret));
+    },
+  },
+  {
+    path: /^\/v1\/apple\/notifications$/,
+    method: 'POST',
+    maxBody: CALLBACK_BODY_BYTES,
+    run: async ({ env, body, apple }) => {
+      const fields = parse(body);
+      if (fields === null || typeof fields.signedPayload !== 'string') {
+        return refuse(400, 'bad_request', MALFORMED);
+      }
+      const now = Date.now();
+      const notification = await verifyNotification(fields.signedPayload, apple.rootSha256, now);
+      if (!notification.ok) {
+        return proofRefused(notification.reason);
+      }
+      const { notificationType, subtype, summary, signedTransactionInfo, signedRenewalInfo } = notification.value;
+      const named = `${notificationType}${subtype === null ? '' : '/' + subtype}`;
+      if (summary) {
+        console.info(`Apple: notification ${named} ignored: it carries a summary`);
+        return new Response(null, { status: 200 });
+      }
+      console.info(`Apple: notification ${named}`);
+      if (!(HANDLED_NOTIFICATIONS as readonly string[]).includes(notificationType)) {
+        return new Response(null, { status: 200 });
+      }
+      if (signedTransactionInfo === null) {
+        return proofRefused('malformed');
+      }
+      const pair = await verifyPair(signedTransactionInfo, signedRenewalInfo, apple.rootSha256, now);
+      if (!pair.ok) {
+        return proofRefused(pair.reason);
+      }
+      if (pair.value.transaction.environment !== notification.value.environment) {
+        return proofRefused('wrong_environment');
+      }
+      const { originalTransactionId, appAccountToken } = pair.value.transaction;
+      const owner = await directory(env).notifiedPurchase(purchaseKey(originalTransactionId), appAccountToken);
+      if (owner === null) {
+        return new Response(null, { status: 200 });
+      }
+      const write = appleWrite(pair.value, now, notification.value.signedDate, notification.value.notificationUUID, pair.value.renewal !== null);
+      await purchaseHolder(env, owner).applyApple(write, now);
+      return new Response(null, { status: 200 });
+    },
+  },
+  {
     path: /^\/v1\/account$/,
     method: 'DELETE',
     run: async ({ env, req }) => {
@@ -475,7 +715,7 @@ const ROUTES: readonly Route[] = [
   },
 ];
 
-async function api(req: Request, env: Env, pathname: string): Promise<Response> {
+async function api(req: Request, env: Env, pathname: string, apple: AppleDeps): Promise<Response> {
   const matching = ROUTES.flatMap((route) => {
     const match = route.path.exec(pathname);
     return match === null ? [] : [{ route, match }];
@@ -487,11 +727,12 @@ async function api(req: Request, env: Env, pathname: string): Promise<Response> 
   if (chosen === undefined) {
     return refuse(405, 'not_found', WRONG_METHOD);
   }
-  const body = await readBody(req);
+  const limit = chosen.route.maxBody ?? MAX_BODY_BYTES;
+  const body = await readBody(req, limit);
   if (body === null) {
-    return refuse(413, 'too_large', TOO_LARGE);
+    return refuse(413, 'too_large', tooLarge(limit));
   }
-  return chosen.route.run({ env, req, match: chosen.match, body });
+  return chosen.route.run({ env, req, match: chosen.match, body, apple });
 }
 
 async function admit(req: Request, lobby: Lobby<Env>, env: Env): Promise<Request | Response> {
@@ -530,7 +771,7 @@ async function room(req: Request, env: Env, pathname: string): Promise<Response>
   return routed;
 }
 
-export async function handle(req: Request, env: Config): Promise<Response> {
+export async function handle(req: Request, env: Config, apple: AppleDeps = PRODUCTION_APPLE): Promise<Response> {
   const secret = configuredSecret(env.SETUP_SECRET);
   if (!secret.ok) {
     return answer(secret);
@@ -539,7 +780,7 @@ export async function handle(req: Request, env: Config): Promise<Response> {
     throw new Error('The setup secret passed its check but is missing from the environment.');
   }
   const pathname = new URL(req.url).pathname;
-  return ROOM_PATH.test(pathname) ? room(req, env, pathname) : api(req, env, pathname);
+  return ROOM_PATH.test(pathname) ? room(req, env, pathname) : api(req, env, pathname, apple);
 }
 
-export default { fetch: handle };
+export default { fetch: (req: Request, env: Config): Promise<Response> => handle(req, env) };
