@@ -26,7 +26,7 @@ import {
   type SpaceInfo,
 } from "./ipc";
 import { resetTauri, commandsSince, hold, tauri } from "../test/tauriMock";
-import { IPHONE, LINUX, MAC, MAC_STORE, setPlatform } from "../test/platform";
+import { IPHONE, LINUX, MAC, MAC_STORE, WINDOWS, setPlatform } from "../test/platform";
 
 vi.mock("@tauri-apps/api/core", () => import("../test/tauriMock"));
 
@@ -302,8 +302,8 @@ describe("licence commands", () => {
     expect(tauri.calls).toEqual([]);
   });
 
-  it("a build that updates itself calls no licence command", async () => {
-    for (const p of [MAC, LINUX]) {
+  it("a build outside the App Store calls no licence command", async () => {
+    for (const p of [MAC, LINUX, WINDOWS]) {
       setPlatform(p);
       resetTauri({});
       const attempts = [licenceProducts(), licencePurchase("org.rokass.webboard.sync.month", "https://webboard.rokass.org", "Mac"), licenceRestore("https://webboard.rokass.org", "Mac"), licenceManage()];

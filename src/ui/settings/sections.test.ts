@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { IPAD, IPHONE, LINUX, MAC } from "../../test/platform";
+import { IPAD, IPHONE, LINUX, MAC, MAC_STORE, WINDOWS } from "../../test/platform";
 import type { SettingsSection } from "../state";
 import { filterSections, isPlanSection, sectionTitle, SETTINGS_SECTIONS, shownSections } from "./sections";
 
@@ -54,7 +54,8 @@ describe("the settings sections", () => {
       if (theme === undefined) throw new Error("no theme section");
       return theme.rows.filter((r) => r.anchor).map((r) => r.id);
     };
-    expect([themeRows(MAC), themeRows(LINUX), themeRows(IPAD), themeRows(IPHONE)]).toEqual([
+    expect([themeRows(MAC), themeRows(LINUX), themeRows(WINDOWS), themeRows(IPAD), themeRows(IPHONE)]).toEqual([
+      ["density", "text-size", "glow"],
       ["density", "text-size", "glow"],
       ["density", "text-size", "glow"],
       ["glow"],
@@ -75,6 +76,11 @@ describe("the settings sections", () => {
       ["tab", "week", "dates", "me", "device", "updates", "about"],
     ]);
     expect(filterSections(shownSections(false, true, IPHONE), "launch").map((m) => [m.section.id, ...m.rows.map((r) => r.id)])).toEqual([["general", "tab"]]);
+  });
+
+  it("keeps the Updates row without an update store only where the build says it does not update itself", () => {
+    const hasUpdatesRow = (platform: typeof MAC): boolean => shownSections(false, false, platform).some((s) => s.rows.some((r) => r.id === "updates"));
+    expect([hasUpdatesRow(WINDOWS), hasUpdatesRow(MAC), hasUpdatesRow(MAC_STORE), hasUpdatesRow(LINUX), hasUpdatesRow(IPAD)]).toEqual([true, false, false, false, false]);
   });
 
   it("finds the Look rows by label on every platform that shows them", () => {

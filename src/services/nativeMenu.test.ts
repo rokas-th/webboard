@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { IPAD, IPHONE, LINUX, MAC, setPlatform } from "../test/platform";
+import { IPAD, IPHONE, LINUX, MAC, WINDOWS, setPlatform } from "../test/platform";
 import { emitFromRust, failNextListen, listenerCount, resetTauri, tauri } from "../test/tauriMock";
 import { clearToasts } from "../ui/common/Toast";
 import { AppError } from "./ipc";
@@ -58,7 +58,7 @@ describe("anchorOf", () => {
 
 describe("usesNativeMenu", () => {
   it("is true on iPhone and iPad and false on the desktops", () => {
-    expect([IPAD, IPHONE, MAC, LINUX].map((p) => (setPlatform(p), usesNativeMenu()))).toEqual([true, true, false, false]);
+    expect([IPAD, IPHONE, MAC, LINUX, WINDOWS].map((p) => (setPlatform(p), usesNativeMenu()))).toEqual([true, true, false, false, false]);
   });
 });
 

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Platform } from "../../platform";
 import type { Registry } from "../../store/registry";
 import type { PlanSession } from "../../store/session";
-import { IPAD, IPHONE, LINUX, MAC, setPlatform } from "../../test/platform";
+import { IPAD, IPHONE, LINUX, MAC, WINDOWS, setPlatform } from "../../test/platform";
 import { MESA_SEED, testSession } from "../../test/session";
 import { setScreen } from "../../test/setup";
 import { shellFor } from "../../test/shell";
@@ -37,6 +37,7 @@ const settle = async (): Promise<void> => {
 const DEVICES: Readonly<Record<Platform["os"], Partial<Registry>>> = {
   macos: {},
   linux: { device: { deviceId: "pc", name: "PC", platform: "linux" } },
+  windows: { device: { deviceId: "pc", name: "PC", platform: "windows" } },
   ios: { device: { deviceId: "ipad", name: "iPad", platform: "ios" } },
 };
 
@@ -96,6 +97,7 @@ describe("the toolbar in macOS full screen", () => {
 
   it.each([
     ["Linux", LINUX, [1440, 900]],
+    ["Windows", WINDOWS, [1440, 900]],
     ["the iPad", IPAD, [1194, 834]],
     ["the iPhone", IPHONE, [390, 844]],
   ] as const)("never reads the full-screen state on %s", async (_name, platform, size) => {

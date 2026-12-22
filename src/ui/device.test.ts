@@ -104,10 +104,12 @@ describe("device prefs", () => {
   it("caps the look per platform", () => {
     const mac = { os: "macos", idiom: null, updates: "self", glass: "none" } as const;
     const linux = { os: "linux", idiom: null, updates: "self", glass: "none" } as const;
+    const windows = { os: "windows", idiom: null, updates: "none", glass: "none" } as const;
     const pad = { os: "ios", idiom: "pad", updates: "store", glass: "none" } as const;
     const phone = { os: "ios", idiom: "phone", updates: "store", glass: "none" } as const;
     const small = { ...FULL, density: "compact", text: "small", glow: "reduced" } as const;
-    expect([lookOf(small, mac), lookOf(small, linux)]).toEqual([
+    expect([lookOf(small, mac), lookOf(small, linux), lookOf(small, windows)]).toEqual([
+      { density: "compact", text: "small", glow: "reduced" },
       { density: "compact", text: "small", glow: "reduced" },
       { density: "compact", text: "small", glow: "reduced" },
     ]);
@@ -115,7 +117,7 @@ describe("device prefs", () => {
       { density: "comfortable", text: "default", glow: "reduced" },
       { density: "comfortable", text: "default", glow: "reduced" },
     ]);
-    expect([textSizesOn(mac), textSizesOn(linux), textSizesOn(pad), textSizesOn(phone)]).toEqual([["small", "default"], ["small", "default"], ["default"], ["default"]]);
+    expect([textSizesOn(mac), textSizesOn(linux), textSizesOn(windows), textSizesOn(pad), textSizesOn(phone)]).toEqual([["small", "default"], ["small", "default"], ["small", "default"], ["default"], ["default"]]);
     expect([DESK_TEXT_SIZES, PAD_TEXT_SIZES, PHONE_TEXT_SIZES]).toEqual([["small", "default"], ["default"], ["default"]]);
   });
 });

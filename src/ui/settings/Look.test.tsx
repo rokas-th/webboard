@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { IPAD, IPHONE, LINUX, MAC, setPlatform } from "../../test/platform";
+import { IPAD, IPHONE, LINUX, MAC, WINDOWS, setPlatform } from "../../test/platform";
 import { themed } from "../../test/theme";
 import { zoomNative } from "../../theme/apply";
 import type { Platform } from "../../platform";
@@ -62,7 +62,7 @@ afterEach(() => {
 
 describe("the Look rows", () => {
   it("shows Density, Text size and Reduce glow on the Mac and on Linux", () => {
-    [MAC, LINUX].forEach((platform) => {
+    [MAC, LINUX, WINDOWS].forEach((platform) => {
       mount(platform);
       expect(rows()).toEqual(["theme.density", "theme.text-size", "theme.glow"]);
       expect(radios("density")).toEqual([
@@ -125,7 +125,7 @@ describe("text size zoom", () => {
   });
 
   it("offers no Large anywhere, and refuses a stored Large with the reset toast instead of showing it as Default", async () => {
-    [MAC, LINUX].forEach((platform) => {
+    [MAC, LINUX, WINDOWS].forEach((platform) => {
       window.localStorage.setItem(DEVICE_KEY, JSON.stringify({ ...DEFAULT_DEVICE, text: "large" }));
       mount(platform);
       expect(radios("text-size")).toEqual([
@@ -138,6 +138,7 @@ describe("text size zoom", () => {
     await act(async () => {});
     expect(zooms()).toEqual([]);
     expect(vi.mocked(toast).mock.calls).toEqual([
+      [DEVICE_UNREADABLE, "bad", 'text is "large", not small or default'],
       [DEVICE_UNREADABLE, "bad", 'text is "large", not small or default'],
       [DEVICE_UNREADABLE, "bad", 'text is "large", not small or default'],
     ]);

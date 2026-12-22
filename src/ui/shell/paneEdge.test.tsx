@@ -6,7 +6,7 @@ import { AppError } from "../../services/ipc";
 import type { PlanListing, Registry } from "../../store/registry";
 import type { PlanSession } from "../../store/session";
 import { seedPanesClosed } from "../../test/panes";
-import { IPAD, IPHONE, LINUX, MAC, setPlatform } from "../../test/platform";
+import { IPAD, IPHONE, LINUX, MAC, WINDOWS, setPlatform } from "../../test/platform";
 import { MESA_SEED, testSession, type TestSession } from "../../test/session";
 import { setScreen } from "../../test/setup";
 import { shellFor } from "../../test/shell";
@@ -24,6 +24,7 @@ const PICKED = "Tracking: review results";
 const DEVICES: Readonly<Record<Platform["os"], Partial<Registry>>> = {
   macos: {},
   linux: { device: { deviceId: "pc", name: "PC", platform: "linux" } },
+  windows: { device: { deviceId: "pc", name: "PC", platform: "windows" } },
   ios: { device: { deviceId: "ipad", name: "iPad", platform: "ios" } },
 };
 
@@ -107,6 +108,7 @@ describe("the pane edge buttons on macOS and Linux", () => {
   it.each([
     ["the Mac", MAC],
     ["Linux", LINUX],
+    ["Windows", WINDOWS],
   ] as const)("leave no pane toggle in the toolbar on %s", async (_name, platform) => {
     await shown({ platform });
     expect(within(bar()).queryByRole("button", { name: "Plan list" })).toBeNull();
@@ -117,6 +119,7 @@ describe("the pane edge buttons on macOS and Linux", () => {
   it.each([
     ["the Mac", MAC, "⌘B", "⌥⌘I"],
     ["Linux", LINUX, "Ctrl B", "Ctrl Alt I"],
+    ["Windows", WINDOWS, "Ctrl B", "Ctrl Alt I"],
   ] as const)("give each side one named, expanded, controlling and titled button on %s", async (_name, platform, listKey, inspectorKey) => {
     await shown({ platform });
     const list = edge("list");

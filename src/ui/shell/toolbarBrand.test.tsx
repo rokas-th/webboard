@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Platform } from "../../platform";
 import type { Registry } from "../../store/registry";
 import type { PlanSession } from "../../store/session";
-import { IPAD, LINUX, MAC, setPlatform } from "../../test/platform";
+import { IPAD, LINUX, MAC, WINDOWS, setPlatform } from "../../test/platform";
 import { MESA_SEED, testSession } from "../../test/session";
 import { setScreen } from "../../test/setup";
 import { shellFor } from "../../test/shell";
@@ -36,6 +36,7 @@ const settle = async (): Promise<void> => {
 const DEVICES: Readonly<Record<Platform["os"], Partial<Registry>>> = {
   macos: {},
   linux: { device: { deviceId: "pc", name: "PC", platform: "linux" } },
+  windows: { device: { deviceId: "pc", name: "PC", platform: "windows" } },
   ios: { device: { deviceId: "ipad", name: "iPad", platform: "ios" } },
 };
 
@@ -55,6 +56,7 @@ describe("the brand in the toolbar", () => {
   it.each([
     ["the Mac", MAC, [1440, 900], ["brand", "sync"]],
     ["Linux", LINUX, [1440, 900], ["brand", "sync"]],
+    ["Windows", WINDOWS, [1440, 900], ["brand", "sync"]],
     ["the iPad", IPAD, [1194, 834], ["brand", "Plan list", "sync"]],
     ["the sheet form", MAC, [820, 760], ["brand", "Plans", "sync"]],
   ] as const)("leads the start group on %s with the mark and the two-tone wordmark", async (_name, platform, size, order) => {

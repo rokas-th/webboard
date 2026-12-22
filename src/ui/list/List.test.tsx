@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlanSession } from "../../store/session";
 import { deleteClash } from "../../test/fixtures/deleteClash";
-import { IPAD, LINUX, MAC, setPlatform, stubVisualViewport } from "../../test/platform";
+import { IPAD, LINUX, MAC, WINDOWS, setPlatform, stubVisualViewport } from "../../test/platform";
 import { fs, TEST_PLAN, testSession, type SeedItem, type TestSession, type TestSessionOpts } from "../../test/session";
 import { shellFor } from "../../test/shell";
 import { emitFromRust, resetTauri, tauri } from "../../test/tauriMock";
@@ -1437,8 +1437,8 @@ describe("the Columns popover", () => {
     expect([colsPop(), colsBtn().getAttribute("aria-expanded")]).toEqual([null, "false"]);
   });
 
-  it("titles the handles with the Option glyphs on a Mac and with Alt on Linux", async () => {
-    setPlatform(LINUX);
+  it.each([LINUX, WINDOWS])("titles the handles with Alt on $os", async (platform) => {
+    setPlatform(platform);
     const t = await made(STATUS_SEED);
     await list(t);
     openCols();

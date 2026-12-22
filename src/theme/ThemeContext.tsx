@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { readGlass } from "../platform";
+import { readGlass, type Os } from "../platform";
 import { setNativeScheme, usesNativeScheme } from "../services/appearance";
 import { AppError } from "../services/ipc";
 import { detailsOf, messageOf } from "../ui/common/errorText";
@@ -188,7 +188,7 @@ export function useTheme(): ThemeApi {
   return api;
 }
 
-export function useNativeBackground(platform: "macos" | "linux" | "ios"): void {
+export function useNativeBackground(platform: Os): void {
   const ground = tokensOf(useTheme().shown).void;
   const failing = useRef(false);
   useEffect(() => {

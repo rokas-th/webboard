@@ -34,7 +34,7 @@ import { connectedStubs, withSync } from "../../test/withSync";
 import { paintNative } from "../../theme/apply";
 import { PRESETS, tokensOf, type Theme } from "../../theme/presets";
 import { setCoarsePointer } from "../../test/matchMedia";
-import { IPAD, LINUX, setPlatform, stubVisualViewport } from "../../test/platform";
+import { IPAD, LINUX, WINDOWS, setPlatform, stubVisualViewport } from "../../test/platform";
 import { TAP_HINT } from "./Tray";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
@@ -497,19 +497,19 @@ describe("Shell on testSession(MESA_SEED)", () => {
     expect(menuToggle().getAttribute("aria-expanded")).toBe("false");
   });
 
-  it("reads Ctrl K off macOS", async () => {
-    setPlatform(LINUX);
+  it.each([LINUX, WINDOWS])("reads Ctrl K on $os", async (platform) => {
+    setPlatform(platform);
     const t = await made(MESA_SEED);
-    const { ui } = shellFor(t, { device: { deviceId: "mac", name: "Linux", platform: "linux" } });
+    const { ui } = shellFor(t, { device: { deviceId: "pc", name: "PC", platform: platform.os } });
     render(withSync(ui));
     await settle();
     expect(screen.getByRole("button", { name: "Ctrl K" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "⌘K" })).toBeNull();
   });
 
-  it("keeps the traffic-light inset to macOS", async () => {
+  it.each(["linux", "windows"] as const)("keeps the traffic-light inset to macOS, off %s", async (platform) => {
     const t = await made(MESA_SEED);
-    const linux = shellFor(t, { device: { deviceId: "mac", name: "Linux", platform: "linux" } });
+    const linux = shellFor(t, { device: { deviceId: "pc", name: "PC", platform } });
     const first = render(withSync(linux.ui));
     await settle();
     expect(document.querySelector("header.toolbar")?.classList.contains("toolbar-mac")).toBe(false);
@@ -2411,15 +2411,15 @@ describe("Shell: print (product-8)", () => {
     expect(toastTexts()).toContain("Could not open the print dialog: the window did not answer.");
   });
 
-  it("prints from the ⋯ menu", async () => {
+  it.each(["linux", "windows"] as const)("prints from the ⋯ menu on %s", async (platform) => {
     const t = await made(MESA_SEED);
-    const { ui } = shellFor(t, { device: { deviceId: "pc", name: "pop-os", platform: "linux" } });
+    const { ui } = shellFor(t, { device: { deviceId: "pc", name: "pop-os", platform } });
     render(withSync(ui));
     await settle();
     fireEvent.click(menuToggle());
     fireEvent.click(within(screen.getByRole("menu", { name: "Plan" })).getByRole("menuitem", { name: "Print…" }));
     await settle();
-    expect(vi.mocked(printNow).mock.calls).toEqual([["linux"]]);
+    expect(vi.mocked(printNow).mock.calls).toEqual([[platform]]);
     expect(screen.queryByRole("menu")).toBeNull();
   });
 

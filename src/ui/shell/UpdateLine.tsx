@@ -48,6 +48,17 @@ function lineOf(s: UpdateState): Line | null {
 
 export const installOffered = (s: UpdateState): boolean => lineOf(s)?.control?.act === "install";
 
+export const NO_UPDATES = "This build does not update itself";
+
+export function NoUpdateLine() {
+  return (
+    <div className="update-line">
+      <p className="update-version">{`WebBoard ${version}`}</p>
+      <p className="update-status">{NO_UPDATES}</p>
+    </div>
+  );
+}
+
 export function UpdateLine(p: { updates: Updates }) {
   const state = useUpdateState(p.updates);
   if (state === null) throw new Error("UpdateLine: the update store gave no state");

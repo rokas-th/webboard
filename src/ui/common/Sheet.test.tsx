@@ -3,7 +3,7 @@ import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Platform } from "../../platform";
 import { setReducedMotion } from "../../test/matchMedia";
-import { IPAD, IPHONE, LINUX, MAC, setPlatform } from "../../test/platform";
+import { IPAD, IPHONE, LINUX, MAC, WINDOWS, setPlatform } from "../../test/platform";
 import { resetTauri, tauri } from "../../test/tauriMock";
 import { TextField } from "../panel/TextField";
 import { Dialog } from "./Dialog";
@@ -102,7 +102,7 @@ describe("the sheet head", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it.each<Platform>([MAC, LINUX])("on %o leads with a ✕ like iOS", (platform) => {
+  it.each<Platform>([MAC, LINUX, WINDOWS])("on %o leads with a ✕ like iOS", (platform) => {
     setPlatform(platform);
     const onClose = vi.fn();
     render(
@@ -187,7 +187,7 @@ describe("a tap outside the sheet", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it.each<Platform>([MAC, LINUX])("closes on %o on a scrim press", (platform) => {
+  it.each<Platform>([MAC, LINUX, WINDOWS])("closes on %o on a scrim press", (platform) => {
     setPlatform(platform);
     const onClose = vi.fn();
     render(
@@ -225,7 +225,7 @@ describe("a typed name survives closing the sheet", () => {
     expect([onRename.mock.calls, onClosed.mock.calls.length, stored(), screen.queryByRole("dialog")]).toEqual([[["Final review"]], 1, "Final review", null]);
   });
 
-  it.each<Platform>([IPHONE, MAC, LINUX])("is committed when the Close button is pressed while the field keeps focus, on %o", (platform) => {
+  it.each<Platform>([IPHONE, MAC, LINUX, WINDOWS])("is committed when the Close button is pressed while the field keeps focus, on %o", (platform) => {
     setPlatform(platform);
     const onRename = vi.fn();
     render(<Named onRename={onRename} onClosed={() => undefined} />);

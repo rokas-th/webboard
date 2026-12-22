@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useRef, useState, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { IPAD, IPHONE, LINUX, MAC, setPlatform } from "../../test/platform";
+import { IPAD, IPHONE, LINUX, MAC, WINDOWS, setPlatform } from "../../test/platform";
 import { resetTauri, tauri } from "../../test/tauriMock";
 import { ASK_WAIT_MS, closeTopOverlay, commitFocus, GuardContext, pendingGuard, requestCloseOf, UNSAVED_TITLE, useCloseGuard, useOverlayEntry, useRequestClose, useScrimPress, type CloseReason, type DraftGuard, type GuardSlot } from "./dismiss";
 import { Sheet } from "./Sheet";
@@ -486,7 +486,7 @@ describe("a close request", () => {
 });
 
 describe("the inline discard ask", () => {
-  it.each([MAC, LINUX])("on %o asks with Keep editing focused, and Keep editing keeps the draft", (platform) => {
+  it.each([MAC, LINUX, WINDOWS])("on %o asks with Keep editing focused, and Keep editing keeps the draft", (platform) => {
     setPlatform(platform);
     const onClose = vi.fn();
     render(<Host guard={GUARD} onClose={onClose} />);

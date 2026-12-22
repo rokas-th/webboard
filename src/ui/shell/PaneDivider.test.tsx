@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { IPAD, LINUX, MAC, setPlatform } from "../../test/platform";
+import { IPAD, LINUX, MAC, WINDOWS, setPlatform } from "../../test/platform";
 import { resetTauri, tauri } from "../../test/tauriMock";
 import { PaneDivider } from "./PaneDivider";
 import type { PaneState } from "./panes";
@@ -122,7 +122,7 @@ describe("PaneDivider", () => {
     lift(pad.handle, 300, "touch");
     cleanup();
 
-    [MAC, LINUX].forEach((platform) => {
+    [MAC, LINUX, WINDOWS].forEach((platform) => {
       setPlatform(platform);
       const desk = mount();
       press(desk.handle, 500);

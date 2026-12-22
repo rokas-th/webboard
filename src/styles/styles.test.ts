@@ -1072,7 +1072,7 @@ describe("head buttons on the desktop board", () => {
         return [...host.querySelectorAll(sel)].map((e) => `${e.parentElement?.className ?? ""} > ${e.className}`);
       };
       expect([reached("macos", PULL), reached("ios", PULL)]).toEqual([["col-head > col-btn col-more"], ["col-head > col-btn col-more"]]);
-      expect([reached("macos", IOS_PULL), reached("linux", IOS_PULL), reached("ios", IOS_PULL)]).toEqual([[], [], ["col-head > col-btn col-more"]]);
+      expect([reached("macos", IOS_PULL), reached("linux", IOS_PULL), reached("windows", IOS_PULL), reached("ios", IOS_PULL)]).toEqual([[], [], [], ["col-head > col-btn col-more"]]);
     } finally {
       host.remove();
       if (before === null) root.removeAttribute("data-os");

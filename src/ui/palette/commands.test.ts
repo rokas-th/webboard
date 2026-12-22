@@ -904,7 +904,7 @@ describe("assign commands", () => {
 });
 
 describe("print (product-8)", () => {
-  it("prints the open plan from the File group with ⌘P on macOS and Ctrl P on Linux", async () => {
+  it("prints the open plan from the File group with ⌘P on macOS and Ctrl P on Linux and Windows", async () => {
     const t = await made(SMALL);
     const h = harness(t);
     const p = find(h.ctx, "print");
@@ -913,6 +913,8 @@ describe("print (product-8)", () => {
     expect(h.print).toHaveBeenCalledTimes(1);
     const linux = harness(t, {}, [], { device: { deviceId: "pc", name: "pop-os", platform: "linux" } });
     expect(find({ ...linux.ctx, command: false }, "print").keys).toBe("Ctrl P");
+    const windows = harness(t, {}, [], { device: { deviceId: "pc", name: "PC", platform: "windows" } });
+    expect(find({ ...windows.ctx, command: false }, "print").keys).toBe("Ctrl P");
   });
 
   it("is not offered without a plan, or on iOS", async () => {

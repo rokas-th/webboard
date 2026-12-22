@@ -5,6 +5,7 @@ export const MAC_STORE: Platform = { os: "macos", idiom: null, updates: "store",
 export const MAC_GLASS: Platform = { os: "macos", idiom: null, updates: "self", glass: "liquid" };
 export const LINUX: Platform = { os: "linux", idiom: null, updates: "self", glass: "none" };
 export const LINUX_BLUR: Platform = { os: "linux", idiom: null, updates: "self", glass: "blur" };
+export const WINDOWS: Platform = { os: "windows", idiom: null, updates: "none", glass: "none" };
 export const IPHONE: Platform = { os: "ios", idiom: "phone", updates: "store", glass: "none" };
 export const IPAD: Platform = { os: "ios", idiom: "pad", updates: "store", glass: "none" };
 

@@ -11,41 +11,8 @@ mod glass;
 mod glass_linux;
 #[cfg(target_os = "linux")]
 use glass_linux as glass;
-#[cfg(any(target_vendor = "apple", target_os = "linux"))]
+#[cfg(any(target_vendor = "apple", target_os = "linux", target_os = "windows"))]
 mod keychain;
-#[cfg(any(target_os = "windows", test))]
-mod keychain_windows {
-    use webboard_core::sync::{SyncError, TokenStore};
-
-    pub struct OsKeychain;
-
-    fn unsupported<T>() -> Result<T, SyncError> {
-        Err(SyncError::new(
-            "keychain.unavailable",
-            "Sync is not supported on Windows yet: WebBoard has no safe place there to keep this device's sync key.",
-        ))
-    }
-
-    impl TokenStore for OsKeychain {
-        fn probe(&self) -> Result<(), SyncError> {
-            unsupported()
-        }
-
-        fn get(&self, _space: &str) -> Result<Option<String>, SyncError> {
-            unsupported()
-        }
-
-        fn put(&self, _space: &str, _token: &str) -> Result<(), SyncError> {
-            unsupported()
-        }
-
-        fn delete(&self, _space: &str) -> Result<(), SyncError> {
-            unsupported()
-        }
-    }
-}
-#[cfg(target_os = "windows")]
-use keychain_windows as keychain;
 #[cfg(target_os = "macos")]
 pub mod menu;
 mod platform;
@@ -1098,6 +1065,7 @@ mod tests {
         [
             (include_str!("../capabilities/default.json"), "default.json"),
             (include_str!("../capabilities/store.json"), "store.json"),
+            (include_str!("../capabilities/windows.json"), "windows.json"),
         ]
         .iter()
         .for_each(|(json, file)| {
@@ -1118,6 +1086,7 @@ mod tests {
             (include_str!("../capabilities/default.json"), "default.json"),
             (include_str!("../capabilities/ios.json"), "ios.json"),
             (include_str!("../capabilities/store.json"), "store.json"),
+            (include_str!("../capabilities/windows.json"), "windows.json"),
         ]
         .iter()
         .for_each(|(json, file)| {
@@ -1141,20 +1110,6 @@ mod tests {
                 "capabilities/ios.json grants {unneeded}, which iOS never uses: {granted:?}"
             )
         });
-    }
-
-    #[test]
-    fn windows_refuses_every_sync_key_operation_by_name() {
-        use super::keychain_windows::OsKeychain;
-        use webboard_core::sync::{SyncError, TokenStore};
-        let refused = SyncError::new(
-            "keychain.unavailable",
-            "Sync is not supported on Windows yet: WebBoard has no safe place there to keep this device's sync key.",
-        );
-        assert_eq!(OsKeychain.probe(), Err(refused.clone()));
-        assert_eq!(OsKeychain.get("sp000000000"), Err(refused.clone()));
-        assert_eq!(OsKeychain.put("sp000000000", "t"), Err(refused.clone()));
-        assert_eq!(OsKeychain.delete("sp000000000"), Err(refused));
     }
 
     #[test]
@@ -1510,6 +1465,35 @@ mod tests {
             .collect();
         assert_eq!(store, expected);
         assert_eq!(store["windows"], serde_json::json!(["main"]));
+    }
+
+    #[test]
+    fn the_windows_capability_leaves_out_updater_restart_and_window_theme() {
+        let default = json_file(
+            include_str!("../capabilities/default.json"),
+            "capabilities/default.json",
+        );
+        let windows = json_file(
+            include_str!("../capabilities/windows.json"),
+            "capabilities/windows.json",
+        );
+        let removed = [
+            "updater:default",
+            "process:allow-restart",
+            "core:window:allow-set-theme",
+        ];
+        let permissions = default["permissions"]
+            .as_array()
+            .expect("capabilities/default.json has a permissions array");
+        let mut expected = default.clone();
+        expected["identifier"] = serde_json::json!("windows");
+        expected["platforms"] = serde_json::json!(["windows"]);
+        expected["permissions"] = permissions
+            .iter()
+            .filter(|p| !removed.iter().any(|r| p.as_str() == Some(r)))
+            .cloned()
+            .collect();
+        assert_eq!(windows, expected);
     }
 
     #[test]

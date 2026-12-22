@@ -9,7 +9,7 @@ import { newId } from "../log/ids";
 import { LogState } from "../log/state";
 import type { Action, ActionId, DeviceId } from "../log/types";
 import { PlanIncomplete, projectPlan } from "../plan/project";
-import { readPlatform } from "../platform";
+import { isOs, readPlatform, type Os } from "../platform";
 import { planRules } from "../plan/rules";
 import { region as regionCodec, validateWrite } from "../plan/units";
 import { collected, notifyEach, systemClock, type Clock } from "../services/clock";
@@ -36,7 +36,7 @@ export interface Settings {
 export interface DeviceInfo {
   deviceId: DeviceId;
   name: string;
-  platform: "macos" | "linux" | "ios";
+  platform: Os;
 }
 
 export interface PlanListing {
@@ -87,6 +87,8 @@ export function defaultDeviceName(platform: DeviceInfo["platform"], shortSide: n
       return "Mac";
     case "linux":
       return "Linux";
+    case "windows":
+      return "Windows";
   }
 }
 
@@ -133,7 +135,7 @@ function parseDevice(raw: unknown): { deviceId: DeviceId; platform: DeviceInfo["
     "deviceId" in raw &&
     typeof raw.deviceId === "string" &&
     "platform" in raw &&
-    (raw.platform === "macos" || raw.platform === "linux" || raw.platform === "ios")
+    isOs(raw.platform)
   ) {
     return { deviceId: raw.deviceId, platform: raw.platform };
   }

@@ -7,7 +7,8 @@ import { paintNative } from "./apply";
 import { derive, type Seeds } from "./derive";
 import { DEFAULT_STORE, THEME_KEY, THEME_UNREADABLE, type ThemeStore } from "./store";
 import { hold, resetTauri, tauri, windowState } from "../test/tauriMock";
-import { IPHONE, LINUX, LINUX_BLUR, MAC, MAC_GLASS, setPlatform } from "../test/platform";
+import type { Os } from "../platform";
+import { IPHONE, LINUX, LINUX_BLUR, MAC, MAC_GLASS, WINDOWS, setPlatform } from "../test/platform";
 import { setNativeScheme } from "../services/appearance";
 import { SYSTEM_KEPT, ThemeProvider, useNativeBackground, useNativeScheme, useTheme, type ThemeApi } from "./ThemeContext";
 
@@ -39,7 +40,7 @@ function Grab(): null {
   return null;
 }
 
-function Native({ platform }: { platform: "macos" | "linux" | "ios" }): null {
+function Native({ platform }: { platform: Os }): null {
   useNativeBackground(platform);
   return null;
 }
@@ -294,6 +295,13 @@ describe("useNativeBackground", () => {
     expect(lastPaint()).toEqual(["#FFFFFF"]);
   });
 
+  it("paints the window on Windows", async () => {
+    setPlatform(WINDOWS);
+    mount(DEFAULT_STORE, null, <Native platform="windows" />);
+    await act(async () => {});
+    expect(lastPaint()).toEqual(["#0A0A14"]);
+  });
+
   it("toasts a rejection with details and logs it, once while it keeps failing", async () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     const failure = new Error("not allowed");
@@ -435,7 +443,7 @@ describe("useNativeScheme", () => {
     expect(schemes()).toEqual([{ scheme: "dark" }, { scheme: "light" }]);
   });
 
-  it.each([MAC, LINUX])("sends nothing on $os, judged by the window's platform stamp", async (p) => {
+  it.each([MAC, LINUX, WINDOWS])("sends nothing on $os, judged by the window's platform stamp", async (p) => {
     setPlatform(p);
     mount(DEFAULT_STORE, null, <NativeScheme />);
     await settled();

@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Platform } from "../../platform";
-import { IPAD, IPHONE, LINUX, MAC, setPlatform } from "../../test/platform";
+import { IPAD, IPHONE, LINUX, MAC, WINDOWS, setPlatform } from "../../test/platform";
 import { TextField } from "../panel/TextField";
 import { Dialog } from "./Dialog";
 
@@ -38,7 +38,7 @@ const typed = (value: string): void => {
 };
 
 describe("the dialog's close control", () => {
-  it.each<Platform>([MAC, LINUX, IPHONE, IPAD])("leads with a ✕ before the title on %o", (platform) => {
+  it.each<Platform>([MAC, LINUX, WINDOWS, IPHONE, IPAD])("leads with a ✕ before the title on %o", (platform) => {
     setPlatform(platform);
     const onClose = vi.fn();
     render(
@@ -73,7 +73,7 @@ describe("the dialog's close control", () => {
     expect([dialog().className, dialog().hasAttribute("data-item-modal")]).toEqual(["modal modal-wide", false]);
   });
 
-  it.each<Platform>([MAC, LINUX, IPHONE, IPAD])("leaves out its top row and hands its ✕ to content that heads itself on %o", (platform) => {
+  it.each<Platform>([MAC, LINUX, WINDOWS, IPHONE, IPAD])("leaves out its top row and hands its ✕ to content that heads itself on %o", (platform) => {
     setPlatform(platform);
     const onClose = vi.fn();
     render(

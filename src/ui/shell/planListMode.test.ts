@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { Platform } from "../../platform";
-import { IPAD, IPHONE, LINUX, MAC, setPlatform } from "../../test/platform";
+import { IPAD, IPHONE, LINUX, MAC, WINDOWS, setPlatform } from "../../test/platform";
 import { setScreen } from "../../test/setup";
 import { formFactor } from "./formFactor";
 import { DESK_MIN_WIDTH, DESK_ROOMY_BELOW, MEDIUM_MIN, planListMode, REGULAR_MIN_WIDTH, ROOMY_MIN, toolbarTier, useShellShape, type PlanListMode, type ToolbarTier } from "./planListMode";
@@ -34,6 +34,7 @@ describe("planListMode", () => {
   it.each<readonly [string, Platform]>([
     ["macOS", MAC],
     ["Linux", LINUX],
+    ["Windows", WINDOWS],
   ])("on %s keeps the sheet below 1024 and the column from 1024", (_, platform) => {
     expect([at(platform, 834, 834), at(platform, 699, 834), at(platform, 1023, 820), at(platform, 1024, 820), at(platform, 1179, 820), at(platform, 1180, 820)]).toEqual(["sheet", "sheet", "sheet", "column", "column", "column"]);
   });
@@ -43,6 +44,7 @@ describe("planListMode", () => {
     ["an iPad", IPAD],
     ["macOS", MAC],
     ["Linux", LINUX],
+    ["Windows", WINDOWS],
   ])("on a phone screen it is the phone shell on %s", (_, platform) => {
     expect([at(platform, 834, 390), at(platform, 390, 390)]).toEqual(["phone", "phone"]);
   });
@@ -123,6 +125,7 @@ describe("toolbarTier", () => {
   it.each<readonly [string, Platform]>([
     ["macOS", MAC],
     ["Linux", LINUX],
+    ["Windows", WINDOWS],
   ])("on %s trims the column toolbar from 1024 up to 1179, and has no tier elsewhere", (_, platform) => {
     expect(DESK_ROOMY_BELOW).toBe(1180);
     expect([1920, 1180, 1179, 1100, DESK_MIN_WIDTH, DESK_MIN_WIDTH - 1, ROOMY_MIN, 834, 560].map((w) => tierAt(platform, w, 820))).toEqual([

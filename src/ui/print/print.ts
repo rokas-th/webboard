@@ -7,6 +7,7 @@ export async function printNow(platform: DeviceInfo["platform"]): Promise<void> 
       await call<null>("print_window");
       return;
     case "linux":
+    case "windows":
       window.print();
       return;
     case "ios":

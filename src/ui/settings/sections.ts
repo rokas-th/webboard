@@ -126,7 +126,7 @@ export const sectionTitle = (id: SettingsSection): string => TITLES[id];
 export const cappedLookRows = (platform: Platform): readonly string[] => [...(platform.os === "ios" ? ["density"] : []), ...(textSizesOn(platform).length < 2 ? ["text-size"] : [])];
 
 const droppedRows = (id: SettingsSection, hasUpdates: boolean, platform: Platform, hasSyncTabs: boolean): readonly string[] =>
-  id === "general" ? (hasUpdates ? [] : [UPDATES_ROW]) : id === "theme" ? cappedLookRows(platform) : id === "sync" && !hasSyncTabs ? PANE_ORDER : [];
+  id === "general" ? (hasUpdates || platform.updates === "none" ? [] : [UPDATES_ROW]) : id === "theme" ? cappedLookRows(platform) : id === "sync" && !hasSyncTabs ? PANE_ORDER : [];
 
 export function shownSections(hasPlan: boolean, hasUpdates: boolean, platform: Platform, hasSyncTabs = true): readonly SectionSpec[] {
   return SETTINGS_SECTIONS.filter((s) => hasPlan || !s.plan).map((s) => {

@@ -16,7 +16,7 @@ import { CH_ZH_2026, CH_ZH_2027, FETCHED_AT } from "../test/fixtures/calendars";
 import { encodeLoad, memoryStore, type MemoryStore } from "../test/fixtures/store";
 import { ctxOf } from "../test/planCtx";
 import { hold, offeredSettings, resetTauri, tauri, type Answer, type Call } from "../test/tauriMock";
-import { IPAD, IPHONE, LINUX, MAC, setPlatform } from "../test/platform";
+import { IPAD, IPHONE, LINUX, MAC, WINDOWS, setPlatform } from "../test/platform";
 import type { Platform } from "../platform";
 import { VALID_WEBBOARD } from "../test/fixtures/webboard";
 import { decodeAction, encodeAction, PlanDoc } from "./doc";
@@ -589,6 +589,7 @@ describe("Registry: sessions and devices", () => {
     expect(defaultDeviceName("ios", 1024)).toBe("iPad");
     expect(defaultDeviceName("macos", 0)).toBe("Mac");
     expect(defaultDeviceName("linux", 0)).toBe("Linux");
+    expect(defaultDeviceName("windows", 0)).toBe("Windows");
   });
 
   it("doc shared", async () => {
@@ -2722,6 +2723,12 @@ describe("Registry: the platform stamp", () => {
     env({ platform: IPAD });
     const r = await open();
     expect(r.device.platform).toBe("ios");
+  });
+
+  it("opens on Windows and names the device", async () => {
+    env({ platform: WINDOWS });
+    const r = await open();
+    expect([r.device.platform, r.device.name]).toEqual(["windows", "Windows"]);
   });
 
   it("refuses to open when device_info answers another platform than the page was stamped with", async () => {

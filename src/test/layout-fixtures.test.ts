@@ -152,7 +152,7 @@ function decoded(f: Fixture, doc: string) {
   return { ydoc, actions, log, plan, cs, held: heldItems(cs, plan) };
 }
 
-const DEVICE_NAMES: Readonly<Record<string, string>> = { "mesa-linux": "Linux", "mesa-ios-phone": "iPhone", "mesa-discard-ios-phone": "iPhone", "mesa-tabbar-failed-ios-phone": "iPhone", "mesa-ios-pad": "iPad", "mesa-steps-ios-pad": "iPad", "mesa-steps-ios-phone": "iPhone", "mesa-people-ios-pad": "iPad", "mesa-people-ios-phone": "iPhone", "mesa-defaults-ios-pad": "iPad", "mesa-defaults-ios-phone": "iPhone", "phone-status-ios": "iPhone", "phone-removed-banner-ios": "iPhone", "sync-removed-ios-pad": "iPad", "choices-ios-pad": "iPad", "unreadable-ios-pad": "iPad", "unreadable-ios-phone": "iPhone", "empty-ios-phone": "iPhone", "update-ios-pad": "iPad", "store-offer-ios-phone": "iPhone", "store-subscribed-ios-phone": "iPhone" };
+const DEVICE_NAMES: Readonly<Record<string, string>> = { "mesa-linux": "Linux", "mesa-windows": "Windows", "mesa-ios-phone": "iPhone", "mesa-discard-ios-phone": "iPhone", "mesa-tabbar-failed-ios-phone": "iPhone", "mesa-ios-pad": "iPad", "mesa-steps-ios-pad": "iPad", "mesa-steps-ios-phone": "iPhone", "mesa-people-ios-pad": "iPad", "mesa-people-ios-phone": "iPhone", "mesa-defaults-ios-pad": "iPad", "mesa-defaults-ios-phone": "iPhone", "phone-status-ios": "iPhone", "phone-removed-banner-ios": "iPhone", "sync-removed-ios-pad": "iPad", "choices-ios-pad": "iPad", "unreadable-ios-pad": "iPad", "unreadable-ios-phone": "iPhone", "empty-ios-phone": "iPhone", "update-ios-pad": "iPad", "store-offer-ios-phone": "iPhone", "store-subscribed-ios-phone": "iPhone" };
 
 const openRegistries: Registry[] = [];
 
@@ -242,6 +242,7 @@ describe("layout fixtures", () => {
       "mesa-steps-ios-phone",
       "mesa-store",
       "mesa-tabbar-failed-ios-phone",
+      "mesa-windows",
       "phone-choice",
       "phone-plans",
       "phone-removed-banner",
@@ -290,10 +291,10 @@ describe("layout fixtures", () => {
     expect(Object.entries(FIXTURES).filter(([, f]) => f.ipc["plugin:webview|set_webview_zoom"] !== null).map(([name]) => name)).toEqual([]);
   });
 
-  it("answers the update check in every state with no update, except the update states, which are the mesa plan, and the Mac store states, which answer no updater call", () => {
+  it("answers the update check in every state with no update, except the update states, which are the mesa plan, and the Windows and Mac store states, which answer no updater call", () => {
     const UPDATE_STATES = ["update-available", "update-check-failed", "update-downloading"];
     Object.entries(FIXTURES)
-      .filter(([name]) => !UPDATE_STATES.includes(name) && !MAC_STORE_STATES.includes(name))
+      .filter(([name]) => !UPDATE_STATES.includes(name) && !MAC_STORE_STATES.includes(name) && name !== "mesa-windows")
       .forEach(([name, f]) => {
         expect(f.ipc["plugin:updater|check"], name).toBeNull();
         expect("plugin:updater|download_and_install" in f.ipc, name).toBe(false);
@@ -388,6 +389,15 @@ describe("layout fixtures", () => {
     expect(mac.ipc.device_info).toEqual({ deviceId: "mac", platform: "macos" });
   });
 
+  it("mesa-windows is the mesa plan on a Windows device, which answers no updater call", () => {
+    const mac = fixture("mesa");
+    const windows = fixture("mesa-windows");
+    expect(windows.docs).toEqual(mac.docs);
+    expect(windows.platform).toEqual({ os: "windows", idiom: null, updates: "none", glass: "none" });
+    const answers = Object.fromEntries(Object.entries(offMac(mac.ipc)).filter(([cmd]) => !cmd.startsWith("plugin:updater|")));
+    expect(windows.ipc).toEqual({ ...answers, device_info: { deviceId: "windows", platform: "windows" } });
+  });
+
   it("the iOS variants are the mesa plan on an iPhone and an iPad, each with the matching platform global", () => {
     const mac = fixture("mesa");
     const phone = fixture("mesa-ios-phone");
@@ -474,9 +484,9 @@ describe("layout fixtures", () => {
     });
   });
 
-  it("every fixture updates itself on macOS and Linux and through a store on iOS, except mesa-store and the store states, the mesa plan on a Mac a store updates", () => {
+  it("every fixture updates itself on macOS and Linux, not at all on Windows and through a store on iOS, except mesa-store and the store states, the mesa plan on a Mac a store updates", () => {
     Object.entries(FIXTURES).forEach(([name, f]) => {
-      const want = f.platform.os === "ios" || MAC_STORE_STATES.includes(name) ? "store" : "self";
+      const want = f.platform.os === "windows" ? "none" : f.platform.os === "ios" || MAC_STORE_STATES.includes(name) ? "store" : "self";
       expect([name, f.platform.updates]).toEqual([name, want]);
     });
     expect(Object.entries(FIXTURES).filter(([, f]) => f.platform.os === "macos" && f.platform.updates === "store").map(([name]) => name)).toEqual(MAC_STORE_STATES);

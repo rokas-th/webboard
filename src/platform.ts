@@ -1,13 +1,15 @@
-export type Os = "macos" | "linux" | "ios";
+export type Os = "macos" | "linux" | "windows" | "ios";
 export type Idiom = "phone" | "pad";
-export type Updates = "self" | "store";
+export type MacUpdates = "self" | "store";
+export type Updates = MacUpdates | "none";
 export type MacGlass = "liquid" | "vibrancy" | "none";
 export type LinuxGlass = "blur" | "none";
 export type Glass = MacGlass | LinuxGlass;
 
 export type Platform =
-  | { os: "macos"; idiom: null; updates: Updates; glass: MacGlass }
+  | { os: "macos"; idiom: null; updates: MacUpdates; glass: MacGlass }
   | { os: "linux"; idiom: null; updates: "self"; glass: LinuxGlass }
+  | { os: "windows"; idiom: null; updates: "none"; glass: "none" }
   | { os: "ios"; idiom: Idiom; updates: "store"; glass: "none" };
 
 declare global {
@@ -17,8 +19,8 @@ declare global {
 }
 
 const GLOBAL = "window.__WEBBOARD_PLATFORM__";
-const OSES: readonly Os[] = ["macos", "linux", "ios"];
-const UPDATES: readonly Updates[] = ["self", "store"];
+const OSES: readonly Os[] = ["macos", "linux", "windows", "ios"];
+const UPDATES: readonly Updates[] = ["self", "store", "none"];
 const MAC_GLASSES: readonly MacGlass[] = ["liquid", "vibrancy", "none"];
 const LINUX_GLASSES: readonly LinuxGlass[] = ["blur", "none"];
 const GLASSES: readonly Glass[] = ["liquid", "vibrancy", "blur", "none"];
@@ -37,7 +39,7 @@ const kindOf = (v: unknown): string => {
   return `a ${typeof v} (${shown(v)})`;
 };
 
-const isOs = (v: unknown): v is Os => OSES.some((os) => os === v);
+export const isOs = (v: unknown): v is Os => OSES.some((os) => os === v);
 const isUpdates = (v: unknown): v is Updates => UPDATES.some((u) => u === v);
 const isGlass = (v: unknown): v is Glass => GLASSES.some((g) => g === v);
 const isMacGlass = (v: unknown): v is MacGlass => MAC_GLASSES.some((g) => g === v);
@@ -65,7 +67,7 @@ function glassOn<G extends Glass>(raw: object, os: Os, allowed: readonly G[], is
 
 const isNone = (v: unknown): v is "none" => v === "none";
 
-const wrongUpdates = (updates: Updates, os: Os, must: Updates): Error => new Error(`${GLOBAL}.updates is ${shown(updates)} on ${os}, where it must be ${must}`);
+const wrongUpdates = (updates: Updates, os: Os, must: string): Error => new Error(`${GLOBAL}.updates is ${shown(updates)} on ${os}, where it must be ${must}`);
 
 export function parsePlatform(raw: unknown): Platform {
   if (raw === undefined) throw new Error(`${GLOBAL} is missing: the native shell or the harness did not inject the platform before the page ran`);
@@ -85,12 +87,29 @@ export function parsePlatform(raw: unknown): Platform {
   }
   if (idiom !== null) throw new Error(`${GLOBAL}.idiom is ${shown(idiom)} on ${os}, where it must be null`);
   const updates = updatesOf(raw);
-  if (os === "macos") return { os, idiom, updates, glass: glassOn(raw, os, MAC_GLASSES, isMacGlass) };
-  if (updates !== "self") throw wrongUpdates(updates, os, "self");
-  return { os, idiom, updates, glass: glassOn(raw, os, LINUX_GLASSES, isLinuxGlass) };
+  switch (os) {
+    case "macos":
+      if (updates === "none") throw wrongUpdates(updates, os, "self or store");
+      return { os, idiom, updates, glass: glassOn(raw, os, MAC_GLASSES, isMacGlass) };
+    case "linux":
+      if (updates !== "self") throw wrongUpdates(updates, os, "self");
+      return { os, idiom, updates, glass: glassOn(raw, os, LINUX_GLASSES, isLinuxGlass) };
+    case "windows":
+      if (updates !== "none") throw wrongUpdates(updates, os, "none");
+      return { os, idiom, updates, glass: glassOn(raw, os, ["none"], isNone) };
+  }
 }
 
-export const shortcutsUseCommand = (os: Os): boolean => os === "macos" || os === "ios";
+export function shortcutsUseCommand(os: Os): boolean {
+  switch (os) {
+    case "macos":
+    case "ios":
+      return true;
+    case "linux":
+    case "windows":
+      return false;
+  }
+}
 
 export function readPlatform(w: Window): Platform {
   return parsePlatform(w.__WEBBOARD_PLATFORM__);

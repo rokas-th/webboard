@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { stampGlass } from "../platform";
-import { IPAD, IPHONE, LINUX, MAC, MAC_GLASS, setPlatform } from "../test/platform";
+import { IPAD, IPHONE, LINUX, MAC, MAC_GLASS, WINDOWS, setPlatform } from "../test/platform";
 import { resetTauri, tauri, windowState } from "../test/tauriMock";
 import { setNativeScheme, usesNativeScheme } from "./appearance";
 import { AppError } from "./ipc";
@@ -49,7 +49,7 @@ describe("setNativeScheme", () => {
     await expect(setNativeScheme("dark")).rejects.toMatchObject({ code: "ipc.shape", message: `appearance_set answered ${JSON.stringify(out)} instead of null` });
   });
 
-  it.each([MAC, { ...MAC, glass: "none" } as const, LINUX])("refuses on $os without glass, calling neither Rust nor the window", async (p) => {
+  it.each([MAC, { ...MAC, glass: "none" } as const, LINUX, WINDOWS])("refuses on $os without glass, calling neither Rust nor the window", async (p) => {
     setPlatform(p);
     await expect(setNativeScheme("light")).rejects.toMatchObject({
       code: "appearance.platform",
@@ -94,6 +94,7 @@ describe("usesNativeScheme", () => {
     [MAC, false],
     [{ ...MAC, glass: "none" } as const, false],
     [LINUX, false],
+    [WINDOWS, false],
   ] as const)("on %o is %s", (p, want) => {
     setPlatform(p);
     expect(usesNativeScheme()).toBe(want);

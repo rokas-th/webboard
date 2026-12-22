@@ -30,11 +30,11 @@ describe("printNow (product-8)", () => {
     await expect(failed).rejects.toThrow("Could not open the print dialog: the window did not answer.");
   });
 
-  it("prints through the webview on Linux, without a command", async () => {
+  it.each(["linux", "windows"] as const)("prints through the webview on %s, without a command", async (platform) => {
     resetTauri({});
     const print = vi.spyOn(window, "print").mockImplementation(() => undefined);
     const from = tauri.calls.length;
-    await printNow("linux");
+    await printNow(platform);
     expect(print).toHaveBeenCalledTimes(1);
     expect(commandsSince(from)).toEqual([]);
   });

@@ -72,7 +72,7 @@ npm test --prefix server               # Worker and Durable Objects in workerd
 cargo test --workspace --no-fail-fast  # store, holidays, sync client, Tauri commands
 ```
 
-CI (`.github/workflows/ci.yml`) runs on every push to `main` and on pull requests: lint, the type check and the Vitest suite on Linux; the script tests; the server tests; clippy and the Rust tests on Linux and macOS, with clippy for the iOS simulator target. The layout probe is not part of CI and is run by hand.
+CI (`.github/workflows/ci.yml`) runs on every push to `main` and on pull requests: lint, the type check and the Vitest suite on Linux; the script tests; the server tests; clippy and the Rust tests on Linux, macOS and Windows, with clippy for the iOS simulator target on macOS. The layout probe is not part of CI and is run by hand.
 
 `src/log/budget.test.ts` holds timing budgets measured on an Apple silicon Mac; its replay budgets run on macOS only, its size budget everywhere. On a slower or busy machine it can fail with nothing wrong: run it again on its own (`npx vitest run src/log/budget.test.ts`) before reading it as a regression.
 

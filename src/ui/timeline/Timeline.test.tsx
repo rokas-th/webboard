@@ -18,7 +18,7 @@ import { withSync } from "../../test/withSync";
 import { seedPanesClosed } from "../../test/panes";
 import { PANES_KEY, parsePanes, type PaneState } from "../shell/panes";
 import { deviced } from "../../test/theme";
-import { LINUX, setPlatform } from "../../test/platform";
+import { LINUX, WINDOWS, setPlatform } from "../../test/platform";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
 vi.mock("../state", async (importOriginal) => {
@@ -1802,8 +1802,8 @@ describe("zoom by wheel and pinch", () => {
     expect(scroll.scrollLeft).toBe(kept(t, "W", "M", GRID + (1440 - 300) / 2));
   });
 
-  it("off macOS no gesture reacts", async () => {
-    setPlatform(LINUX);
+  it.each([LINUX, WINDOWS])("on $os no gesture reacts", async (platform) => {
+    setPlatform(platform);
     const { chart } = await opened();
     expect(gesture(chart, "gesturestart", { scale: 1, clientX: 760 }).defaultPrevented).toBe(false);
     expect(gesture(chart, "gesturechange", { scale: 1.96, clientX: 760 }).defaultPrevented).toBe(false);

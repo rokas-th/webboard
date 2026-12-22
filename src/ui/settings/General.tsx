@@ -1,6 +1,7 @@
 import { useId, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { formerText, q } from "../../actions/copy";
 import { Refused } from "../../actions/intents";
+import { readPlatform } from "../../platform";
 import { usesNativeMenu } from "../../services/nativeMenu";
 import { fmtNear, type DateFormat, type WeekStart } from "../../domain/dates";
 import { meOf, type MeState } from "../../domain/me";
@@ -16,7 +17,7 @@ import { meFor } from "../device";
 import { useDateStyle, useDevice } from "../DeviceProvider";
 import { TextField } from "../panel/TextField";
 import { ADD_PEOPLE_IN_SETTINGS, meGoneText } from "../people/text";
-import { UpdateLine } from "../shell/UpdateLine";
+import { NoUpdateLine, UpdateLine } from "../shell/UpdateLine";
 import type { ViewKind } from "../state";
 import { checkRow, idOfRow } from "./defaultsPick";
 import { Row } from "./Row";
@@ -277,6 +278,11 @@ export function General(p: { session: PlanSession | null; device: string; rename
       {p.updates !== null && (
         <Row section={SECTION} row="updates" label={GENERAL_LABELS.updates}>
           <UpdateLine updates={p.updates} />
+        </Row>
+      )}
+      {readPlatform(window).updates === "none" && (
+        <Row section={SECTION} row="updates" label={GENERAL_LABELS.updates}>
+          <NoUpdateLine />
         </Row>
       )}
       <Row section={SECTION} row="about" label={GENERAL_LABELS.about} className="settings-about">

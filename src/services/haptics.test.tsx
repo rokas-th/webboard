@@ -1,6 +1,6 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { IPAD, IPHONE, LINUX, MAC, setPlatform } from "../test/platform";
+import { IPAD, IPHONE, LINUX, MAC, WINDOWS, setPlatform } from "../test/platform";
 import { resetTauri, tauri } from "../test/tauriMock";
 import { clearToasts, COPY_DETAILS, toast, Toasts } from "../ui/common/Toast";
 import { HAPTICS_OFF, haptic, playHaptic, sendHaptic, takeHapticFault, type HapticKind } from "./haptics";
@@ -64,7 +64,7 @@ describe("sendHaptic", () => {
     await expect(sendHaptic("light")).rejects.toMatchObject({ code: "ipc.shape", message: `haptic answered ${JSON.stringify(out)} instead of null` });
   });
 
-  it.each([MAC, LINUX])("refuses on $os without calling Rust", async (p) => {
+  it.each([MAC, LINUX, WINDOWS])("refuses on $os without calling Rust", async (p) => {
     setPlatform(p);
     await expect(sendHaptic("selection")).rejects.toMatchObject({ code: "haptic.platform", message: `The selection haptic was asked for on ${p.os}, where only iOS plays one` });
     expect(tauri.calls).toEqual([]);
@@ -79,7 +79,7 @@ describe("haptic", () => {
     expect(sent()).toEqual([{ kind: "medium" }, { kind: "success" }]);
   });
 
-  it.each([MAC, LINUX])("returns at once on $os without any IPC", async (p) => {
+  it.each([MAC, LINUX, WINDOWS])("returns at once on $os without any IPC", async (p) => {
     setPlatform(p);
     KINDS.forEach((k) => haptic(k));
     await flush();

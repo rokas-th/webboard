@@ -581,6 +581,7 @@ const offMac = (ipc) => Object.fromEntries(Object.entries(ipc).filter(([cmd]) =>
 
 const onMacStore = (f) => ({ ...copyOf(f), platform: { os: "macos", idiom: null, updates: "store", glass: "none" } });
 const onLinux = (f) => ({ ...f, platform: { os: "linux", idiom: null, updates: "self", glass: "none" }, ipc: { ...offMac(f.ipc), device_info: { deviceId: "linux", platform: "linux" } } });
+const onWindows = (f) => ({ ...f, platform: { os: "windows", idiom: null, updates: "none", glass: "none" }, ipc: { ...offMac(f.ipc), device_info: { deviceId: "windows", platform: "windows" } } });
 const UIKIT_ANSWERS = {
   appearance_set: { __byArg: "scheme", map: { light: null, dark: null, system: null } },
   haptic: { __byArg: "kind", map: { selection: null, light: null, medium: null, success: null, warning: null, error: null } },
@@ -853,6 +854,7 @@ export function buildFixtures() {
     "blank-plan": fixtureOf([{ id: PLAN_IDS.blank, name: "Blank plan", log: blankLog() }]),
     mesa: mesaOnMac,
     "mesa-linux": onLinux(mesaOnMac),
+    "mesa-windows": onWindows(mesaOnMac),
     "mesa-store": onMacStore(mesaOnMac),
     "mesa-ios-phone": onIosPhone(mesaOnMac),
     "mesa-discard-ios-phone": withUpdate(onIosPhone(mesaOnMac), { alert_ask: "confirm" }),
@@ -921,10 +923,10 @@ export function buildFixtures() {
   const answered = Object.fromEntries(
     Object.entries(fixtures).map(([name, f]) => [name, { ...f, ipc: { sync_status: { ...SYNC_OFF }, "plugin:updater|check": null, "plugin:webview|set_webview_zoom": null, ...f.ipc } }]),
   );
-  return { ...answered, ...Object.fromEntries(MAC_STORE_STATES.map((name) => [name, withoutUpdater(answered[name])])) };
+  return { ...answered, ...Object.fromEntries(WITHOUT_UPDATER.map((name) => [name, withoutUpdater(answered[name])])) };
 }
 
-const MAC_STORE_STATES = ["mesa-store", "store-offer", "store-subscribed"];
+const WITHOUT_UPDATER = ["mesa-store", "mesa-windows", "store-offer", "store-subscribed"];
 
 const withoutUpdater = (f) => ({
   ...f,

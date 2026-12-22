@@ -6,7 +6,7 @@ import type { Entitlement } from "../../services/ipc";
 import { Registry } from "../../store/registry";
 import { SyncProvider } from "../../sync/SyncProvider";
 import { fakeFactory, type FakeFactory } from "../../test/fakeProvider";
-import { IPAD, IPHONE, LINUX, MAC, MAC_STORE } from "../../test/platform";
+import { IPAD, IPHONE, LINUX, MAC, MAC_STORE, WINDOWS } from "../../test/platform";
 import { argsOf, fail, NOW, seedIndex, seedSpace, SP, SPACE, syncWorld, TODAY, type SyncWorld } from "../../test/syncWorld";
 import { setScreen } from "../../test/setup";
 import { emitFromRust, hold, listenerCount, tauri, type Answer } from "../../test/tauriMock";
@@ -862,6 +862,7 @@ describe("which builds have the store pane", () => {
   it.each([
     ["the direct Mac build", MAC],
     ["Linux", LINUX],
+    ["Windows", WINDOWS],
   ])("%s keeps today's panes and asks the App Store nothing", async (_, platform) => {
     await mount({ platform });
     expect(within(settings()).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Set up sync", "Join with a code", "Add a device", "Devices"]);

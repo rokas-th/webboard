@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Platform } from "../../platform";
-import { LINUX, MAC, setPlatform } from "../../test/platform";
+import { LINUX, MAC, WINDOWS, setPlatform } from "../../test/platform";
 import { NewItemMenu } from "./NewItemMenu";
 
 afterEach(() => {
@@ -22,7 +22,7 @@ const opened = (): HTMLElement => {
 };
 
 describe("a menu's side", () => {
-  it.each<Platform>([MAC, LINUX])("stays trailing-aligned on %o wherever its button sits", (platform) => {
+  it.each<Platform>([MAC, LINUX, WINDOWS])("stays trailing-aligned on %o wherever its button sits", (platform) => {
     setPlatform(platform);
     at(100);
     expect(opened().className).toBe("plan-menu-list");

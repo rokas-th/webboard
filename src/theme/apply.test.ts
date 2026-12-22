@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Color } from "@tauri-apps/api/window";
 import { stampGlass } from "../platform";
-import { LINUX, LINUX_BLUR, MAC, MAC_GLASS, setPlatform } from "../test/platform";
+import { LINUX, LINUX_BLUR, MAC, MAC_GLASS, WINDOWS, setPlatform } from "../test/platform";
 import { applyLook, applyTokens, CLEAR, MATERIAL, paintNative, themeNative, zoomNative } from "./apply";
 import { BLUR_ALPHA, derive, glassTokens, type Seeds } from "./derive";
 import { PRESETS, tokensOf } from "./presets";
@@ -146,15 +146,17 @@ describe("paintNative", () => {
       expect(webviewSet.mock.calls).toEqual([["#0A0A14"]]);
     });
 
-    it("paints the ground when the shell attached none, and on linux", async () => {
+    it("paints the ground when the shell attached none, on linux and on windows", async () => {
       windowSet.mockResolvedValue(undefined);
       webviewSet.mockResolvedValue(undefined);
       setPlatform({ ...MAC, glass: "none" });
       await paintNative("#0A0A14");
       setPlatform(LINUX);
       await paintNative("#FFFFFF");
-      expect(windowSet.mock.calls).toEqual([["#0A0A14"], ["#FFFFFF"]]);
-      expect(webviewSet.mock.calls).toEqual([["#0A0A14"], ["#FFFFFF"]]);
+      setPlatform(WINDOWS);
+      await paintNative("#0A0A14");
+      expect(windowSet.mock.calls).toEqual([["#0A0A14"], ["#FFFFFF"], ["#0A0A14"]]);
+      expect(webviewSet.mock.calls).toEqual([["#0A0A14"], ["#FFFFFF"], ["#0A0A14"]]);
     });
 
     it("paints the ground when the global promised glass but the shell confirmed none", async () => {

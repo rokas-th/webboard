@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { IPAD, IPHONE, LINUX, MAC, setPlatform } from "./platform";
+import { IPAD, IPHONE, LINUX, MAC, WINDOWS, setPlatform } from "./platform";
 import { getCurrentWindow, invoke, listen, pickTab, requestWindowClose, resetTauri, takeRefusals, windowState } from "./tauriMock";
 
 beforeEach(() => {
@@ -55,7 +55,7 @@ describe("the tab bar answers", () => {
     expect(takeRefusals()).toEqual([]);
   });
 
-  it.each([IPAD, MAC, LINUX])("refuses both commands on $os $idiom", async (p) => {
+  it.each([IPAD, MAC, LINUX, WINDOWS])("refuses both commands on $os $idiom", async (p) => {
     setPlatform(p);
     const where = p.idiom === null ? p.os : `${p.os} ${p.idiom}`;
     await expect(invoke("tabbar_install", { bar: BAR })).rejects.toThrow(`tabbar_install was called on ${where}, where only the iPhone has it`);

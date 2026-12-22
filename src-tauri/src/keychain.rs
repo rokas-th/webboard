@@ -11,6 +11,7 @@ fn account(space: &str) -> String {
     format!("space:{space}")
 }
 
+#[cfg(any(target_vendor = "apple", target_os = "linux", test))]
 fn io(e: &keyring::Error) -> SyncError {
     SyncError::new("keychain.io", format!("The keychain failed: {e}"))
 }
@@ -61,6 +62,25 @@ fn secret_service_error(
 #[cfg(target_os = "linux")]
 fn classify(e: keyring::Error) -> SyncError {
     secret_service_error(&e, no_secret_service)
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn credential_manager_error(e: &keyring::Error) -> SyncError {
+    match e {
+        keyring::Error::NoStorageAccess(_) => SyncError::new(
+            "keychain.unavailable",
+            format!("Windows Credential Manager is not available in this session: {e}"),
+        ),
+        _ => SyncError::new(
+            "keychain.io",
+            format!("Windows Credential Manager failed: {e}"),
+        ),
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn classify(e: keyring::Error) -> SyncError {
+    credential_manager_error(&e)
 }
 
 #[cfg(target_vendor = "apple")]
@@ -189,17 +209,87 @@ mod tests {
         );
         let e = classify(keyring::Error::TooLong("user".into(), 3));
         assert_eq!(e.code, "keychain.io");
-        assert!(
-            e.message.starts_with("The keychain failed: "),
-            "{}",
-            e.message
-        );
+        let failed = if cfg!(target_os = "windows") {
+            "Windows Credential Manager failed: "
+        } else {
+            "The keychain failed: "
+        };
+        assert!(e.message.starts_with(failed), "{}", e.message);
         if cfg!(target_vendor = "apple") {
             let e = classify(failure());
             assert_eq!(e.code, "keychain.io");
             assert!(e.message.contains("dbus said no"), "{}", e.message);
             assert_eq!(classify(no_access()).code, "keychain.io");
         }
+    }
+
+    #[test]
+    fn credential_manager_failures_are_named() {
+        let no_access = keyring::Error::NoStorageAccess("no logon session".into());
+        assert_eq!(
+            credential_manager_error(&no_access),
+            SyncError::new(
+                "keychain.unavailable",
+                format!("Windows Credential Manager is not available in this session: {no_access}")
+            )
+        );
+        [
+            keyring::Error::PlatformFailure("error 87".into()),
+            keyring::Error::TooLong("password".into(), 2560),
+        ]
+        .iter()
+        .for_each(|e| {
+            assert_eq!(
+                credential_manager_error(e),
+                SyncError::new(
+                    "keychain.io",
+                    format!("Windows Credential Manager failed: {e}")
+                )
+            )
+        });
+    }
+
+    #[cfg(target_os = "windows")]
+    struct Removed(String);
+
+    #[cfg(target_os = "windows")]
+    impl Drop for Removed {
+        fn drop(&mut self) {
+            match OsKeychain.delete(&self.0) {
+                Ok(()) => {}
+                Err(e) if std::thread::panicking() => {
+                    eprintln!("the test entry {} was not removed: {}", self.0, e.message)
+                }
+                Err(e) => panic!("the test entry {} was not removed: {}", self.0, e.message),
+            }
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn credential_manager_round_trip() {
+        let mut bytes = [0u8; 16];
+        getrandom::fill(&mut bytes).expect("random bytes");
+        let space = bytes
+            .iter()
+            .fold("webboard-test-".to_string(), |s, b| format!("{s}{b:02x}"));
+        let _removed = Removed(space.clone());
+        let token = format!("sp000000000.{}", "t".repeat(43));
+        assert_eq!(OsKeychain.get(&space), Ok(None));
+        OsKeychain.put(&space, &token).expect("put");
+        assert_eq!(OsKeychain.get(&space), Ok(Some(token)));
+        OsKeychain
+            .put(&space, &"r".repeat(1280))
+            .expect("put the longest token");
+        assert_eq!(OsKeychain.get(&space), Ok(Some("r".repeat(1280))));
+        let refused = OsKeychain
+            .put(&space, &"x".repeat(1281))
+            .expect_err("a token over the limit");
+        assert_eq!(refused.code, "keychain.io");
+        assert_eq!(OsKeychain.get(&space), Ok(Some("r".repeat(1280))));
+        OsKeychain.delete(&space).expect("delete");
+        assert_eq!(OsKeychain.get(&space), Ok(None));
+        OsKeychain.delete(&space).expect("delete twice");
     }
 
     #[test]

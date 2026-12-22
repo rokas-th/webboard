@@ -1018,6 +1018,11 @@ function states() {
     dialog: true,
     actions: [viewExpect("timeline"), key(",", "Comma", 2), ...sectionOn("General"), ...modalFrame(780, 580), expect(`${SETTINGS_MODAL} .settings-nav-title`, "App")],
   });
+  add("settings-modal/windows", "mesa-windows", {
+    sizes: "smallest",
+    dialog: true,
+    actions: [viewExpect("timeline"), key(",", "Comma", 2), ...sectionOn("General"), ...modalFrame(780, 580), expect(`${SETTINGS_SHOWN} [data-settings-row="general.updates"] .update-status`, "This build does not update itself"), count(`${SETTINGS_SHOWN} [data-settings-row="general.updates"] button`, 0)],
+  });
   add("settings-modal/search", "mesa", {
     sizes: "smallest",
     dialog: true,
@@ -2509,6 +2514,7 @@ function states() {
   const stamped = (os, idiom) => [count(`html[data-os="${os}"]`, 1), count(idiom === null ? "html[data-idiom]" : `html[data-idiom="${idiom}"]`, idiom === null ? 0 : 1)];
   add("platform/macos", "mesa", { sizes: "standard", actions: [viewExpect("timeline"), ...stamped("macos", null)] });
   add("platform/linux", "mesa-linux", { sizes: "standard", actions: [viewExpect("timeline"), ...stamped("linux", null)] });
+  add("platform/windows", "mesa-windows", { sizes: "standard", actions: [viewExpect("timeline"), ...stamped("windows", null)] });
   add("platform/ipad-11-portrait", "mesa-ios-pad", { sizes: "ipad-11-portrait", actions: [viewExpect("timeline"), count(`${TOGGLE}[aria-expanded="false"]`, 1), none(".toolbar button", "Plans"), count(".sidebar", 0), ...stamped("ios", "pad")] });
   add("platform/ipad-11-landscape", "mesa-ios-pad", { sizes: "ipad-11-landscape", panes: OUTLINE_CLOSED, actions: [...fullShell, ...stamped("ios", "pad"), count(".pane-edge", 0)] });
   add("platform/iphone-landscape", "mesa-ios-phone", { sizes: "phone-landscape", actions: [expect(".phone-head button", "Plans"), ...stamped("ios", "phone")] });

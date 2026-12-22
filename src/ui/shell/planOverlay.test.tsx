@@ -5,7 +5,7 @@ import { AppError } from "../../services/ipc";
 import type { PlanListing, Registry } from "../../store/registry";
 import type { PlanSession } from "../../store/session";
 import { setReducedMotion } from "../../test/matchMedia";
-import { IPAD, LINUX, setPlatform } from "../../test/platform";
+import { IPAD, LINUX, WINDOWS, setPlatform } from "../../test/platform";
 import { seedPanesClosed } from "../../test/panes";
 import { MESA_SEED, testSession, type TestSession } from "../../test/session";
 import { setScreen } from "../../test/setup";
@@ -736,16 +736,17 @@ describe("the iPad toolbar below 1180", () => {
 });
 
 describe("other platforms at the same width", () => {
-  it("keep the Plans button and the sheet on macOS and Linux at 834", async () => {
+  it("keep the Plans button and the sheet on macOS, Linux and Windows at 834", async () => {
     for (const [platform, device] of [
       [{ os: "macos", idiom: null, updates: "self", glass: "none" }, "macos"],
       [LINUX, "linux"],
+      [WINDOWS, "windows"],
     ] as const) {
       setPlatform(platform);
       const t = await made();
       await shown(t, { device: { deviceId: "d", name: "D", platform: device } });
       expect(within(bar()).queryByRole("button", { name: "Plan list" })).toBeNull();
-      expect(within(bar()).getByRole("button", { name: platform.os === "linux" ? "Ctrl K" : "⌘K" })).toBeTruthy();
+      expect(within(bar()).getByRole("button", { name: platform.os === "macos" ? "⌘K" : "Ctrl K" })).toBeTruthy();
       expect(within(bar()).getByRole("button", { name: "Undo" }).textContent).toBe("Undo");
       fireEvent.click(within(bar()).getByRole("button", { name: "Plans" }));
       expect(screen.getByRole("dialog", { name: "Plans" }).classList.contains("sheet")).toBe(true);

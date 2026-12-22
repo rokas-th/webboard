@@ -14,7 +14,7 @@ import { UiContext, useUi, type UiState } from "../state";
 import { historyTime, revertText } from "./historyText";
 import { groupOptions, ItemPanel } from "./ItemPanel";
 import { withSync } from "../../test/withSync";
-import { IPAD, LINUX, MAC, setPlatform } from "../../test/platform";
+import { IPAD, LINUX, MAC, WINDOWS, setPlatform } from "../../test/platform";
 import { LOG_STYLE } from "../../domain/dates";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
@@ -650,9 +650,10 @@ describe("the note", () => {
 
   it.each([
     ["linux", "abcd"],
+    ["windows", "abcd"],
     ["macos", "abc"],
   ] as const)("on %s, Ctrl+Y in the focused note leaves the note at %s", async (platform, after) => {
-    setPlatform(platform === "linux" ? LINUX : MAC);
+    setPlatform({ linux: LINUX, windows: WINDOWS, macos: MAC }[platform]);
     const t = await made([{ name: "A", start: "2026-11-10", note: "abc" }]);
     render(withSync(shellFor(t, { device: { deviceId: "mac", name: "Mac", platform } }).ui));
     await settle();

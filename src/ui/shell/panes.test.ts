@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { IPAD, IPHONE, LINUX, MAC } from "../../test/platform";
+import { IPAD, IPHONE, LINUX, MAC, WINDOWS } from "../../test/platform";
 import { clearToasts, COPY_DETAILS, Toasts } from "../common/Toast";
 import { PLACE_KEY } from "../state";
 import { PANES_KEY, PANES_UNREADABLE, paneDevice, parsePanes, readPanes, seedPanes, usePanes, type PaneDevice, type PaneSet, type PanesRecord } from "./panes";
@@ -94,7 +94,7 @@ describe("seedPanes", () => {
 
 describe("paneDevice", () => {
   it("paneDevice", () => {
-    expect([paneDevice(MAC, 1440, 900), paneDevice(LINUX, 800, 1200), paneDevice(MAC, 390, 844)]).toEqual(["desk", "desk", "desk"]);
+    expect([paneDevice(MAC, 1440, 900), paneDevice(LINUX, 800, 1200), paneDevice(MAC, 390, 844), paneDevice(WINDOWS, 1440, 900)]).toEqual(["desk", "desk", "desk", "desk"]);
     expect([paneDevice(IPAD, 1194, 834), paneDevice(IPAD, 1366, 1024), paneDevice(IPAD, 834, 1194), paneDevice(IPAD, 700, 1000), paneDevice(IPAD, 1000, 1000)]).toEqual([
       "padLandscape",
       "padLandscape",

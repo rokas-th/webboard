@@ -15,7 +15,7 @@ import { withSync } from "../../test/withSync";
 import { PRESETS, tokensOf } from "../../theme/presets";
 import { DEFAULT_STORE, saveStore, withChosen } from "../../theme/store";
 import { installMatchMedia } from "../../test/matchMedia";
-import { IPAD, IPHONE, LINUX, MAC, setPlatform } from "../../test/platform";
+import { IPAD, IPHONE, LINUX, MAC, WINDOWS, setPlatform } from "../../test/platform";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
 vi.mock("../state", async (importOriginal) => {
@@ -289,10 +289,11 @@ describe("opening the palette", () => {
   it.each([
     [IPAD, "linux"],
     [LINUX, "ios"],
+    [WINDOWS, "ios"],
     [MAC, "linux"],
   ] as const)("takes ⌘ or Ctrl from the stamp %o when the device reports %s", async (platform, reported) => {
     setPlatform(platform);
-    const command = platform.os !== "linux";
+    const command = platform.os !== "linux" && platform.os !== "windows";
     const t = await made(MESA_SEED);
     await shown(t, { device: { deviceId: "other", name: "Other", platform: reported } });
     expect(button(bar(), command ? "⌘K" : "Ctrl K")).toBeTruthy();

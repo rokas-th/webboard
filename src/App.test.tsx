@@ -13,7 +13,7 @@ import { closeListenerCount, requestWindowClose, resetTauri, tauri, windowState 
 import { Dialog } from "./ui/common/Dialog";
 import { clearToasts, Toasts } from "./ui/common/Toast";
 import { PLACE_KEY } from "./ui/state";
-import { IPAD, IPHONE, MAC_STORE, setPlatform } from "./test/platform";
+import { IPAD, IPHONE, MAC_STORE, WINDOWS, setPlatform } from "./test/platform";
 import { setScreen } from "./test/setup";
 
 vi.mock("@tauri-apps/api/core", () => import("./test/tauriMock"));
@@ -485,6 +485,33 @@ describe("updates", () => {
     expect(general.querySelector('[data-settings-row="general.device"]')).not.toBeNull();
     expect(general.querySelector('[data-settings-row="general.updates"]')).toBeNull();
     expect(document.querySelector(".update-line")).toBeNull();
+    expect(checkUpdate).not.toHaveBeenCalled();
+  });
+
+  it("a Windows build makes no update store, never checks, has no update line or command, and its Updates row says it does not update itself", async () => {
+    await seededStore(["Alpha"]);
+    setPlatform(WINDOWS);
+    tauri.answers.device_info = () => ({ deviceId: "pc", platform: "windows" });
+    spyOpen();
+    render(themed(<App />));
+    await settle();
+    expect(toolbar()).not.toBeNull();
+    expect(createUpdates).not.toHaveBeenCalled();
+    expect(checkUpdate).not.toHaveBeenCalled();
+    expect(document.querySelector(".update-line")).toBeNull();
+    fireEvent.keyDown(window, { key: "k", code: "KeyK", ctrlKey: true });
+    await settle();
+    const palette = document.querySelector(".palette");
+    expect(palette?.textContent).toContain("About WebBoard");
+    expect(palette?.textContent).not.toContain("Check for updates");
+    expect(palette?.textContent).not.toContain("Install update and restart");
+    fireEvent.keyDown(window, { key: "Escape", code: "Escape" });
+    await settle();
+    fireEvent.keyDown(window, { key: ",", code: "Comma", ctrlKey: true });
+    await settle();
+    const row = screen.getByRole("dialog", { name: "General" }).querySelector('[data-settings-row="general.updates"]');
+    expect(row?.querySelector(".update-status")?.textContent).toBe("This build does not update itself");
+    expect(row?.querySelectorAll("button")).toHaveLength(0);
     expect(checkUpdate).not.toHaveBeenCalled();
   });
 
