@@ -284,6 +284,7 @@ describe("the Cyberdeck look", () => {
       'html[data-os="ios"] .modal-actions button::before': 'html[data-os="ios"] .modal-actions button',
       'html[data-os="ios"] .modal-head button::before': 'html[data-os="ios"] .modal-head button',
       'html[data-os="ios"] .drawer-head button::before': 'html[data-os="ios"] .drawer-head button',
+      ".why-drawing": ".why-chart",
       ".sheet-grabber": ".sheet",
       ".sheet-close::after": ".sheet-close",
       ".modal-close::after": ".modal-close",

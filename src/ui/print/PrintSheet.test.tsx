@@ -65,7 +65,7 @@ describe("PrintSheet (product-8)", () => {
     const t = await made();
     render(deviced(<PrintSheet view={t.session.view()} onDone={() => undefined} />));
     expect(Array.from(sheet().querySelectorAll("tbody tr")).map((r) => r.getAttribute("data-prow"))).toEqual(["g1", "a", "b", "m", "u"]);
-    expect(Array.from(sheet().querySelectorAll("thead th")).map((th) => th.textContent).slice(0, 6)).toEqual(["Item", "Start", "End", "Days", "Status", "Depends on"]);
+    expect(Array.from(sheet().querySelectorAll("thead th")).map((th) => th.textContent).slice(0, 6)).toEqual(["Item", "Start", "End", "Days", "Status", "Waits for"]);
     expect(row("g1").classList.contains("print-group")).toBe(true);
     expect(cells("a").slice(0, 6)).toEqual(["Fit", "10 Nov", "12 Nov", "3", "done", ""]);
     expect(cells("b").slice(0, 6)).toEqual(["Tile", "16 Nov", "17 Nov", "2", "not started", "Fit FS+1d"]);

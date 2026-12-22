@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { readPlatform } from "../../platform";
-import { modalKeyDown, useModalFocus } from "./Dialog";
+import { fromInnerModal, modalKeyDown, useModalFocus } from "./Dialog";
 import { CloseButton, useOverlayEntry, useRequestClose, useScrimPress, type CloseReason } from "./dismiss";
 
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
@@ -166,6 +166,7 @@ function OpenSheet(p: SheetProps) {
         tabIndex={-1}
         data-detent={p.detent}
         onKeyDown={(e) => {
+          if (fromInnerModal(e)) return;
           p.onKeyDown?.(e);
           if (!e.defaultPrevented) modalKeyDown(e, () => close("escape"));
         }}

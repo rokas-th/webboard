@@ -128,6 +128,17 @@ const choose = (el: HTMLSelectElement, value: string): void => {
   });
 };
 
+const openLink = (other: string): void => {
+  const toggle = one(`[data-dep="${other}"] button.link-text, [data-succ="${other}"] button.link-text`, panel());
+  if (toggle.getAttribute("aria-expanded") !== "true") click(toggle);
+};
+
+const lagOf = (other: string): HTMLInputElement => {
+  const el = within(one(`[data-dep="${other}"]`, panel())).getByRole("spinbutton", { name: "Working days to wait" });
+  if (!(el instanceof HTMLInputElement)) throw new Error("no waiting days field");
+  return el;
+};
+
 const toastTexts = (): (string | null)[] => Array.from(document.querySelectorAll<HTMLElement>(".toasts .toast")).map((e) => e.textContent);
 
 const pointer = (el: Element, kind: "down" | "up", x: number): void => {
@@ -282,8 +293,8 @@ describe("ItemPanel fields", () => {
     edit(unreadable(input("Duration")), "", "Enter");
     expect([input("Duration").value, toastTexts()]).toEqual(["3", ["A duration is a whole number of working days."]]);
     clearToasts();
-    const lag = within(one('[data-dep="W"]', panel())).getByRole("spinbutton", { name: "Lag" });
-    if (!(lag instanceof HTMLInputElement)) throw new Error("no lag field");
+    openLink("W");
+    const lag = lagOf("W");
     expect([input("Duration").getAttribute("inputmode"), lag.type, lag.getAttribute("inputmode")]).toEqual(["numeric", "number", null]);
     edit(unreadable(lag), "", "blur");
     expect([lag.value, toastTexts()]).toEqual(["0", ["Lag must be a whole number of working days."]]);
@@ -523,35 +534,28 @@ describe("ItemPanel fields", () => {
 });
 
 describe("ItemPanel links", () => {
-  it("changes a predecessor's type and lag, one link each, and removes it", async () => {
+  it("changes a predecessor's kind and waiting days, one link each, and removes it", async () => {
     const t = await made(ITEM_SEED);
     await shown(t);
     select("X");
-    const row = one('[data-dep="W"]', panel());
-    expect(within(row).getByText("W")).not.toBeNull();
-    const type = within(row).getByLabelText("Dependency type");
-    if (!(type instanceof HTMLSelectElement)) throw new Error("no type select");
-    expect([...type.options].map((o) => o.value)).toEqual(["FS", "SS", "FF", "SF"]);
-    const lag = (): HTMLInputElement => {
-      const el = within(one('[data-dep="W"]', panel())).getByRole("spinbutton", { name: "Lag" });
-      if (!(el instanceof HTMLInputElement)) throw new Error("no lag field");
-      return el;
-    };
-    expect([lag().value, lag().min, lag().max]).toEqual(["0", "-1000", "1000"]);
+    expect(within(one('[data-dep="W"]', panel())).getByText("W")).not.toBeNull();
+    openLink("W");
+    expect(all('[data-dep="W"] [role="radio"]', panel()).map((r) => r.dataset.kind)).toEqual(["FS", "SS", "FF", "SF"]);
+    expect([lagOf("W").value, lagOf("W").min, lagOf("W").max]).toEqual(["0", "-1000", "1000"]);
     const apply = vi.spyOn(t.session, "apply");
-    choose(type, "SS");
-    click(within(one('[data-dep="W"]', panel())).getByRole("button", { name: "More lag" }));
-    expect(lag().value).toBe("1");
-    click(within(one('[data-dep="W"]', panel())).getByRole("button", { name: "Less lag" }));
-    click(within(one('[data-dep="W"]', panel())).getByRole("button", { name: "Less lag" }));
-    expect(lag().value).toBe("-1");
-    edit(lag(), "3", "Enter");
+    click(one('[data-dep="W"] [data-kind="SS"]', panel()));
+    click(button("One working day more"));
+    expect(lagOf("W").value).toBe("1");
+    click(button("One working day less"));
+    click(button("One working day less"));
+    expect(lagOf("W").value).toBe("-1");
+    edit(lagOf("W"), "3", "Enter");
     clearToasts();
-    edit(lag(), "1001", "Enter");
+    edit(lagOf("W"), "1001", "Enter");
     expect(toastTexts()).toEqual(["A lag is at most 1000 working days either way."]);
-    expect(lag().value).toBe("3");
-    edit(lag(), "-2", "blur");
-    click(within(one('[data-dep="W"]', panel())).getByRole("button", { name: "Remove dependency" }));
+    expect(lagOf("W").value).toBe("3");
+    edit(lagOf("W"), "-2", "blur");
+    click(button("Unlink “W”"));
     expect(apply.mock.calls).toEqual([
       [{ t: "link", from: "W", to: "X", type: "SS", lag: 0 }],
       [{ t: "link", from: "W", to: "X", type: "SS", lag: 1 }],
@@ -565,22 +569,13 @@ describe("ItemPanel links", () => {
     expect(panel().querySelector("[data-dep]")).toBeNull();
   });
 
-  it("offers only dependencies that close no loop, and lists successors as Needed by", async () => {
+  it("lists both sides under Waits for and Blocks, and never under Needed by", async () => {
     const t = await made(ITEM_SEED);
     await shown(t);
-    select("W");
-    const add = selectOf("Add a dependency");
-    expect([...add.options].map((o) => o.textContent)).toEqual(["+ Add a dependency…", "U", "One"]);
-    expect(one('[data-succ="X"]', panel()).textContent).toBe("XFS");
-    expect(inPanel().getByText("Needed by")).not.toBeNull();
-    const apply = vi.spyOn(t.session, "apply");
-    choose(add, "U");
-    expect(apply.mock.calls).toEqual([[{ t: "link", from: "U", to: "W", type: "FS", lag: 0 }]]);
-    expect(selectOf("Add a dependency").value).toBe("");
-    expect(one('[data-dep="U"]', panel())).not.toBeNull();
-    select("M");
-    expect(panel().querySelector("[data-succ]")).toBeNull();
-    expect(inPanel().queryByText("Needed by")).toBeNull();
+    select("X");
+    expect(all("h2", panel()).map((h) => h.textContent)).toEqual(["Waits for", "Blocks", "Why it starts where it starts", "Notes"]);
+    expect([all("[data-dep]", panel()).map((e) => e.dataset.dep), all("[data-succ]", panel()).map((e) => e.dataset.succ)]).toEqual([["W"], ["M"]]);
+    expect(panel().textContent).not.toContain("Needed by");
   });
 });
 
@@ -834,9 +829,7 @@ describe("ItemPanel read-only", () => {
     await shown(t);
     select("X");
     const selected = (s: HTMLSelectElement): string => s.options[s.selectedIndex].textContent ?? "";
-    const row = one('[data-dep="W"]', panel());
-    const typeSelect = within(row).getByLabelText("Dependency type");
-    if (!(typeSelect instanceof HTMLSelectElement)) throw new Error("no type");
+    openLink("W");
     const values = [
       input("Name").value,
       input("Start").value,
@@ -844,11 +837,10 @@ describe("ItemPanel read-only", () => {
       selected(selectOf("Status")),
       "40 %",
       selected(selectOf("Group")),
-      selected(typeSelect),
-      "0d",
+      "This starts after it finishes.",
     ];
-    expect(values).toEqual(["X", "2026-11-16", "3 working days", "In progress", "40 %", "Top level", "FS", "0d"]);
-    expect([input("Duration").value, input("End").value, within(row).getByRole("spinbutton", { name: "Lag" }) instanceof HTMLInputElement]).toEqual(["3", "2026-11-18", true]);
+    expect(values).toEqual(["X", "2026-11-16", "3 working days", "In progress", "40 %", "Top level", "This starts after it finishes."]);
+    expect([input("Duration").value, input("End").value, lagOf("W").value]).toEqual(["3", "2026-11-18", "0"]);
     expect(panel().textContent).toContain("40 %");
     const note = inPanel().getByLabelText("Notes");
     const apply = vi.spyOn(t.session, "apply");
@@ -856,8 +848,8 @@ describe("ItemPanel read-only", () => {
     expect(inPanel().getByLabelText("Notes")).toBe(note);
     expect(panel().querySelectorAll("input, select")).toHaveLength(0);
     ["−", "+", "×"].forEach((text) => expect([text, all("button", panel()).filter((b) => b.textContent === text)]).toEqual([text, []]));
-    ["Move up", "Move down", "Unschedule", "Remove dependency", "Delete"].forEach(noButton);
-    expect(panel().textContent).not.toContain("+ Add a dependency…");
+    ["Move up", "Move down", "Unschedule", "Unlink “W”", "Delete"].forEach(noButton);
+    ["+ This waits for…", "+ This blocks…"].forEach((text) => expect(panel().textContent).not.toContain(text));
     values.forEach((v) => expect([v, panel().textContent?.includes(v)]).toEqual([v, true]));
     expect(note instanceof HTMLTextAreaElement && note.readOnly).toBe(true);
     act(() => {
@@ -884,7 +876,7 @@ describe("ItemPanel on a trashed item", () => {
     expect(inPanel().getByLabelText("Name").textContent).toBe("Renamed");
     const note = inPanel().getByLabelText("Notes");
     expect(note instanceof HTMLTextAreaElement && note.readOnly).toBe(true);
-    expect(panel().textContent).not.toContain("+ Add a dependency…");
+    ["+ This waits for…", "+ This blocks…"].forEach((text) => expect(panel().textContent).not.toContain(text));
     const apply = vi.spyOn(t.session, "apply");
     act(() => {
       fireEvent.keyDown(note, { key: "z", metaKey: true });

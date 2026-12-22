@@ -8,6 +8,7 @@ import { childrenOf, liveLinks } from "../../plan/project";
 import type { PlanView } from "../../store/doc";
 import { ghostIds } from "../ghosts";
 import { Avatar } from "../people/Avatar";
+import { HEADING } from "../panel/linkText";
 import { assigneeName } from "../people/assign";
 import { moreText } from "../people/text";
 import { planGroupPath, statusLabel, type StatusLabel } from "./groups";
@@ -37,6 +38,7 @@ export type SortValue = number | string | null;
 export interface ColumnSpec {
   id: ColumnId;
   title: string;
+  csvTitle: string;
   value(ctx: RowContext, id: ItemId): string;
   csv(ctx: RowContext, id: ItemId): string;
   sortKey(ctx: RowContext, id: ItemId): SortValue;
@@ -194,6 +196,7 @@ interface Body {
 interface Shape {
   id: ColumnId;
   title: string;
+  csvTitle?: string;
   minWidth: number;
   defaultWidth: number;
   align?: "start" | "end";
@@ -208,6 +211,7 @@ const column = (shape: Shape, body: Body): ColumnSpec => {
   return {
     id: shape.id,
     title: shape.title,
+    csvTitle: shape.csvTitle ?? shape.title,
     minWidth: shape.minWidth,
     defaultWidth: shape.defaultWidth,
     align: shape.align ?? "start",
@@ -332,11 +336,11 @@ export const COLUMNS: readonly ColumnSpec[] = [
     },
   ),
   column(
-    { id: "deps", title: "Depends on", minWidth: 120, defaultWidth: 180 },
+    { id: "deps", title: HEADING.waits, minWidth: 120, defaultWidth: 180, csvTitle: "Depends on" },
     { value: (ctx, id) => depsOf(ctx.view, ctx.links, id), sortKey: (ctx, id) => textKey(depsOf(ctx.view, ctx.links, id)) },
   ),
   column(
-    { id: "blocks", title: "Blocks", minWidth: 120, defaultWidth: 180 },
+    { id: "blocks", title: HEADING.blocks, minWidth: 120, defaultWidth: 180, csvTitle: "Blocks" },
     { value: (ctx, id) => blocksOf(ctx.view, ctx.links, id), sortKey: (ctx, id) => textKey(blocksOf(ctx.view, ctx.links, id)) },
   ),
   column(

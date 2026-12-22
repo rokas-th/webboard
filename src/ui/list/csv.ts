@@ -20,7 +20,7 @@ const line = (cells: readonly string[]): string => `${cells.map(csvCell).join(",
 export function listCsv(ctx: RowContext, prefs: ListPrefs): { text: string; rows: number } {
   const cols = prefs.cols.map((c) => columnById(c.id));
   const ids = listModel(ctx, prefs, null).order.filter((id) => !ctx.ghosts.has(id));
-  const head = line(cols.map((c) => c.title));
+  const head = line(cols.map((c) => c.csvTitle));
   const body = ids.map((id) => line(cols.map((c) => c.csv(ctx, id)))).join("");
   return { text: `${BOM}${head}${body}`, rows: ids.length };
 }

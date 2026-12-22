@@ -66,9 +66,9 @@ const TEXT_ZOOM = { small: constIn("src/ui/device.ts", "SMALL_TEXT_ZOOM", DEVICE
 const FORM_TS = readFileSync(new URL("../src/ui/shell/formFactor.ts", import.meta.url), "utf8");
 const FULL_MIN_WIDTH = constIn("src/ui/shell/formFactor.ts", "FULL_MIN_WIDTH", FORM_TS, "\\d+");
 const COLUMNS_TSX = readFileSync(new URL("../src/ui/list/columns.tsx", import.meta.url), "utf8");
-const LIST_MIN = Object.fromEntries([...COLUMNS_TSX.matchAll(/\{ id: "([a-z]+)", title: "[^"]+", minWidth: (\d+), defaultWidth: \d+/g)].map((m) => [m[1], Number(m[2])]));
+const LIST_MIN = Object.fromEntries([...COLUMNS_TSX.matchAll(/\{ id: "([a-z]+)", title: (?:"[^"]+"|HEADING\.[a-z]+), minWidth: (\d+), defaultWidth: \d+/g)].map((m) => [m[1], Number(m[2])]));
 if (Object.keys(LIST_MIN).length !== 14) throw new Error(`layout-probe: src/ui/list/columns.tsx gave ${Object.keys(LIST_MIN).length} column minimums, not 14`);
-const LIST_DEFAULT = Object.fromEntries([...COLUMNS_TSX.matchAll(/\{ id: "([a-z]+)", title: "[^"]+", minWidth: \d+, defaultWidth: (\d+)/g)].map((m) => [m[1], Number(m[2])]));
+const LIST_DEFAULT = Object.fromEntries([...COLUMNS_TSX.matchAll(/\{ id: "([a-z]+)", title: (?:"[^"]+"|HEADING\.[a-z]+), minWidth: \d+, defaultWidth: (\d+)/g)].map((m) => [m[1], Number(m[2])]));
 if (Object.keys(LIST_DEFAULT).length !== 14) throw new Error(`layout-probe: src/ui/list/columns.tsx gave ${Object.keys(LIST_DEFAULT).length} column default widths, not 14`);
 const COLUMN_OPS_TS = readFileSync(new URL("../src/ui/list/columnOps.ts", import.meta.url), "utf8");
 const TOUCH_HEAD_MIN = constIn("src/ui/list/columnOps.ts", "TOUCH_HEAD_MIN", COLUMN_OPS_TS, "\\d+");
@@ -131,6 +131,9 @@ export const CHROME = Object.freeze({
   defaultsRows: [".defaults-row button", ".defaults-row input"],
   generalRows: [".general-row button", ".general-row input"],
   assignees: [".assignees .chip-x", ".assignees .chip-add"],
+  links: ["button.link-text", ".link-remove", ".link-add"],
+  linkEdit: [".kind-card", ".link-wait button", ".link-wait input"],
+  linkPicker: [".link-picker input", ".link-option"],
   listBar: [".scope-bar button", ".list-status button", ".chip-x", ".th-sort", ".th-edge", ".cols-btn"],
   columnsPop: [".cols-pop .popover-close", ".cols-pop .cols-handle", ".cols-pop .cols-check", ".cols-pop .cols-reset"],
   phoneList: [`.plist-top ${CONTROL}`, ".plist-top input", ".phone-list .scope-bar button", ".phone-list .psec:first-of-type .prow", ".phone-list .psec:first-of-type button.psec-title"],
@@ -449,7 +452,7 @@ function states() {
       height('table.list thead th[data-col="late"]', 34, 34),
       width("table.list", ALL_MIN_SUM, ALL_MIN_SUM),
       expect('table.list thead th[data-col="late"] .th-sort', "Late by"),
-      expect('table.list thead th[data-col="deps"] .th-sort', "Depends on"),
+      expect('table.list thead th[data-col="deps"] .th-sort', "Waits for"),
       height("table.list tbody tr[data-lrow]", 34, 34),
     ],
   });
@@ -2596,6 +2599,58 @@ function states() {
   ];
   const phoneSettingsFields = [...rootOpened(fromPlans), ...FIELD_PAGES.flatMap(([label, slug]) => [...pushPage(label), ...(slug === "sync" ? [click(`${sheetPage(slug)} button.sync-have-code`)] : []), fontMin(pageFields(slug), 16), ...backToRoot(slug)])];
   add("ios-fields/phone-item", "mesa-ios-phone", { place: listPlace, sizes: "phone", dialog: true, actions: [...phoneItemSheet, fontMin(FIELDS, 16)] });
+  const LINKED = "First light: dry runs";
+  const HOLDER = "Image quality check: mirror and camera";
+  const WHY = `Starts Wed 18 Nov because “${HOLDER}” finishes Tue 17 Nov.`;
+  const linkedLists = (root) => [
+    count(`${root} [data-links="waits"] .link-card`, 3),
+    count(`${root} [data-links="blocks"] .link-card`, 1),
+    count(`${root} .link-card.holds`, 1),
+    expect(`${root} .link-card.holds .link-badge`, "holds the date"),
+    expect(`${root} [data-links="blocks"] .link-sentence`, "It starts after this finishes."),
+  ];
+  const linkedWhy = (root) => [
+    reveal(`${root} .why-rows .why-name.own`, LINKED),
+    expect(`${root} .why-text`, WHY),
+    count(`${root} [data-why-row]`, 4),
+    within_(`${root} .why-rows li`, `${root} .why-picture`, 4),
+    within_(`${root} .why-bar`, `${root} .why-picture`, 4),
+  ];
+  const holderOpen = (root) => [
+    reveal(`${root} [data-dep="t5"] button.link-text`),
+    click(`${root} [data-dep="t5"] button.link-text`),
+    count(`${root} .kind-card`, 4),
+    count(`${root} .kind-card[aria-checked="true"] .kind-tick`, 1),
+    reveal(`${root} .link-wait`),
+    within_(`${root} .kind-card`, `${root} .link-edit`, 4),
+    within_(`${root} .link-wait > *`, `${root} .link-edit`, 5),
+  ];
+  const pickerOpen = (root, frame) => [
+    reveal(`${root} .link-add`, "+ This waits for…"),
+    click(`${root} .link-add`, "+ This waits for…"),
+    still(),
+    expect(`${frame} .link-option .link-refusal`, "Groups take no dependencies; link the tasks inside them."),
+    expect(`${frame} .link-option .link-refusal`, "Already linked."),
+  ];
+  const DESK_ITEM = ".slot-panel";
+  const DESK_PICKER = '.modal[aria-label="This waits for…"]';
+  const PHONE_ITEM = '.sheet [data-detail="sheet"]';
+  const PHONE_PICKER = '.sheet[data-sheet="link-picker"]';
+  const deskLinked = [viewExpect("timeline"), click(".tl-row .name", LINKED), expect('.slot-panel [data-detail-item="t7"]')];
+  const phoneLinked = [click(".phone-list .prow .prow-name", LINKED), expect('.sheet [data-detail-item="t7"]'), still()];
+  add("links/lists", "mesa", { sizes: "standard", actions: [...deskLinked, reveal(".slot-panel .link-card.holds"), ...linkedLists(DESK_ITEM)] });
+  add("links/why", "mesa", { sizes: "standard", actions: [...deskLinked, ...linkedWhy(DESK_ITEM)] });
+  add("links/kinds", "mesa", { sizes: "standard", actions: [...deskLinked, ...holderOpen(DESK_ITEM)] });
+  add("links/picker", "mesa", { sizes: "standard", dialog: true, actions: [...deskLinked, ...pickerOpen(DESK_ITEM, DESK_PICKER), count(`${DESK_PICKER} .modal-close`, 1), centredIn(DESK_PICKER), inWindow(DESK_PICKER)] });
+  add("links/picker-none", "mesa", { sizes: "standard", dialog: true, actions: [...deskLinked, ...pickerOpen(DESK_ITEM, DESK_PICKER), fill(".link-picker input", "zzz"), count(".link-option", 0), expect(".link-picker-foot", "No task with that name.")] });
+  add("links/phone-lists", "mesa-ios-phone", { place: listPlace, sizes: "phone", dialog: true, actions: [...phoneLinked, ...linkedLists(PHONE_ITEM), reveal(`${PHONE_ITEM} [data-succ] button.link-text`), hitChrome("links")] });
+  add("links/phone-why", "mesa-ios-phone", { place: listPlace, sizes: "phone", dialog: true, actions: [...phoneLinked, ...linkedWhy(PHONE_ITEM)] });
+  add("links/phone-kinds", "mesa-ios-phone", { place: listPlace, sizes: "phone", dialog: true, actions: [...phoneLinked, ...holderOpen(PHONE_ITEM), reveal(`${PHONE_ITEM} .kind-card[data-kind="SF"]`), hitChrome("linkEdit")] });
+  add("links/phone-picker", "mesa-ios-phone", {
+    place: listPlace,
+    sizes: "phone",
+    actions: [...phoneLinked, ...pickerOpen(PHONE_ITEM, PHONE_PICKER), count(`${PHONE_PICKER} .sheet-close`, 1), inWindow(PHONE_PICKER), fontMin(".link-picker input", 16), { ...hitChrome("linkPicker"), whole: true }],
+  });
   add("ios-fields/phone-settings", "store-offer-ios-phone", { sizes: "phone", dialog: true, actions: phoneSettingsFields });
   const settingsFromMore = [click('.toolbar button[aria-label="More"]'), chooseNative("Settings")];
   const NEW_ROWS = ["New task", "New milestone", "New group"];
@@ -2992,7 +3047,7 @@ function states() {
       viewExpect("board"),
       tap(".card .card-name", T2_NAME),
       count('.slot-panel [data-detail-item="t2"]', 1),
-      reveal(".slot-panel .assignees .chip-add", "Assign…"),
+      reveal('.slot-panel [data-detail-field="status"]'),
       count(".slot-panel .assignees .who-chip", 2),
       count(".slot-panel .assignees .chip-x", 2),
       height(".slot-panel .assignees .who-chip", 44, 44),

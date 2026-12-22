@@ -307,6 +307,25 @@ export function childrenOf(plan: PlanState, parent: ItemId | null): readonly Ite
   return [...plan.items.values()].filter((i) => i.place.parent === parent).sort(byOrder);
 }
 
+export interface Outlined {
+  item: Item;
+  path: readonly string[];
+}
+
+export function outlineOf(plan: PlanState): readonly Outlined[] {
+  const kids = new Map<ItemId | null, Item[]>();
+  [...plan.items.values()]
+    .filter((i) => !i.trashed)
+    .forEach((i) => {
+      const list = kids.get(i.place.parent);
+      if (list === undefined) kids.set(i.place.parent, [i]);
+      else list.push(i);
+    });
+  const walk = (parent: ItemId | null, path: readonly string[]): Outlined[] =>
+    (kids.get(parent) ?? []).sort(byOrder).flatMap((item) => [{ item, path }, ...(item.kind === "group" ? walk(item.id, [...path, item.name]) : [])]);
+  return walk(null, []);
+}
+
 export function trashRoots(plan: PlanState): readonly ItemId[] {
   const parentOf = (i: Item): Item | null => {
     if (i.place.parent === null) return null;

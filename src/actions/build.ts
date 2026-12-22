@@ -4,7 +4,7 @@ import { FIRST_PLAN_DATE, fmtNear, inPlanWindow, LAST_PLAN_DATE, isCalendarDate,
 import { derive, goneSet, lockOf, schedView, type Derived } from "../domain/derive";
 import { stepModeOf } from "../domain/steps";
 import { linkKey, MAX_LAG, MAX_TASK_DUR, type Item, type ItemId, type Link, type Place, type PlanState, type Schedule } from "../domain/model";
-import { lagThatHolds, push, recalendar, wouldLoop, type Conflict, type PushResult, type RecalResult, type Sched, type SchedView, type Stop } from "../domain/schedule";
+import { lagThatHolds, push, recalendar, type Conflict, type PushResult, type RecalResult, type Sched, type SchedView, type Stop } from "../domain/schedule";
 import { newId } from "../log/ids";
 import type { Action, DeviceId, SessionId, UnitKey, Write } from "../log/types";
 import { choiceHolding } from "../plan/choices";
@@ -15,6 +15,7 @@ import { key, validateWrite } from "../plan/units";
 import { items, label, pushSuffix, q, refusal, sentence, toastOf } from "./copy";
 import { HeldRefused, Refused, type Built, type Ctx, type Intent, type NoteCopy, type Preview } from "./intents";
 import { hasPredecessor, itemOf, live, notInsideTrash } from "./lookup";
+import { endsRefusal, loopRefusal } from "./linkRules";
 import { normalizeName } from "./names";
 import { isCalendarWrite, settleText, unique } from "./settle";
 import { slotAfter } from "./slot";
@@ -472,17 +473,16 @@ const draftOf = (ctx: Ctx, intent: Intent): Draft => {
       };
     }
     case "link": {
-      if (intent.from === intent.to) throw new Refused(refusal.self);
       const f = itemOf(plan, intent.from);
       const t = itemOf(plan, intent.to);
-      if (f.kind === "group" || t.kind === "group") throw new Refused(refusal.groupLink);
+      const ends = endsRefusal(plan, f.id, t.id);
+      if (ends !== null) throw new Refused(ends);
       live(plan, f.id);
       live(plan, t.id);
       if (!Number.isInteger(intent.lag)) throw new Error(`A lag is in whole working days, not ${intent.lag}`);
       checkLag(intent.lag);
-      const candidate: Link = { from: f.id, to: t.id, type: intent.type, lag: intent.lag };
-      const loop = wouldLoop(liveLinks(plan), candidate);
-      if (loop !== null) throw new Refused(refusal.loop(loop.map((id) => nameOf(ctx, id))));
+      const loop = loopRefusal(plan, f.id, t.id);
+      if (loop !== null) throw new Refused(loop);
       const text = plan.links.has(linkKey(f.id, t.id)) ? label.linkChanged(f.name, t.name) : label.linked(f.name, t.name, intent.type);
       return {
         own: [own(key.l(f.id, t.id), codec.link.enc({ type: intent.type, lag: intent.lag }))],

@@ -29,6 +29,8 @@ export function useModalFocus(ref: RefObject<HTMLElement | null>, what: string, 
   }, [ref, what, back, itself]);
 }
 
+export const fromInnerModal = (e: KeyboardEvent<HTMLElement>): boolean => e.target instanceof Element && e.target.closest('[aria-modal="true"]') !== e.currentTarget;
+
 export function modalKeyDown(e: KeyboardEvent<HTMLElement>, onClose: () => void): void {
   if (e.key === "Escape") {
     e.preventDefault();
@@ -75,6 +77,7 @@ export function Dialog(p: { label: string; wide?: boolean; size?: "item" | "sett
         aria-label={p.label}
         tabIndex={-1}
         onKeyDown={(e) => {
+          if (fromInnerModal(e)) return;
           p.onKeyDown?.(e);
           if (!e.defaultPrevented) modalKeyDown(e, () => close("escape"));
         }}

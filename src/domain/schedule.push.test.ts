@@ -1,5 +1,6 @@
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { loopLinks, push, wouldLoop, type Lock, type PushResult } from "./schedule";
+import { loopFinder, loopLinks, push, wouldLoop, type Lock, type PushResult } from "./schedule";
 import { toIso } from "./dates";
 import { ln, PUSH_PLAN, task, view } from "../test/fixtures/sched";
 
@@ -10,6 +11,33 @@ describe("loopLinks", () => {
   it("loopLinks finds cycles and self-links", () => {
     const links = [ln("a", "b"), ln("b", "c"), ln("c", "a"), ln("c", "d"), ln("d", "d")];
     expect(loopLinks(links)).toEqual(new Set(["a>b", "b>c", "c>a", "d>d"]));
+  });
+});
+
+describe("loopFinder", () => {
+  it("takes the same one of two equally short loops as wouldLoop", () => {
+    const links = [ln("b", "a"), ln("c", "a"), ln("f", "b"), ln("d", "c"), ln("g", "f"), ln("g", "d")];
+    expect(wouldLoop(links, ln("a", "g"))).toEqual(["a", "g", "d", "c"]);
+    expect(loopFinder(links, "a", "outOf")("g")).toEqual(["a", "g", "d", "c"]);
+  });
+
+  it("names the same loop as wouldLoop for every other item, on both sides", () => {
+    const ids = ["a", "b", "c", "d", "e", "f", "g"];
+    const id = fc.constantFrom(...ids);
+    const pairs = fc.uniqueArray(fc.tuple(id, id).filter(([x, y]) => x !== y), { maxLength: 18, selector: ([x, y]) => `${x}>${y}` });
+    fc.assert(
+      fc.property(pairs, id, (ps, at) => {
+        const links = ps.map(([x, y]) => ln(x, y));
+        const linked = (x: string, y: string): boolean => ps.some(([p, q]) => p === x && q === y);
+        const into = loopFinder(links, at, "into");
+        const outOf = loopFinder(links, at, "outOf");
+        ids.forEach((other) => {
+          if (!linked(other, at)) expect(into(other)).toEqual(wouldLoop(links, ln(other, at)));
+          if (!linked(at, other)) expect(outOf(other)).toEqual(wouldLoop(links, ln(at, other)));
+        });
+      }),
+      { numRuns: 1000 },
+    );
   });
 });
 

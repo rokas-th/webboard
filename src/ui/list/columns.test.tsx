@@ -85,7 +85,7 @@ describe("columns", () => {
       ["days", "Days", 70, 72, "end", false],
       ["progress", "Progress", 110, 110, "start", false],
       ["late", "Late by", 88, 92, "end", false],
-      ["deps", "Depends on", 120, 180, "start", false],
+      ["deps", "Waits for", 120, 180, "start", false],
       ["blocks", "Blocks", 120, 180, "start", false],
       ["group", "Group", 110, 160, "start", false],
       ["kind", "Kind", 80, 90, "start", false],

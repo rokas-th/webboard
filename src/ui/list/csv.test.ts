@@ -117,6 +117,12 @@ describe("csvCell", () => {
 });
 
 describe("listCsv", () => {
+  it("keeps the headings of the two link columns, whatever the screen calls them", async () => {
+    const { ctx } = await made();
+    const cols: readonly ColumnId[] = ["deps", "blocks"];
+    expect(lines(listCsv(ctx, prefs({ cols: cols.map((id) => ({ id, w: 180 })) })).text)[0]).toBe("Depends on,Blocks");
+  });
+
   it("writes the shown titles, then one row per item, ISO dates, bare numbers, names and the whole note", async () => {
     const { ctx } = await made();
     const { text, rows } = listCsv(ctx, prefs());

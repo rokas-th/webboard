@@ -366,7 +366,8 @@ describe("ItemDetail's body", () => {
       ["assignees", "div"],
       ["progress", "input"],
       ["group", "select"],
-      ["deps", "select"],
+      ["deps", "button"],
+      ["blocks", "button"],
       ["note", "textarea"],
     ]);
   });
@@ -498,16 +499,18 @@ describe("ItemDetail's body, from the phone's item sheet", () => {
     if (!(el instanceof HTMLElement)) throw new Error("no dependency row from " + from);
     return el;
   };
+  const opened = (from: string): HTMLElement => {
+    const row = depRow(from);
+    const toggle = row.querySelector('button.link-text[aria-expanded="false"]');
+    if (toggle !== null) fireEvent.click(toggle);
+    return row;
+  };
   const lagField = (row: HTMLElement): HTMLInputElement => {
-    const el = within(row).getByRole("spinbutton", { name: "Lag" });
-    if (!(el instanceof HTMLInputElement)) throw new Error("no lag field");
+    const el = within(row).getByRole("spinbutton", { name: "Working days to wait" });
+    if (!(el instanceof HTMLInputElement)) throw new Error("no waiting days field");
     return el;
   };
-  const typeSelect = (row: HTMLElement): HTMLSelectElement => {
-    const el = within(row).getByRole("combobox", { name: "Dependency type" });
-    if (!(el instanceof HTMLSelectElement)) throw new Error("no dependency type select");
-    return el;
-  };
+  const kindCard = (row: HTMLElement, name: RegExp): HTMLElement => within(row).getByRole("radio", { name });
   const typed = (el: HTMLInputElement, value: string, end: "Enter" | "Escape" | "blur"): void => {
     act(() => {
       el.focus();
@@ -524,7 +527,7 @@ describe("ItemDetail's body, from the phone's item sheet", () => {
     shown(t, "Ship");
     const mode = (el: Element): [string | null, string | null] => [el.getAttribute("type"), el.getAttribute("inputmode")];
     expect(mode(field("Duration"))).toEqual(["number", "numeric"]);
-    expect(mode(lagField(depRow("Review")))).toEqual(["number", null]);
+    expect(mode(lagField(opened("Review")))).toEqual(["number", null]);
     expect(["enterkeyhint", "autocapitalize", "autocorrect", "spellcheck"].map((a) => field("Name").getAttribute(a))).toEqual(["done", "sentences", "off", "false"]);
   });
 
@@ -561,7 +564,7 @@ describe("ItemDetail's body, from the phone's item sheet", () => {
   it("types a dependency's lag through the link intent and refuses one that is not whole", async () => {
     const t = await live([REVIEW, SHIP]);
     const { apply } = shown(t, "Ship");
-    typed(lagField(depRow("Review")), "-2", "Enter");
+    typed(lagField(opened("Review")), "-2", "Enter");
     expect(intents(apply)).toEqual([{ t: "link", from: "Review", to: "Ship", type: "FS", lag: -2 }]);
     clearToasts();
     typed(lagField(depRow("Review")), "1.5", "blur");
@@ -603,16 +606,16 @@ describe("ItemDetail's body, from the phone's item sheet", () => {
   it("edits a dependency's lag, type and existence", async () => {
     const t = await live([REVIEW, SHIP]);
     const { apply } = shown(t, "Ship");
-    expect(lagField(depRow("Review")).value).toBe("0");
-    fireEvent.change(typeSelect(depRow("Review")), { target: { value: "FS" } });
+    expect(lagField(opened("Review")).value).toBe("0");
+    fireEvent.click(kindCard(depRow("Review"), /^One after the other/));
     expect(apply).toHaveBeenCalledTimes(0);
-    fireEvent.click(within(depRow("Review")).getByRole("button", { name: "More lag" }));
+    fireEvent.click(within(depRow("Review")).getByRole("button", { name: "One working day more" }));
     expect(intents(apply)).toEqual([{ t: "link", from: "Review", to: "Ship", type: "FS", lag: 1 }]);
-    fireEvent.click(within(depRow("Review")).getByRole("button", { name: "Less lag" }));
+    fireEvent.click(within(depRow("Review")).getByRole("button", { name: "One working day less" }));
     expect(intents(apply)[1]).toEqual({ t: "link", from: "Review", to: "Ship", type: "FS", lag: 0 });
-    fireEvent.change(typeSelect(depRow("Review")), { target: { value: "SS" } });
+    fireEvent.click(kindCard(depRow("Review"), /^Start together/));
     expect(intents(apply)[2]).toEqual({ t: "link", from: "Review", to: "Ship", type: "SS", lag: 0 });
-    fireEvent.click(within(depRow("Review")).getByRole("button", { name: "Remove dependency" }));
+    fireEvent.click(within(depRow("Review")).getByRole("button", { name: "Unlink “Review”" }));
     expect(intents(apply)[3]).toEqual({ t: "unlink", link: "Review>Ship" });
     expect(apply).toHaveBeenCalledTimes(4);
     expect(root().querySelector('[data-dep="Review"]')).toBeNull();
@@ -626,7 +629,7 @@ describe("ItemDetail's body, from the phone's item sheet", () => {
       throw new Refused(message);
     });
     const before = t.session.history().length;
-    fireEvent.click(within(depRow("Review")).getByRole("button", { name: "More lag" }));
+    fireEvent.click(within(opened("Review")).getByRole("button", { name: "One working day more" }));
     expect(toastPairs()).toEqual([[message, "toast bad"]]);
     expect(t.session.history().length).toBe(before);
     expect(lagField(depRow("Review")).value).toBe("0");
@@ -677,14 +680,14 @@ describe("ItemDetail's body, from the phone's item sheet", () => {
   it("drops every writing control while read-only and brings them back", async () => {
     const t = await live([REVIEW, SHIP, { name: "Notes", start: "2026-11-09", dur: 1 }]);
     const { apply } = shown(t, "Ship");
+    opened("Review");
     act(() => t.session.setReadOnly(true));
-    ["Longer by one working day", "Shorter by one working day", "More lag", "Less lag", "Remove dependency", "Move up", "Move down", "Unschedule", "Delete"].forEach((n) =>
+    ["Longer by one working day", "Shorter by one working day", "One working day more", "One working day less", "Unlink “Review”", "+ This waits for…", "+ This blocks…", "Move up", "Move down", "Unschedule", "Delete"].forEach((n) =>
       expect([n, noButton(n)]).toEqual([n, null]),
     );
     expect(root().querySelector('[data-detail-field="status"]')).toBeNull();
-    expect(within(depRow("Review")).queryByRole("combobox", { name: "Dependency type" })).toBeNull();
-    expect(within(depRow("Review")).getByText("FS")).toBeTruthy();
-    expect(within(depRow("Review")).getByText("0d")).toBeTruthy();
+    expect(within(depRow("Review")).queryByRole("radio")).toBeNull();
+    expect(within(depRow("Review")).getByText("This starts after it finishes.")).toBeTruthy();
     expect(inDetail().getByText("Not started")).toBeTruthy();
     const area = inDetail().getByRole("textbox", { name: "Notes" });
     expect(area instanceof HTMLTextAreaElement && area.readOnly).toBe(true);
@@ -697,9 +700,9 @@ describe("ItemDetail's body, from the phone's item sheet", () => {
     const t = await live([REVIEW, SHIP], { raw: { x1: ["iphone", "s1", 0, [], 42, []] } });
     expect(t.session.readOnlyReason).toBe(NEWER_PLAN);
     const { apply } = shown(t, "Ship");
-    ["Longer by one working day", "Shorter by one working day", "More lag", "Less lag", "Remove dependency", "Unschedule", "Delete"].forEach((n) => expect([n, noButton(n)]).toEqual([n, null]));
+    ["Longer by one working day", "Shorter by one working day", "One working day more", "One working day less", "Unlink “Review”", "+ This waits for…", "+ This blocks…", "Unschedule", "Delete"].forEach((n) => expect([n, noButton(n)]).toEqual([n, null]));
     expect(root().querySelector('[data-detail-field="status"]')).toBeNull();
-    expect(inDetail().queryByRole("combobox", { name: "Dependency type" })).toBeNull();
+    expect(inDetail().queryByRole("radio")).toBeNull();
     expect(root().querySelectorAll("input")).toHaveLength(0);
     const area = inDetail().getByRole("textbox", { name: "Notes" });
     expect(area instanceof HTMLTextAreaElement && area.readOnly).toBe(true);

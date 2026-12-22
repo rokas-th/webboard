@@ -155,7 +155,7 @@ export function ItemDetail(p: {
         </button>
         {closeClass !== null && onClose !== undefined && <CloseButton className={closeClass} onPress={onClose} />}
       </div>
-      <ItemPanel key={p.item} session={p.session} item={p.item} local={p.local} command={p.command} readOnly={p.readOnly} naming={p.naming} onNamed={p.onNamed} />
+      <ItemPanel key={p.item} session={p.session} item={p.item} local={p.local} command={p.command} readOnly={p.readOnly} frame={p.container === "sheet" ? "sheet" : "dialog"} naming={p.naming} onNamed={p.onNamed} />
     </div>
   );
 }

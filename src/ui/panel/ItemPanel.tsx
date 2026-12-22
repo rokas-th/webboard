@@ -430,7 +430,7 @@ function FirstChoice(p: { view: PlanView; item: ItemId; local: string }) {
   return <ChoiceBanner choice={c} local={p.local} onChoose={() => open(c.id)} />;
 }
 
-export function ItemPanel(p: { session: PlanSession; item: ItemId; local: string; command: boolean; readOnly?: boolean; naming: boolean; onNamed(): void }) {
+export function ItemPanel(p: { session: PlanSession; item: ItemId; local: string; command: boolean; readOnly?: boolean; frame?: "dialog" | "sheet"; naming: boolean; onNamed(): void }) {
   const view = usePlanView(p.session);
   const run = useRun(p.session);
   const { ui, setUi } = useUiValue();
@@ -467,7 +467,7 @@ export function ItemPanel(p: { session: PlanSession; item: ItemId; local: string
         run={run}
         onDuplicate={() => duplicateRow(run.run, () => p.session.view(), ui, setUi, it.id)}
       />
-      {it.kind !== "group" && <LinksEditor view={view} item={it} readOnly={readOnly} run={run} />}
+      {it.kind !== "group" && <LinksEditor view={view} item={it} readOnly={readOnly} frame={p.frame ?? "dialog"} run={run} />}
       <h2>Notes</h2>
       <Note session={p.session} item={it.id} readOnly={readOnly} command={p.command} />
       {!readOnly && (

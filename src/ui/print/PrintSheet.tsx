@@ -9,6 +9,7 @@ import { useDateStyle, useDevice } from "../DeviceProvider";
 import { statusLabel } from "../list/groups";
 import { derivedStatus } from "../status";
 import { depsOf } from "../list/columns";
+import { HEADING } from "../panel/linkText";
 import { fitSpan } from "../timeline/geometry";
 import { pct, printRows, printScale, type PrintRow } from "./sheet";
 
@@ -18,7 +19,7 @@ const HEADS: readonly (readonly [string, string])[] = [
   ["End", "print-date"],
   ["Days", "print-days"],
   ["Status", "print-status"],
-  ["Depends on", "print-deps"],
+  [HEADING.waits, "print-deps"],
 ];
 
 const INDENT_MM = 4;

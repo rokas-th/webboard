@@ -129,6 +129,34 @@ export function wouldLoop(links: readonly Link[], candidate: Link): ItemId[] | n
   return null;
 }
 
+export type LoopSide = "into" | "outOf";
+
+export function loopFinder(links: readonly Link[], at: ItemId, side: LoopSide): (other: ItemId) => ItemId[] | null {
+  const ahead = side === "into" ? successorMap(links) : new Map([...groupBy(links, (l) => l.to)].map(([k, ls]) => [k, ls.map((l) => l.from)]));
+  const depth = new Map<ItemId, number>([[at, 0]]);
+  const via = new Map<ItemId, ItemId>();
+  const queue: ItemId[] = [at];
+  for (let i = 0; i < queue.length; i += 1) {
+    const v = queue[i];
+    const next = need(depth, v, "loop depth") + 1;
+    [...(ahead.get(v) ?? [])].sort(byId).forEach((w) => {
+      const known = depth.get(w);
+      if (known === undefined) {
+        depth.set(w, next);
+        via.set(w, v);
+        queue.push(w);
+      } else if (side === "outOf" && known === next && v < need(via, w, "loop step")) via.set(w, v);
+    });
+  }
+  return (other) => {
+    if (other === at) return [at];
+    if (!depth.has(other)) return null;
+    const path: ItemId[] = [];
+    for (let v = other; v !== at; v = need(via, v, "loop step")) path.push(v);
+    return side === "into" ? [other, at, ...path.slice(1).reverse()] : [at, ...path];
+  };
+}
+
 export function push(view: SchedView, roots: readonly ItemId[]): PushResult {
   const loops = loopLinks(view.links);
   const links = view.links.filter(
@@ -207,6 +235,65 @@ export function conflicts(view: SchedView, storedStarts: ReadonlyMap<ItemId, Day
     return view.cal.isWork(stored) ? [] : [{ kind: "dayoff" as const, item: id, shownFrom: view.cal.snapF(stored) }];
   });
   return [...loop, ...early, ...dayoff];
+}
+
+export interface LinkBound {
+  link: Link;
+  pred: Sched;
+  counted: Day;
+  unwaited: Day;
+  need: Day;
+  room: number;
+}
+
+export type SkipReason = "loop" | "undated";
+
+export interface SkippedLink {
+  link: Link;
+  why: SkipReason;
+}
+
+export interface StartReason {
+  kind: "free" | "held" | "later" | "early";
+  start: Day;
+  required: Day | null;
+  bounds: readonly LinkBound[];
+  holders: readonly LinkBound[];
+  skipped: readonly SkippedLink[];
+}
+
+const workdaysFrom = (a: Day, b: Day, cal: WorkCalendar): number => (a <= b ? cal.workBetween(a, b) - 1 : 1 - cal.workBetween(b, a));
+
+export function startReason(view: SchedView, id: ItemId): StartReason {
+  const { cal } = view;
+  const succ = need(view.items, id, "schedule");
+  const start = startOf(succ, cal);
+  const loops = loopLinks(view.links);
+  const incoming = view.links.filter((l) => l.to === id);
+  const skipped = incoming.flatMap((link): SkippedLink[] => {
+    if (loops.has(linkKey(link.from, link.to))) return [{ link, why: "loop" }];
+    return view.items.has(link.from) ? [] : [{ link, why: "undated" }];
+  });
+  const left = new Set(skipped.map((s) => s.link));
+  const bounds = incoming
+    .filter((l) => !left.has(l))
+    .map((link): LinkBound => {
+      const pred = need(view.items, link.from, "schedule");
+      const at = earliest(succ, link, pred, cal);
+      const counted = link.type === "FS" || link.type === "FF" ? endOf(pred, cal) : startOf(pred, cal);
+      return { link, pred, counted, unwaited: earliest(succ, { ...link, lag: 0 }, pred, cal), need: at, room: workdaysFrom(at, start, cal) };
+    });
+  if (bounds.length === 0) return { kind: "free", start, required: null, bounds, holders: [], skipped };
+  const required = Math.max(...bounds.map((b) => b.need));
+  const kind = start === required ? "held" : start > required ? "later" : "early";
+  return { kind, start, required, bounds, holders: kind === "held" ? bounds.filter((b) => b.need === required) : [], skipped };
+}
+
+export function skipReason(reason: StartReason, link: Link): SkipReason {
+  const key = linkKey(link.from, link.to);
+  const skipped = reason.skipped.find((s) => linkKey(s.link.from, s.link.to) === key);
+  if (skipped === undefined) throw new Error(`Link ${key} is not one that ${link.to}'s start skipped`);
+  return skipped.why;
 }
 
 export function lagThatHolds(succ: Sched, link: Link, pred: Sched, cal: WorkCalendar): number {

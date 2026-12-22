@@ -1388,7 +1388,7 @@ const HIDDEN_ROWS: [string, string, boolean, boolean][] = [
   ["days", "Days", false, false],
   ["progress", "Progress", false, false],
   ["late", "Late by", false, false],
-  ["deps", "Depends on", false, false],
+  ["deps", "Waits for", false, false],
   ["blocks", "Blocks", false, false],
   ["group", "Group", false, false],
   ["kind", "Kind", false, false],
