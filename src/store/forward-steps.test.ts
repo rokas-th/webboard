@@ -58,7 +58,7 @@ describe("the previous reader and steps", () => {
     expect(view.plan.items.size).toBe(MESA_SEED.length);
     expect(view.plan.items.get("t3")?.name).toBe("Tracking: review results");
     expect(view.plan.items.get("t3")?.schedule?.horizon).toBe("later");
-    expect(view.plan.workflow).toEqual({ steps: new Map(), items: new Map() });
+    expect(view.plan.workflow).toEqual({ steps: new Map(), items: new Map(), ranks: new Map() });
   });
 
   it("the previous reader refuses the .webboard as unknown data (ws:…)", () => {

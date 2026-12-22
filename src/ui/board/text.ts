@@ -89,6 +89,8 @@ export const newStepName = (taken: readonly string[]): string => {
 export const CARD_MENU = "Card options";
 export const OPEN_ROW = "Open";
 export const MOVE_TO = "Move to";
+export const MOVE_UP = "Move up";
+export const MOVE_DOWN = "Move down";
 export const DUPLICATE_ROW = "Duplicate";
 export const SELECTION_GONE = "The selected item is no longer in this plan.";
 export const GROUP_NO_STEP = "Groups have no step. Select a task or milestone.";

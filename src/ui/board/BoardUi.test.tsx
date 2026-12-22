@@ -118,10 +118,10 @@ describe("Board drops", () => {
     expect(one("[data-by-dates]").textContent).toBe("Columns follow dates. Edit a step or drag a card to use your own steps.");
     const apply = vi.spyOn(t.session, "apply");
     dragTo("soon", col("next"));
-    expect(apply.mock.calls).toEqual([[{ t: "toStep", items: ["soon"], step: "next" }]]);
+    expect(apply.mock.calls).toEqual([[{ t: "placeCard", item: "soon", step: "next", before: null }]]);
     expect(stepModeOf(t.session.view().plan)).toBe("steps");
     expect(document.querySelector("[data-by-dates]")).toBeNull();
-    expect(cardsIn("next")).toEqual(["soon", "mid", "u"]);
+    expect(cardsIn("next")).toEqual(["mid", "u", "soon"]);
     act(() => {
       t.session.undo();
     });
@@ -959,11 +959,12 @@ describe("Board card menu", () => {
       ["Later", "false"],
       ["QA", "false"],
       ["Done", "false"],
+      ["Move up", null],
       ["Duplicate", null],
       ["Delete", null],
     ]);
     expect(all('[role^="menuitem"]', screen.getByRole("group", { name: "Move to" })).map((e) => e.textContent)).toEqual(["Now", "Next", "Later", "QA", "Done"]);
-    expect(menu.querySelectorAll('[role="separator"]')).toHaveLength(2);
+    expect(menu.querySelectorAll('[role="separator"]')).toHaveLength(3);
     expect(menu.style.left).toBe("200px");
     const apply = vi.spyOn(t.session, "apply");
     choose("QA");
@@ -1606,8 +1607,8 @@ describe("Board headers on iPad", () => {
       expect(col("now").classList.contains("over")).toBe(true);
       touch("pointerUp", card("w"), 300, 80);
       Reflect.deleteProperty(document, "elementFromPoint");
-      expect(apply.mock.calls).toEqual([[{ t: "toStep", items: ["w"], step: "now" }]]);
-      expect(cardsIn("now")).toContain("w");
+      expect(apply.mock.calls).toEqual([[{ t: "placeCard", item: "w", step: "now", before: null }]]);
+      expect(cardsIn("now")).toEqual(["soon", "w"]);
       expect(document.querySelector(".lifted, .over")).toBeNull();
       expect(haptics()).toEqual([{ kind: "medium" }]);
       expect(asks()).toEqual([]);
@@ -1637,6 +1638,7 @@ describe("Board headers on iPad", () => {
             ["step:done", "Done", false],
           ],
         ],
+        [null, [["move-up", "Move up", false]]],
         [
           null,
           [
@@ -1713,7 +1715,7 @@ describe("Board headers on iPad", () => {
         fireEvent.contextMenu(card("u"), { clientX: 60, clientY: 60 });
       });
       await settle();
-      expect(lastAsk().sections.flatMap((s) => s.rows.map((r) => r.title))).toEqual(["Open", "Now", "Next", "Later", "Done", "Duplicate", "Delete"]);
+      expect(lastAsk().sections.flatMap((s) => s.rows.map((r) => r.title))).toEqual(["Open", "Now", "Next", "Later", "Done", "Move up", "Duplicate", "Delete"]);
       act(() => {
         fireEvent.contextMenu(head("next"), { clientX: 300, clientY: 20 });
       });
@@ -1825,6 +1827,7 @@ describe("Board headers on iPad", () => {
             ["step:done", "Done", false],
           ],
         ],
+        [null, [["move-up", "Move up", false]]],
         [
           "Assign",
           [
@@ -1906,6 +1909,7 @@ describe("Board people", () => {
       ["Next", "true"],
       ["Later", "false"],
       ["Done", "false"],
+      ["Move up", null],
       ["Mira Okafor", "true"],
       ["Ole Berg", "false"],
       ["Ana Ruiz", "false"],
@@ -1973,7 +1977,7 @@ describe("Board people", () => {
     await board(t);
     openCardMenu("u");
     expect(screen.queryByRole("group", { name: "Assign" })).toBeNull();
-    expect(menuRows().map(([title]) => title)).toEqual(["Open", "Now", "Next", "Later", "Done", "Duplicate", "Delete"]);
+    expect(menuRows().map(([title]) => title)).toEqual(["Open", "Now", "Next", "Later", "Done", "Move up", "Duplicate", "Delete"]);
   });
 
   it("offers only Open on a read-only plan, people or not, and still shows the avatars", async () => {

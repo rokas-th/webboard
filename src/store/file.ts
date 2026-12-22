@@ -228,6 +228,7 @@ function remap(plan: PlanState, planId: PlanId): { plan: PlanState; idMap: Reado
   const workflow: Workflow = {
     steps: plan.workflow.steps,
     items: new Map([...plan.workflow.items].map(([stepped, step]): [ItemId, StepId | null] => [item(stepped), step])),
+    ranks: new Map([...plan.workflow.ranks].map(([ranked, rank]): [ItemId, number | null] => [item(ranked), rank])),
   };
   const people: People = {
     persons: plan.people.persons,

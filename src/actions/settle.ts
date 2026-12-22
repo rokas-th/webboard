@@ -15,7 +15,7 @@ export const isCalendarWrite = (x: Write): boolean => CALENDAR_UNITS.has(parseKe
 
 export const unique = <T>(xs: readonly T[]): T[] => [...new Set(xs)];
 
-const ITEM_KINDS: ReadonlySet<UnitKind> = new Set<UnitKind>(["e", "n", "s", "p", "r", "wi", "pa"]);
+const ITEM_KINDS: ReadonlySet<UnitKind> = new Set<UnitKind>(["e", "n", "s", "p", "r", "wi", "wr", "pa"]);
 
 export const itemOfUnit = (u: UnitKey): ItemId | null => {
   const k = parseKey(u);

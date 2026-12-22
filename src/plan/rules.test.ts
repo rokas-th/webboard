@@ -41,6 +41,13 @@ describe("planRules.same", () => {
   });
 });
 
+describe("planRules.lastWins", () => {
+  it("holds for the board rank alone", () => {
+    const others = ["a:x", "pn", "cr", "cw", "cc:c", "ct:2026-11-17", "ch:2027", "e:x", "n:x", "s:x", "p:x", "r:x", "l:a>b", "b:x", "ws:x", "wi:x", "pp:x", "pa:x", "pd"];
+    expect([planRules.lastWins("wr:x"), ...others.map((u) => planRules.lastWins(u))]).toEqual([true, ...others.map(() => false)]);
+  });
+});
+
 describe("planRules.mergeDerived", () => {
   it("keeps the later start of a schedule and returns one of its inputs", () => {
     const early = push("2026-11-16");

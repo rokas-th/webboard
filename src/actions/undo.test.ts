@@ -306,6 +306,7 @@ describe("buildUndo", () => {
     expect(keptAfterOverride([], "ws:now", step("Today"), null)).toEqual(["The removed step “Today” was changed since on the iPhone — kept"]);
     expect(keptAfterOverride([], "ws:later", null, null)).toEqual(["The removed step “Later” was changed since on the iPhone — kept"]);
     expect(keptAfterOverride([], "ws:zz", null, null)).toEqual(["A removed step was changed since on the iPhone — kept"]);
+    expect(keptAfterOverride([], "wr:PR", 1, 2)).toEqual(["“Plan review” was changed since on the iPhone — kept"]);
     expect(keptAfterOverride([], "wi:PR", "now", "next")).toEqual(["“Plan review” was changed since on the iPhone — kept"]);
   });
 
@@ -353,6 +354,15 @@ describe("buildUndo", () => {
     const after = applied(ctx, undo);
     expect(after.view.plan.items.has("X")).toBe(false);
     expect(after.view.plan.people.assignees.has("X")).toBe(false);
+  });
+
+  it("an undone create keeps no line for the board rank a peer gave the item since", () => {
+    const made = act("c", ["a0"], [...item("X", "Coat", "a5", sched("2026-11-16", 2)), w("wr:X", 1)], mac);
+    const ctx = ctxFrom(made, act("m", ["c"], [w("wr:X", 4)], iph));
+    expect(ctx.view.plan.workflow.ranks.get("X")).toBe(4);
+    const undo = buildUndo(ctx, "c");
+    expect(undo.preview.kept).toEqual([]);
+    expect(applied(ctx, undo).view.plan.workflow.ranks.has("X")).toBe(false);
   });
 
   it.each([

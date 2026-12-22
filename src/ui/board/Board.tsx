@@ -2,7 +2,7 @@ import { flushSync } from "react-dom";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { newItemIntent } from "../../actions/newItem";
 import { STEP_COLOURS, type Item, type ItemId, type StepColour, type StepId } from "../../domain/model";
-import { projectBoard, stepsOf, type Step } from "../../domain/steps";
+import { landingIn, projectBoard, stepsOf, type Step } from "../../domain/steps";
 import { readPlatform } from "../../platform";
 import { haptic } from "../../services/haptics";
 import { useNotes, usePlanView, type PlanSession } from "../../store/session";
@@ -18,7 +18,7 @@ import { planMatcher } from "../search/match";
 import { isClick } from "../timeline/gesture";
 import { BoardLine } from "./BoardLine";
 import { CardBody } from "./Card";
-import { actionRow, liveStep, useCardMenu } from "./cardMenu";
+import { actionRow, liveStep, useCardMenu, type CardMoves, type CardSpot } from "./cardMenu";
 import { useDeleteStep } from "./DeleteStep";
 import { HoldGesture, type HoldEvent } from "./hold";
 import { boardLayout, filterLayout, NO_STEP_KEY, statusOf, type BoardColumn } from "./layout";
@@ -72,6 +72,10 @@ type Pop = { kind: "colour" | "limit"; step: StepId; at: Point; back: HTMLElemen
 type StripKind = "done" | "folded" | "hidden";
 
 type HoldTarget = { k: "step"; step: StepId } | { k: "card"; item: ItemId; x: number; y: number };
+
+type Mark = { card: ItemId; side: "before" | "after" };
+
+type Slot = { k: "column" } | { k: "same" } | { k: "spot"; spot: CardSpot; mark: Mark | null };
 
 type Holding = { target: HoldTarget; anchor: HTMLElement; pointer: number; held: boolean };
 
@@ -179,7 +183,6 @@ export function Board(p: { session: PlanSession; readOnly: boolean }) {
   const { run } = useRun(p.session);
   const prefs = useBoardPrefs(view.plan.id);
   const menu = usePickMenu(STEP_MENU);
-  const cards = useCardMenu(p.session, p.readOnly, detail.promote);
   const deleting = useDeleteStep(p.session);
   const down = useRef<{ id: ItemId; x: number; y: number } | null>(null);
   const dragged = useRef<ItemId | null>(null);
@@ -194,6 +197,7 @@ export function Board(p: { session: PlanSession; readOnly: boolean }) {
   const [liftedStep, setLiftedStep] = useState<StepId | null>(null);
   const [liftedCard, setLiftedCard] = useState<ItemId | null>(null);
   const [over, setOver] = useState<StepId | null>(null);
+  const [mark, setMark] = useState<Mark | null>(null);
   const [draft, setDraft] = useState<StepId | null>(null);
   const [renaming, setRenaming] = useState<StepId | null>(null);
   const [pop, setPop] = useState<Pop | null>(null);
@@ -206,6 +210,19 @@ export function Board(p: { session: PlanSession; readOnly: boolean }) {
   const steps = projection.steps;
   const live: ReadonlySet<StepId> = new Set(steps.map((s) => s.id));
   const os = readPlatform(window).os;
+
+  const movesOf = (item: ItemId): CardMoves => {
+    const c = layout.columns.find((x) => x.kind === "step" && x.shown.some((i) => i.id === item));
+    if (c === undefined || c.kind !== "step") return { up: null, down: null };
+    const done = statusOf(view, item) === "done";
+    const part = c.shown.filter((i) => !c.completing || (statusOf(view, i.id) === "done") === done);
+    const at = part.findIndex((i) => i.id === item);
+    return {
+      up: at === 0 ? null : { step: c.step.id, before: part[at - 1].id },
+      down: at === part.length - 1 ? null : { step: c.step.id, before: at + 2 < part.length ? part[at + 2].id : null },
+    };
+  };
+  const cards = useCardMenu(p.session, p.readOnly, detail.promote, movesOf);
   const ios = os === "ios";
 
   useEffect(() => {
@@ -351,6 +368,46 @@ export function Board(p: { session: PlanSession; readOnly: boolean }) {
     return id !== undefined && live.has(id) ? id : null;
   };
 
+  const slotAt = (item: ItemId, to: StepId, y: number): Slot => {
+    const c = layout.columns.find((x) => x.kind === "step" && x.step.id === to);
+    if (c === undefined || c.kind !== "step" || c.items.every((i) => i.id === item)) return { k: "column" };
+    const shownEls = new Map([...columnEl(to).querySelectorAll<HTMLElement>("[data-card]")].map((e) => [e.dataset.card, e]));
+    const middleOf = (id: ItemId): number => {
+      const el = shownEls.get(id);
+      if (el === undefined) throw new Error(`Board: card ${id} is not on screen in step ${to}`);
+      const r = el.getBoundingClientRect();
+      return (r.top + r.bottom) / 2;
+    };
+    const rest = c.shown.map((i) => i.id).filter((id) => id !== item);
+    const before = rest.find((id) => y < middleOf(id)) ?? null;
+    const { at, top } = landingIn(view.derived, projection, item, to, before);
+    const order = c.items.map((i) => i.id).filter((id) => id !== item);
+    const below = rest.find((id) => order.indexOf(id) >= top + at);
+    const own = c.shown.findIndex((i) => i.id === item);
+    if (own >= 0 && rest[own] === below) return { k: "same" };
+    const last = rest[rest.length - 1];
+    const line: Mark | null = below !== undefined ? { card: below, side: "before" } : last === undefined ? null : { card: last, side: "after" };
+    return { k: "spot", spot: { step: to, before }, mark: line };
+  };
+
+  const aim = (item: ItemId | null, to: StepId | null, y: number): void => {
+    if (over !== to) setOver(to);
+    const slot = item === null || to === null ? null : slotAt(item, to, y);
+    const next = slot !== null && slot.k === "spot" ? slot.mark : null;
+    if (mark?.card !== next?.card || mark?.side !== next?.side) setMark(next);
+  };
+
+  const clearAim = (): void => {
+    setOver(null);
+    setMark(null);
+  };
+
+  const dropCard = (item: ItemId, to: StepId, y: number): void => {
+    const slot = slotAt(item, to, y);
+    if (slot.k === "column") cards.moveTo(item, to);
+    else if (slot.k === "spot") cards.place(item, slot.spot);
+  };
+
   const blockScroll = (): void => {
     if (stopScroll.current !== null) return;
     const stop = (e: Event): void => e.preventDefault();
@@ -364,7 +421,7 @@ export function Board(p: { session: PlanSession; readOnly: boolean }) {
     if (unblock !== null) unblock();
     setLiftedStep(null);
     setLiftedCard(null);
-    setOver(null);
+    clearAim();
   };
 
   const onMenuHold = (target: HoldTarget, anchor: HTMLElement): void => {
@@ -396,14 +453,14 @@ export function Board(p: { session: PlanSession; readOnly: boolean }) {
           haptic("medium");
           return;
         case "drag":
-          setOver(dropTargetAt(ev.x, ev.y));
+          aim(target.k === "card" ? target.item : null, dropTargetAt(ev.x, ev.y), ev.y);
           return;
         case "drop": {
           const to = dropTargetAt(ev.x, ev.y);
           endLift();
           if (to === null) return;
           if (target.k === "step") reorderTo(target.step, to);
-          else cards.moveTo(target.item, to);
+          else dropCard(target.item, to, ev.y);
           return;
         }
         case "menu":
@@ -531,18 +588,18 @@ export function Board(p: { session: PlanSession; readOnly: boolean }) {
   const onDragEnd = (): void => {
     dragged.current = null;
     draggedStep.current = null;
-    setOver(null);
+    clearAim();
   };
 
   const onDragOver = (e: ReactDragEvent<HTMLElement>, to: StepId): void => {
     if (dragged.current === null && draggedStep.current === null) return;
     e.preventDefault();
-    if (over !== to) setOver(to);
+    aim(dragged.current, to, e.clientY);
   };
 
   const onDragLeave = (e: ReactDragEvent<HTMLElement>): void => {
     if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
-    setOver(null);
+    clearAim();
   };
 
   const onDrop = (e: ReactDragEvent<HTMLElement>, to: StepId): void => {
@@ -551,9 +608,9 @@ export function Board(p: { session: PlanSession; readOnly: boolean }) {
     const step = draggedStep.current;
     dragged.current = null;
     draggedStep.current = null;
-    setOver(null);
+    clearAim();
     if (step !== null) reorderTo(step, to);
-    else if (id !== null) cards.moveTo(id, to);
+    else if (id !== null) dropCard(id, to, e.clientY);
   };
 
   const dropProps = (to: StepId) =>
@@ -617,6 +674,7 @@ export function Board(p: { session: PlanSession; readOnly: boolean }) {
         key={item.id}
         className={["card", ...(ui.selected === item.id ? ["selected"] : []), ...(liftedCard === item.id ? ["lifted"] : [])].join(" ")}
         data-card={item.id}
+        data-insert={mark !== null && mark.card === item.id ? mark.side : undefined}
         tabIndex={0}
         draggable={drags}
         onPointerDown={(e) => {

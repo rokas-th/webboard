@@ -13,6 +13,7 @@ const rules: Rules = {
   same: (_u, a, b) => JSON.stringify(a) === JSON.stringify(b),
   mergeDerived: (_u, a, b) => (num(a) > num(b) ? a : b),
   mergeable: (_u, a, b) => num(a) % 1 === num(b) % 1,
+  lastWins: () => false,
 };
 
 type W = readonly [UnitKey, unknown, Cause?];
@@ -229,6 +230,16 @@ describe("LogState", () => {
   it("clashes owner writes made apart, taking the later value in replay order", () => {
     const log = logOf(act("a", [], [["x", 1]]), act("b", [], [["x", 2]], "d2"));
     expect(log.unit("x")).toEqual({ value: 2, from: "b", clash: ["a", "b"] });
+  });
+
+  it.each([
+    [true, null],
+    [false, ["a", "b"]],
+  ])("with lastWins %s for a unit, differing owner writes made apart show the later value and leave clash %j", (wins, clash) => {
+    const log = new LogState({ ...rules, lastWins: (u) => wins && u === "x" });
+    log.add([act("b", [], [["x", 2], ["y", 2]], "d2"), act("a", [], [["x", 1], ["y", 1]])]);
+    expect(log.unit("x")).toEqual({ value: 2, from: "b", clash });
+    expect(log.unit("y")).toEqual({ value: 2, from: "b", clash: ["a", "b"] });
   });
 
   it("does not clash owner writes made apart with the same value", () => {

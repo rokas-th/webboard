@@ -26,7 +26,7 @@ import {
 } from "../domain/model";
 import type { ActionId, Cause, UnitKey, Write } from "../log/types";
 
-export type UnitKind = "pn" | "cr" | "cw" | "e" | "n" | "s" | "p" | "r" | "l" | "cc" | "ct" | "ch" | "b" | "a" | "ws" | "wi" | "pp" | "pa" | "pd";
+export type UnitKind = "pn" | "cr" | "cw" | "e" | "n" | "s" | "p" | "r" | "l" | "cc" | "ct" | "ch" | "b" | "a" | "ws" | "wi" | "wr" | "pp" | "pa" | "pd";
 
 export interface Codec<T> {
   enc(x: T): unknown;
@@ -71,6 +71,7 @@ export interface Codecs {
   activity: Codec<boolean>;
   step: Codec<StepValue | null>;
   stepRef: Codec<StepId | null>;
+  rank: Codec<number | null>;
   person: Codec<PersonValue | null>;
   assignees: Codec<readonly PersonId[] | null>;
   defaults: Codec<DefaultsValue>;
@@ -87,7 +88,7 @@ const HOLIDAY_KINDS: readonly HolidayKind[] = ["public", "optional", "half"];
 const DIVISIONS = ["england-and-wales", "scotland", "northern-ireland"] as const;
 const CAUSES: readonly Cause[] = ["own", "push", "recalendar", "undo", "revert", "resolution"];
 const BARE: readonly UnitKind[] = ["pn", "cr", "cw", "pd"];
-const BY_ID: readonly UnitKind[] = ["e", "n", "s", "p", "r", "cc", "b", "a", "ws", "wi", "pp", "pa"];
+const BY_ID: readonly UnitKind[] = ["e", "n", "s", "p", "r", "cc", "b", "a", "ws", "wi", "wr", "pp", "pa"];
 
 const fail = (unit: string, message: string): Error => new Error(`${unit}: ${message}`);
 
@@ -402,6 +403,14 @@ const stepRefSpec: Spec<StepId> = {
   dec: (v, unit) => id(unit, "value", v),
 };
 
+const rankSpec: Spec<number> = {
+  enc: (x) => x,
+  dec: (v, unit) => {
+    if (typeof v !== "number" || !Number.isFinite(v)) throw fail(unit, `value is not a finite number: ${typeof v === "number" ? String(v) : show(v)}`);
+    return v;
+  },
+};
+
 const personNameWhy = (n: string): string | null =>
   nameProblem("n", n) ?? ([...n].length > MAX_PERSON_NAME ? `n is longer than ${MAX_PERSON_NAME} characters` : null);
 
@@ -473,6 +482,7 @@ const SPECS: { [K in keyof Codecs]: Spec<Value<K>> } = {
   activity: activitySpec,
   step: orNull(stepSpec),
   stepRef: orNull(stepRefSpec),
+  rank: orNull(rankSpec),
   person: orNull(personSpec),
   assignees: orNull(assigneesSpec),
   defaults: defaultsSpec,
@@ -499,6 +509,7 @@ const CODEC_OF: Readonly<Record<UnitKind, keyof Codecs>> = {
   a: "activity",
   ws: "step",
   wi: "stepRef",
+  wr: "rank",
   pp: "person",
   pa: "assignees",
   pd: "defaults",
@@ -519,6 +530,7 @@ export const baseline: Codec<BaselineValue | null> = codec(SPECS.baseline, "b");
 export const activity: Codec<boolean> = codec(SPECS.activity, "a");
 export const step: Codec<StepValue | null> = codec(SPECS.step, "ws");
 export const stepRef: Codec<StepId | null> = codec(SPECS.stepRef, "wi");
+export const rank: Codec<number | null> = codec(SPECS.rank, "wr");
 export const person: Codec<PersonValue | null> = codec(SPECS.person, "pp");
 export const assignees: Codec<readonly PersonId[] | null> = codec(SPECS.assignees, "pa");
 export const defaults: Codec<DefaultsValue> = codec(SPECS.defaults, "pd");
@@ -543,6 +555,7 @@ const NAMED: Readonly<Record<keyof Codecs, Codec<unknown>>> = {
   activity,
   step,
   stepRef,
+  rank,
   person,
   assignees,
   defaults,
@@ -607,6 +620,7 @@ export const key: {
   a(id: ActionId): UnitKey;
   ws(id: StepId): UnitKey;
   wi(item: ItemId): UnitKey;
+  wr(item: ItemId): UnitKey;
   pp(id: PersonId): UnitKey;
   pa(item: ItemId): UnitKey;
 } = {
@@ -627,6 +641,7 @@ export const key: {
   a: (i) => checked(`a:${i}`),
   ws: (i) => checked(`ws:${i}`),
   wi: (i) => checked(`wi:${i}`),
+  wr: (i) => checked(`wr:${i}`),
   pp: (i) => checked(`pp:${i}`),
   pa: (i) => checked(`pa:${i}`),
 };
@@ -679,6 +694,7 @@ export function stateWrites(plan: PlanState, cause: Cause, ownTrashed: (id: Item
     ...[...plan.baselines.values()].map((b) => w(key.b(b.id), baseline.enc({ name: b.name, at: b.at, dates: b.dates }))),
     ...[...plan.workflow.steps].map(([id, s]) => w(key.ws(id), step.enc(s))),
     ...[...plan.workflow.items].map(([item, s]) => w(key.wi(item), stepRef.enc(s))),
+    ...[...plan.workflow.ranks].map(([item, r]) => w(key.wr(item), rank.enc(r))),
     ...[...plan.people.persons].map(([id, p]) => w(key.pp(id), person.enc(p))),
     ...[...plan.people.assignees].map(([item, a]) => w(key.pa(item), assignees.enc(a))),
     ...(plan.defaults === null ? [] : [w(key.pd, defaults.enc(plan.defaults))]),

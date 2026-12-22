@@ -8,7 +8,7 @@ import type { Calendar, Closure, Tuning } from "../domain/calendar";
 import { toDay, toIso, type IsoDate, type Weekday } from "../domain/dates";
 import type { Item, ItemId, ItemKind, LinkType, PersonId, Status, Horizon, StepId } from "../domain/model";
 import { initialsOf, peopleOf, storedAssigneesOf } from "../domain/people";
-import { STEP_COLOURS, stepModeOf, stepsOf } from "../domain/steps";
+import { projectBoard, STEP_COLOURS, stepModeOf, stepsOf } from "../domain/steps";
 import { newId } from "../log/ids";
 import { LogState } from "../log/state";
 import type { Action, ActionId, DeviceId, SessionId } from "../log/types";
@@ -107,6 +107,8 @@ const STEP_NAMES = ["Review", "QA", "Ship", "Now"];
 const STEP_OPS = ["add", "rename", "colour", "reorder", "limit", "completes", "delete"] as const;
 const STEP_LIMITS = [null, 1, 3, 99, 100];
 
+const RANK_INTENTS = [["placeCard", 24]] as const;
+
 const PEOPLE_INTENTS = [
   ["person", 8],
   ["assign", 10],
@@ -127,6 +129,7 @@ export interface SimOptions {
   steps: boolean;
   people?: boolean;
   defaults?: boolean;
+  ranks?: boolean;
 }
 
 const weighted = <K extends string>(table: readonly (readonly [K, number])[], roll: number): K => {
@@ -171,7 +174,7 @@ const actionIds = (doc: PlanDoc): Set<ActionId> => new Set(doc.ydoc.getMap("acti
 
 export function simulate(seed: number, opts: SimOptions = { steps: false }): SimResult {
   const r = rngOf(seed);
-  const intents: readonly (readonly [Intent["t"], number])[] = [...INTENTS, ...(opts.steps ? STEP_INTENTS : []), ...(opts.people === true ? PEOPLE_INTENTS : []), ...(opts.defaults === true ? DEFAULTS_INTENTS : [])];
+  const intents: readonly (readonly [Intent["t"], number])[] = [...INTENTS, ...(opts.steps ? STEP_INTENTS : []), ...(opts.people === true ? PEOPLE_INTENTS : []), ...(opts.defaults === true ? DEFAULTS_INTENTS : []), ...(opts.ranks === true ? RANK_INTENTS : [])];
   const int = (lo: number, hi: number): number => lo + Math.floor(r() * (hi - lo + 1));
   const pick = <T>(xs: readonly T[]): T => {
     if (xs.length === 0) throw new Error("pick from an empty list");
@@ -345,6 +348,16 @@ export function simulate(seed: number, opts: SimOptions = { steps: false }): Sim
         const live = stepsOf(plan);
         if (live.length === 0 || scheduled.length === 0) return { t: "planName", name: pick(NAMES) };
         return { t: "toStep", items: [...new Set([pick(scheduled).id, ...(chance(0.3) ? [pick(scheduled).id] : [])])], step: pick(live).id };
+      }
+      case "placeCard": {
+        const board = projectBoard(plan, view.derived);
+        const cards = [...board.columnOf.keys()];
+        if (cards.length === 0 || board.steps.length === 0) return { t: "planName", name: pick(NAMES) };
+        const card = pick(cards);
+        const at = board.columnOf.get(card);
+        const step = at !== undefined && at !== null && chance(0.5) ? at : pick(board.steps).id;
+        const others = board.columns.filter((c) => c.step !== null && c.step.id === step).flatMap((c) => c.items.map((i) => i.id)).filter((id) => id !== card);
+        return { t: "placeCard", item: card, step, before: others.length === 0 || chance(0.25) ? null : pick(others) };
       }
       case "person":
         return personIntentFor(view);

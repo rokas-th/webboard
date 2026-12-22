@@ -54,6 +54,29 @@ const outline = (plan: PlanState): Item[] => {
   return walk(null);
 };
 
+describe("projectBoard with board ranks", () => {
+  const steps = [w("wi:A", "done"), w("wi:B", "next"), w("wi:C", "next"), w("wi:D", "done"), ...task("E", { start: "2026-11-02", status: "done", order: "a3" }), w("wi:E", "done")];
+
+  it("orders a column by rank, across groups, and leaves the outline and the other columns alone", () => {
+    const plain = board(planOf(BASE, steps));
+    const plan = planOf(BASE, steps, [w("wr:C", -1), w("wr:B", 0)]);
+    const at = (b: BoardProjection, step: string): ItemId[] => b.columns.filter((c) => c.step?.id === step).flatMap((c) => c.items.map((i) => i.id));
+    expect([at(plain, "next"), at(board(plan), "next")]).toEqual([
+      ["B", "C"],
+      ["C", "B"],
+    ]);
+    expect(at(board(plan), "done")).toEqual(at(plain, "done"));
+    expect(outline(plan).map((i) => i.id)).toEqual(["A", "B", "C", "D", "E"]);
+  });
+
+  it("keeps the open and the done cards of the completing column apart: a rank in one part moves no card of the other", () => {
+    const more = [...task("O", { start: "2026-11-10", order: "a2V" }), w("wi:O", "done")];
+    const at = (...ranks: Write[]): ItemId[] => board(planOf(BASE, [...steps, ...more], ranks)).columns.filter((c) => c.step?.id === "done").flatMap((c) => c.items.map((i) => i.id));
+    expect(at(w("wr:D", 0))).toEqual(["A", "O", "D", "E"]);
+    expect(at(w("wr:D", 0), w("wr:O", -5))).toEqual(["A", "O", "D", "E"]);
+  });
+});
+
 const byDates = (plan: PlanState, derived: Derived): void => {
   const b = projectBoard(plan, derived);
   expect(b.mode).toBe("dates");

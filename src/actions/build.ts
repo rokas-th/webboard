@@ -519,7 +519,8 @@ const draftOf = (ctx: Ctx, intent: Intent): Draft => {
     case "duplicate":
       return duplicateDraft(ctx, intent.item);
     case "step":
-    case "toStep": {
+    case "toStep":
+    case "placeCard": {
       const d = stepDraft(ctx, intent);
       return { own: d.own, ...none, ...plain(d.label, d.sentences) };
     }

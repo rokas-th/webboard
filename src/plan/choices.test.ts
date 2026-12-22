@@ -435,6 +435,29 @@ describe("choices", () => {
     expect([...held]).toEqual([]);
   });
 
+  it("concurrent ranks of one item raise no choice: every delivery order keeps the same last one", () => {
+    const m1 = act("m1", ["a0"], [w("wr:A", 1)], mac);
+    const p1 = act("p1", ["a0"], [w("wr:A", 2)], iph);
+    const k1 = act("k1", ["a0"], [w("wr:A", 3)], ipad);
+    const [first, ...rest] = [
+      [m1, p1, k1],
+      [k1, p1, m1],
+      [p1, k1, m1],
+    ].map((actions) => run(...actions));
+    expect(first.cs).toEqual([]);
+    expect(first.log.unit("wr:A")?.clash).toBeNull();
+    expect(first.plan.workflow.ranks.get("A")).toBe(first.log.order().map((id) => ({ m1: 1, p1: 2, k1: 3 })[id]).filter((r) => r !== undefined).pop());
+    rest.forEach((r) => {
+      expect(r.cs).toEqual([]);
+      expect(r.plan).toEqual(first.plan);
+    });
+  });
+
+  it("concurrent drops of one card into different steps raise the choice of the step only", () => {
+    const { cs } = run(act("m1", ["a0"], [w("wi:A", "now"), w("wr:A", 1)], mac), act("p1", ["a0"], [w("wi:A", "next"), w("wr:A", 2)], iph));
+    expect(only(cs).units).toEqual(["wi:A"]);
+  });
+
   it("concurrent renames of one person raise a choice on pp:<id> and resolve", () => {
     const person = (n: string): unknown => ({ n, i: "MO", c: "cyan", o: "a0" });
     const base = [act("s0", ["a0"], [w("pp:mira", person("Mira"))], mac), act("m1", ["s0"], [w("pp:mira", person("Mira Okafor"))], mac), act("p1", ["s0"], [w("pp:mira", person("Mira O."))], iph)];

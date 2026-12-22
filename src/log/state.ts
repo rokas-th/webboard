@@ -254,7 +254,7 @@ export class LogState {
     const owners = entries.filter((e) => OWNER_CAUSES.has(e.w.c));
     if (owners.length > 0) {
       const latest = owners[owners.length - 1];
-      const differ = owners.some((e, i) => owners.slice(i + 1).some((o) => !this.rules.same(u, e.w.v, o.w.v)));
+      const differ = !this.rules.lastWins(u) && owners.some((e, i) => owners.slice(i + 1).some((o) => !this.rules.same(u, e.w.v, o.w.v)));
       return { value: latest.w.v, from: latest.id, clash: differ ? owners.map((e) => e.id) : null };
     }
     const apart = entries.some((e, i) => entries.slice(i + 1).some((o) => !this.rules.mergeable(u, e.w, o.w)));

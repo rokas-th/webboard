@@ -207,6 +207,15 @@ const build = (id: PlanId, t: Table): PlanState => {
           return [p.arg, decodeAs("stepRef", p.u, p.v)];
         }),
     ),
+    ranks: new Map(
+      of("wr")
+        .filter((p) => items.has(p.arg))
+        .sort(byArg)
+        .map((p): [ItemId, number | null] => {
+          if (items.get(p.arg)?.kind === "group") throw new Error(`Group ${p.arg} has a board rank`);
+          return [p.arg, decodeAs("rank", p.u, p.v)];
+        }),
+    ),
   };
   const people: People = {
     persons: new Map(of("pp").sort(byArg).map((p): [PersonId, PersonValue | null] => [p.arg, decodeAs("person", p.u, p.v)])),

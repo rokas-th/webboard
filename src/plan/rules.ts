@@ -46,4 +46,7 @@ export const planRules: Rules = {
     const y = decodeAs("sched", u, b.v);
     return x.dur === y.dur && x.status === y.status && x.progress === y.progress && x.horizon === y.horizon;
   },
+  lastWins(u) {
+    return parseKey(u).kind === "wr";
+  },
 };

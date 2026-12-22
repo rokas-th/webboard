@@ -226,6 +226,7 @@ const headsOf = (ydoc: Y.Doc, unreadableIds: readonly ActionId[] = []): ActionId
     mergeable: (u) => {
       throw new Error(u);
     },
+    lastWins: () => false,
   });
   const { ok, unreadable } = readActions(ydoc.getMap("actions").entries(), () => undefined);
   expect(unreadable.map((u) => u.id)).toEqual(unreadableIds);

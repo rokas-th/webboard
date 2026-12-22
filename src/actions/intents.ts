@@ -27,6 +27,7 @@ export type Intent =
   | { t: "duplicate"; item: ItemId }
   | StepIntent
   | ToStepIntent
+  | PlaceCardIntent
   | PersonIntent
   | AssignIntent
   | DefaultsIntent;
@@ -56,6 +57,8 @@ export type StepIntent =
   | { t: "step"; op: "delete"; step: StepId; to: StepId | null };
 
 export type ToStepIntent = { t: "toStep"; items: readonly ItemId[]; step: StepId };
+
+export type PlaceCardIntent = { t: "placeCard"; item: ItemId; step: StepId; before: ItemId | null };
 
 export interface Preview {
   itemsChanged: number;

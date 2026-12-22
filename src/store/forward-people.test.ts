@@ -59,7 +59,7 @@ describe("the previous reader and people", () => {
     expect(view.plan.items.size).toBe(MESA_SEED.length);
     expect(view.plan.items.get("t3")?.name).toBe("Tracking: review results");
     expect(view.plan.items.get("t3")?.schedule?.horizon).toBe("later");
-    expect(view.plan.workflow).toEqual({ steps: new Map(), items: new Map() });
+    expect(view.plan.workflow).toEqual({ steps: new Map(), items: new Map(), ranks: new Map() });
     expect(view.plan.people).toEqual({ persons: new Map(), assignees: new Map() });
     expect(view.people).toEqual({ people: [], assignees: new Map(), problems: [] });
   });

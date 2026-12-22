@@ -172,6 +172,8 @@ const click = (selector, text) => ({ click: text === undefined ? [selector] : [s
 const tap = (selector, text) => ({ tap: [selector, text] });
 const context = (selector, text) => ({ context: text === undefined ? [selector] : [selector, text] });
 const contrastMore = () => ({ contrastMore: true });
+const dragAim = (card, onto) => ({ dragAim: [card, onto] });
+const cardsStill = () => ({ cardsStill: true });
 const swipe = (selector, dx, dy) => ({ swipe: [selector, dx, dy] });
 const doubleClick = (selector, text, dx) => ({ doubleClick: [selector, text ?? null, dx ?? 0] });
 const nativeDoubleClick = (selector) => ({ nativeDoubleClick: [selector, null, 0] });
@@ -1926,7 +1928,8 @@ function states() {
       count(ASSIGN_ROWS, 3),
       count(`${ASSIGN_ROWS}[aria-checked="true"]`, 2),
       expect(`${ASSIGN_ROWS}[aria-checked="false"]`, "Ole Berg"),
-      count('.context-menu [role="separator"]', 3),
+      expect('.context-menu [role^="menuitem"]', "Move down"),
+      count('.context-menu [role="separator"]', 4),
       inWindow(".context-menu"),
     ],
   });
@@ -1937,7 +1940,21 @@ function states() {
     actions: [
       context(T2),
       count(".context-menu", 0),
-      askedExactly([[0, ["Open", "group Move to", "Now ✓", "Next", "Later", "Done", "group Assign", "Mira Okafor ✓", "Ole Berg", "Ana Ruiz ✓", "Duplicate", "Delete"]]]),
+      askedExactly([[0, ["Open", "group Move to", "Now ✓", "Next", "Later", "Done", "Move down", "group Assign", "Mira Okafor ✓", "Ole Berg", "Ana Ruiz ✓", "Duplicate", "Delete"]]]),
+    ],
+  });
+  add("board/insert-line", "mesa", {
+    place: boardPlace,
+    actions: [
+      viewExpect("board"),
+      count("[data-insert]", 0),
+      dragAim(T4, '[data-card="t3"]'),
+      count('[data-card="t3"][data-insert="before"]', 1),
+      count("[data-insert]", 1),
+      style('[data-card="t3"]', "height", "2px", "::after"),
+      style('[data-card="t3"]', "position", "absolute", "::after"),
+      cardsStill(),
+      count("[data-insert]", 1),
     ],
   });
   add("example/list", "example", {
@@ -5090,6 +5107,30 @@ window.__probeAct = function (a) {
     var share = (tall.getBoundingClientRect().height / window.innerHeight) * 100;
     if (share < a.heightShare[1] || share > a.heightShare[2]) return { fail: a.heightShare[0] + " is " + Math.round(share * 10) / 10 + " % of the window's height, not " + a.heightShare[1] + ".." + a.heightShare[2] + " %" };
     return { ok: true };
+  }
+  function cardRects() {
+    return Array.prototype.slice.call(document.querySelectorAll("[data-card]")).map(function (el) {
+      var r = el.getBoundingClientRect();
+      return [el.getAttribute("data-card"), r.left, r.top, r.width, r.height].join(" ");
+    });
+  }
+  if (a.dragAim !== undefined) {
+    var dragged = document.querySelector(a.dragAim[0]);
+    var onto = document.querySelector(a.dragAim[1]);
+    if (dragged === null || onto === null) return { fail: "no " + (dragged === null ? a.dragAim[0] : a.dragAim[1]) + " to drag" };
+    onto.scrollIntoView({ block: "nearest", inline: "nearest" });
+    window.__probeCards = cardRects();
+    var ontoRect = onto.getBoundingClientRect();
+    var carried = new DataTransfer();
+    var aimed = { bubbles: true, cancelable: true, dataTransfer: carried, clientX: (ontoRect.left + ontoRect.right) / 2, clientY: ontoRect.top + ontoRect.height / 4 };
+    dragged.dispatchEvent(new DragEvent("dragstart", { bubbles: true, cancelable: true, dataTransfer: carried }));
+    onto.dispatchEvent(new DragEvent("dragover", aimed));
+    return { ok: true };
+  }
+  if (a.cardsStill !== undefined) {
+    if (window.__probeCards === undefined) return { fail: "cardsStill: no dragAim came before" };
+    var movedCards = cardRects().filter(function (now, n) { return now !== window.__probeCards[n]; });
+    return movedCards.length === 0 ? { ok: true } : { fail: movedCards.length + " cards moved while the insertion line shows: " + movedCards.slice(0, 4).join(" | ") };
   }
   if (a.relabel !== undefined) {
     var relabelled = document.querySelectorAll(a.relabel[0]);

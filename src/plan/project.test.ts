@@ -7,6 +7,7 @@ import { LogState } from "../log/state";
 import type { Action, Cause, Write } from "../log/types";
 import { EMPTY_PEOPLE, EMPTY_WORKFLOW, type Item, type PlanState } from "../domain/model";
 import type { HolidayYear } from "../domain/calendar";
+import { stepModeOf } from "../domain/steps";
 import { act } from "../test/act";
 
 const w = (u: string, v: unknown, c: Cause = "own"): Write => ({ u, v, c });
@@ -178,6 +179,7 @@ describe("projectPlan", () => {
         ["M", null],
         ["T", "review"],
       ]),
+      ranks: new Map(),
     });
     expect([...plan.workflow.steps.keys()]).toEqual(["done", "later", "review"]);
     expect([...plan.workflow.items.keys()]).toEqual(["M", "T"]);
@@ -191,6 +193,39 @@ describe("projectPlan", () => {
   it("a wi on a group throws", () => {
     const log = logOf(act("a0", [], [...plan0, ...item("G", "group", "Phase", null, "a0"), w("wi:G", "now")]));
     expect(() => projectPlan("P", log)).toThrow("Group G has a step");
+  });
+
+  it("reads wr into workflow.ranks, nulls kept, sorted by item, and leaves the step mode alone", () => {
+    const log = logOf(
+      act("a0", [], [
+        ...plan0,
+        ...item("T", "task", "Spec", null, "a0", sched("2026-11-16")),
+        ...item("U", "task", "Draft", null, "a1", sched(null)),
+        ...item("V", "task", "Ship", null, "a2", sched(null)),
+        w("wr:V", 2.5),
+        w("wr:T", -1),
+        w("wr:U", null),
+      ]),
+    );
+    const plan = projectPlan("P", log);
+    expect([...plan.workflow.ranks]).toEqual([
+      ["T", -1],
+      ["U", null],
+      ["V", 2.5],
+    ]);
+    expect(stepModeOf(plan)).toBe("dates");
+    expect(applyWrites(plan, [w("wr:U", 7)]).workflow.ranks.get("U")).toBe(7);
+  });
+
+  it("a wr on a group throws, a wr of an item no longer in the plan is not read", () => {
+    const grouped = logOf(act("a0", [], [...plan0, ...item("G", "group", "Phase", null, "a0"), w("wr:G", 1)]));
+    expect(() => projectPlan("P", grouped)).toThrow("Group G has a board rank");
+    const c = act("c", ["a0"], item("X", "task", "Draft", null, "a5", sched("2026-11-16")));
+    const m = act("m", ["c"], [w("wr:X", 3)], { dev: "d2" });
+    const u = act("u", ["m"], [w("a:c", false, "undo")], { meta: { undo: "c" } });
+    const log = logOf(act("a0", [], plan0), c, m, u);
+    expect(log.unit("wr:X")?.value).toBe(3);
+    expect(projectPlan("P", log).workflow.ranks).toEqual(new Map());
   });
 
   it("a wi of an item no longer in the plan is not read", () => {

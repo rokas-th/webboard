@@ -61,9 +61,10 @@ export interface StepValue {
 export interface Workflow {
   steps: ReadonlyMap<StepId, StepValue | null>;
   items: ReadonlyMap<ItemId, StepId | null>;
+  ranks: ReadonlyMap<ItemId, number | null>;
 }
 
-export const EMPTY_WORKFLOW: Workflow = { steps: new Map(), items: new Map() };
+export const EMPTY_WORKFLOW: Workflow = { steps: new Map(), items: new Map(), ranks: new Map() };
 
 export const STEP_COLOURS: readonly StepColour[] = ["cyan", "violet", "magenta", "lime", "amber", "coral", "sky", "slate", "orchid"];
 export const MAX_STEP_NAME = 32;

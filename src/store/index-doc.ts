@@ -30,6 +30,7 @@ export const indexRules: Rules = {
   mergeable(u) {
     throw new Error(`Index unit ${u} has no derived writes`);
   },
+  lastWins: () => false,
 };
 
 const PLAN = "ip:";

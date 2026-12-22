@@ -212,12 +212,13 @@ describe("Board by steps", () => {
     dragTo("u", "next");
     expect(apply.mock.calls).toEqual([
       [{ t: "toStep", items: ["mid"], step: "later" }],
-      [{ t: "toStep", items: ["soon"], step: "next" }],
+      [{ t: "placeCard", item: "soon", step: "next", before: null }],
+      [{ t: "placeCard", item: "u", step: "next", before: null }],
     ]);
     expect(cardsIn("now")).toEqual([]);
     expect(cardsIn("next")).toEqual(["soon", "u"]);
     expect(cardsIn("later")).toEqual(["mid", "w"]);
-    expect(toastTexts()).toEqual(["Moved “mid” to “Later”.", "Moved “soon” to “Review”."]);
+    expect(toastTexts()).toEqual(["Moved “mid” to “Later”.", "Moved “soon” to “Review”.", "Reordered “u”."]);
   });
 
   it("keeps a completing step open while it holds an open card, open cards first, and names the problem", async () => {

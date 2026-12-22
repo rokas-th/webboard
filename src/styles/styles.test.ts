@@ -261,6 +261,7 @@ describe("the Cyberdeck look", () => {
       ".ghost": ".tl-chart",
       ".drop-ghost": ".tl-chart",
       ".bar .fill": ".bar",
+      ".card[data-insert]::after": ".card[data-insert]",
       ".bar .h": ".bar",
       ".nub": ".bar",
       ".gbar::before": ".gbar",

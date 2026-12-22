@@ -110,6 +110,7 @@ function renamed(plan: PlanState, back: (id: string) => string, id: string): Pla
     workflow: {
       steps: plan.workflow.steps,
       items: new Map([...plan.workflow.items].map(([item, step]): [ItemId, StepId | null] => [back(item), step])),
+      ranks: new Map([...plan.workflow.ranks].map(([item, rank]): [ItemId, number | null] => [back(item), rank])),
     },
     people: {
       persons: plan.people.persons,
@@ -519,6 +520,7 @@ describe("fresh ids", () => {
         [t1, "review"],
         [t2, null],
       ]),
+      ranks: new Map(),
     });
     expect(renamed(plan, inverse(r.idMap), SOURCE_ID)).toEqual(source);
     const stepWrites = r.action.w.filter((w) => w.u.startsWith("ws:") || w.u.startsWith("wi:"));
@@ -536,7 +538,7 @@ describe("fresh ids", () => {
   it("a plan without units imports by dates", () => {
     const r = importOf(freshFile());
     const plan = importedPlan(r);
-    expect(plan.workflow).toEqual({ steps: new Map(), items: new Map() });
+    expect(plan.workflow).toEqual({ steps: new Map(), items: new Map(), ranks: new Map() });
     expect(r.action.w.some((w) => w.u.startsWith("ws:") || w.u.startsWith("wi:"))).toBe(false);
     expect(stepModeOf(plan)).toBe("dates");
   });
@@ -577,6 +579,25 @@ describe("fresh ids", () => {
       ]),
     );
     expect(peopleWrites).toHaveLength(4);
+  });
+
+  it("a .webboard with wr round-trips the ranks with the item ids remapped, format version 1", () => {
+    const ranked: readonly Action[] = [...FRESH_SOURCE, act("a1", ["a0"], [own("wr:T1", 1.5), own("wr:T2", null)], { dev: "dev-A" })];
+    const bytes = fileOf(ranked, FRESH_NOTES);
+    expect(new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(4, true)).toBe(1);
+    const r = importOf(bytes);
+    const plan = importedPlan(r);
+    const t1 = r.idMap.get("T1");
+    const t2 = r.idMap.get("T2");
+    if (t1 === undefined || t2 === undefined) throw new Error("T1 or T2 has no new id");
+    expect(plan.workflow.ranks).toEqual(
+      new Map<ItemId, number | null>([
+        [t1, 1.5],
+        [t2, null],
+      ]),
+    );
+    expect(stepModeOf(plan)).toBe("dates");
+    expect(renamed(plan, inverse(r.idMap), SOURCE_ID)).toEqual(projectPlan(SOURCE_ID, logOf(ranked)));
   });
 
   it("a plan without people imports with none", () => {

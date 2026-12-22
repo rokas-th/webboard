@@ -1,6 +1,7 @@
+import { ranksForDrop } from "../domain/cardOrder";
 import { goneSet } from "../domain/derive";
 import { STEP_COLOURS, type Item, type ItemId, type ItemKind, type PlanState, type Schedule, type StepColour, type StepId, type StepValue } from "../domain/model";
-import { MAX_STEP_LIMIT, MAX_STEP_NAME, stepModeOf, stepNameKey, stepsOf, storedStepOf, type Step } from "../domain/steps";
+import { landingIn, MAX_STEP_LIMIT, MAX_STEP_NAME, projectBoard, stepModeOf, stepNameKey, stepsOf, storedStepOf, type Step } from "../domain/steps";
 import { newId } from "../log/ids";
 import type { Write } from "../log/types";
 import { applyWrites } from "../plan/project";
@@ -9,7 +10,7 @@ import { planRules } from "../plan/rules";
 import * as codec from "../plan/units";
 import { key } from "../plan/units";
 import { items, label, q, refusal, sentence } from "./copy";
-import { Refused, type Ctx, type StepIntent, type ToStepIntent } from "./intents";
+import { Refused, type Ctx, type PlaceCardIntent, type StepIntent, type ToStepIntent } from "./intents";
 import { hasPredecessor, live } from "./lookup";
 import { normalizeName } from "./names";
 import { slotAfter, type Keyed } from "./slot";
@@ -244,7 +245,27 @@ const toStepDraft = (ctx: Ctx, intent: ToStepIntent): StepDraft => {
   return plain(moved.flatMap((m) => m.writes), label.toStep(what, target.name));
 };
 
-export function stepDraft(ctx: Ctx, intent: StepIntent | ToStepIntent): StepDraft {
+const placeCardDraft = (ctx: Ctx, intent: PlaceCardIntent): StepDraft => {
+  const plan = ctx.view.plan;
+  const it = live(plan, intent.item);
+  scheduleOf(it);
+  const target = liveStep(plan, intent.step);
+  const board = projectBoard(plan, ctx.view.derived);
+  const stays = board.columnOf.get(it.id) === target.id;
+  const { others, at, top } = landingIn(ctx.view.derived, board, it.id, target.id, intent.before);
+  if (stays) {
+    const column = board.columns.find((c) => c.step !== null && c.step.id === target.id);
+    if (column === undefined) throw new Error(`Board: step ${target.id} has no column`);
+    if (column.items.findIndex((i) => i.id === it.id) === top + at) throw new Refused(refusal.nothing);
+  }
+  const ranked = [...ranksForDrop(others, plan.workflow.ranks, it.id, at)].map(([id, r]) => own(key.wr(id), codec.rank.enc(r)));
+  if (stays) return plain(ranked, label.reordered(it.name));
+  const moved = toStepDraft(ctx, { t: "toStep", items: [it.id], step: target.id });
+  return switched(ctx, { ...moved, own: [...moved.own, ...ranked] });
+};
+
+export function stepDraft(ctx: Ctx, intent: StepIntent | ToStepIntent | PlaceCardIntent): StepDraft {
+  if (intent.t === "placeCard") return placeCardDraft(ctx, intent);
   return switched(ctx, intent.t === "toStep" ? toStepDraft(ctx, intent) : editDraft(ctx, intent));
 }
 

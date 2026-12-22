@@ -24,7 +24,7 @@ export class OfferRefused extends Refused {
   }
 }
 
-const ITEM_KINDS: ReadonlySet<UnitKind> = new Set<UnitKind>(["e", "n", "s", "p", "r", "wi", "pa"]);
+const ITEM_KINDS: ReadonlySet<UnitKind> = new Set<UnitKind>(["e", "n", "s", "p", "r", "wi", "wr", "pa"]);
 const CALENDAR_KINDS: ReadonlySet<UnitKind> = new Set<UnitKind>(["cr", "cw", "cc", "ct", "ch"]);
 const ORPHAN_UNITS = [key.n, key.s, key.p] as const;
 
@@ -117,7 +117,7 @@ const keptLines = (ctx: Ctx, fork: LogState, after: PlanState, flipped: readonly
       .forEach((w) => {
         if (frontierHolds(holder, w.u, x)) return;
         const k = parseKey(w.u);
-        if ((k.kind === "wi" || k.kind === "pa") && !after.items.has(k.arg)) return;
+        if ((k.kind === "wi" || k.kind === "wr" || k.kind === "pa") && !after.items.has(k.arg)) return;
         const s = subjectOf(fork, plans, w);
         if (lines.has(s.id)) return;
         const orphan = s.item === null ? undefined : trashedBy(fork, a, s.item);

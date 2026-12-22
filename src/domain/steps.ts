@@ -1,4 +1,5 @@
 import { childrenOf } from "../plan/project";
+import { orderCards } from "./cardOrder";
 import { goneSet, type Derived } from "./derive";
 import { MAX_STEP_LIMIT, MAX_STEP_NAME, scheduleOf, STEP_COLOURS, type Item, type ItemId, type PlanState, type StepColour, type StepId, type StepValue } from "./model";
 
@@ -99,6 +100,32 @@ const datesColumn = (derived: Derived, id: ItemId): StepId => {
   return DONE_STEP;
 };
 
+const inOrder = (plan: PlanState, derived: Derived, items: readonly Item[], completing: boolean): readonly Item[] => {
+  const ordered = (part: readonly Item[]): readonly Item[] => orderCards(part, plan.workflow.ranks);
+  if (!completing) return ordered(items);
+  const done = (i: Item): boolean => statusOf(derived, i.id) === "done";
+  return [...ordered(items.filter((i) => !done(i))), ...ordered(items.filter(done))];
+};
+
+export interface Landing {
+  others: readonly ItemId[];
+  at: number;
+  top: number;
+}
+
+export function landingIn(derived: Derived, board: BoardProjection, item: ItemId, step: StepId, before: ItemId | null): Landing {
+  const column = board.columns.find((c) => c.step !== null && c.step.id === step);
+  if (column === undefined) throw new Error(`Board: step ${step} has no column`);
+  const cards = column.items.map((i) => i.id).filter((id) => id !== item);
+  const target = before === null ? cards.length : cards.indexOf(before);
+  if (target < 0) throw new Error(`Board: card ${before} is not another card of step ${step}`);
+  if (board.completing === null || board.completing.id !== step) return { others: cards, at: target, top: 0 };
+  const done = (id: ItemId): boolean => statusOf(derived, id) === "done";
+  const open = cards.filter((id) => !done(id)).length;
+  if (board.columnOf.get(item) === step && !done(item)) return { others: cards.slice(0, open), at: Math.min(target, open), top: 0 };
+  return { others: cards.slice(open), at: Math.max(target - open, 0), top: open };
+}
+
 export function projectBoard(plan: PlanState, derived: Derived): BoardProjection {
   const mode = stepModeOf(plan);
   const steps = stepsOf(plan);
@@ -112,7 +139,7 @@ export function projectBoard(plan: PlanState, derived: Derived): BoardProjection
     return { item: i, at: live.has(stored) ? stored : null };
   });
   const shown = placed.filter((p): p is { item: Item; at: StepId | null } => p !== null);
-  const inColumn = (at: StepId | null): Item[] => shown.filter((p) => p.at === at).map((p) => p.item);
+  const inColumn = (at: StepId | null): readonly Item[] => inOrder(plan, derived, shown.filter((p) => p.at === at).map((p) => p.item), at !== null && completing !== null && at === completing.id);
   const noStep = inColumn(null);
   const open = completing === null ? [] : shown.filter((p) => p.at === completing.id && statusOf(derived, p.item.id) !== "done").map((p) => p.item.id);
   const stranded: StepProblem[] = completing === null || open.length === 0 ? [] : [{ kind: "openInCompleting", steps: [completing.id], items: open }];

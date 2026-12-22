@@ -118,6 +118,8 @@ export function describeUnit(u: UnitKey, v: unknown, plan: PlanState, labels: Re
       const s = liveStep(plan, ref);
       return s === undefined ? "in a removed step" : `in step ${q(s.name)}`;
     }
+    case "wr":
+      return decodeAs("rank", u, v) === null ? "in outline order on the Board" : "placed by hand on the Board";
     case "pp": {
       const p = decodeAs("person", u, v);
       return p === null ? "removed" : `person ${q(p.n)} · ${p.i} · ${p.c}`;
@@ -176,6 +178,7 @@ export function unitSubject(u: UnitKey, plan: PlanState): string {
     case "p":
     case "r":
     case "wi":
+    case "wr":
     case "pa":
       return q(nameOf(plan, k.arg));
     case "l": {
@@ -211,7 +214,7 @@ export function unitSubject(u: UnitKey, plan: PlanState): string {
 
 export function itemChoices(view: PlanView, item: ItemId): Choice[] {
   const links = [...view.plan.links.values()].filter((l) => l.from === item || l.to === item).map((l) => key.l(l.from, l.to));
-  const units = [key.e(item), key.n(item), key.s(item), key.p(item), key.r(item), key.wi(item), key.pa(item), ...links];
+  const units = [key.e(item), key.n(item), key.s(item), key.p(item), key.r(item), key.wi(item), key.wr(item), key.pa(item), ...links];
   const found = new Set(units.map((u) => choiceOf(view.choices, u)).filter((c): c is Choice => c !== null));
   return view.choices.filter((c) => found.has(c));
 }

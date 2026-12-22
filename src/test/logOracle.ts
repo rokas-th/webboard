@@ -96,7 +96,7 @@ export function oracle(delivered: Iterable<Action>, rules: Rules): OracleResult 
     if (owners.length > 0) {
       const [lastId, lastW] = owners[owners.length - 1];
       const allSame = owners.every(([, a]) => owners.every(([, b]) => rules.same(u, a.v, b.v)));
-      return { value: lastW.v, from: lastId, clash: owners.length >= 2 && !allSame ? owners.map(([id]) => id) : null };
+      return { value: lastW.v, from: lastId, clash: owners.length >= 2 && !allSame && !rules.lastWins(u) ? owners.map(([id]) => id) : null };
     }
     const allMergeable = pairs.every(([, a]) => pairs.every(([, b]) => rules.mergeable(u, a, b)));
     if (!allMergeable) {

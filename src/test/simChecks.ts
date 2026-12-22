@@ -27,6 +27,7 @@ export const lostWrites = (log: LogState): string[] =>
         .filter((x) => {
           const st = log.unit(x.u);
           if (st !== undefined && (st.from === id || planRules.same(x.u, st.value, x.v) || (st.clash ?? []).includes(id))) return false;
+          if (st !== undefined && planRules.lastWins(x.u) && log.before(id, st.from)) return false;
           return !log.writers(x.u).some((w) => w !== id && log.active(w) && log.seen(id, w));
         })
         .map((x) => `${id} ${x.u} = ${JSON.stringify(x.v)}, now ${JSON.stringify(stateOf(log, x.u))}`),

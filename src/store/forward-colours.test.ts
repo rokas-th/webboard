@@ -90,7 +90,7 @@ describe("the previous reader and orchid", () => {
     expect(view.unreadable[0]?.message).toContain(COLOUR_REFUSAL);
     expect(view.plan.items.size).toBe(MESA_SEED.length);
     expect(view.plan.items.get("t3")?.name).toBe("Tracking: review results");
-    expect(view.plan.workflow).toEqual({ steps: new Map(), items: new Map() });
+    expect(view.plan.workflow).toEqual({ steps: new Map(), items: new Map(), ranks: new Map() });
     expect(view.plan.people).toEqual({ persons: new Map(), assignees: new Map() });
     expect(t.doc.ydoc.getMap("actions").get(coloured.id)).toEqual(raw);
   });

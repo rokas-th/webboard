@@ -27,6 +27,7 @@ export interface Rules {
   same(u: UnitKey, a: unknown, b: unknown): boolean;
   mergeDerived(u: UnitKey, a: Write, b: Write): Write;
   mergeable(u: UnitKey, a: Write, b: Write): boolean;
+  lastWins(u: UnitKey): boolean;
 }
 
 export interface UnitState {

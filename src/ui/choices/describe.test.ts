@@ -125,7 +125,7 @@ describe("describeUnit", () => {
 
   it("reads a step and an item's step", async () => {
     const base = await groupsPlan();
-    const plan: PlanState = { ...base, workflow: { steps: new Map([["qa", { n: "QA", c: "sky", o: "a1V" }], ["later", null]]), items: new Map() } };
+    const plan: PlanState = { ...base, workflow: { steps: new Map([["qa", { n: "QA", c: "sky", o: "a1V" }], ["later", null]]), items: new Map(), ranks: new Map() } };
     expect(describeUnit("ws:qa", { n: "QA", c: "sky", o: "a1V" }, plan, NONE, LOG_STYLE, 1)).toBe("step “QA” · sky");
     expect(describeUnit("ws:qa", { n: "Ship", c: "lime", o: "a1V", d: true }, plan, NONE, LOG_STYLE, 1)).toBe("step “Ship” · lime · completes");
     expect(describeUnit("ws:qa", { n: "QA", c: "sky", o: "a1V", l: 4 }, plan, NONE, LOG_STYLE, 1)).toBe("step “QA” · sky · limit 4");
@@ -162,12 +162,19 @@ describe("describeUnit", () => {
     expect(describeUnit("pa:a", ["gone"], plan, NONE, LOG_STYLE, 1)).toBe("assigned to a former person");
   });
 
+  it("reads a board rank and names its item", async () => {
+    const plan = await groupsPlan();
+    expect(describeUnit("wr:a", 1.5, plan, NONE, LOG_STYLE, 1)).toBe("placed by hand on the Board");
+    expect(describeUnit("wr:a", null, plan, NONE, LOG_STYLE, 1)).toBe("in outline order on the Board");
+    expect(unitSubject("wr:a", plan)).toBe(unitSubject("n:a", plan));
+  });
+
   it("reads the plan's defaults", async () => {
     const base = await groupsPlan();
     const plan: PlanState = {
       ...base,
       people: { persons: new Map([["mira", { n: "Mira Okafor", i: "MO", c: "cyan", o: "a1" }], ["gone", null]]), assignees: new Map() },
-      workflow: { steps: new Map([["review", { n: "Review", c: "amber", o: "a15" }], ["later", null]]), items: new Map() },
+      workflow: { steps: new Map([["review", { n: "Review", c: "amber", o: "a15" }], ["later", null]]), items: new Map(), ranks: new Map() },
     };
     const pd = { dur: 5, dated: false, who: "mira", group: "S", step: "review" };
     expect(describeUnit("pd", pd, plan, NONE, LOG_STYLE, 1)).toBe("5 days · undated · “Mira Okafor” · into “Sprint 4” · to “Review”");
@@ -201,7 +208,7 @@ describe("unitSubject", () => {
 
   it("names a step and an item's step", async () => {
     const base = (await made(SEED)).session.view().plan;
-    const plan: PlanState = { ...base, workflow: { steps: new Map([["qa", { n: "QA", c: "sky", o: "a1V" }], ["later", null]]), items: new Map([["a", "qa"]]) } };
+    const plan: PlanState = { ...base, workflow: { steps: new Map([["qa", { n: "QA", c: "sky", o: "a1V" }], ["later", null]]), items: new Map([["a", "qa"]]), ranks: new Map() } };
     expect(unitSubject("ws:qa", plan)).toBe("The step “QA”");
     expect(unitSubject("ws:next", plan)).toBe("The step “Next”");
     expect(unitSubject("ws:later", plan)).toBe("A removed step");

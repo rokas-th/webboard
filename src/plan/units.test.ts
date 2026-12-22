@@ -23,7 +23,7 @@ import {
   sched,
   stateWrites,
   step,
-  stepRef,
+  rank, stepRef,
   tuning,
   validateWrite,
   weekdays,
@@ -305,6 +305,17 @@ describe("steps", () => {
     expect(() => validateWrite({ u: "wi:T1", v: "later", c: "own" })).not.toThrow();
   });
 
+  it("wr takes a finite number or null and refuses everything else", () => {
+    expect([rank.dec(1.5), rank.dec(-3), rank.dec(null), rank.enc(2)]).toEqual([1.5, -3, null, 2]);
+    expect(codecOf("wr")).toBe(rank);
+    expect(key.wr("T1")).toBe("wr:T1");
+    expect(parseKey("wr:T1")).toEqual({ kind: "wr", arg: "T1" });
+    expect(() => validateWrite({ u: "wr:T1", v: 0.5, c: "own" })).not.toThrow();
+    expect(() => validateWrite({ u: "wr:T1", v: 1, c: "push" })).toThrow("wr:T1: push cannot write this unit");
+    expect(() => rank.dec("1")).toThrow('wr: value is not a finite number: "1"');
+    [NaN, Infinity, -Infinity].forEach((v) => expect(() => validateWrite({ u: "wr:T1", v, c: "own" })).toThrow(`wr:T1: value is not a finite number: ${v}`));
+  });
+
   it("parseKey reads ws:<id> and wi:<id> and refuses ws:", () => {
     expect(key.ws("review")).toBe("ws:review");
     expect(key.wi("T1")).toBe("wi:T1");
@@ -335,13 +346,16 @@ describe("steps", () => {
     expect(kinds).not.toContain("wi");
     const withSteps: PlanState = {
       ...plan,
-      workflow: { steps: new Map([["review", { n: "Review", c: "violet", o: "a1" }], ["later", null]]), items: new Map([["T1", "review"]]) },
+      workflow: { steps: new Map([["review", { n: "Review", c: "violet", o: "a1" }], ["later", null]]), items: new Map([["T1", "review"]]), ranks: new Map() },
     };
     expect(stateWrites(withSteps, "own", () => false).filter((w) => ["ws", "wi"].includes(parseKey(w.u).kind))).toEqual([
       { u: "ws:review", v: { n: "Review", c: "violet", o: "a1" }, c: "own" },
       { u: "ws:later", v: null, c: "own" },
       { u: "wi:T1", v: "review", c: "own" },
     ]);
+    expect(kinds).not.toContain("wr");
+    const ranked: PlanState = { ...plan, workflow: { ...plan.workflow, ranks: new Map([["T1", 1.5]]) } };
+    expect(stateWrites(ranked, "own", () => false).filter((w) => parseKey(w.u).kind === "wr")).toEqual([{ u: "wr:T1", v: 1.5, c: "own" }]);
   });
 });
 
