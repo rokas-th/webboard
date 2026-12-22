@@ -173,6 +173,7 @@ const tap = (selector, text) => ({ tap: [selector, text] });
 const context = (selector, text) => ({ context: text === undefined ? [selector] : [selector, text] });
 const contrastMore = () => ({ contrastMore: true });
 const dragAim = (card, onto) => ({ dragAim: [card, onto] });
+const cardHold = (card, onto) => ({ cardHold: [card, onto] });
 const cardsStill = () => ({ cardsStill: true });
 const swipe = (selector, dx, dy) => ({ swipe: [selector, dx, dy] });
 const doubleClick = (selector, text, dx) => ({ doubleClick: [selector, text ?? null, dx ?? 0] });
@@ -2614,7 +2615,22 @@ function states() {
       paged("now"),
       context(T2),
       count(".context-menu", 0),
-      askedExactly([[0, ["Open", "group Move to", "Now ✓", "Next", "Later", "Done", "group Assign", "Mira Okafor ✓", "Ole Berg", "Ana Ruiz ✓", "Duplicate", "Delete"]]]),
+      askedExactly([[0, ["Open", "group Move to", "Now ✓", "Next", "Later", "Done", "Move down", "group Assign", "Mira Okafor ✓", "Ole Berg", "Ana Ruiz ✓", "Duplicate", "Delete"]]]),
+    ],
+  });
+  add("phone-board/insert-line", "mesa-ios-phone", {
+    place: phoneBoardPlace,
+    sizes: "phone",
+    actions: [
+      paged("now"),
+      count("[data-insert]", 0),
+      cardHold(T4, '[data-card="t3"]'),
+      count(`${pageOf("now")} [data-card="t3"][data-insert="before"]`, 1),
+      count("[data-insert]", 1),
+      style('[data-card="t3"]', "height", "2px", "::after"),
+      style('[data-card="t3"]', "position", "absolute", "::after"),
+      cardsStill(),
+      count("[data-insert]", 1),
     ],
   });
   add("ios44/phone/board", "mesa-ios-phone", {
@@ -5127,8 +5143,37 @@ window.__probeAct = function (a) {
     onto.dispatchEvent(new DragEvent("dragover", aimed));
     return { ok: true };
   }
+  if (a.cardHold !== undefined) {
+    var heldCard = document.querySelector(a.cardHold[0]);
+    var heldOnto = document.querySelector(a.cardHold[1]);
+    if (heldCard === null || heldOnto === null) return { fail: "no " + (heldCard === null ? a.cardHold[0] : a.cardHold[1]) + " to hold and drag" };
+    window.__probeCards = cardRects();
+    var heldRect = heldCard.getBoundingClientRect();
+    var landRect = heldOnto.getBoundingClientRect();
+    var touchAt = function (type, y) {
+      heldCard.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerType: "touch", pointerId: 77, button: type === "pointermove" ? -1 : 0, clientX: (heldRect.left + heldRect.right) / 2, clientY: y }));
+    };
+    touchAt("pointerdown", (heldRect.top + heldRect.bottom) / 2);
+    var HOLD_MS = 3000;
+    var heldFrom = performance.now();
+    return new Promise(function (resolve) {
+      function lifted() {
+        if (heldCard.classList.contains("lifted")) {
+          touchAt("pointermove", landRect.top + landRect.height / 4);
+          resolve({ ok: true });
+          return;
+        }
+        if (performance.now() - heldFrom > HOLD_MS) {
+          resolve({ fail: a.cardHold[0] + " did not lift within " + HOLD_MS + " ms of a hold" });
+          return;
+        }
+        requestAnimationFrame(lifted);
+      }
+      lifted();
+    });
+  }
   if (a.cardsStill !== undefined) {
-    if (window.__probeCards === undefined) return { fail: "cardsStill: no dragAim came before" };
+    if (window.__probeCards === undefined) return { fail: "cardsStill: no dragAim or cardHold came before" };
     var movedCards = cardRects().filter(function (now, n) { return now !== window.__probeCards[n]; });
     return movedCards.length === 0 ? { ok: true } : { fail: movedCards.length + " cards moved while the insertion line shows: " + movedCards.slice(0, 4).join(" | ") };
   }

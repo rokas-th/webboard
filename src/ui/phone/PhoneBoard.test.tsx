@@ -18,6 +18,7 @@ import { STALE_CONFIRM } from "../common/NativeConfirm";
 import { clearToasts, Toasts } from "../common/Toast";
 import { OpenChoice } from "../run";
 import { UiContext, type UiState } from "../state";
+import { PAGE_DWELL_MS } from "./dragEdge";
 import { PhoneBoard } from "./PhoneBoard";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
@@ -694,6 +695,7 @@ describe("PhoneBoard cards", () => {
             ["step:done", "Done", false],
           ],
         ],
+        [null, [["move-up", "Move up", false]]],
         [
           null,
           [
@@ -706,21 +708,21 @@ describe("PhoneBoard cards", () => {
     expect(haptics()).toHaveLength(1);
   });
 
-  it("opens nothing when the finger moves after the hold, and ends the lift on a cancel", async () => {
+  it("opens no menu when the finger moves after the hold, and ends the lift on the release or a cancel", async () => {
     const t = await made(SEED);
     shown(t);
     const apply = vi.spyOn(t.session, "apply");
-    touch("pointerDown", card("w"), 50, 50);
+    touch("pointerDown", card("soon"), 50, 50);
     await wait(520);
-    expect(card("w").classList.contains("lifted")).toBe(true);
-    touch("pointerMove", card("w"), 50, 120);
-    expect([card("w").classList.contains("lifted"), scrollBlocked()]).toEqual([false, false]);
-    touch("pointerUp", card("w"), 50, 120);
+    expect(card("soon").classList.contains("lifted")).toBe(true);
+    touch("pointerMove", card("soon"), 50, 120);
+    expect([card("soon").classList.contains("lifted"), scrollBlocked()]).toEqual([true, true]);
+    touch("pointerUp", card("soon"), 50, 120);
     await settle();
     expect([asks(), apply.mock.calls, live.ui.selected, document.querySelector(".lifted"), scrollBlocked()]).toEqual([[], [], null, null, false]);
-    touch("pointerDown", card("u"), 50, 50);
+    touch("pointerDown", card("soon"), 50, 50);
     await wait(520);
-    touch("pointerUp", card("u"), 50, 130);
+    touch("pointerUp", card("soon"), 50, 130);
     await settle();
     expect([asks(), live.ui.selected, document.querySelector(".lifted")]).toEqual([[], null, null]);
     touch("pointerDown", card("mid"), 50, 50);
@@ -837,5 +839,284 @@ describe("PhoneBoard cards", () => {
     });
     expect(live.ui.query).toBe("");
     expect(document.querySelector("[data-filter-chip]")).toBeNull();
+  });
+});
+
+const PAGE_TOP = 100;
+const PAGE_HEIGHT = 600;
+const CARD_TOP = 200;
+const PITCH = 50;
+const CARD_HEIGHT = 40;
+const MID_X = 200;
+const RIGHT_X = 380;
+const LEFT_X = 5;
+const DWELL = PAGE_DWELL_MS + 60;
+
+const DRAG_SEED: SeedItem[] = [
+  { name: "a", start: "2026-11-10", dur: 2 },
+  { name: "b", start: "2026-11-11", dur: 2 },
+  { name: "c", start: "2026-11-12", dur: 2 },
+  { name: "n", horizon: "next" },
+  { name: "d1", start: "2026-11-02", dur: 1, status: "done", progress: 100 },
+];
+
+describe("PhoneBoard drag", () => {
+  const boardShown = async (seed: readonly SeedItem[] = DRAG_SEED): Promise<TestSession> => {
+    const t = await made(seed);
+    laidOut();
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const pageEl = this.closest(".board-page");
+      if (this.classList.contains("board-pages")) return new DOMRect(0, PAGE_TOP, WIDTH, PAGE_HEIGHT);
+      if (pageEl === null || pageEl.parentElement === null) return rectOf.call(this);
+      const left = [...pageEl.parentElement.children].indexOf(pageEl) * WIDTH - pageEl.parentElement.scrollLeft;
+      if (pageEl === this) return new DOMRect(left, PAGE_TOP, WIDTH, PAGE_HEIGHT);
+      if (!this.matches("[data-card]")) return rectOf.call(this);
+      return new DOMRect(left + 14, CARD_TOP + PITCH * all("[data-card]", pageEl).indexOf(this as HTMLElement) - pageEl.scrollTop, WIDTH - 28, CARD_HEIGHT);
+    });
+    shown(t);
+    return t;
+  };
+  const line = (): (string | undefined)[][] => all("[data-insert]").map((e) => [e.dataset.card, e.dataset.insert]);
+  const above = (id: string): number => card(id).getBoundingClientRect().top + 5;
+  const below = (id: string): number => card(id).getBoundingClientRect().bottom - 5;
+  const middle = (id: string): number => card(id).getBoundingClientRect().top + CARD_HEIGHT / 2;
+  const lift = async (id: string, x = MID_X): Promise<void> => {
+    touch("pointerDown", card(id), x, middle(id));
+    await wait(520);
+    expect(card(id).classList.contains("lifted")).toBe(true);
+  };
+  const atRest = (): unknown[] => [line(), document.querySelector(".lifted"), scrollBlocked()];
+  const REST = [[], null, false];
+
+  it("shows the line above and below the card's own place, and none on it", async () => {
+    await boardShown();
+    await lift("b");
+    touch("pointerMove", card("b"), MID_X, above("a"));
+    expect(line()).toEqual([["a", "before"]]);
+    touch("pointerMove", card("b"), MID_X, below("c"));
+    expect(line()).toEqual([["c", "after"]]);
+    touch("pointerMove", card("b"), MID_X, above("c"));
+    expect(line()).toEqual([]);
+    touch("pointerMove", card("b"), MID_X, below("a"));
+    expect(line()).toEqual([]);
+    expect(haptics()).toHaveLength(1);
+  });
+
+  it("drops the card at the line in one undoable action, by dates, and opens no menu or card", async () => {
+    const t = await boardShown();
+    const apply = vi.spyOn(t.session, "apply");
+    await lift("c");
+    touch("pointerMove", card("c"), MID_X, above("a"));
+    expect([apply.mock.calls, scrollBlocked()]).toEqual([[], true]);
+    touch("pointerUp", card("c"), MID_X, above("a"));
+    await settle();
+    expect(apply.mock.calls).toEqual([[{ t: "placeCard", item: "c", step: "now", before: "a" }]]);
+    expect([cardsIn("now"), stepModeOf(t.session.view().plan), asks(), live.ui.selected]).toEqual([["c", "a", "b"], "dates", [], null]);
+    expect(atRest()).toEqual(REST);
+    act(() => {
+      t.session.undo();
+    });
+    expect(cardsIn("now")).toEqual(["a", "b", "c"]);
+  });
+
+  it("writes nothing when the card is dropped back on its own place", async () => {
+    const t = await boardShown();
+    const apply = vi.spyOn(t.session, "apply");
+    await lift("b");
+    touch("pointerMove", card("b"), MID_X, above("a"));
+    touch("pointerUp", card("b"), MID_X, middle("b"));
+    expect([apply.mock.calls, atRest()]).toEqual([[], REST]);
+  });
+
+  const hide = (state: "hidden" | "visible"): void => {
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue(state);
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+  };
+  const press = (el: Element): void => {
+    act(() => {
+      fireEvent.pointerDown(el, { pointerType: "touch", pointerId: 8, button: 0, clientX: 40, clientY: 400 });
+    });
+  };
+  const CANCELS: readonly (readonly [string, () => void])[] = [
+    [
+      "a pointercancel, as when a scroll takes over",
+      () =>
+        act(() => {
+          fireEvent.pointerCancel(card("a"), { pointerType: "touch", pointerId: 7 });
+        }),
+    ],
+    ["a second finger on another card", () => press(card("b"))],
+    ["a second finger beside the cards", () => press(pager())],
+    ["the app going to the background", () => hide("hidden")],
+  ];
+
+  it.each(CANCELS)("leaves no trace after %s", async (_, cancel) => {
+    const t = await boardShown();
+    const apply = vi.spyOn(t.session, "apply");
+    await lift("a");
+    touch("pointerMove", card("a"), RIGHT_X, below("c"));
+    expect(line()).toEqual([["c", "after"]]);
+    cancel();
+    expect(atRest()).toEqual(REST);
+    await wait(DWELL);
+    touch("pointerMove", card("a"), RIGHT_X, below("c"));
+    touch("pointerUp", card("a"), RIGHT_X, below("c"));
+    await settle();
+    expect([atRest(), selectedTab(), apply.mock.calls, asks(), live.ui.selected]).toEqual([REST, "now", [], [], null]);
+  });
+
+  it("ends the drag when another device trashes the card, and when the Board goes away", async () => {
+    const t = await boardShown();
+    await lift("a");
+    touch("pointerMove", card("a"), RIGHT_X, below("c"));
+    act(() => {
+      t.session.apply({ t: "trash", items: ["a"] });
+    });
+    expect(atRest()).toEqual(REST);
+    await wait(DWELL);
+    expect(selectedTab()).toBe("now");
+    await lift("b");
+    touch("pointerMove", card("b"), RIGHT_X, 690);
+    const cancelFrame = vi.spyOn(window, "cancelAnimationFrame");
+    const clear = vi.spyOn(window, "clearTimeout");
+    cleanup();
+    expect([cancelFrame.mock.calls.length, clear.mock.calls.length > 0, scrollBlocked()]).toEqual([1, true, false]);
+    await wait(DWELL);
+  });
+
+  it("pages to the next step after a dwell at the edge and drops at the line there, with one undo", async () => {
+    const t = await boardShown();
+    const apply = vi.spyOn(t.session, "apply");
+    await lift("a");
+    touch("pointerMove", card("a"), RIGHT_X, above("n"));
+    await wait(PAGE_DWELL_MS / 2);
+    expect([selectedTab(), scrollCalls()]).toEqual(["now", []]);
+    await wait(PAGE_DWELL_MS / 2 + 60);
+    expect([selectedTab(), scrollCalls(), line()]).toEqual(["next", [{ left: WIDTH, behavior: "smooth" }], [["n", "before"]]]);
+    touch("pointerMove", card("a"), MID_X, below("n"));
+    expect(line()).toEqual([["n", "after"]]);
+    touch("pointerMove", card("a"), MID_X, above("n"));
+    touch("pointerUp", card("a"), MID_X, above("n"));
+    expect(apply.mock.calls).toEqual([[{ t: "placeCard", item: "a", step: "next", before: "n" }]]);
+    expect([cardsIn("now"), cardsIn("next"), selectedTab(), atRest()]).toEqual([["b", "c"], ["a", "n"], "next", REST]);
+    act(() => {
+      t.session.undo();
+    });
+    expect([cardsIn("now"), cardsIn("next"), stepModeOf(t.session.view().plan)]).toEqual([["a", "b", "c"], ["n"], "dates"]);
+  });
+
+  it("keeps paging while the finger rests at the edge, lands in an empty step, and pages back at the left edge", async () => {
+    setReducedMotion(true);
+    const t = await boardShown();
+    const apply = vi.spyOn(t.session, "apply");
+    await lift("a");
+    touch("pointerMove", card("a"), RIGHT_X, 300);
+    await wait(DWELL);
+    await wait(DWELL);
+    expect([selectedTab(), scrollCalls()]).toEqual(["later", [{ left: WIDTH, behavior: "auto" }, { left: 2 * WIDTH, behavior: "auto" }]]);
+    touch("pointerMove", card("a"), LEFT_X, 300);
+    await wait(DWELL);
+    expect(selectedTab()).toBe("next");
+    touch("pointerMove", card("a"), RIGHT_X, 300);
+    await wait(DWELL);
+    touch("pointerMove", card("a"), MID_X, 300);
+    expect([selectedTab(), line()]).toEqual(["later", []]);
+    touch("pointerUp", card("a"), MID_X, 300);
+    expect(apply.mock.calls).toEqual([[{ t: "toStep", items: ["a"], step: "later" }]]);
+    expect(cardsIn("later")).toEqual(["a"]);
+  });
+
+  it("does not page while a card held near the edge moves only up and down", async () => {
+    await boardShown();
+    await lift("a", RIGHT_X - 8);
+    touch("pointerMove", card("a"), RIGHT_X, below("c"));
+    await wait(DWELL);
+    expect([selectedTab(), line()]).toEqual(["now", [["c", "after"]]]);
+  });
+
+  it("takes no drop on No step", async () => {
+    const t = await made(DRAG_SEED);
+    t.session.apply({ t: "step", op: "add", name: "QA", colour: "amber", after: "later" });
+    const qa = stepId(t, "QA");
+    const phone = await t.peer("iphone");
+    sessions.push(phone.session);
+    phone.session.apply({ t: "toStep", items: ["a", "b"], step: qa });
+    t.session.apply({ t: "step", op: "delete", step: qa, to: null });
+    phone.sync();
+    laidOut();
+    shown(t);
+    expect([selectedTab(), cardsIn("no-step")]).toEqual(["no-step", ["a", "b"]]);
+    const apply = vi.spyOn(t.session, "apply");
+    await lift("b");
+    touch("pointerMove", card("b"), MID_X, -50);
+    expect(line()).toEqual([]);
+    touch("pointerUp", card("b"), MID_X, -50);
+    expect([apply.mock.calls, atRest()]).toEqual([[], REST]);
+  });
+
+  it("scrolls the list while the finger rests near its bottom or top, and stops away from them", async () => {
+    await boardShown();
+    await lift("a");
+    const list = page("now");
+    touch("pointerMove", card("a"), MID_X, 690);
+    await wait(150);
+    const down = list.scrollTop;
+    expect(down).toBeGreaterThan(0);
+    touch("pointerMove", card("a"), MID_X, 400);
+    await wait(50);
+    const rested = list.scrollTop;
+    await wait(100);
+    expect(list.scrollTop).toBe(rested);
+    touch("pointerMove", card("a"), MID_X, 110);
+    await wait(100);
+    expect(list.scrollTop).toBeLessThan(rested);
+    touch("pointerUp", card("a"), MID_X, 110);
+    const ended = list.scrollTop;
+    await wait(100);
+    expect(list.scrollTop).toBe(ended);
+  });
+
+  it("moves the line with the cards that scroll under a resting finger", async () => {
+    await boardShown([...DRAG_SEED, ...Array.from({ length: 12 }, (_, k): SeedItem => ({ name: `x${k}`, start: "2026-11-13", dur: 1 }))]);
+    await lift("a");
+    touch("pointerMove", card("a"), MID_X, 690);
+    const first = line();
+    await wait(400);
+    expect(page("now").scrollTop).toBeGreaterThan(PITCH);
+    expect(line()).toHaveLength(1);
+    expect(line()).not.toEqual(first);
+  });
+
+  it("only ends the lift on a read-only plan", async () => {
+    const t = await boardShown();
+    act(() => {
+      t.session.setReadOnly(true);
+    });
+    const apply = vi.spyOn(t.session, "apply");
+    await lift("c");
+    touch("pointerMove", card("c"), RIGHT_X, above("a"));
+    expect(atRest()).toEqual(REST);
+    await wait(DWELL);
+    touch("pointerUp", card("c"), RIGHT_X, above("a"));
+    expect([selectedTab(), apply.mock.calls]).toEqual(["now", []]);
+  });
+
+  it("moves a card by one from the menu's Move down and Move up", async () => {
+    await boardShown();
+    const rows = async (id: string): Promise<string[]> => {
+      await lift(id);
+      touch("pointerUp", card(id), MID_X, middle(id));
+      await settle();
+      return lastAsk().sections.flatMap((x) => x.rows.map((r) => r.id)).filter((r) => r.startsWith("move-"));
+    };
+    expect(await rows("a")).toEqual(["move-down"]);
+    chooseNative("move-down");
+    expect(cardsIn("now")).toEqual(["b", "a", "c"]);
+    expect(await rows("a")).toEqual(["move-up", "move-down"]);
+    chooseNative("move-up");
+    expect(cardsIn("now")).toEqual(["a", "b", "c"]);
+    expect(await rows("n")).toEqual([]);
   });
 });

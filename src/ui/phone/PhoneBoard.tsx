@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { newItemIntent } from "../../actions/newItem";
-import type { Item, ItemId } from "../../domain/model";
+import type { Item, ItemId, StepId } from "../../domain/model";
 import { projectBoard, type Step } from "../../domain/steps";
 import { haptic } from "../../services/haptics";
 import { useNotes, usePlanView, type PlanSession } from "../../store/session";
@@ -10,6 +10,7 @@ import { liveStep, useCardMenu } from "../board/cardMenu";
 import { HoldGesture, type HoldEvent } from "../board/hold";
 import { boardLayout, filterLayout, phonePrefs, statusOf } from "../board/layout";
 import { MoveAll } from "../board/MoveAll";
+import { movesOf, slotAt, type Mark, type Slot } from "../board/place";
 import { useBoardPrefs, writeBoardPrefs, type BoardPrefs } from "../board/prefs";
 import {
   addLabel,
@@ -42,6 +43,7 @@ import { planMatcher } from "../search/match";
 import { useUiValue } from "../state";
 import { isClick } from "../timeline/gesture";
 import { boardPages, keptPage, pageAt, pageOfItem, type BoardPage } from "./boardPages";
+import { PAGE_DWELL_MS, pageSide, scrollBy, scrollSpeed, type Side } from "./dragEdge";
 import { useReadOnly } from "./readOnly";
 
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
@@ -59,6 +61,10 @@ type Placed = { key: string; index: number };
 type Aim = { key: string; left: number };
 
 type Holding = { item: ItemId; anchor: HTMLElement; pointer: number; x: number; y: number };
+
+type Drag = { item: ItemId; fromX: number; x: number; y: number };
+
+type Dwell = { side: Side; stop: () => void };
 
 const indexOf = (pages: readonly BoardPage[], key: string): number => {
   const at = pages.findIndex((pg) => pg.key === key);
@@ -94,7 +100,6 @@ export function PhoneBoard(p: { session: PlanSession }) {
   const detail = useDetail();
   const { run } = useRun(p.session);
   const prefs = useBoardPrefs(view.plan.id);
-  const cards = useCardMenu(p.session, readOnly, (id) => setUi({ selected: id }));
   const base = useId();
   const pager = useRef<HTMLDivElement>(null);
   const aiming = useRef<Aim | null>(null);
@@ -105,6 +110,13 @@ export function PhoneBoard(p: { session: PlanSession }) {
   const onHoldRef = useRef<(events: readonly HoldEvent[]) => void>(() => undefined);
   const lostRef = useRef<(e: PointerEvent) => void>(() => undefined);
   const stopScroll = useRef<(() => void) | null>(null);
+  const dragging = useRef<Drag | null>(null);
+  const dwell = useRef<Dwell | null>(null);
+  const stopFrames = useRef<(() => void) | null>(null);
+  const onDwellRef = useRef<(side: Side) => void>(() => undefined);
+  const onFrameRef = useRef<(elapsed: number) => boolean>(() => false);
+  const leaveRef = useRef<() => void>(() => undefined);
+  const [mark, setMark] = useState<Mark | null>(null);
   const [lifted, setLifted] = useState<ItemId | null>(null);
   const projection = projectBoard(view.plan, view.derived);
   const query = ui.query.trim();
@@ -112,10 +124,12 @@ export function PhoneBoard(p: { session: PlanSession }) {
   const session = p.session;
   const match = useMemo(() => planMatcher(view, (id) => session.note(id).toString(), query), [view, session, query, notesSeen]);
   const layout = filterLayout(boardLayout(view, projection, phonePrefs(prefs)), match);
+  const cards = useCardMenu(p.session, readOnly, (id) => setUi({ selected: id }), (item) => movesOf(view, layout, item));
   const pages = boardPages(layout);
   const steps = projection.steps;
   const live: ReadonlySet<string> = new Set(steps.map((s) => s.id));
   const [current, setCurrent] = useState<string | null>(() => startKey(pages, ui.selected));
+  const shownPage = pages.find((pg) => pg.key === current);
   const seenSelection = useRef<ItemId | null>(ui.selected);
   const replaceRef = useRef<() => void>(() => undefined);
 
@@ -128,11 +142,13 @@ export function PhoneBoard(p: { session: PlanSession }) {
     return el;
   };
 
-  const pageLeft = (el: HTMLDivElement, key: string): number => {
-    const target = document.getElementById(pageId(key));
-    if (target === null) throw new Error(`PhoneBoard: page ${key} is not rendered`);
-    return Math.round(target.getBoundingClientRect().left - el.getBoundingClientRect().left + el.scrollLeft);
+  const pageEl = (key: string): HTMLElement => {
+    const el = document.getElementById(pageId(key));
+    if (el === null) throw new Error(`PhoneBoard: page ${key} is not rendered`);
+    return el;
   };
+
+  const pageLeft = (el: HTMLDivElement, key: string): number => Math.round(pageEl(key).getBoundingClientRect().left - el.getBoundingClientRect().left + el.scrollLeft);
 
   const setPrefs = (next: BoardPrefs): boolean => writeBoardPrefs(window.localStorage, view.plan.id, next, live);
 
@@ -271,7 +287,74 @@ export function PhoneBoard(p: { session: PlanSession }) {
     stopScroll.current = () => document.removeEventListener("touchmove", stop);
   };
 
+  const slotOf = (item: ItemId, y: number): { to: StepId; slot: Slot } | null => {
+    if (shownPage === undefined || shownPage.step === null) return null;
+    const to = shownPage.step.id;
+    return { to, slot: slotAt(view, projection, layout, pageEl(shownPage.key), item, to, y) };
+  };
+
+  const aimLine = (d: Drag): void => {
+    const found = slotOf(d.item, d.y);
+    const next = found !== null && found.slot.k === "spot" ? found.slot.mark : null;
+    if (mark?.card !== next?.card || mark?.side !== next?.side) setMark(next);
+  };
+
+  const dropCard = (item: ItemId, y: number): void => {
+    const found = slotOf(item, y);
+    if (found === null) return;
+    if (found.slot.k === "column") cards.moveTo(item, found.to);
+    else if (found.slot.k === "spot") cards.place(item, found.slot.spot);
+  };
+
+  const stopDwell = (): void => {
+    const d = dwell.current;
+    dwell.current = null;
+    if (d !== null) d.stop();
+  };
+
+  const watchSides = (d: Drag): void => {
+    const r = pagerEl().getBoundingClientRect();
+    const side = pageSide(d.fromX, d.x, r.left, r.right);
+    if (dwell.current !== null && dwell.current.side === side) return;
+    stopDwell();
+    if (side === 0) return;
+    const t = window.setTimeout(() => onDwellRef.current(side), PAGE_DWELL_MS);
+    dwell.current = { side, stop: () => window.clearTimeout(t) };
+  };
+
+  const speedAt = (d: Drag): number => {
+    if (shownPage === undefined) return 0;
+    const r = pageEl(shownPage.key).getBoundingClientRect();
+    return scrollSpeed(d.y, r.top, r.bottom);
+  };
+
+  const watchEnds = (d: Drag): void => {
+    if (stopFrames.current !== null || speedAt(d) === 0) return;
+    let last: number | null = null;
+    const frame = (now: number): void => {
+      const elapsed = last === null ? 0 : now - last;
+      last = now;
+      if (onFrameRef.current(elapsed)) ask();
+      else stopFrames.current = null;
+    };
+    const ask = (): void => {
+      const id = window.requestAnimationFrame(frame);
+      stopFrames.current = () => window.cancelAnimationFrame(id);
+    };
+    ask();
+  };
+
+  const endDrag = (): void => {
+    dragging.current = null;
+    stopDwell();
+    const stop = stopFrames.current;
+    stopFrames.current = null;
+    if (stop !== null) stop();
+  };
+
   const endLift = (): void => {
+    endDrag();
+    setMark(null);
     const unblock = stopScroll.current;
     stopScroll.current = null;
     if (unblock !== null) unblock();
@@ -282,12 +365,24 @@ export function PhoneBoard(p: { session: PlanSession }) {
     const lost = (e: PointerEvent): void => lostRef.current(e);
     window.addEventListener("pointerup", lost);
     window.addEventListener("pointercancel", lost);
+    const second = (e: PointerEvent): void => {
+      const h = holding.current;
+      if (h !== null && h.pointer !== e.pointerId) leaveRef.current();
+    };
+    const hidden = (): void => {
+      if (document.visibilityState === "hidden") leaveRef.current();
+    };
+    window.addEventListener("pointerdown", second);
+    document.addEventListener("visibilitychange", hidden);
     return () => {
+      window.removeEventListener("pointerdown", second);
+      document.removeEventListener("visibilitychange", hidden);
       window.removeEventListener("pointerup", lost);
       window.removeEventListener("pointercancel", lost);
       const g = gesture.current;
       if (g !== null) g.cancelAll();
       holding.current = null;
+      endDrag();
       const unblock = stopScroll.current;
       stopScroll.current = null;
       if (unblock !== null) unblock();
@@ -306,8 +401,22 @@ export function PhoneBoard(p: { session: PlanSession }) {
           setLifted(h.item);
           haptic("medium");
           return;
-        case "drag":
+        case "drag": {
+          if (readOnly) {
+            endLift();
+            return;
+          }
+          const d: Drag = { item: h.item, fromX: h.x, x: ev.x, y: ev.y };
+          dragging.current = d;
+          aimLine(d);
+          watchSides(d);
+          watchEnds(d);
+          return;
+        }
         case "drop":
+          endLift();
+          if (!readOnly) dropCard(h.item, ev.y);
+          return;
         case "cancel":
           endLift();
           return;
@@ -351,6 +460,41 @@ export function PhoneBoard(p: { session: PlanSession }) {
       if (h === null || h.pointer !== e.pointerId) return;
       released(gestureOf().cancel(e.pointerId));
     };
+    leaveRef.current = () => {
+      const h = holding.current;
+      if (h !== null) released(gestureOf().cancel(h.pointer));
+    };
+    onDwellRef.current = (side) => {
+      dwell.current = null;
+      const d = dragging.current;
+      if (d === null || current === null) return;
+      const at = indexOf(pages, current) + side;
+      if (at < 0 || at >= pages.length) return;
+      goTo(pages[at].key, motion());
+      watchSides(d);
+    };
+    onFrameRef.current = (elapsed) => {
+      const d = dragging.current;
+      if (d === null || shownPage === undefined) return false;
+      const speed = speedAt(d);
+      if (speed === 0) return false;
+      if (elapsed === 0) return true;
+      const el = pageEl(shownPage.key);
+      const was = el.scrollTop;
+      el.scrollTop = was + scrollBy(speed, elapsed);
+      if (el.scrollTop === was) return false;
+      aimLine(d);
+      return true;
+    };
+    const h = holding.current;
+    if (h !== null && !h.anchor.isConnected) {
+      released(gestureOf().cancel(h.pointer));
+      return;
+    }
+    const d = dragging.current;
+    if (d === null) return;
+    aimLine(d);
+    watchEnds(d);
   });
 
   const holdDown = (e: ReactPointerEvent<HTMLDivElement>, id: ItemId): void => {
@@ -381,6 +525,7 @@ export function PhoneBoard(p: { session: PlanSession }) {
       key={item.id}
       className={["card", ...(ui.selected === item.id ? ["selected"] : []), ...(lifted === item.id ? ["lifted"] : [])].join(" ")}
       data-card={item.id}
+      data-insert={mark !== null && mark.card === item.id ? mark.side : undefined}
       role="button"
       aria-haspopup="menu"
       aria-expanded={cards.openFor === item.id}
