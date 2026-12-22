@@ -108,6 +108,18 @@ jobs:
             public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
             [DllImport("user32.dll", SetLastError = true)]
             public static extern bool PrintWindow(IntPtr window, IntPtr target, uint flags);
+            [DllImport("user32.dll")]
+            public static extern bool ShowWindow(IntPtr window, int command);
+            [DllImport("user32.dll")]
+            public static extern bool IsWindow(IntPtr window);
+            [DllImport("user32.dll")]
+            public static extern bool IsWindowVisible(IntPtr window);
+            [DllImport("user32.dll")]
+            public static extern bool IsIconic(IntPtr window);
+            [DllImport("user32.dll")]
+            public static extern IntPtr GetForegroundWindow();
+            [DllImport("user32.dll", SetLastError = true)]
+            public static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
             [DllImport("dwmapi.dll")]
             public static extern int DwmGetWindowAttribute(IntPtr window, uint attribute, out int value, int size);
           }
@@ -233,6 +245,51 @@ jobs:
           if ($answer -ne 0) { throw ('DwmGetWindowAttribute(DWMWA_USE_IMMERSIVE_DARK_MODE) failed with 0x{0:X8}' -f $answer) }
           Write-Host "title bar dark mode: $dark"
           if ($dark -eq 0) { throw 'the title bar is light although the default theme is dark' }
+
+          $null = [Win]::ShowWindow($window, 6)
+          $deadline = (Get-Date).AddSeconds(5)
+          while (-not [Win]::IsIconic($window) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 100 }
+          if (-not [Win]::IsIconic($window)) { throw 'the first window could not be minimised before the second start' }
+
+          Confirm-Alive
+          $secondOut = Join-Path $env:RUNNER_TEMP 'webboard-second-stdout.txt'
+          $secondErr = Join-Path $env:RUNNER_TEMP 'webboard-second-stderr.txt'
+          $second = Start-Process -FilePath $env:APP_EXE -PassThru -RedirectStandardOutput $secondOut -RedirectStandardError $secondErr
+          $null = $second.Handle
+          $secondId = $second.Id
+          Write-Host "started second process $secondId"
+          $ended = $second.WaitForExit(20000)
+          if (-not $ended) {
+            Stop-Process -Id $secondId -Force
+            if (-not $second.WaitForExit(30000)) { throw "second process $secondId is still running 30 s after it was stopped" }
+          }
+          $secondCode = $second.ExitCode
+          $second.Dispose()
+          Write-Host '== second stdout'
+          Get-Content -LiteralPath $secondOut | Out-Host
+          Write-Host '== second stderr'
+          Get-Content -LiteralPath $secondErr | Out-Host
+          if (-not $ended) { throw "second process $secondId was still alive 20 s after its start and was stopped" }
+          if ($secondCode -ne 0) { throw ('second process {0} ended with exit code {1} (0x{1:X8})' -f $secondId, $secondCode) }
+          Write-Host "second process $secondId ended by itself with exit code 0"
+
+          Confirm-Alive
+          $name = Split-Path -Path $env:APP_EXE -Leaf
+          $running = @(Get-CimInstance -ClassName Win32_Process -Filter "Name = '$name'")
+          if ($running.Count -ne 1 -or $running[0].ProcessId -ne $app.Id) {
+            throw "expected only process $($app.Id) as $name after the second start, found $($running.Count): $($running.ProcessId -join ', ')"
+          }
+          Write-Host "one $name process is left: $($app.Id)"
+
+          $deadline = (Get-Date).AddSeconds(5)
+          while ([Win]::IsIconic($window) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 100 }
+          if (-not [Win]::IsWindow($window)) { throw 'the first window is gone after the second start' }
+          $owner = [uint32]0
+          if ([Win]::GetWindowThreadProcessId($window, [ref]$owner) -eq 0) { Confirm-Call $false 'GetWindowThreadProcessId' }
+          if ($owner -ne $app.Id) { throw "the first window belongs to process $owner, not to $($app.Id)" }
+          if (-not [Win]::IsWindowVisible($window)) { throw 'the first window is hidden after the second start' }
+          if ([Win]::IsIconic($window)) { throw 'the first window is still minimised after the second start' }
+          Write-Host "the first window is there and restored; in the foreground: $([Win]::GetForegroundWindow() -eq $window)"
 
           while (((Get-Date) - $started).TotalSeconds -lt 60) {
             Confirm-Alive

@@ -31,7 +31,7 @@ mod platform;
 
 #[cfg(all(
     not(debug_assertions),
-    any(target_os = "macos", target_os = "linux"),
+    any(target_os = "macos", target_os = "linux", target_os = "windows"),
     not(feature = "store")
 ))]
 fn raise_running_window(app: &tauri::AppHandle) -> tauri::Result<()> {
@@ -46,7 +46,7 @@ fn raise_running_window(app: &tauri::AppHandle) -> tauri::Result<()> {
 
 #[cfg(all(
     not(debug_assertions),
-    any(target_os = "macos", target_os = "linux"),
+    any(target_os = "macos", target_os = "linux", target_os = "windows"),
     not(feature = "store")
 ))]
 fn single_instance_guard() -> tauri::plugin::TauriPlugin<tauri::Wry> {
@@ -179,7 +179,7 @@ pub fn run() {
 
     #[cfg(all(
         not(debug_assertions),
-        any(target_os = "macos", target_os = "linux"),
+        any(target_os = "macos", target_os = "linux", target_os = "windows"),
         not(feature = "store")
     ))]
     let builder = builder.plugin(single_instance_guard());
@@ -1435,7 +1435,7 @@ mod tests {
 
     const SELF_UPDATING: &str =
         "#[cfg(all(any(target_os = \"macos\", target_os = \"linux\"), not(feature = \"store\")))]";
-    const GUARDED: &str = "#[cfg(all(not(debug_assertions), any(target_os = \"macos\", target_os = \"linux\"), not(feature = \"store\")))]";
+    const GUARDED: &str = "#[cfg(all(not(debug_assertions), any(target_os = \"macos\", target_os = \"linux\", target_os = \"windows\"), not(feature = \"store\")))]";
 
     fn update_registration_attr() -> String {
         let body = run_body();
@@ -1890,7 +1890,7 @@ mod tests {
     }
 
     #[test]
-    fn the_guard_is_a_dependency_of_the_two_desktops_only() {
+    fn the_guard_is_a_dependency_of_the_three_desktops_only() {
         const MANIFEST: &str = include_str!("../Cargo.toml");
 
         let mut sections = MANIFEST
@@ -1907,9 +1907,10 @@ mod tests {
 
         let header = section.lines().next().unwrap_or_default();
         assert_eq!(
-            header, "target.'cfg(any(target_os = \"macos\", target_os = \"linux\"))'.dependencies]",
-            "the guard crate is declared under [{header} — it must be declared for macOS \
-             and Linux only. Declared unconditionally it enters the iOS dependency tree, \
+            header,
+            "target.'cfg(any(target_os = \"macos\", target_os = \"linux\", target_os = \"windows\"))'.dependencies]",
+            "the guard crate is declared under [{header} — it must be declared for macOS, \
+             Linux and Windows only. Declared unconditionally it enters the iOS dependency tree, \
              and `cargo check --target aarch64-apple-ios-sim` still exits 0 because the \
              crate is cfg'd empty on iOS."
         );
