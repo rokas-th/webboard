@@ -4,6 +4,7 @@ import { setPlatform } from "./test/platform";
 
 const STAMP_SELECTOR = /\[\s*data-(?:os|idiom)\b[^\]]*\]/g;
 const ON_IOS = /^\[\s*data-(?:os\s*=\s*(["']?)ios\1|idiom\s*=\s*(["']?)(?:phone|pad)\2)\s*\]$/;
+const WINDOWS_SCROLLBAR = /:where\(html\[data-os="windows"\]\) (?=::-webkit-scrollbar)/g;
 const NOT_OPEN = /:not\(/g;
 const depth = (text: string): number => [...text].reduce((d, c) => d + (c === "(" ? 1 : c === ")" ? -1 : 0), 0);
 const negated = (css: string, at: number): boolean => {
@@ -279,7 +280,7 @@ describe("stampPlatform", () => {
   });
 });
 
-describe("the stamp styles iOS only", () => {
+describe("the stamp styles iOS and the Windows scrollbars only", () => {
   it("finds the stylesheets it pins, and they select on the stamp", () => {
     expect(Object.keys(STYLES).length).toBeGreaterThan(10);
     expect(Object.values(STYLES).flatMap(stampSelectors).length).toBeGreaterThan(0);
@@ -299,8 +300,15 @@ describe("the stamp styles iOS only", () => {
     expect(offIos('html:not(.x) .a, html[data-os="ios"] .toolbar:not(:hover) { gap: 0; }')).toEqual([]);
   });
 
-  it("every data-os or data-idiom selector names ios, phone or pad", () => {
-    const off = Object.entries(STYLES).flatMap(([file, css]) => offIos(css).map((sel) => `${file}: ${sel}`));
+  it("every data-os or data-idiom selector names ios, phone or pad, or styles a Windows scrollbar", () => {
+    const off = Object.entries(STYLES).flatMap(([file, css]) => offIos(css.replace(WINDOWS_SCROLLBAR, "")).map((sel) => `${file}: ${sel}`));
     expect(off).toEqual([]);
+  });
+
+  it("lets a Windows selector through for a scrollbar part only", () => {
+    const offWindows = (css: string): string[] => offIos(css.replace(WINDOWS_SCROLLBAR, ""));
+    expect(offWindows(':where(html[data-os="windows"]) ::-webkit-scrollbar-thumb { width: 0; }')).toEqual([]);
+    expect(offWindows(':where(html[data-os="windows"]) .toolbar { gap: 0; }')).toEqual(['[data-os="windows"]']);
+    expect(offWindows(':where(html[data-os="linux"]) ::-webkit-scrollbar { width: 0; }')).toEqual(['[data-os="linux"]']);
   });
 });

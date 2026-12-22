@@ -406,13 +406,13 @@ describe("layout fixtures", () => {
     expect(mac.ipc.device_info).toEqual({ deviceId: "mac", platform: "macos" });
   });
 
-  it("mesa-windows is the mesa plan on a Windows device, which answers no updater call", () => {
+  it("mesa-windows is the mesa plan on a Windows device, which answers the window theme and no updater call", () => {
     const mac = fixture("mesa");
     const windows = fixture("mesa-windows");
     expect(windows.docs).toEqual(mac.docs);
     expect(windows.platform).toEqual({ os: "windows", idiom: null, updates: "none", glass: "none", sync: "offered" });
     const answers = Object.fromEntries(Object.entries(offMac(mac.ipc)).filter(([cmd]) => !cmd.startsWith("plugin:updater|")));
-    expect(windows.ipc).toEqual({ ...answers, device_info: { deviceId: "windows", platform: "windows" } });
+    expect(windows.ipc).toEqual({ ...answers, device_info: { deviceId: "windows", platform: "windows" }, "plugin:window|set_theme": null });
   });
 
   it("the iOS variants are the mesa plan on an iPhone and an iPad, each with the matching platform global", () => {

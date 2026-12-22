@@ -49,19 +49,22 @@ describe("setNativeScheme", () => {
     await expect(setNativeScheme("dark")).rejects.toMatchObject({ code: "ipc.shape", message: `appearance_set answered ${JSON.stringify(out)} instead of null` });
   });
 
-  it.each([MAC, { ...MAC, glass: "none" } as const, LINUX, WINDOWS])("refuses on $os without glass, calling neither Rust nor the window", async (p) => {
+  it.each([MAC, { ...MAC, glass: "none" } as const, LINUX])("refuses on $os without glass, calling neither Rust nor the window", async (p) => {
     setPlatform(p);
     await expect(setNativeScheme("light")).rejects.toMatchObject({
       code: "appearance.platform",
-      message: `The native appearance was set to light on ${p.os}, where only iOS and a Mac window with glass have one`,
+      message: `The native appearance was set to light on ${p.os}, where only iOS, Windows and a Mac window with glass have one`,
     });
     expect(tauri.calls).toEqual([]);
     expect(windowState.themes).toEqual([]);
   });
 });
 
-describe("setNativeScheme on a Mac with glass", () => {
-  beforeEach(() => setPlatform(MAC_GLASS));
+describe.each([
+  ["a Mac with glass", MAC_GLASS],
+  ["Windows", WINDOWS],
+] as const)("setNativeScheme on %s", (_, platform) => {
+  beforeEach(() => setPlatform(platform));
 
   it.each([
     ["light", "light"],
@@ -94,7 +97,7 @@ describe("usesNativeScheme", () => {
     [MAC, false],
     [{ ...MAC, glass: "none" } as const, false],
     [LINUX, false],
-    [WINDOWS, false],
+    [WINDOWS, true],
   ] as const)("on %o is %s", (p, want) => {
     setPlatform(p);
     expect(usesNativeScheme()).toBe(want);

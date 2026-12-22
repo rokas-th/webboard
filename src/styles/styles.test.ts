@@ -182,6 +182,35 @@ describe("every class the stylesheets style", () => {
   });
 });
 
+describe("the Windows scrollbars", () => {
+  const on = ':where(html[data-os="windows"]) ';
+  const parts = sheet.rules.filter((r) => r.selector.includes("::-webkit-scrollbar") && r.selector.includes("data-os"));
+  const part = (name: string): Decls => {
+    const found = parts.filter((r) => r.selector === `${on}::-webkit-scrollbar${name}`);
+    expect(found).toHaveLength(1);
+    return Object.assign({}, ...found.map((r) => r.decls)) as Decls;
+  };
+
+  it("are thin, without arrow buttons, in the theme's colours", () => {
+    expect(part("")).toEqual({ width: "10px", height: "10px" });
+    expect(part("-button")).toEqual({ display: "none" });
+    expect([part("-track"), part("-corner")]).toEqual([{ background: "transparent" }, { background: "transparent" }]);
+    expect(part("-thumb")).toEqual(expect.objectContaining({ background: "var(--dim)", "background-clip": "padding-box", border: "2px solid transparent" }));
+    expect(part("-thumb:hover")).toEqual({ "background-color": "var(--text)" });
+  });
+
+  it("leave high contrast to the system, and any other scrollbar rule only hides one", () => {
+    expect(parts.filter((r) => r.conditions[0] !== "@media (forced-colors: none)").map((r) => r.selector)).toEqual([]);
+    const others = sheet.rules.filter((r) => r.selector.includes("::-webkit-scrollbar") && !parts.includes(r));
+    expect(others.map((r) => r.decls)).toEqual(others.map(() => ({ display: "none" })));
+  });
+
+  it("are not switched off by a standard scrollbar property, except where a bar is hidden", () => {
+    const standard = sheet.rules.flatMap((r) => ["scrollbar-width", "scrollbar-color"].flatMap((k) => (r.decls[k] === undefined ? [] : [`${r.selector} ${k}: ${r.decls[k]}`])));
+    expect(standard.sort()).toEqual([".board-pages scrollbar-width: none", ".scope-bar scrollbar-width: none", ".step-bar scrollbar-width: none"]);
+  });
+});
+
 describe("the Cyberdeck look", () => {
   it("never scrolls the document", () => {
     ["html", "body", "#root"].forEach((sel) => {

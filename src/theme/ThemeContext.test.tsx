@@ -5,6 +5,7 @@ import { toast } from "../ui/common/Toast";
 import { darkListenerCount, setSystemDark, setSystemDarkSilently } from "../test/matchMedia";
 import { paintNative } from "./apply";
 import { derive, type Seeds } from "./derive";
+import { PRESETS, tokensOf } from "./presets";
 import { DEFAULT_STORE, THEME_KEY, THEME_UNREADABLE, type ThemeStore } from "./store";
 import { hold, resetTauri, tauri, windowState } from "../test/tauriMock";
 import type { Os } from "../platform";
@@ -443,7 +444,7 @@ describe("useNativeScheme", () => {
     expect(schemes()).toEqual([{ scheme: "dark" }, { scheme: "light" }]);
   });
 
-  it.each([MAC, LINUX, WINDOWS])("sends nothing on $os, judged by the window's platform stamp", async (p) => {
+  it.each([MAC, LINUX])("sends nothing on $os, judged by the window's platform stamp", async (p) => {
     setPlatform(p);
     mount(DEFAULT_STORE, null, <NativeScheme />);
     await settled();
@@ -721,8 +722,17 @@ describe("useNativeScheme", () => {
     });
   });
 
-  describe("on a Mac with glass", () => {
-    beforeEach(() => setPlatform(MAC_GLASS));
+  describe.each([
+    ["a Mac with glass", MAC_GLASS],
+    ["Windows", WINDOWS],
+  ] as const)("on %s", (_, platform) => {
+    beforeEach(() => setPlatform(platform));
+
+    it.each(PRESETS.map((t) => [t.id, tokensOf(t).scheme] as const))("shows %s with a %s title bar", async (id, scheme) => {
+      mount({ ...DEFAULT_STORE, active: id }, null, <NativeScheme />);
+      await settled();
+      expect(windowState.themes).toEqual([scheme]);
+    });
 
     it("sets the window theme to the shown scheme on mount and on each switch, and no UIKit command", async () => {
       mount(DEFAULT_STORE, null, <NativeScheme />);

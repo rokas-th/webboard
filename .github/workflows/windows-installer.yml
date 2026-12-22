@@ -108,6 +108,8 @@ jobs:
             public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
             [DllImport("user32.dll", SetLastError = true)]
             public static extern bool PrintWindow(IntPtr window, IntPtr target, uint flags);
+            [DllImport("dwmapi.dll")]
+            public static extern int DwmGetWindowAttribute(IntPtr window, uint attribute, out int value, int size);
           }
           '@
 
@@ -225,6 +227,12 @@ jobs:
           $bitmap.Dispose()
           Write-Host "distinct colours on a 100 x 100 grid inside the window: $($colours.Count)"
           if ($colours.Count -lt 2) { throw 'the window content is one flat colour: compare window.png with screen.png' }
+
+          $dark = 0
+          $answer = [Win]::DwmGetWindowAttribute($window, 20, [ref]$dark, 4)
+          if ($answer -ne 0) { throw ('DwmGetWindowAttribute(DWMWA_USE_IMMERSIVE_DARK_MODE) failed with 0x{0:X8}' -f $answer) }
+          Write-Host "title bar dark mode: $dark"
+          if ($dark -eq 0) { throw 'the title bar is light although the default theme is dark' }
 
           while (((Get-Date) - $started).TotalSeconds -lt 60) {
             Confirm-Alive

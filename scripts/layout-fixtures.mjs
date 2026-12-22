@@ -581,7 +581,7 @@ const offMac = (ipc) => Object.fromEntries(Object.entries(ipc).filter(([cmd]) =>
 
 const onMacStore = (f) => ({ ...copyOf(f), platform: { os: "macos", idiom: null, updates: "store", glass: "none", sync: "offered" } });
 const onLinux = (f) => ({ ...f, platform: { os: "linux", idiom: null, updates: "self", glass: "none", sync: "offered" }, ipc: { ...offMac(f.ipc), device_info: { deviceId: "linux", platform: "linux" } } });
-const onWindows = (f) => ({ ...f, platform: { os: "windows", idiom: null, updates: "none", glass: "none", sync: "offered" }, ipc: { ...offMac(f.ipc), device_info: { deviceId: "windows", platform: "windows" } } });
+const onWindows = (f) => ({ ...f, platform: { os: "windows", idiom: null, updates: "none", glass: "none", sync: "offered" }, ipc: { ...offMac(f.ipc), device_info: { deviceId: "windows", platform: "windows" }, "plugin:window|set_theme": null } });
 const UIKIT_ANSWERS = {
   appearance_set: { __byArg: "scheme", map: { light: null, dark: null, system: null } },
   haptic: { __byArg: "kind", map: { selection: null, light: null, medium: null, success: null, warning: null, error: null } },

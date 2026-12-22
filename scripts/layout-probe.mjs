@@ -2595,9 +2595,15 @@ function states() {
     actions: [expect(".phone-head button", "Plans"), count('button[aria-label="Plan list"]', 0), count(".sidebar-resizer", 0)],
   });
   const stamped = (os, idiom) => [count(`html[data-os="${os}"]`, 1), count(idiom === null ? "html[data-idiom]" : `html[data-idiom="${idiom}"]`, idiom === null ? 0 : 1)];
-  add("platform/macos", "mesa", { sizes: "standard", actions: [viewExpect("timeline"), ...stamped("macos", null)] });
-  add("platform/linux", "mesa-linux", { sizes: "standard", actions: [viewExpect("timeline"), ...stamped("linux", null)] });
-  add("platform/windows", "mesa-windows", { sizes: "standard", actions: [viewExpect("timeline"), ...stamped("windows", null)] });
+  const bar = (selector, value) => style(selector, "width", value, "::-webkit-scrollbar");
+  add("platform/macos", "mesa", { sizes: "standard", actions: [viewExpect("timeline"), ...stamped("macos", null), bar(".tl-scroll", "auto")] });
+  add("platform/linux", "mesa-linux", { sizes: "standard", actions: [viewExpect("timeline"), ...stamped("linux", null), bar(".tl-scroll", "auto")] });
+  add("platform/windows", "mesa-windows", { sizes: "standard", actions: [viewExpect("timeline"), ...stamped("windows", null), bar(".tl-scroll", "10px"), style(".tl-scroll", "display", "none", "::-webkit-scrollbar-button")] });
+  add("platform/windows-light", "mesa-windows", {
+    sizes: "smallest",
+    theme: { v: 1, mode: "fixed", active: "paper", dark: "cyberdeck", light: "daylight", mine: [] },
+    actions: [viewExpect("timeline"), count('html[data-scheme="light"]', 1), bar(".tl-scroll", "10px")],
+  });
   add("platform/ipad-11-portrait", "mesa-ios-pad", { sizes: "ipad-11-portrait", actions: [viewExpect("timeline"), count(`${TOGGLE}[aria-expanded="false"]`, 1), none(".toolbar button", "Plans"), count(".sidebar", 0), ...stamped("ios", "pad")] });
   add("platform/ipad-11-landscape", "mesa-ios-pad", { sizes: "ipad-11-landscape", panes: OUTLINE_CLOSED, actions: [...fullShell, ...stamped("ios", "pad"), count(".pane-edge", 0)] });
   add("platform/iphone-landscape", "mesa-ios-phone", { sizes: "phone-landscape", actions: [expect(".phone-head button", "Plans"), ...stamped("ios", "phone")] });
@@ -5974,7 +5980,7 @@ window.__probeAct = function (a) {
     var styled = document.querySelector(a.style[0]);
     if (styled === null) return { fail: "no " + a.style[0] + " to read " + a.style[1] + " from" };
     var pseudo = a.style[3] === undefined ? null : a.style[3];
-    if (pseudo !== null && pseudo !== "::before" && pseudo !== "::after") throw new Error("style: no pseudo-element " + pseudo);
+    if (pseudo !== null && !/^::(before|after|-webkit-scrollbar(-button)?)$/.test(pseudo)) throw new Error("style: no pseudo-element " + pseudo);
     var got = getComputedStyle(styled, pseudo).getPropertyValue(a.style[1]);
     var named = a.style[0] + (pseudo === null ? "" : pseudo);
     if (got !== a.style[2]) return { fail: named + " has " + a.style[1] + ": " + JSON.stringify(got) + ", not " + JSON.stringify(a.style[2]) };

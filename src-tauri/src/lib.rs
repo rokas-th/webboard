@@ -721,10 +721,11 @@ mod tests {
     }
 
     #[test]
-    fn the_desktop_capabilities_let_the_glass_follow_the_theme() {
+    fn the_desktop_capabilities_let_the_window_follow_the_theme() {
         [
             (include_str!("../capabilities/default.json"), "default.json"),
             (include_str!("../capabilities/store.json"), "store.json"),
+            (include_str!("../capabilities/windows.json"), "windows.json"),
         ]
         .iter()
         .for_each(|(json, file)| {
@@ -732,7 +733,7 @@ mod tests {
                 plain_permissions(json, file)
                     .iter()
                     .any(|p| p == "core:window:allow-set-theme"),
-                "capabilities/{file} does not grant core:window:allow-set-theme, so the glass \
+                "capabilities/{file} does not grant core:window:allow-set-theme, so the window \
                  follows the system instead of the shown theme"
             )
         });
@@ -1645,7 +1646,7 @@ mod tests {
     }
 
     #[test]
-    fn the_windows_capability_leaves_out_updater_restart_and_window_theme() {
+    fn the_windows_capability_leaves_out_updater_and_restart() {
         let default = json_file(
             include_str!("../capabilities/default.json"),
             "capabilities/default.json",
@@ -1654,11 +1655,7 @@ mod tests {
             include_str!("../capabilities/windows.json"),
             "capabilities/windows.json",
         );
-        let removed = [
-            "updater:default",
-            "process:allow-restart",
-            "core:window:allow-set-theme",
-        ];
+        let removed = ["updater:default", "process:allow-restart"];
         let permissions = default["permissions"]
             .as_array()
             .expect("capabilities/default.json has a permissions array");

@@ -228,7 +228,7 @@ export const windowState: {
 
 function setTheme(theme: "light" | "dark" | null): Promise<void> {
   const { os } = readPlatform(window);
-  if (os !== "macos") return refuse(`setTheme was called on ${os}, where only the Mac's glass window has it`);
+  if (os !== "macos" && os !== "windows") return refuse(`setTheme was called on ${os}, where only Windows and the Mac's glass window have it`);
   if (windowState.themeFailure !== null) return Promise.reject(windowState.themeFailure);
   windowState.themes.push(theme);
   return Promise.resolve();
