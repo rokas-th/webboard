@@ -858,7 +858,11 @@ async fn cache_first_and_fresh() {
 async fn cache_write_failure_is_io_and_leaves_no_temp_file() {
     let stub = Stub::recorded();
     let (dir, h) = service(&stub);
-    let blocked = dir.path().join("holidays/openholidays/CH-ZH-2026.json");
+    let blocked = dir
+        .path()
+        .join("holidays")
+        .join("openholidays")
+        .join("CH-ZH-2026.json");
     std::fs::create_dir_all(blocked.join("in-the-way")).expect("a directory where the file goes");
 
     let e = h.year(&ch(Some("CH-ZH")), 2026, true).await.unwrap_err();

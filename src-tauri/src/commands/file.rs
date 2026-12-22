@@ -433,6 +433,12 @@ mod tests {
         FilePath::Url(tauri::Url::parse(text).unwrap())
     }
 
+    fn encoded_url(path: &Path) -> FilePath {
+        let url = tauri::Url::from_file_path(path).unwrap();
+        assert!(url.as_str().ends_with("/Bridge%20%C3%BC.webboard"), "{url}");
+        FilePath::Url(url)
+    }
+
     fn in_dir(dir: &Path, name: &str) -> FilePath {
         FilePath::Path(dir.join(name))
     }
@@ -886,13 +892,12 @@ mod tests {
     #[test]
     fn export_staged_keeps_the_copy_only_while_the_dialog_is_open() {
         let documents = TempDir::new().unwrap();
+        let shared = TempDir::new().unwrap();
         let staged = documents.path().join("Bridge.webboard");
         let mut seen = None;
         let answer = export_staged(documents.path(), "Bridge.webboard", b"WBX1 plan", |name| {
             seen = Some((name.to_string(), fs::read(&staged).unwrap()));
-            Some(url(
-                "file:///private/var/mobile/Shared/Bridge%20%C3%BC.webboard",
-            ))
+            Some(encoded_url(&shared.path().join("Bridge ü.webboard")))
         });
         assert_eq!(answer, Ok(Some("Bridge ü.webboard".to_string())));
         assert_eq!(
@@ -996,8 +1001,10 @@ mod tests {
 
     #[test]
     fn picked_path_decodes_a_file_url() {
-        let path = picked_path(url("file:///x/Bridge%20%C3%BC.webboard")).unwrap();
-        assert_eq!(path, PathBuf::from("/x/Bridge ü.webboard"));
+        let tmp = TempDir::new().unwrap();
+        let shared = tmp.path().join("Bridge ü.webboard");
+        let path = picked_path(encoded_url(&shared)).unwrap();
+        assert_eq!(path, shared);
         assert_eq!(utf8_name(&path), Ok("Bridge ü.webboard".to_string()));
     }
 

@@ -45,6 +45,22 @@ mod tests {
     }
 
     #[test]
+    fn replace_file_swaps_a_file_that_is_open_for_reading() {
+        use std::io::Read;
+        let tmp = TempDir::new().expect("temp dir");
+        replace_file(tmp.path(), "state.json", b"first").expect("first write");
+        let mut open = fs::File::open(tmp.path().join("state.json")).expect("open");
+        replace_file(tmp.path(), "state.json", b"second").expect("write over the open file");
+        assert_eq!(
+            fs::read(tmp.path().join("state.json")).expect("read"),
+            b"second"
+        );
+        let mut held = Vec::new();
+        open.read_to_end(&mut held).expect("read the old file");
+        assert_eq!(held, b"first");
+    }
+
+    #[test]
     fn sync_dir_syncs_a_folder_and_names_a_missing_one() {
         let tmp = TempDir::new().expect("temp dir");
         fs::write(tmp.path().join("state.json"), b"first").expect("write");
