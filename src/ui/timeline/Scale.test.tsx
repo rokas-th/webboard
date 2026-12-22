@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { toDay, weekday, type WeekStart } from "../../domain/dates";
 import type { PlanSession } from "../../store/session";
 import { testSession } from "../../test/session";
-import { fitSpan, geometry, type Geometry } from "./geometry";
+import { BADGE_WIDTH, fitSpan, geometry, LADDER, underBadge, type Geometry } from "./geometry";
 import { isoWeek, Scale } from "./Scale";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
@@ -76,5 +76,46 @@ describe("Scale under 5 px a day", () => {
     expect(five.ppd).toBe(5);
     expect(headOf(five).months).toEqual(quarter.months);
     expect(headOf(five).ticks.slice(0, 3)).toEqual(["47", "48", "49"]);
+  });
+});
+
+describe("Scale under the TODAY badge", () => {
+  it("a label is covered from the first pixel the badge shares with it to the last", () => {
+    const half = BADGE_WIDTH / 2;
+    expect(underBadge("W52 · 21", 100, 112, 105 - half - 2)).toBe(false);
+    expect(underBadge("W52 · 21", 100, 112, 105 - half - 1)).toBe(true);
+    expect(underBadge("W52 · 21", 100, 112, 153 + half + 1)).toBe(true);
+    expect(underBadge("W52 · 21", 100, 112, 153 + half + 2)).toBe(false);
+    expect(underBadge("W52 · 21", 100, 40, 140 + half + 2)).toBe(false);
+    expect(underBadge("", 100, 21, 110)).toBe(false);
+  });
+
+  it("hides exactly the labels the badge touches, on every weekday, week start and zoom", async () => {
+    const t = await testSession([{ name: "A", start: "2026-12-01", dur: 60 }], { today: "2026-12-21" });
+    sessions.push(t.session);
+    const view = t.session.view();
+    const span = fitSpan(view);
+    const fits = [2, 5, 7.3, 10, 12.4, 27.9, 28, 40].map((ppd) => ppd * (span.last - span.first + 1));
+    const weeks: WeekStart[] = [1, 7];
+    const geos = weeks.flatMap((week) => [...LADDER.map((zoom) => geometry(view, zoom, week)), ...fits.map((visible) => geometry(view, "F", week, visible))]);
+    geos.forEach((geo) => {
+      Array.from({ length: 7 }, (_, i) => toDay("2026-12-21") + i).forEach((today) => {
+        const { container, unmount } = render(<Scale geo={geo} today={today} missing={[]} onHide={null} />);
+        const badge = container.querySelector<HTMLElement>(".tl-today-label");
+        if (badge === null) throw new Error("no TODAY badge");
+        const centre = parseFloat(badge.style.left);
+        const half = parseFloat(badge.style.width) / 2;
+        const ticks = Array.from(container.querySelectorAll<HTMLElement>(".tl-tick"));
+        const wrong = ticks.filter((e) => {
+          const text = e.textContent ?? "";
+          const left = parseFloat(e.style.left);
+          const right = Math.min(left + 5 + 6 * text.length, left + parseFloat(e.style.width));
+          const gap = Math.max(left + 5 - (centre + half), centre - half - right);
+          return e.classList.contains("covered") !== (text !== "" && gap < 2);
+        });
+        expect([geo.ppd, geo.week, today, wrong.map((e) => e.textContent)]).toEqual([geo.ppd, geo.week, today, []]);
+        unmount();
+      });
+    });
   });
 });

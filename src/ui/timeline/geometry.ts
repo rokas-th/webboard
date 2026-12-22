@@ -12,6 +12,17 @@ export const FIT_MAX = 40;
 export const DAY_TICKS_PPD = 28;
 export const WEEK_TICKS_PPD = 10;
 export const WEEK_NUMBER_PPD = 5;
+export const BADGE_WIDTH = 45;
+const BADGE_GAP = 2;
+const TICK_INSET = 5;
+const TICK_CHAR = 6;
+
+export function underBadge(text: string, left: number, room: number, centre: number): boolean {
+  const from = left + TICK_INSET;
+  const to = Math.min(from + text.length * TICK_CHAR, left + room);
+  const reach = BADGE_WIDTH / 2 + BADGE_GAP;
+  return text !== "" && from < centre + reach && to > centre - reach;
+}
 
 export const LADDER: readonly FixedZoom[] = ["Y", "Q", "2M", "M", "2W", "W", "D"];
 

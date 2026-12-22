@@ -213,6 +213,7 @@ const fitLabels = (selector, box) => (selector === undefined ? { fitLabels: true
 const weekStart = (day) => ({ weekStart: day });
 const monthCut = () => ({ monthCut: true });
 const scaleClear = () => ({ scaleClear: true });
+const badgeClear = () => ({ badgeClear: true });
 const raise = (message) => ({ raise: message });
 const media = (kind) => ({ media: kind });
 const oneRow = (selector, n) => ({ oneRow: [selector, n] });
@@ -346,6 +347,20 @@ function states() {
     ["D", "Days", [count(ZOOM_IN_OFF, 1), count(ZOOM_OUT_OFF, 0)]],
   ].forEach(([zoom, name, extra]) => {
     add(`timeline/zoom/${zoom}`, "mesa", { place: { view: "timeline", zoom }, actions: [viewExpect("timeline"), expect(".toolbar .zoom-level", name), ...extra, scaleClear()] });
+  });
+  ["F", "Y", "Q", "2M", "M", "2W", "W", "D"].forEach((zoom) => {
+    add(`timeline/today-badge/${zoom}`, "mesa", { place: { view: "timeline", zoom }, actions: [viewExpect("timeline"), badgeClear()] });
+    add(`timeline/today-badge/${zoom}/touch`, "mesa", {
+      place: { view: "timeline", zoom },
+      sizes: "touch-wide",
+      panes: { closed: ["outline", "list", "inspector"] },
+      actions: [viewExpect("timeline"), badgeClear()],
+    });
+    add(`timeline/today-badge/${zoom}/phone`, "example", {
+      place: { view: "list", zoom },
+      sizes: "phone",
+      actions: [click('.phone-views [role="tab"]', "Timeline"), expect(".tl-canvas"), badgeClear()],
+    });
   });
   const DATE_SAMPLES = { iso: ["2026-11-06", "2026-11-03 – 2026-11-06"], dmy: ["6.11.2026", "3.11.2026 – 6.11.2026"] };
   Object.entries(DATE_SAMPLES).forEach(([format, [sample, span]]) => {
@@ -3608,7 +3623,7 @@ function states() {
   });
   add("panes/inspector-collapsed", "mesa", {
     sizes: "panes-1440",
-    panes: { closed: ["outline", "inspector"] },
+    panes: { closed: ["outline", "list", "inspector"] },
     actions: [viewExpect("timeline"), count(".slot-panel", 0), count(".inspector-resizer", 0), count(`${PANE_TOGGLE}[aria-expanded="false"]`, 1), meets(".main", "right", '[data-pane-edge-host="inspector"]', "left"), oneLine(".toolbar")],
   });
   add("panes/inspector-reveal", "mesa", {
@@ -3918,7 +3933,7 @@ function states() {
     if (names.has(s.name)) throw new Error(`layout-probe: two states are named ${s.name}`);
     names.add(s.name);
     const last = s.actions[s.actions.length - 1];
-    if (last === undefined || (last.expect === undefined && last.count === undefined && last.loaded === undefined && last.shown === undefined && last.width === undefined && last.height === undefined && last.style === undefined && last.valued === undefined && last.ellipsed === undefined && last.unclipped === undefined && last.noOverhang === undefined && last.within === undefined && last.fitLabels === undefined && last.weekStart === undefined && last.monthCut === undefined && last.scaleClear === undefined && last.centred === undefined && last.nearCentre === undefined && last.edgeAt === undefined && last.oneLine === undefined && last.headRows === undefined && last.spare === undefined && last.hit44 === undefined && last.fontMin === undefined && last.kept === undefined && last.meets === undefined && last.centreOn === undefined && last.trailsIn === undefined && last.centredIn === undefined && last.centredAcross === undefined && last.corner === undefined && last.inWindow === undefined && last.uncovered === undefined && last.whole === undefined && last.nativeMenu === undefined && last.alerted === undefined && last.aligned === undefined && last.paged === undefined && last.tabBar === undefined && last.insetBy === undefined && last.placed === undefined && last.scrolledTo === undefined && last.stripClear === undefined && last.widths === undefined && last.scrollsX === undefined && last.movedBy === undefined && last.widest === undefined && last.shareOf === undefined && last.endsBefore === undefined)) {
+    if (last === undefined || (last.expect === undefined && last.count === undefined && last.loaded === undefined && last.shown === undefined && last.width === undefined && last.height === undefined && last.style === undefined && last.valued === undefined && last.ellipsed === undefined && last.unclipped === undefined && last.noOverhang === undefined && last.within === undefined && last.fitLabels === undefined && last.weekStart === undefined && last.monthCut === undefined && last.scaleClear === undefined && last.badgeClear === undefined && last.centred === undefined && last.nearCentre === undefined && last.edgeAt === undefined && last.oneLine === undefined && last.headRows === undefined && last.spare === undefined && last.hit44 === undefined && last.fontMin === undefined && last.kept === undefined && last.meets === undefined && last.centreOn === undefined && last.trailsIn === undefined && last.centredIn === undefined && last.centredAcross === undefined && last.corner === undefined && last.inWindow === undefined && last.uncovered === undefined && last.whole === undefined && last.nativeMenu === undefined && last.alerted === undefined && last.aligned === undefined && last.paged === undefined && last.tabBar === undefined && last.insetBy === undefined && last.placed === undefined && last.scrolledTo === undefined && last.stripClear === undefined && last.widths === undefined && last.scrollsX === undefined && last.movedBy === undefined && last.widest === undefined && last.shareOf === undefined && last.endsBefore === undefined)) {
       throw new Error(`layout-probe: state ${s.name} does not end with an expect`);
     }
   });
@@ -5885,6 +5900,27 @@ window.__probeAct = function (a) {
     var monthBoxes = monthTexts.map(function (m) { return m.getBoundingClientRect(); });
     var overlapping = monthBoxes.slice(1).filter(function (bx, i) { return bx.left < monthBoxes[i].right - 0.5; });
     if (overlapping.length > 0) return { fail: overlapping.length + " month labels overlap the one before them" };
+    return { ok: true };
+  }
+  if (a.badgeClear !== undefined) {
+    var badge = document.querySelector(".tl-scale .tl-today-label");
+    var axisTicks = Array.prototype.slice.call(document.querySelectorAll(".tl-scale .tl-tick"));
+    if (badge === null || axisTicks.length === 0) return { fail: "no .tl-today-label and .tl-tick to check the badge covers no label" };
+    var badgeBox = badge.getBoundingClientRect();
+    var badgeScale = badgeBox.width / badge.offsetWidth;
+    var axisTexts = axisTicks.filter(function (t) { return t.textContent !== ""; }).map(function (t) {
+      var range = document.createRange();
+      range.selectNodeContents(t);
+      var tr = range.getBoundingClientRect();
+      var tickBox = t.getBoundingClientRect();
+      var right = Math.min(tr.right, tickBox.right);
+      return { text: t.textContent, clear: getComputedStyle(t).color === "rgba(0, 0, 0, 0)", gap: Math.max(tr.left - badgeBox.right, badgeBox.left - right) / badgeScale };
+    });
+    var covered = axisTexts.filter(function (t) { return !t.clear && t.gap < 0; });
+    if (covered.length > 0) return { fail: "the TODAY badge covers part of " + covered.length + " axis labels, first " + JSON.stringify(covered[0].text) + " by " + tenth(-covered[0].gap) + " px" };
+    var lost = axisTexts.filter(function (t) { return t.clear && t.gap > 3; });
+    if (lost.length > 0) return { fail: lost.length + " axis labels are hidden away from the TODAY badge, first " + JSON.stringify(lost[0].text) + " at " + tenth(lost[0].gap) + " px" };
+    if (badge.scrollWidth > badge.clientWidth) return { fail: "the TODAY badge cuts its text (" + badge.scrollWidth + " > " + badge.clientWidth + " px)" };
     return { ok: true };
   }
   if (a.monthCut !== undefined) {

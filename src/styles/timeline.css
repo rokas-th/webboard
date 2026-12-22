@@ -251,6 +251,10 @@ html[data-os="ios"] .tl-frame {
   color: var(--amber);
 }
 
+.tl-tick.covered {
+  color: transparent;
+}
+
 .tl-body {
   display: flex;
   position: relative;
@@ -452,7 +456,10 @@ html[data-os="ios"] .tl-frame {
   color: var(--void);
   background: var(--amber);
   border-radius: 3px;
-  padding: 1px 5px;
+  box-sizing: border-box;
+  padding: 1px 0;
+  text-align: center;
+  white-space: nowrap;
   pointer-events: none;
 }
 
