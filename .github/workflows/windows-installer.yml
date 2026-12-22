@@ -32,6 +32,13 @@ jobs:
 
       - name: The installer exists
         run: |
+          trap {
+            Write-Host "FAILED $($_.CategoryInfo.Category) in $($_.CategoryInfo.Activity): $($_.Exception.Message)"
+            Write-Host "error id $($_.FullyQualifiedErrorId), target $($_.TargetObject)"
+            Write-Host $_.InvocationInfo.PositionMessage
+            Write-Host $_.ScriptStackTrace
+            exit 1
+          }
           $found = @(Get-ChildItem -Path target/release/bundle/nsis -Filter *.exe -File)
           if ($found.Count -ne 1) {
             throw "expected one installer in target/release/bundle/nsis, found $($found.Count): $($found.Name -join ', ')"
@@ -46,6 +53,13 @@ jobs:
       - name: Silent install
         timeout-minutes: 5
         run: |
+          trap {
+            Write-Host "FAILED $($_.CategoryInfo.Category) in $($_.CategoryInfo.Activity): $($_.Exception.Message)"
+            Write-Host "error id $($_.FullyQualifiedErrorId), target $($_.TargetObject)"
+            Write-Host $_.InvocationInfo.PositionMessage
+            Write-Host $_.ScriptStackTrace
+            exit 1
+          }
           $setup = Start-Process -FilePath $env:INSTALLER -ArgumentList '/S' -Wait -PassThru
           if ($setup.ExitCode -ne 0) { throw "the installer ended with exit code $($setup.ExitCode)" }
           $entry = Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\WebBoard'
@@ -61,57 +75,186 @@ jobs:
           "APP_EXE=$exe" >> $env:GITHUB_ENV
           "UNINSTALLER=$uninstaller" >> $env:GITHUB_ENV
 
-      - name: The app starts and shows a window
-        id: start
+      - name: Start the app, capture its window and stop it
+        id: app
         timeout-minutes: 5
+        env:
+          SCREENS: ${{ runner.temp }}/webboard-screens
         run: |
-          $out = Join-Path $env:RUNNER_TEMP 'webboard-stdout.txt'
-          $err = Join-Path $env:RUNNER_TEMP 'webboard-stderr.txt'
-          $app = Start-Process -FilePath $env:APP_EXE -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
-          $null = $app.Handle
-          "APP_PID=$($app.Id)" >> $env:GITHUB_ENV
-          Start-Sleep -Seconds 20
-          Write-Host '== stdout'
-          Get-Content -LiteralPath $out
-          Write-Host '== stderr'
-          Get-Content -LiteralPath $err
-          $app.Refresh()
-          if ($app.HasExited) { throw "the app ended within 20 s with exit code $($app.ExitCode)" }
-          if ($app.MainWindowHandle -eq [IntPtr]::Zero) { throw "the app is running as process $($app.Id) but has no visible top-level window" }
-          if ([string]::IsNullOrWhiteSpace($app.MainWindowTitle)) { throw 'the app window has no title' }
-          Write-Host "process $($app.Id) is alive, window title: $($app.MainWindowTitle)"
-
-      - name: Capture the screen
-        id: capture
-        if: ${{ !cancelled() && (steps.start.outcome == 'success' || steps.start.outcome == 'failure') }}
-        run: |
+          trap {
+            Write-Host "FAILED $($_.CategoryInfo.Category) in $($_.CategoryInfo.Activity): $($_.Exception.Message)"
+            Write-Host "error id $($_.FullyQualifiedErrorId), target $($_.TargetObject)"
+            Write-Host $_.InvocationInfo.PositionMessage
+            Write-Host $_.ScriptStackTrace
+            exit 1
+          }
           Add-Type -AssemblyName System.Windows.Forms
           Add-Type -AssemblyName System.Drawing
-          $bounds = [System.Windows.Forms.SystemInformation]::VirtualScreen
-          $bitmap = [System.Drawing.Bitmap]::new($bounds.Width, $bounds.Height)
+          Add-Type -TypeDefinition @'
+          using System;
+          using System.Runtime.InteropServices;
+          public static class Win {
+            [StructLayout(LayoutKind.Sequential)]
+            public struct Rect { public int Left, Top, Right, Bottom; }
+            [StructLayout(LayoutKind.Sequential)]
+            public struct Spot { public int X, Y; }
+            [DllImport("user32.dll", SetLastError = true)]
+            public static extern bool GetWindowRect(IntPtr window, out Rect rect);
+            [DllImport("user32.dll", SetLastError = true)]
+            public static extern bool GetClientRect(IntPtr window, out Rect rect);
+            [DllImport("user32.dll", SetLastError = true)]
+            public static extern bool ClientToScreen(IntPtr window, ref Spot spot);
+            [DllImport("user32.dll", SetLastError = true)]
+            public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
+            [DllImport("user32.dll", SetLastError = true)]
+            public static extern bool PrintWindow(IntPtr window, IntPtr target, uint flags);
+          }
+          '@
+
+          function Confirm-Call([bool]$ok, [string]$name) {
+            if (-not $ok) { throw "$name failed, last Windows error $([System.Runtime.InteropServices.Marshal]::GetLastWin32Error())" }
+          }
+
+          function Confirm-Alive {
+            $app.Refresh()
+            if (-not $app.HasExited) { return }
+            $app.WaitForExit()
+            $seconds = [math]::Round(($app.ExitTime - $started).TotalSeconds, 1)
+            Start-Sleep -Seconds 5
+            Write-Host '== stdout'
+            Get-Content -LiteralPath $out | Out-Host
+            Write-Host '== stderr'
+            Get-Content -LiteralPath $err | Out-Host
+            Write-Host '== Application event log since the start'
+            Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = $started } -ErrorAction SilentlyContinue -ErrorVariable unread |
+              Format-List TimeCreated, ProviderName, Id, LevelDisplayName, Message | Out-Host
+            $unread | ForEach-Object { Write-Host "event log: $($_.Exception.Message)" }
+            throw ('the app ended by itself {0} s after its start with exit code {1} (0x{1:X8})' -f $seconds, $app.ExitCode)
+          }
+
+          function Get-Descendants([int]$parent, [object[]]$all) {
+            $all | Where-Object { $_.ParentProcessId -eq $parent -and $_.ProcessId -ne $parent } | ForEach-Object {
+              $_
+              Get-Descendants $_.ProcessId $all
+            }
+          }
+
+          function Save-Screen([string]$path) {
+            $bounds = [System.Windows.Forms.SystemInformation]::VirtualScreen
+            $bitmap = [System.Drawing.Bitmap]::new($bounds.Width, $bounds.Height)
+            $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+            $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+            $graphics.Dispose()
+            $bitmap.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+            $bitmap.Dispose()
+            Write-Host "screen   $($bounds.Width) x $($bounds.Height), saved to $path"
+          }
+
+          $null = New-Item -ItemType Directory -Path $env:SCREENS -Force
+          $out = Join-Path $env:RUNNER_TEMP 'webboard-stdout.txt'
+          $err = Join-Path $env:RUNNER_TEMP 'webboard-stderr.txt'
+
+          $client = '{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          $keys = @(
+            "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\$client",
+            "HKLM:\SOFTWARE\Microsoft\EdgeUpdate\Clients\$client",
+            "HKCU:\SOFTWARE\Microsoft\EdgeUpdate\Clients\$client"
+          ) | Where-Object { Test-Path -LiteralPath $_ }
+          if (@($keys).Count -eq 0) { Write-Host 'WebView2 runtime: no registry entry, not installed' }
+          $keys | ForEach-Object { Write-Host "WebView2 runtime: $((Get-ItemProperty -LiteralPath $_).pv) in $_" }
+
+          $started = Get-Date
+          $app = Start-Process -FilePath $env:APP_EXE -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+          $null = $app.Handle
+          Write-Host "started process $($app.Id)"
+          Start-Sleep -Seconds 20
+
+          $app.Refresh()
+          $window = if ($app.HasExited) { [IntPtr]::Zero } else { $app.MainWindowHandle }
+          if ($window -ne [IntPtr]::Zero) {
+            Confirm-Call ([Win]::SetWindowPos($window, [IntPtr]::new(-1), 0, 0, 0, 0, 0x43)) 'SetWindowPos'
+            Start-Sleep -Seconds 2
+          }
+          Save-Screen (Join-Path $env:SCREENS 'screen.png')
+
+          Confirm-Alive
+          Write-Host "process $($app.Id) is alive, working set $([math]::Round($app.WorkingSet64 / 1MB, 1)) MB"
+          $children = @(Get-Descendants $app.Id @(Get-CimInstance -ClassName Win32_Process))
+          Write-Host "child processes: $($children.Count)"
+          $children | ForEach-Object {
+            $kind = if ($_.CommandLine -match '--type=([\w-]+)') { $Matches[1] } else { 'main' }
+            Write-Host "  $($_.ProcessId) $($_.Name) $kind, working set $([math]::Round($_.WorkingSetSize / 1MB, 1)) MB"
+          }
+          Write-Host '== stdout'
+          Get-Content -LiteralPath $out | Out-Host
+          Write-Host '== stderr'
+          Get-Content -LiteralPath $err | Out-Host
+
+          if ($window -eq [IntPtr]::Zero) { throw "the app is running as process $($app.Id) but has no visible top-level window" }
+          if ([string]::IsNullOrWhiteSpace($app.MainWindowTitle)) { throw 'the app window has no title' }
+          Write-Host "window title: $($app.MainWindowTitle)"
+
+          $rect = [Win+Rect]::new()
+          $inner = [Win+Rect]::new()
+          $origin = [Win+Spot]::new()
+          Confirm-Call ([Win]::GetWindowRect($window, [ref]$rect)) 'GetWindowRect'
+          Confirm-Call ([Win]::GetClientRect($window, [ref]$inner)) 'GetClientRect'
+          Confirm-Call ([Win]::ClientToScreen($window, [ref]$origin)) 'ClientToScreen'
+          $width = $rect.Right - $rect.Left
+          $height = $rect.Bottom - $rect.Top
+          Write-Host "window   left $($rect.Left), top $($rect.Top), $width x $height; content $($inner.Right) x $($inner.Bottom)"
+          if ($inner.Right -lt 100 -or $inner.Bottom -lt 100) { throw 'the window content is too small to show the app' }
+
+          $bitmap = [System.Drawing.Bitmap]::new($width, $height)
           $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-          $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
-          $png = Join-Path $env:RUNNER_TEMP 'webboard-windows.png'
-          $bitmap.Save($png, [System.Drawing.Imaging.ImageFormat]::Png)
+          $target = $graphics.GetHdc()
+          $printed = [Win]::PrintWindow($window, $target, 2)
+          $graphics.ReleaseHdc($target)
           $graphics.Dispose()
+          Confirm-Call $printed 'PrintWindow'
+          $bitmap.Save((Join-Path $env:SCREENS 'window.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+
+          $colours = [System.Collections.Generic.HashSet[int]]::new()
+          foreach ($column in 0..99) {
+            foreach ($row in 0..99) {
+              $x = $origin.X - $rect.Left + [math]::Floor(($column + 0.5) * $inner.Right / 100)
+              $y = $origin.Y - $rect.Top + [math]::Floor(($row + 0.5) * $inner.Bottom / 100)
+              $null = $colours.Add($bitmap.GetPixel($x, $y).ToArgb())
+            }
+          }
           $bitmap.Dispose()
-          Write-Host "captured $($bounds.Width) x $($bounds.Height), $((Get-Item -LiteralPath $png).Length) bytes"
-          "SCREENSHOT=$png" >> $env:GITHUB_ENV
+          Write-Host "distinct colours on a 100 x 100 grid inside the window: $($colours.Count)"
+          if ($colours.Count -lt 2) { throw 'the window content is one flat colour: compare window.png with screen.png' }
+
+          while (((Get-Date) - $started).TotalSeconds -lt 60) {
+            Confirm-Alive
+            Start-Sleep -Seconds 1
+          }
+          Confirm-Alive
+          Write-Host "process $($app.Id) is still alive 60 s after its start"
+          $app.Kill()
+          if (-not $app.WaitForExit(30000)) { throw "process $($app.Id) is still running 30 s after it was stopped" }
+          if ($app.ExitCode -ne -1) { throw "the app ended by itself just before the stop, with exit code $($app.ExitCode)" }
+          Write-Host "stopped process $($app.Id)"
 
       - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() && steps.capture.outcome == 'success' }}
+        if: ${{ !cancelled() && (steps.app.outcome == 'success' || steps.app.outcome == 'failure') }}
         with:
           name: webboard-windows-screenshot
-          path: ${{ env.SCREENSHOT }}
+          path: ${{ runner.temp }}/webboard-screens
           if-no-files-found: error
           retention-days: 7
 
-      - name: Stop the app and uninstall silently
+      - name: Silent uninstall
         timeout-minutes: 5
         run: |
-          Stop-Process -Id $env:APP_PID -Force
-          Wait-Process -Id $env:APP_PID -Timeout 30 -ErrorAction SilentlyContinue
-          if (Get-Process -Id $env:APP_PID -ErrorAction SilentlyContinue) { throw "process $env:APP_PID is still running after it was stopped" }
+          trap {
+            Write-Host "FAILED $($_.CategoryInfo.Category) in $($_.CategoryInfo.Activity): $($_.Exception.Message)"
+            Write-Host "error id $($_.FullyQualifiedErrorId), target $($_.TargetObject)"
+            Write-Host $_.InvocationInfo.PositionMessage
+            Write-Host $_.ScriptStackTrace
+            exit 1
+          }
           $removal = Start-Process -FilePath $env:UNINSTALLER -ArgumentList '/S' -Wait -PassThru
           if ($removal.ExitCode -ne 0) { throw "the uninstaller ended with exit code $($removal.ExitCode)" }
           $deadline = (Get-Date).AddSeconds(60)
