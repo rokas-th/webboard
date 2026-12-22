@@ -91,7 +91,7 @@ mod tests {
                 cmd: "print_window".into(),
                 callback: tauri::ipc::CallbackFn(0),
                 error: tauri::ipc::CallbackFn(1),
-                url: "tauri://localhost".parse().unwrap(),
+                url: crate::commands::PAGE_URL.parse().unwrap(),
                 body: InvokeBody::Json(json!({})),
                 headers: tauri::http::HeaderMap::new(),
                 invoke_key: INVOKE_KEY.to_string(),

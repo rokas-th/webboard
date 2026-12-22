@@ -150,7 +150,7 @@ fn is_tls_error(e: &(dyn std::error::Error + 'static)) -> bool {
     e.is::<native_tls::Error>()
 }
 
-#[cfg(not(target_vendor = "apple"))]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn is_tls_error(e: &(dyn std::error::Error + 'static)) -> bool {
     e.is::<rustls::Error>()
 }

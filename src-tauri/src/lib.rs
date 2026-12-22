@@ -11,7 +11,41 @@ mod glass;
 mod glass_linux;
 #[cfg(target_os = "linux")]
 use glass_linux as glass;
+#[cfg(any(target_vendor = "apple", target_os = "linux"))]
 mod keychain;
+#[cfg(any(target_os = "windows", test))]
+mod keychain_windows {
+    use webboard_core::sync::{SyncError, TokenStore};
+
+    pub struct OsKeychain;
+
+    fn unsupported<T>() -> Result<T, SyncError> {
+        Err(SyncError::new(
+            "keychain.unavailable",
+            "Sync is not supported on Windows yet: WebBoard has no safe place there to keep this device's sync key.",
+        ))
+    }
+
+    impl TokenStore for OsKeychain {
+        fn probe(&self) -> Result<(), SyncError> {
+            unsupported()
+        }
+
+        fn get(&self, _space: &str) -> Result<Option<String>, SyncError> {
+            unsupported()
+        }
+
+        fn put(&self, _space: &str, _token: &str) -> Result<(), SyncError> {
+            unsupported()
+        }
+
+        fn delete(&self, _space: &str) -> Result<(), SyncError> {
+            unsupported()
+        }
+    }
+}
+#[cfg(target_os = "windows")]
+use keychain_windows as keychain;
 #[cfg(target_os = "macos")]
 pub mod menu;
 mod platform;
@@ -154,7 +188,7 @@ fn attach_glass(app: &tauri::App, backend: &'static str) -> &'static str {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    #[cfg(not(target_vendor = "apple"))]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     webboard_core::tls::install_default_provider()
         .expect("WebBoard could not set its TLS provider");
 
@@ -172,7 +206,7 @@ pub fn run() {
         .menu(menu::app_menu)
         .on_menu_event(menu::on_menu_event);
 
-    #[cfg(all(desktop, not(feature = "store")))]
+    #[cfg(all(any(target_os = "macos", target_os = "linux"), not(feature = "store")))]
     let builder = builder
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init());
@@ -369,7 +403,7 @@ mod tests {
             cmd: cmd.into(),
             callback: tauri::ipc::CallbackFn(0),
             error: tauri::ipc::CallbackFn(1),
-            url: "tauri://localhost".parse().expect("url"),
+            url: crate::commands::PAGE_URL.parse().expect("url"),
             body: tauri::ipc::InvokeBody::Json(serde_json::json!({})),
             headers: tauri::http::HeaderMap::new(),
             invoke_key: tauri::test::INVOKE_KEY.to_string(),
@@ -1109,6 +1143,38 @@ mod tests {
         });
     }
 
+    #[test]
+    fn windows_refuses_every_sync_key_operation_by_name() {
+        use super::keychain_windows::OsKeychain;
+        use webboard_core::sync::{SyncError, TokenStore};
+        let refused = SyncError::new(
+            "keychain.unavailable",
+            "Sync is not supported on Windows yet: WebBoard has no safe place there to keep this device's sync key.",
+        );
+        assert_eq!(OsKeychain.probe(), Err(refused.clone()));
+        assert_eq!(OsKeychain.get("sp000000000"), Err(refused.clone()));
+        assert_eq!(OsKeychain.put("sp000000000", "t"), Err(refused.clone()));
+        assert_eq!(OsKeychain.delete("sp000000000"), Err(refused));
+    }
+
+    #[test]
+    fn the_windows_build_carries_its_manifest_into_the_app_and_the_tests() {
+        const BUILD: &str = include_str!("../build.rs");
+        ["/MANIFEST:EMBED", "/MANIFESTINPUT:"]
+            .into_iter()
+            .for_each(|arg| {
+                assert!(
+                    BUILD.contains(&format!("cargo:rustc-link-arg={arg}")),
+                    "build.rs does not pass {arg} to every target, so a test binary loads common controls 5 and ends before its first test"
+                )
+            });
+        assert!(
+            include_str!("../windows-app-manifest.xml")
+                .contains("name=\"Microsoft.Windows.Common-Controls\""),
+            "windows-app-manifest.xml does not ask for common controls 6"
+        );
+    }
+
     fn dialog_or_fs_grants(dir: &std::path::Path) -> Vec<(String, Vec<String>)> {
         let mut files: Vec<(String, Vec<String>)> = std::fs::read_dir(dir)
             .unwrap_or_else(|e| panic!("could not list {}: {e}", dir.display()))
@@ -1253,7 +1319,8 @@ mod tests {
         );
     }
 
-    const SELF_UPDATING: &str = "#[cfg(all(desktop, not(feature = \"store\")))]";
+    const SELF_UPDATING: &str =
+        "#[cfg(all(any(target_os = \"macos\", target_os = \"linux\"), not(feature = \"store\")))]";
     const GUARDED: &str = "#[cfg(all(not(debug_assertions), any(target_os = \"macos\", target_os = \"linux\"), not(feature = \"store\")))]";
 
     fn update_registration_attr() -> String {
@@ -1546,16 +1613,7 @@ mod tests {
         let process = body
             .find(".plugin(tauri_plugin_process::init())")
             .expect("run() does not register the process plugin");
-        let attr = body[..updater]
-            .lines()
-            .rev()
-            .find(|line| line.trim_start().starts_with("#["))
-            .expect("the updater is registered without a cfg");
-        assert_eq!(
-            attr.trim(),
-            SELF_UPDATING,
-            "the update plugins are registered under {attr}, not {SELF_UPDATING}"
-        );
+        assert_eq!(update_registration_attr(), SELF_UPDATING);
         let statement = body[updater..].split_once(';').map_or("", |(head, _)| head);
         assert!(
             updater < process && statement.contains(".plugin(tauri_plugin_process::init())"),
@@ -1613,7 +1671,7 @@ mod tests {
             .collect();
         assert_eq!(
             lines.first().copied(),
-            Some("#[cfg(not(target_vendor = \"apple\"))]"),
+            Some("#[cfg(any(target_os = \"linux\", target_os = \"windows\"))]"),
             "run() does not open with the non-Apple TLS provider install: {:?}",
             lines.first()
         );

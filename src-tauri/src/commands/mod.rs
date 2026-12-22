@@ -27,6 +27,11 @@ pub mod tabbar;
 
 pub(crate) use webboard_core::fsutil::replace_file;
 
+#[cfg(all(test, unix))]
+pub(crate) const PAGE_URL: &str = "tauri://localhost";
+#[cfg(all(test, target_os = "windows"))]
+pub(crate) const PAGE_URL: &str = "http://tauri.localhost";
+
 pub(crate) fn app_dir(
     app: &tauri::AppHandle,
     code: &str,

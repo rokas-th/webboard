@@ -51,7 +51,7 @@ fn idiom() -> Result<Option<&'static str>, String> {
     idiom_named(raw.0).map(Some)
 }
 
-#[cfg(not(target_os = "ios"))]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 fn idiom() -> Result<Option<&'static str>, String> {
     Ok(None)
 }
@@ -61,15 +61,20 @@ fn updates() -> &'static str {
     "store"
 }
 
-#[cfg(not(any(target_os = "ios", all(target_os = "macos", feature = "store"))))]
+#[cfg(any(all(target_os = "macos", not(feature = "store")), target_os = "linux"))]
 fn updates() -> &'static str {
     "self"
+}
+
+#[cfg(target_os = "windows")]
+fn updates() -> &'static str {
+    "none"
 }
 
 pub(crate) fn channel() -> &'static str {
     match updates() {
         "store" => "store",
-        "self" => "direct",
+        "self" | "none" => "direct",
         other => unreachable!("the update channel {other} has no sync channel"),
     }
 }
@@ -99,7 +104,7 @@ pub(crate) fn glass() -> &'static str {
     crate::glass::backend()
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(any(target_os = "ios", target_os = "windows"))]
 pub(crate) fn glass() -> &'static str {
     "none"
 }
@@ -191,7 +196,7 @@ mod tests {
                 cmd: "glass_attached".into(),
                 callback: tauri::ipc::CallbackFn(0),
                 error: tauri::ipc::CallbackFn(1),
-                url: "tauri://localhost"
+                url: crate::commands::PAGE_URL
                     .parse()
                     .unwrap_or_else(|e| panic!("{e}")),
                 body: tauri::ipc::InvokeBody::Json(serde_json::json!({})),
@@ -230,6 +235,13 @@ mod tests {
     #[test]
     fn the_linux_build_updates_itself() {
         assert_eq!(updates(), "self");
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn the_windows_build_promises_neither_updates_nor_glass() {
+        assert_eq!(updates(), "none");
+        assert_eq!(glass(), "none");
     }
 
     #[test]

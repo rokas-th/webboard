@@ -171,6 +171,12 @@ mod tests {
             "{}",
             e.message
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_reset_that_cannot_reach_the_folder_is_settings_io() {
+        let tmp = TempDir::new().unwrap();
         let file = tmp.path().join("plain");
         fs::write(&file, "x").unwrap();
         let e = settings_reset_in(&file, 1).unwrap_err();

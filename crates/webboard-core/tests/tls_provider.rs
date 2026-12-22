@@ -1,4 +1,4 @@
-#![cfg(not(target_vendor = "apple"))]
+#![cfg(any(target_os = "linux", target_os = "windows"))]
 
 use rustls::crypto::{aws_lc_rs, CryptoProvider};
 use webboard_core::tls::{ensure_default, install_default_provider};

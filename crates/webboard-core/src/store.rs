@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::error::{CommandError, Result};
+use crate::fsutil;
 
 pub const SEGMENT_MAX_BYTES: u64 = 4 << 20;
 
@@ -118,9 +119,7 @@ fn too_large(what: &str, len: usize) -> CommandError {
 }
 
 fn sync_dir(dir: &Path) -> Result<()> {
-    File::open(dir)
-        .and_then(|d| d.sync_all())
-        .map_err(|e| io_error("Could not sync the directory", dir, e))
+    fsutil::sync_dir(dir).map_err(|e| io_error("Could not sync the directory", dir, e))
 }
 
 fn doc_id(dir: &Path) -> String {
@@ -237,6 +236,16 @@ fn truncate(path: &Path, len: u64) -> Result<()> {
         .open(path)
         .and_then(|f| f.set_len(len).and_then(|()| f.sync_all()))
         .map_err(|e| io_error("Could not cut the torn record from", path, e))
+}
+
+#[cfg(unix)]
+fn cut_back(file: &File, _path: &Path, len: u64) -> io::Result<()> {
+    file.set_len(len)
+}
+
+#[cfg(target_os = "windows")]
+fn cut_back(_file: &File, path: &Path, len: u64) -> io::Result<()> {
+    OpenOptions::new().write(true).open(path)?.set_len(len)
 }
 
 fn torn_path(seg: &Path, offset: usize) -> PathBuf {
@@ -582,7 +591,7 @@ impl DocStore {
                 state.last_record = Some(bytes.to_vec());
                 Ok(())
             }
-            Err(e) => match open.file.set_len(open.len) {
+            Err(e) => match cut_back(&open.file, path, open.len) {
                 Ok(()) => Err(io_error("Could not append to", path, e)),
                 Err(t) => Err(CommandError::new(
                     "store.io",
@@ -735,8 +744,9 @@ impl Store {
             Some(doc) => Held::Doc(doc),
             None => Held::File(lock_dir(&dir, id)?),
         };
-        if let Err(e) = fs::rename(&dir, &target) {
-            if let Held::Doc(doc) = held {
+        let (moved, held) = rename_held(&dir, &target, held);
+        if let Err(e) = moved {
+            if let Some(Held::Doc(doc)) = held {
                 docs.insert(id.to_string(), doc);
             }
             return Err(CommandError::new(
@@ -760,10 +770,11 @@ impl Store {
             )
         })?;
         match held {
-            Held::Doc(doc) => drop(doc),
-            Held::File(lock) => lock
+            Some(Held::Doc(doc)) => drop(doc),
+            Some(Held::File(lock)) => lock
                 .unlock()
                 .map_err(|e| io_error("Could not unlock", &target.join(LOCK), e))?,
+            None => {}
         }
         drop(docs);
         Ok(())
@@ -923,6 +934,17 @@ fn remove_in_order(targets: &[PathBuf]) -> Result<()> {
 enum Held {
     Doc(Arc<Mutex<DocStore>>),
     File(File),
+}
+
+#[cfg(unix)]
+fn rename_held(dir: &Path, target: &Path, held: Held) -> (io::Result<()>, Option<Held>) {
+    (fs::rename(dir, target), Some(held))
+}
+
+#[cfg(target_os = "windows")]
+fn rename_held(dir: &Path, target: &Path, held: Held) -> (io::Result<()>, Option<Held>) {
+    drop(held);
+    (fs::rename(dir, target), None)
 }
 
 fn lock_dir(dir: &Path, id: &str) -> Result<File> {
@@ -1518,7 +1540,10 @@ mod tests {
         let e = store.set_aside("P", 1_700_000_000).unwrap_err();
         assert_eq!(e.code, "store.io");
         assert!(
-            e.message.ends_with("docs/P.bad-1700000000 already exists"),
+            e.message.ends_with(&format!(
+                "{} already exists",
+                docs.join("P.bad-1700000000").display()
+            )),
             "{}",
             e.message
         );
@@ -1663,6 +1688,7 @@ mod tests {
         assert!(!docs.join("P").exists());
     }
 
+    #[cfg(unix)]
     #[test]
     fn delete_forgets_the_plan_when_a_copy_cannot_be_removed() {
         use std::os::unix::fs::PermissionsExt;
@@ -1709,6 +1735,7 @@ mod tests {
         assert!(!copy.exists());
     }
 
+    #[cfg(unix)]
     #[test]
     fn delete_forgets_the_plan_when_its_folder_cannot_be_removed() {
         use std::os::unix::fs::PermissionsExt;
@@ -1775,6 +1802,7 @@ mod tests {
         assert!(docs.join("P.bad-1").is_dir());
     }
 
+    #[cfg(unix)]
     #[test]
     fn delete_names_the_cause_when_the_root_cannot_be_searched() {
         use std::os::unix::fs::PermissionsExt;
@@ -1813,6 +1841,7 @@ mod tests {
         assert!(!dir.exists());
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_failed_delete_syncs_the_root_and_appends_a_sync_failure() {
         use std::os::unix::fs::PermissionsExt;
@@ -1878,6 +1907,7 @@ mod tests {
         assert!(docs.join("Q.bad-1").is_dir());
     }
 
+    #[cfg(unix)]
     #[test]
     fn delete_refuses_a_symlink_in_place_of_the_plan_folder() {
         let tmp = TempDir::new().unwrap();

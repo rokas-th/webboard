@@ -63,7 +63,7 @@ fn classify(e: keyring::Error) -> SyncError {
     secret_service_error(&e, no_secret_service)
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_vendor = "apple")]
 fn classify(e: keyring::Error) -> SyncError {
     io(&e)
 }
@@ -194,7 +194,7 @@ mod tests {
             "{}",
             e.message
         );
-        if cfg!(not(target_os = "linux")) {
+        if cfg!(target_vendor = "apple") {
             let e = classify(failure());
             assert_eq!(e.code, "keychain.io");
             assert!(e.message.contains("dbus said no"), "{}", e.message);

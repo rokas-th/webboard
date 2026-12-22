@@ -1256,8 +1256,10 @@ mod tests {
         json!({ "spaceId": SPACE, "deviceId": DEVICE, "token": token })
     }
 
+    #[cfg(unix)]
     struct ReadOnly<'a>(&'a Path);
 
+    #[cfg(unix)]
     impl<'a> ReadOnly<'a> {
         fn new(dir: &'a Path) -> Self {
             use std::os::unix::fs::PermissionsExt;
@@ -1266,6 +1268,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     impl Drop for ReadOnly<'_> {
         fn drop(&mut self) {
             use std::os::unix::fs::PermissionsExt;
@@ -1638,6 +1641,7 @@ mod tests {
         assert_all(mocks).await;
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn a_failed_reset_is_sync_io() {
         let f = Fixture::new().await;
@@ -1753,6 +1757,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn a_403_whose_revoked_save_fails_is_sync_io() {
         let mut f = Fixture::new().await;
@@ -1791,6 +1796,7 @@ mod tests {
         m.assert_async().await;
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn a_failed_sync_json_write_is_sync_io() {
         let mut f = Fixture::new().await;
@@ -2454,6 +2460,7 @@ mod tests {
         assert_all(mocks).await;
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn a_failed_enrol_save_removes_the_new_token() {
         let mut f = Fixture::new().await;

@@ -28,6 +28,8 @@ pub(crate) const PLATFORM: &str = "ios";
 pub(crate) const PLATFORM: &str = "macos";
 #[cfg(target_os = "linux")]
 pub(crate) const PLATFORM: &str = "linux";
+#[cfg(target_os = "windows")]
+pub(crate) const PLATFORM: &str = "windows";
 
 const FILE: &str = "device.json";
 
@@ -114,6 +116,8 @@ mod tests {
             "ios"
         } else if cfg!(target_os = "macos") {
             "macos"
+        } else if cfg!(target_os = "windows") {
+            "windows"
         } else {
             "linux"
         };

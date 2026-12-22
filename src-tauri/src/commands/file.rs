@@ -421,7 +421,7 @@ mod tests {
                 cmd: cmd.into(),
                 callback: tauri::ipc::CallbackFn(0),
                 error: tauri::ipc::CallbackFn(1),
-                url: "tauri://localhost".parse().unwrap(),
+                url: crate::commands::PAGE_URL.parse().unwrap(),
                 body,
                 headers,
                 invoke_key: INVOKE_KEY.to_string(),
@@ -703,17 +703,19 @@ mod tests {
         assert_eq!(fs::read(&path).unwrap(), b"old plan");
     }
 
+    #[cfg(unix)]
     fn read_only(dir: &Path) {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(dir, fs::Permissions::from_mode(0o555)).unwrap();
     }
 
+    #[cfg(unix)]
     fn writable(dir: &Path) {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(dir, fs::Permissions::from_mode(0o755)).unwrap();
     }
 
-    #[cfg(not(feature = "store"))]
+    #[cfg(all(unix, not(feature = "store")))]
     #[test]
     fn the_direct_build_writes_beside_the_file_so_a_read_only_folder_refuses_it() {
         let tmp = TempDir::new().unwrap();
@@ -924,6 +926,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn export_staged_names_both_failures() {
         use std::os::unix::fs::PermissionsExt;

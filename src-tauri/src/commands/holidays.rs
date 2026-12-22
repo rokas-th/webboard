@@ -90,7 +90,7 @@ mod tests {
             cmd: cmd.into(),
             callback: tauri::ipc::CallbackFn(0),
             error: tauri::ipc::CallbackFn(1),
-            url: "tauri://localhost".parse().expect("url"),
+            url: crate::commands::PAGE_URL.parse().expect("url"),
             body: InvokeBody::Json(args),
             headers: tauri::http::HeaderMap::new(),
             invoke_key: INVOKE_KEY.to_string(),

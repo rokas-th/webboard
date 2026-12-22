@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::error::{CommandError, Result};
+use crate::fsutil;
 
 static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
@@ -53,9 +54,7 @@ fn discard(tmp: &Path, failure: CommandError) -> CommandError {
 }
 
 fn sync_dir(dir: &Path) -> Result<()> {
-    File::open(dir)
-        .and_then(|d| d.sync_all())
-        .map_err(|e| io_error("Could not sync", dir, e))
+    fsutil::sync_dir(dir).map_err(|e| io_error("Could not sync", dir, e))
 }
 
 impl Cache {

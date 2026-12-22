@@ -171,7 +171,7 @@ mod tests {
             cmd: cmd.into(),
             callback: tauri::ipc::CallbackFn(0),
             error: tauri::ipc::CallbackFn(1),
-            url: "tauri://localhost".parse().unwrap(),
+            url: crate::commands::PAGE_URL.parse().unwrap(),
             body,
             headers: map,
             invoke_key: INVOKE_KEY.to_string(),

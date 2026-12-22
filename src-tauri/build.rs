@@ -12,10 +12,26 @@ fn main() {
     if let Err(e) = store_build::check(store, release, overlay.as_deref()) {
         panic!("{e}");
     }
-    if store
-        && std::env::var("CARGO_CFG_TARGET_OS").expect("cargo sets CARGO_CFG_TARGET_OS") == "macos"
-    {
+    let os = std::env::var("CARGO_CFG_TARGET_OS").expect("cargo sets CARGO_CFG_TARGET_OS");
+    if store && os == "macos" {
         println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
     }
-    tauri_build::build()
+    if os == "windows" {
+        build_for_windows();
+    } else {
+        tauri_build::build()
+    }
+}
+
+fn build_for_windows() {
+    let manifest = std::path::Path::new(
+        &std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR"),
+    )
+    .join("windows-app-manifest.xml");
+    println!("cargo:rerun-if-changed={}", manifest.display());
+    println!("cargo:rustc-link-arg=/MANIFEST:EMBED");
+    println!("cargo:rustc-link-arg=/MANIFESTINPUT:{}", manifest.display());
+    let windows = tauri_build::WindowsAttributes::new_without_app_manifest();
+    tauri_build::try_build(tauri_build::Attributes::new().windows_attributes(windows))
+        .unwrap_or_else(|e| panic!("tauri-build failed: {e:#}"));
 }
