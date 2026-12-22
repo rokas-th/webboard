@@ -17,7 +17,7 @@ import {
 } from './apple';
 import type { ProofReason } from './x509';
 import { configuredSecret, DEVICE_ID, randomBase64url, type DeviceInfo, type ErrorCode, type Failure, type Linked, type Result } from './auth';
-import { directory, ORIGINAL_SPACE } from './directory';
+import { directory, ORIGINAL_SPACE, roomJurisdiction, spaceOf } from './places';
 import type { Space } from './space';
 import { DEVICE_HEADER } from './limits';
 
@@ -45,8 +45,7 @@ interface Route {
 const MAX_BODY_BYTES = 4096;
 const SIGNED_BODY_BYTES = 16_384;
 const CALLBACK_BODY_BYTES = 65_536;
-const SPACE_NAME = 'space';
-const ROOM_PATH = /^\/parties\/room\/[^/]+$/;
+const ROOM_PATH = /^\/parties\/room\/([^/]+)$/;
 const JSON_TYPE = 'application/json';
 const BEARER = /^Bearer (.+)$/i;
 const PROPS_HEADER = 'x-partykit-props';
@@ -127,11 +126,7 @@ function hasSecret(env: Config): env is Env {
 }
 
 function space(env: Env): DurableObjectStub<Space> {
-  return env.Space.getByName(SPACE_NAME);
-}
-
-function accountSpace(env: Env, account: string): DurableObjectStub<Space> {
-  return account === ORIGINAL_SPACE ? space(env) : env.Space.getByName(account);
+  return spaceOf(env, ORIGINAL_SPACE);
 }
 
 function parseToken(token: string): Parsed | Failure {
@@ -154,7 +149,7 @@ async function reach(env: Env, parsed: Parsed): Promise<Located | Failure> {
   if (!(await directory(env).knows(parsed.account))) {
     return UNKNOWN;
   }
-  return { ...parsed, stub: env.Space.getByName(parsed.account) };
+  return { ...parsed, stub: spaceOf(env, parsed.account) };
 }
 
 async function locate(env: Env, token: string): Promise<Located | Failure> {
@@ -188,7 +183,7 @@ async function roomOwner(env: Env, name: string): Promise<DurableObjectStub<Spac
   if (!(await directory(env).knows(match[1]))) {
     return refuse(401, 'unauthorized', BAD_TICKET);
   }
-  return env.Space.getByName(match[1]);
+  return spaceOf(env, match[1]);
 }
 
 function joined(account: string, linked: Result<Linked>): Response {
@@ -316,7 +311,7 @@ async function freshWrite(apple: AppleDeps, purchase: ProvenPurchase, now: numbe
 async function openedAccount(env: Env, account: string, linkId: string, device: DeviceInfo): Promise<Result<Linked>> {
   let linked: Result<Linked>;
   try {
-    linked = await env.Space.getByName(account).createAccount(account, linkId, device);
+    linked = await spaceOf(env, account).createAccount(account, linkId, device);
   } catch (error) {
     await directory(env).forget(account);
     throw error;
@@ -331,7 +326,7 @@ function purchaseHolder(env: Env, account: string): DurableObjectStub<Space> {
   if (account === ORIGINAL_SPACE) {
     throw new Error('The directory names the original space as the holder of a purchase');
   }
-  return env.Space.getByName(account);
+  return spaceOf(env, account);
 }
 
 const ROUTES: readonly Route[] = [
@@ -554,7 +549,7 @@ const ROUTES: readonly Route[] = [
         return answer(claimed);
       }
       const { account } = claimed.value;
-      return joined(account, await accountSpace(env, account).join(device));
+      return joined(account, await spaceOf(env, account).join(device));
     },
   },
   {
@@ -760,8 +755,9 @@ async function admit(req: Request, lobby: Lobby<Env>, env: Env): Promise<Request
   return forwarded;
 }
 
-async function room(req: Request, env: Env, pathname: string): Promise<Response> {
+async function room(req: Request, env: Env, pathname: string, name: string): Promise<Response> {
   const routed = await routePartykitRequest(req, env, {
+    jurisdiction: roomJurisdiction(name),
     onBeforeConnect: (incoming, lobby) => admit(incoming, lobby, env),
     onBeforeRequest: () => refuse(404, 'not_found', NOT_FOUND),
   });
@@ -780,7 +776,8 @@ export async function handle(req: Request, env: Config, apple: AppleDeps = PRODU
     throw new Error('The setup secret passed its check but is missing from the environment.');
   }
   const pathname = new URL(req.url).pathname;
-  return ROOM_PATH.test(pathname) ? room(req, env, pathname) : api(req, env, pathname, apple);
+  const roomPath = ROOM_PATH.exec(pathname);
+  return roomPath === null ? api(req, env, pathname, apple) : room(req, env, pathname, roomPath[1]);
 }
 
 export default { fetch: (req: Request, env: Config): Promise<Response> => handle(req, env) };

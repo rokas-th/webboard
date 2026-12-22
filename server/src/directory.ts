@@ -2,6 +2,8 @@ import { DurableObject } from 'cloudflare:workers';
 import { newCode, normalizeCode, sha256Hex, type Failure, type Result } from './auth';
 import { int, text } from './sql';
 
+export { DIRECTORY_NAME } from './places';
+
 declare global {
   namespace Cloudflare {
     interface Env {
@@ -12,9 +14,6 @@ declare global {
     Directory: DurableObjectNamespace<Directory>;
   }
 }
-
-export const DIRECTORY_NAME = 'directory';
-export const ORIGINAL_SPACE = 'space';
 
 const LINK_CODE_LENGTH = 10;
 const LINK_CODE_TTL_MS = 600_000;
@@ -70,10 +69,6 @@ function holderOf(sql: SqlStorage, key: string): string | null {
 function linkOwner(sql: SqlStorage, linkId: string): string | null {
   const rows = sql.exec('SELECT account FROM links WHERE link_id = ?', linkId).toArray();
   return rows.length === 0 ? null : text(rows[0], 'account');
-}
-
-export function directory(env: Env): DurableObjectStub<Directory> {
-  return env.Directory.getByName(DIRECTORY_NAME);
 }
 
 export class Directory extends DurableObject<Env> {

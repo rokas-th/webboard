@@ -10,5 +10,6 @@ export default defineConfig({
   ],
   test: {
     testTimeout: 60_000,
+    setupFiles: ['./test/jurisdiction.setup.ts'],
   },
 });

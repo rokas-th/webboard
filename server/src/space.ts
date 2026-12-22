@@ -12,7 +12,7 @@ import {
 } from './apple';
 import * as auth from './auth';
 import type { Admission, DeviceEntry, DeviceInfo, EntitlementAnswer, Enrolled, Failure, Joined, Linked, Result } from './auth';
-import { directory } from './directory';
+import { directory, roomOf } from './places';
 import * as purchases from './purchases';
 import type { AppleCheck, SourceInput } from './purchases';
 import { metaValue } from './sql';
@@ -64,10 +64,10 @@ export interface RoomCalls {
 
 export class Space extends DurableObject<Env> {
   readonly rooms: RoomCalls = {
-    close: (doc, deviceId) => this.env.Room.getByName(doc).closeDevice(deviceId),
-    restore: (doc, deviceId) => this.env.Room.getByName(doc).restoreDevice(deviceId),
-    purge: (doc) => this.env.Room.getByName(doc).purge(),
-    lapse: (doc) => this.env.Room.getByName(doc).lapse(),
+    close: (doc, deviceId) => roomOf(this.env, doc).closeDevice(deviceId),
+    restore: (doc, deviceId) => roomOf(this.env, doc).restoreDevice(deviceId),
+    purge: (doc) => roomOf(this.env, doc).purge(),
+    lapse: (doc) => roomOf(this.env, doc).lapse(),
   };
 
   apple: AppleDeps = PRODUCTION_APPLE;
