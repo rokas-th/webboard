@@ -9,6 +9,7 @@ vi.mock("../theme/apply", async (importOriginal) => {
 });
 
 vi.mock("@tauri-apps/api/window", () => import("./tauriMock"));
+vi.mock("@tauri-apps/api/event", () => import("./tauriMock"));
 
 class TestPointerEvent extends MouseEvent {
   readonly pointerId: number;

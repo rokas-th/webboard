@@ -2629,7 +2629,8 @@ describe("PhoneShell sync (Task 6.7 Step 2)", () => {
     expect(messages(stopped())).toEqual(["Could not read the sync state: invalid JSON" + RESET_HINT]);
     expect(names(stopped())).toEqual(["Reset sync", "Try again", "Open sync"]);
     await tap(within(stopped()).getByRole("button", { name: "Open sync" }));
-    expect(within(syncSheet()).getByRole("tab", { selected: true }).textContent).toBe("Join with a code");
+    expect(within(syncSheet()).queryByRole("tab")).toBeNull();
+    expect(within(syncSheet()).getByRole("button", { name: "Reset sync" })).toBeTruthy();
   });
 
   it("an unmapped failure shows on the phone", async () => {
@@ -2649,7 +2650,7 @@ describe("PhoneShell sync (Task 6.7 Step 2)", () => {
   });
 
   it("the device name is checked on the phone", async () => {
-    const w = syncWorld({ platform: IPHONE, answers: { sync_pair_join: () => SPACE } });
+    const w = syncWorld({ platform: MAC, answers: { sync_pair_join: () => SPACE } });
     w.status = () => ({ space: null, revoked: false });
     await mounted(w);
     await tap(within(topBar()).getByRole("button", { name: "Plans" }));
@@ -2776,7 +2777,10 @@ describe("the settings sheet on the phone", () => {
   });
 
   it("shows the sync panes on the Settings sheet's Sync page, never a second sheet", async () => {
-    await shown(await made());
+    const t = await made();
+    await onMac(t);
+    cleanup();
+    await shown(t);
     fireEvent.click(themeRow(openPlans()));
     const sheet = screen.getByRole("dialog", { name: "Settings" });
     const group = pushPage(sheet, "sync");

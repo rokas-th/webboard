@@ -15,6 +15,8 @@ import { DevicesPane } from "./DevicesPane";
 import { JoinPane } from "./JoinPane";
 import { PairPane } from "./PairPane";
 import { SetupPane } from "./SetupPane";
+import { StorePane } from "./StorePane";
+import { STORE_PANE_TELLS, useStorePane } from "./storeRule";
 
 export const PANE_LABELS: Record<SyncPane, string> = {
   setup: "Set up sync",
@@ -122,6 +124,7 @@ export function SyncPanes(p: { pane: SyncPane | null; frame: "dialog" | "sheet";
   const rootRef = useRef<HTMLDivElement>(null);
   const confirming = useRef(false);
   const native = usesNativeAlert();
+  const store = useStorePane();
   useEffect(() => {
     if (confirm !== null) {
       confirming.current = true;
@@ -143,28 +146,34 @@ export function SyncPanes(p: { pane: SyncPane | null; frame: "dialog" | "sheet";
   const errorDoc = error !== null && indexDoc ? error.doc : null;
   const offer = errorDoc !== null && registry.indexErrorOf(errorDoc)?.code === "store.corrupt" && !registry.spaceReadOnly() ? errorDoc : null;
   const cancel = (): void => setConfirm(null);
+  const shown = error !== null && !(store && STORE_PANE_TELLS.some((code) => code === error.code)) ? error : null;
   return (
     <>
       <div ref={rootRef} className="sync-panes">
-        {error !== null && (
+        {shown !== null && (
           <div className="sync-status">
-            {error.message !== null && <p className="sync-message bad">{error.message}</p>}
+            {shown.message !== null && <p className="sync-message bad">{shown.message}</p>}
             {indexDoc ? <IndexActions offer={offer} asking={native && confirm !== null} reloadRef={reloadRef} onReload={setConfirm} /> : <SyncActionButtons holds={holds} onReset={() => p.onPane("join")} />}
           </div>
         )}
-        <div className="sync-tabs" role="tablist" aria-label="Sync">
-          {PANE_ORDER.map((k) => (
-            <button key={k} type="button" role="tab" aria-selected={pane === k} className={pane === k ? "active" : undefined} onClick={() => p.onPane(k)}>
-              {PANE_LABELS[k]}
-            </button>
-          ))}
-        </div>
-        <section className="sync-pane" role="tabpanel" aria-label={PANE_LABELS[pane]} data-settings-row={`sync.${pane}`}>
-          {pane === "setup" && <SetupPane />}
-          {pane === "join" && <JoinPane />}
-          {pane === "pair" && <PairPane />}
-          {pane === "devices" && <DevicesPane />}
-        </section>
+        {store && <StorePane frame={p.frame} claim={p.pane === "join"} />}
+        {!store && (
+          <>
+            <div className="sync-tabs" role="tablist" aria-label="Sync">
+              {PANE_ORDER.map((k) => (
+                <button key={k} type="button" role="tab" aria-selected={pane === k} className={pane === k ? "active" : undefined} onClick={() => p.onPane(k)}>
+                  {PANE_LABELS[k]}
+                </button>
+              ))}
+            </div>
+            <section className="sync-pane" role="tabpanel" aria-label={PANE_LABELS[pane]} data-settings-row={`sync.${pane}`}>
+              {pane === "setup" && <SetupPane />}
+              {pane === "join" && <JoinPane />}
+              {pane === "pair" && <PairPane />}
+              {pane === "devices" && <DevicesPane />}
+            </section>
+          </>
+        )}
       </div>
       {confirm !== null && <ReloadConfirm registry={registry} docId={confirm} offered={offer === confirm} frame={p.frame} onClose={cancel} />}
     </>

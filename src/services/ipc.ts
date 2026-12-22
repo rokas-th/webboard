@@ -198,6 +198,13 @@ export interface LicenceRestore {
   unverified: number;
 }
 
+export interface LicenceStatus {
+  products: string[];
+  unverified: number;
+  entitlement: Entitlement | null;
+  claimable: boolean;
+}
+
 export type LicenceChanged =
   | { kind: "posted"; entitlement: Entitlement }
   | { kind: "unclaimed"; productId: string }
@@ -223,6 +230,11 @@ export async function licencePurchase(productId: string, server: string, deviceN
 export async function licenceRestore(server: string, deviceName: string): Promise<LicenceRestore> {
   storeOnly("licence_restore");
   return call<LicenceRestore>("licence_restore", { server, deviceName });
+}
+
+export async function licenceStatus(): Promise<LicenceStatus> {
+  storeOnly("licence_status");
+  return call<LicenceStatus>("licence_status");
 }
 
 export async function licenceManage(): Promise<void> {

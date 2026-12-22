@@ -501,7 +501,7 @@ describe("the sync panes", () => {
     expect(field(pane("Set up sync"), "Server address").value).toBe("https://example.org");
   });
 
-  it("the device name is prefilled", async () => {
+  it("a store build joins under the device's own name", async () => {
     const original = Object.getOwnPropertyDescriptor(window, "screen");
     const setScreen = (width: number, height: number): void => {
       Object.defineProperty(window, "screen", { configurable: true, value: { width, height } });
@@ -511,7 +511,14 @@ describe("the sync panes", () => {
         [430, 932, "iPhone", IPHONE],
         [744, 1133, "iPad", IPAD],
       ] as const) {
-        const w = syncWorld({ platform });
+        const w = syncWorld({
+          platform,
+          answers: {
+            licence_status: () => ({ products: [], unverified: 0, entitlement: null, claimable: false }),
+            licence_products: () => ({ products: [], missing: [] }),
+            sync_link_claim: fail({ code: "sync.bad_code", message: "That code is not valid." }),
+          },
+        });
         w.status = () => ({ space: null, revoked: false });
         setScreen(w0, h0);
         const r = await Registry.open({ clock: fixedClock(TODAY, NOW) });
@@ -521,10 +528,10 @@ describe("the sync panes", () => {
         const el = withSync(<Shell registry={r} clock={fixedClock(TODAY, NOW)} />, { factory: fakeFactory() });
         render(el);
         await settle();
-        const join = await openPane("Join with a code");
-        expect(field(join, "Device name").value).toBe(want);
-        await click(within(dialog()).getByRole("tab", { name: "Set up sync" }));
-        expect(field(pane("Set up sync"), "Device name").value).toBe(want);
+        await openChip();
+        await click(within(dialog()).getByRole("button", { name: "Already syncing on another device? Enter its link code" }));
+        await click(within(dialog()).getByRole("button", { name: "Join this device" }));
+        expect(tauri.calls.filter((c) => c.cmd === "sync_link_claim").map((c) => argsOf(c).deviceName)).toEqual([want]);
         await fresh();
       }
     } finally {

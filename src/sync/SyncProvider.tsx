@@ -1,5 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { readPlatform } from "../platform";
+import type { SyncStatus } from "../services/ipc";
 import type { Registry } from "../store/registry";
+import { Licence, type LicenceView } from "./licence";
 import { SyncManager, type SyncState } from "./manager";
 import { PaneCommands } from "./paneCommands";
 import { yProviderFactory, type ProviderFactory } from "./provider";
@@ -8,6 +11,7 @@ interface SyncValue {
   manager: SyncManager;
   registry: Registry;
   commands: PaneCommands;
+  licence: Licence;
 }
 
 const SyncContext = createContext<SyncValue | null>(null);
@@ -54,16 +58,19 @@ export function SyncProvider(props: { registry: Registry; factory?: ProviderFact
       }),
     [registry, factory],
   );
+  const licence = useMemo(() => new Licence(manager), [manager]);
   useEffect(() => {
     running.set(registry, manager);
-    void manager.start();
+    const started = manager.start();
+    const off = readPlatform(window).updates === "store" ? licence.watch(started) : null;
     return () => {
+      off?.();
       manager.stop();
       if (running.get(registry) === manager) running.set(registry, "not started");
     };
-  }, [registry, manager]);
+  }, [registry, manager, licence]);
   const [commands] = useState(() => new PaneCommands());
-  const value = useMemo(() => ({ manager, registry, commands }), [manager, registry, commands]);
+  const value = useMemo(() => ({ manager, registry, commands, licence }), [manager, registry, commands, licence]);
   return <SyncContext.Provider value={value}>{props.children}</SyncContext.Provider>;
 }
 
@@ -83,6 +90,19 @@ export function useSyncState(): { state: SyncState; manager: SyncManager; restar
 
 export function useSyncRegistry(): Registry {
   return useSyncValue().registry;
+}
+
+export function useJoined(): SyncStatus | null {
+  const { manager } = useSyncValue();
+  const subscribe = useCallback((cb: () => void) => manager.subscribe(cb), [manager]);
+  return useSyncExternalStore(subscribe, () => manager.joined());
+}
+
+export function useLicence(): { licence: Licence; view: LicenceView } {
+  const { licence } = useSyncValue();
+  const subscribe = useCallback((cb: () => void) => licence.subscribe(cb), [licence]);
+  const view = useSyncExternalStore(subscribe, () => licence.view());
+  return { licence, view };
 }
 
 export function usePaneCommands(): PaneCommands {

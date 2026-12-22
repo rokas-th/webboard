@@ -152,7 +152,7 @@ function decoded(f: Fixture, doc: string) {
   return { ydoc, actions, log, plan, cs, held: heldItems(cs, plan) };
 }
 
-const DEVICE_NAMES: Readonly<Record<string, string>> = { "mesa-linux": "Linux", "mesa-ios-phone": "iPhone", "mesa-discard-ios-phone": "iPhone", "mesa-tabbar-failed-ios-phone": "iPhone", "mesa-ios-pad": "iPad", "mesa-steps-ios-pad": "iPad", "mesa-steps-ios-phone": "iPhone", "mesa-people-ios-pad": "iPad", "mesa-people-ios-phone": "iPhone", "mesa-defaults-ios-pad": "iPad", "mesa-defaults-ios-phone": "iPhone", "phone-status-ios": "iPhone", "phone-removed-banner-ios": "iPhone", "sync-removed-ios-pad": "iPad", "choices-ios-pad": "iPad", "unreadable-ios-pad": "iPad", "unreadable-ios-phone": "iPhone", "empty-ios-phone": "iPhone", "update-ios-pad": "iPad" };
+const DEVICE_NAMES: Readonly<Record<string, string>> = { "mesa-linux": "Linux", "mesa-ios-phone": "iPhone", "mesa-discard-ios-phone": "iPhone", "mesa-tabbar-failed-ios-phone": "iPhone", "mesa-ios-pad": "iPad", "mesa-steps-ios-pad": "iPad", "mesa-steps-ios-phone": "iPhone", "mesa-people-ios-pad": "iPad", "mesa-people-ios-phone": "iPhone", "mesa-defaults-ios-pad": "iPad", "mesa-defaults-ios-phone": "iPhone", "phone-status-ios": "iPhone", "phone-removed-banner-ios": "iPhone", "sync-removed-ios-pad": "iPad", "choices-ios-pad": "iPad", "unreadable-ios-pad": "iPad", "unreadable-ios-phone": "iPhone", "empty-ios-phone": "iPhone", "update-ios-pad": "iPad", "store-offer-ios-phone": "iPhone", "store-subscribed-ios-phone": "iPhone" };
 
 const openRegistries: Registry[] = [];
 
@@ -209,6 +209,8 @@ const seedLinks = (): string[] => MESA_SEED.flatMap((s) => (s.deps ?? []).map((d
 
 const linksOf = (plan: ReturnType<typeof projectPlan>): string[] => [...plan.links.values()].map((l) => `${l.from}>${l.to} ${l.type} ${l.lag}`).sort();
 
+const MAC_STORE_STATES = ["mesa-store", "store-offer", "store-subscribed"];
+
 describe("layout fixtures", () => {
   it("names the fixtures the probe states use", () => {
     expect(Object.keys(FIXTURES).sort()).toEqual([
@@ -249,6 +251,10 @@ describe("layout fixtures", () => {
       "phone-sync-sheet",
       "scale",
       "scale-print",
+      "store-offer",
+      "store-offer-ios-phone",
+      "store-subscribed",
+      "store-subscribed-ios-phone",
       "sync-dialog",
       "sync-local",
       "sync-receiving",
@@ -275,7 +281,8 @@ describe("layout fixtures", () => {
 
   it("answers sync_status in every state, local only unless the state joins a space", () => {
     const joined = { space: { server: "https://probe.invalid", spaceId: "sp000000000", deviceId: "mac", deviceName: "Mac" }, revoked: false };
-    const expected: Record<string, unknown> = { "sync-space": joined, "sync-local": joined, "sync-receiving": joined, "sync-removed": { ...joined, revoked: true }, "sync-removed-ios-pad": { ...joined, revoked: true }, "phone-removed-banner": { ...joined, revoked: true }, "phone-removed-banner-ios": { ...joined, revoked: true } };
+    const account = { ...joined, space: { ...joined.space, account: "sp000000000", linkId: "6f1c2b3a-0d4e-4f5a-9b8c-7d6e5f4a3b2c" } };
+    const expected: Record<string, unknown> = { "sync-space": joined, "sync-local": joined, "sync-receiving": joined, "sync-removed": { ...joined, revoked: true }, "sync-removed-ios-pad": { ...joined, revoked: true }, "phone-removed-banner": { ...joined, revoked: true }, "phone-removed-banner-ios": { ...joined, revoked: true }, "store-subscribed": account, "store-subscribed-ios-phone": account };
     Object.entries(FIXTURES).forEach(([name, f]) => expect(f.ipc.sync_status, name).toEqual(expected[name] ?? { space: null, revoked: false }));
   });
 
@@ -283,10 +290,10 @@ describe("layout fixtures", () => {
     expect(Object.entries(FIXTURES).filter(([, f]) => f.ipc["plugin:webview|set_webview_zoom"] !== null).map(([name]) => name)).toEqual([]);
   });
 
-  it("answers the update check in every state with no update, except the update states, which are the mesa plan, and mesa-store, which answers no updater call", () => {
+  it("answers the update check in every state with no update, except the update states, which are the mesa plan, and the Mac store states, which answer no updater call", () => {
     const UPDATE_STATES = ["update-available", "update-check-failed", "update-downloading"];
     Object.entries(FIXTURES)
-      .filter(([name]) => !UPDATE_STATES.includes(name) && name !== "mesa-store")
+      .filter(([name]) => !UPDATE_STATES.includes(name) && !MAC_STORE_STATES.includes(name))
       .forEach(([name, f]) => {
         expect(f.ipc["plugin:updater|check"], name).toBeNull();
         expect("plugin:updater|download_and_install" in f.ipc, name).toBe(false);
@@ -310,7 +317,7 @@ describe("layout fixtures", () => {
 
   it("gives every space state its index doc and a ticket, and no other state either", () => {
     Object.entries(FIXTURES).forEach(([name, f]) => {
-      const space = ["sync-space", "sync-local", "sync-receiving", "sync-removed", "sync-removed-ios-pad", "phone-removed-banner", "phone-removed-banner-ios"].includes(name);
+      const space = ["sync-space", "sync-local", "sync-receiving", "sync-removed", "sync-removed-ios-pad", "phone-removed-banner", "phone-removed-banner-ios", "store-subscribed", "store-subscribed-ios-phone"].includes(name);
       expect("ix-sp000000000" in f.docs, name).toBe(space);
       expect(f.ipc.sync_ticket, name).toEqual(space ? { ticket: "tk_probe", expiresAt: new Date(2026, 10, 9, 10, 0, 0, 0).getTime() } : undefined);
     });
@@ -430,7 +437,20 @@ describe("layout fixtures", () => {
       const answered = Object.keys(f.ipc).filter((cmd) => cmd in UIKIT);
       expect([name, answered]).toEqual([name, f.platform.os === "ios" ? Object.keys(UIKIT) : []]);
     });
-    expect(Object.values(FIXTURES).filter((f) => f.platform.os === "ios")).toHaveLength(18);
+    expect(Object.values(FIXTURES).filter((f) => f.platform.os === "ios")).toHaveLength(20);
+  });
+
+  it("the store fixtures are the mesa plan in a store build, one with nothing bought and one with a yearly subscription", () => {
+    for (const [name, platform] of [["store-offer", "macos"], ["store-offer-ios-phone", "ios"]] as const) {
+      expect([name, fixture(name).platform.os, fixture(name).platform.updates]).toEqual([name, platform, "store"]);
+      expect(fixture(name).docs, name).toEqual(fixture("mesa").docs);
+      expect(fixture(name).ipc.licence_status, name).toEqual({ products: [], unverified: 0, entitlement: null, claimable: false });
+      expect(fixture(name).ipc.licence_products, name).toMatchObject({ missing: [], products: [{ id: "org.rokass.webboard.sync.month" }, { id: "org.rokass.webboard.sync.year" }, { id: "org.rokass.webboard.suite.month" }, { id: "org.rokass.webboard.suite.year" }] });
+    }
+    for (const name of ["store-subscribed", "store-subscribed-ios-phone"]) {
+      expect(fixture(name).platform.updates, name).toBe("store");
+      expect(fixture(name).ipc.licence_status, name).toMatchObject({ entitlement: { products: { webboard: { state: "active", renews: true, via: "apple" } } } });
+    }
   });
 
   it("only macOS fixtures answer is_fullscreen; only mesa-fullscreen says true", () => {
@@ -454,12 +474,12 @@ describe("layout fixtures", () => {
     });
   });
 
-  it("every fixture updates itself on macOS and Linux and through a store on iOS, except mesa-store, the mesa plan on a Mac a store updates", () => {
+  it("every fixture updates itself on macOS and Linux and through a store on iOS, except mesa-store and the store states, the mesa plan on a Mac a store updates", () => {
     Object.entries(FIXTURES).forEach(([name, f]) => {
-      const want = f.platform.os === "ios" || name === "mesa-store" ? "store" : "self";
+      const want = f.platform.os === "ios" || MAC_STORE_STATES.includes(name) ? "store" : "self";
       expect([name, f.platform.updates]).toEqual([name, want]);
     });
-    expect(Object.entries(FIXTURES).filter(([, f]) => f.platform.os === "macos" && f.platform.updates === "store").map(([name]) => name)).toEqual(["mesa-store"]);
+    expect(Object.entries(FIXTURES).filter(([, f]) => f.platform.os === "macos" && f.platform.updates === "store").map(([name]) => name)).toEqual(MAC_STORE_STATES);
     expect(fixture("mesa-store").platform).toEqual({ os: "macos", idiom: null, updates: "store", glass: "none" });
     expect(fixture("mesa-store").docs).toEqual(fixture("mesa").docs);
     const updaterOrProcess = (cmd: string) => cmd.startsWith("plugin:updater|") || cmd.startsWith("plugin:process|");

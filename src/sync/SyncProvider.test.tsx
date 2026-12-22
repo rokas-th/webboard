@@ -529,10 +529,15 @@ describe("SyncProvider on the phone", () => {
   const closeSync = async (): Promise<void> => {
     await click(within(settingsSheet()).getByRole("button", { name: "Close" }));
   };
+  const storePane = (): HTMLElement => within(settingsSheet()).getByRole("region", { name: "WebBoard Sync" });
+  const STORE = {
+    licence_status: () => ({ products: [], unverified: 0, entitlement: null, claimable: false }),
+    licence_products: () => ({ products: [], missing: [] }),
+  };
   const EMPTY = ["New plan", "Show an example plan", "Import plan…", "Join with a code", "Set up sync"];
 
   it("joining shows the space's plans without a remount", async () => {
-    const w = syncWorld({ platform: IPHONE, names: { L: "Alpha" }, answers: { sync_pair_join: () => SPACE } });
+    const w = syncWorld({ platform: IPHONE, names: { L: "Alpha" }, answers: { sync_link_claim: () => SPACE, ...STORE } });
     w.status = () => ({ space: null, revoked: false });
     seedIndex(w.mem, "local", localIndex(ixAct("l-L", ["l-n"], [ip("L", false)])));
     seedPlan(w.mem, "L", "Alpha");
@@ -543,9 +548,9 @@ describe("SyncProvider on the phone", () => {
     await openPlans();
     expect(rowNames()).toEqual(["Alpha"]);
     await click(within(plansSheet()).getByRole("button", { name: "Join with a code" }));
-    expect(pane("Join with a code")).toBeTruthy();
+    expect(storePane()).toBeTruthy();
     w.status = () => ({ space: SPACE, revoked: false });
-    await click(within(pane("Join with a code")).getByRole("button", { name: "Join space" }));
+    await click(within(storePane()).getByRole("button", { name: "Join this device" }));
     await closeSync();
     act(() => remoteIndex(prov(IX), "s-S", [ip("S", false)]));
     await settle();
@@ -563,7 +568,7 @@ describe("SyncProvider on the phone", () => {
   });
 
   it("a fresh iPhone joins from the empty state", async () => {
-    const w = syncWorld({ platform: IPHONE, answers: { sync_pair_join: () => SPACE } });
+    const w = syncWorld({ platform: IPHONE, answers: { sync_link_claim: () => SPACE, ...STORE } });
     w.status = () => ({ space: null, revoked: false });
     spyOpen();
     render(themed(<App />));
@@ -575,9 +580,9 @@ describe("SyncProvider on the phone", () => {
     expect(within(plansSheet()).queryByRole("button", { name: "Join with a code" })).not.toBeNull();
     await closePlans();
     await click(within(emptyState()).getByRole("button", { name: "Join with a code" }));
-    expect(pane("Join with a code")).toBeTruthy();
+    expect(storePane()).toBeTruthy();
     w.status = () => ({ space: SPACE, revoked: false });
-    await click(within(pane("Join with a code")).getByRole("button", { name: "Join space" }));
+    await click(within(storePane()).getByRole("button", { name: "Join this device" }));
     await closeSync();
     act(() => remoteIndex(prov(IX), "s-S", [ip("S", false)]));
     act(() => remoteIndex(prov(IX), "s-T", [ip("T", false)]));
@@ -666,7 +671,7 @@ describe("SyncProvider on the phone", () => {
 
   it("resetting sync, then joining, re-attaches on the phone", async () => {
     const message = "Could not read the sync state: invalid JSON";
-    const w = syncWorld({ platform: IPHONE, names: { P: "Plan P" }, answers: { sync_reset: () => null, sync_pair_join: () => SPACE } });
+    const w = syncWorld({ platform: IPHONE, names: { P: "Plan P" }, answers: { sync_reset: () => null, sync_link_claim: () => SPACE, ...STORE } });
     seedIndex(w.mem, "local", localIndex(ixAct("l-P", ["l-n"], [ip("P", false)]), ixAct("l-Pt", ["l-P"], [ip("P", true)], "dev-A", "Move plan to Trash")));
     seedIndex(w.mem, IX, [ixAct("s-P", [], [ip("P", false)])]);
     seedPlan(w.mem, "P", "Plan P");
@@ -686,7 +691,7 @@ describe("SyncProvider on the phone", () => {
     const status = screen.getByRole("dialog", { name: "Status" });
     await click(within(status).getByRole("button", { name: "Open sync" }));
     expect(screen.queryByRole("dialog", { name: "Status" })).toBeNull();
-    expect(pane("Join with a code")).toBeTruthy();
+    expect(within(settingsSheet()).queryByRole("tab")).toBeNull();
     expect([...settingsSheet().querySelectorAll(".sync-message.bad")].map((e) => e.textContent)).toEqual([message + RESET_HINT]);
     expect(within(settingsSheet()).getByRole("button", { name: "Reset sync" })).toBeTruthy();
     expect(within(settingsSheet()).getByRole("button", { name: "Try again" })).toBeTruthy();
@@ -694,15 +699,15 @@ describe("SyncProvider on the phone", () => {
     await click(within(settingsSheet()).getByRole("button", { name: "Reset sync" }));
     expect(calls("sync_reset")).toBe(1);
     expect(compactChip().getAttribute("aria-label")).toBe("Local only");
-    expect(pane("Join with a code")).toBeTruthy();
+    expect(storePane()).toBeTruthy();
     await closeSync();
     await openPlans();
     expect(rowNames()).toEqual(["Plan P"]);
     await click(within(plansSheet()).getByRole("button", { name: "Join with a code" }));
     expect(screen.queryByRole("dialog", { name: "Plans" })).toBeNull();
-    expect(pane("Join with a code")).toBeTruthy();
+    expect(storePane()).toBeTruthy();
     w.status = () => ({ space: SPACE, revoked: false });
-    await click(within(pane("Join with a code")).getByRole("button", { name: "Join space" }));
+    await click(within(storePane()).getByRole("button", { name: "Join this device" }));
     expect(prov(IX).calls).toContain("connect");
     expect(tauri.calls.filter((c) => c.cmd === "store_load" && argsOf(c).doc === IX)).toHaveLength(1);
     await closeSync();

@@ -294,3 +294,96 @@ button.sync-chip.chip-compact {
 html[data-os="ios"] .sync-tabs {
   row-gap: 18px;
 }
+
+.sync-store {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sync-store:focus {
+  outline: none;
+}
+
+.sync-store-title {
+  margin: 0;
+  font-family: var(--display);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--heading);
+}
+
+.modal p.sync-store-line,
+.sync-store-line {
+  margin: 0;
+  font-family: var(--prose);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.modal p.sync-store-line.dim,
+.sync-store-line.dim {
+  color: var(--dim);
+}
+
+.sync-benefits {
+  margin: 0;
+  padding-inline-start: 18px;
+  font-family: var(--prose);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.sync-products {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sync-product {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  min-height: 44px;
+  text-align: start;
+}
+
+.sync-have-code {
+  text-align: start;
+  white-space: normal;
+}
+
+.sync-plan-name {
+  color: var(--heading);
+}
+
+.sync-legal {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+.sync-legal a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--cyan);
+}
+
+.sync-address {
+  overflow-wrap: anywhere;
+  color: var(--heading);
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+html[data-os="ios"] .sync-store input {
+  min-height: 44px;
+}
+
+html[data-os="ios"] .sync-store button {
+  min-width: 44px;
+  min-height: 44px;
+}

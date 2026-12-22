@@ -1,7 +1,7 @@
 import type * as Y from "yjs";
 import type { ActionId, DeviceId } from "../log/types";
 import { notifyEach } from "../services/clock";
-import { AppError, syncMarkRevoked, syncStatus, syncTicket, type SpaceInfo } from "../services/ipc";
+import { AppError, syncMarkRevoked, syncStatus, syncTicket, type SpaceInfo, type SyncStatus } from "../services/ipc";
 import type { PersistedDoc } from "../store/persist";
 import { SPACE_PREFIX } from "../store/plan-id";
 import { readActions } from "../store/read-actions";
@@ -296,6 +296,7 @@ export class SyncManager {
   private warming = false;
   private rewarm = false;
   private last: SyncState = { kind: "off" };
+  private read: SyncStatus | null = null;
 
   constructor(deps: SyncManagerDeps) {
     this.deps = deps;
@@ -323,6 +324,10 @@ export class SyncManager {
     notifyEach(this.subscribers);
   }
 
+  joined(): SyncStatus | null {
+    return this.read;
+  }
+
   subscribe(cb: () => void): () => void {
     this.subscribers.add(cb);
     return () => {
@@ -343,12 +348,14 @@ export class SyncManager {
     } catch (e) {
       if (!(e instanceof AppError)) throw e;
       if (gen !== this.gen) return;
+      this.read = null;
       this.global = this.statusFault(e);
       if (e.code === "sync.io") await this.attachTheOneOnDisk(true);
       if (gen === this.gen) this.emit();
       return;
     }
     if (gen !== this.gen) return;
+    this.read = status;
     const space = status.space;
     if (space === null || space.syncOff === true) {
       await this.attachTheOnlyOne();
@@ -388,6 +395,7 @@ export class SyncManager {
     if (this.revokedLatch) return;
     this.revokedLatch = true;
     const gen = this.gen;
+    if (this.read !== null) this.read = { ...this.read, revoked: true };
     this.global = this.fault("revoked", null, null, null);
     this.links.forEach((l) => this.halt(l));
     this.emit();

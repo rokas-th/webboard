@@ -1,0 +1,901 @@
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Platform } from "../../platform";
+import { fixedClock } from "../../services/clock";
+import type { Entitlement } from "../../services/ipc";
+import { Registry } from "../../store/registry";
+import { SyncProvider } from "../../sync/SyncProvider";
+import { fakeFactory, type FakeFactory } from "../../test/fakeProvider";
+import { IPAD, IPHONE, LINUX, MAC, MAC_STORE } from "../../test/platform";
+import { argsOf, fail, NOW, seedIndex, seedSpace, SP, SPACE, syncWorld, TODAY, type SyncWorld } from "../../test/syncWorld";
+import { setScreen } from "../../test/setup";
+import { emitFromRust, hold, listenerCount, tauri, type Answer } from "../../test/tauriMock";
+import { themed } from "../../test/theme";
+import { clearToasts } from "../common/Toast";
+import { PhoneShell } from "../phone/PhoneShell";
+import { Shell } from "../shell/Shell";
+import * as tauriEvent from "../../test/tauriMock";
+import { LegalLinks } from "./StorePane";
+import { errorSentence, LEGAL_URLS, planText, STORE_TEXT } from "./storeText";
+
+vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
+
+const UNTIL = new Date(2027, 2, 5, 12).getTime();
+const ACCOUNT = { ...SPACE, account: SP, linkId: "6f1c2b3a-0d4e-4f5a-9b8c-7d6e5f4a3b2c" };
+const NONE = { space: null, revoked: false };
+
+const product = (id: string, displayPrice: string, unit: string) => ({ id: `org.rokass.webboard.${id}`, name: `Name of ${id}`, displayPrice, period: { unit, value: 1 } });
+const MONTH = product("sync.month", "CHF 1.11", "month");
+const YEAR = product("sync.year", "CHF 11.11", "year");
+const YEAR_ID = YEAR.id;
+
+const EMPTY: Entitlement = { products: {}, sources: [], devices: 1, deviceLimit: 10 };
+const PAID: Entitlement = {
+  products: { webboard: { state: "active", until: UNTIL, renews: true, via: "apple" } },
+  sources: [{ provider: "apple", plan: "webboard.year", state: "active", until: UNTIL, renews: true }],
+  devices: 1,
+  deviceLimit: 10,
+};
+const LAPSED: Entitlement = { ...EMPTY, sources: [{ provider: "apple", plan: "webboard.year", state: "lapsed", until: NOW - 1, renews: false }] };
+const status = (entitlement: Entitlement | null, unverified = 0) => ({ products: [], unverified, entitlement, claimable: false });
+
+const registries: Registry[] = [];
+
+beforeEach(() => {
+  window.localStorage.clear();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOW);
+});
+
+afterEach(async () => {
+  cleanup();
+  clearToasts();
+  vi.restoreAllMocks();
+  await Promise.all(registries.splice(0).map((r) => r.close()));
+  vi.useRealTimers();
+  window.localStorage.clear();
+});
+
+const settle = async (): Promise<void> => {
+  await act(async () => {
+    for (let i = 0; i < 12; i += 1) await new Promise<void>((r) => setTimeout(r, 0));
+  });
+};
+
+const click = async (el: Element): Promise<void> => {
+  act(() => {
+    fireEvent.click(el);
+  });
+  await settle();
+};
+
+const calls = (cmd: string): Record<string, unknown>[] => tauri.calls.filter((c) => c.cmd === cmd).map(argsOf);
+const toasts = (): (string | null)[] => [...document.querySelectorAll(".toasts .toast")].map((e) => e.textContent);
+const settings = (): HTMLElement => {
+  const el = document.querySelector('[role="dialog"]');
+  if (!(el instanceof HTMLElement)) throw new Error("no settings");
+  return el;
+};
+const store = (): HTMLElement => {
+  const el = document.querySelector(".sync-store");
+  if (!(el instanceof HTMLElement)) throw new Error("no store pane");
+  return el;
+};
+const kind = (): string | undefined => store().dataset.storePane;
+const press = (name: string): Promise<void> => click(within(store()).getByRole("button", { name }));
+const buttons = (): (string | null)[] => within(store()).queryAllByRole("button").map((b) => b.textContent);
+const errors = (): (string | null)[] => [...store().querySelectorAll(".sync-error.bad")].map((e) => e.textContent);
+const buy = (id = YEAR_ID): Promise<void> => {
+  const el = store().querySelector(`[data-product="${id}"]`);
+  if (el === null) throw new Error("no product " + id);
+  return click(el);
+};
+
+interface Opts {
+  platform?: Platform;
+  space?: unknown;
+  answers?: Record<string, Answer>;
+  open?: boolean;
+}
+
+async function mount(o: Opts = {}): Promise<{ w: SyncWorld; f: FakeFactory }> {
+  const platform = o.platform ?? MAC_STORE;
+  const w = syncWorld({
+    platform,
+    answers: {
+      licence_status: () => status(null),
+      licence_products: () => ({ products: [MONTH, YEAR], missing: [] }),
+      sync_devices: () => [{ id: "dev-A", name: "Mac", createdAt: 0, lastSeenAt: NOW, current: true }],
+      sync_turn_on: () => {
+        w.status = () => ({ space: ACCOUNT, revoked: false });
+        return ACCOUNT;
+      },
+      ...o.answers,
+    },
+  });
+  seedSpace(w);
+  if (o.space === undefined) seedIndex(w.mem, "local", []);
+  const space = o.space ?? NONE;
+  w.status = () => space;
+  const r = await Registry.open({ clock: fixedClock(TODAY, NOW) });
+  registries.push(r);
+  const f = fakeFactory();
+  const clock = fixedClock(TODAY, NOW);
+  const phone = platform.os === "ios" && platform.idiom === "phone";
+  if (phone) setScreen(390, 844);
+  render(themed(<SyncProvider registry={r} factory={f}>{phone ? <PhoneShell registry={r} clock={clock} /> : <Shell registry={r} clock={clock} />}</SyncProvider>));
+  await settle();
+  if (o.open !== false) await openSync();
+  return { w, f };
+}
+
+const openSync = async (): Promise<void> => {
+  const chip = document.querySelector(".sync-chip");
+  if (chip === null) throw new Error("no sync chip");
+  await click(chip);
+};
+
+const OFF = { space: { ...ACCOUNT, syncOff: true }, revoked: false };
+const ON = { space: ACCOUNT, revoked: false };
+
+describe("the offer in a store build", () => {
+  it("shows prices from the App Store, yearly first, and no tab, server address or setup secret", async () => {
+    await mount();
+    expect(kind()).toBe("offer");
+    expect([...store().querySelectorAll(".sync-product")].map((b) => b.textContent)).toEqual(["Name of sync.year CHF 11.11 per year", "Name of sync.month CHF 1.11 per month"]);
+    expect(within(store()).getByText(STORE_TEXT.offerTitle)).toBeTruthy();
+    expect(within(store()).getByText(STORE_TEXT.renewal)).toBeTruthy();
+    expect(within(settings()).queryAllByRole("tab")).toEqual([]);
+    expect(store().querySelector("input")).toBeNull();
+    expect(settings().textContent).not.toMatch(/Setup secret|Server address|https?:/);
+  });
+
+  it("does not show a product the App Store left out", async () => {
+    await mount({ answers: { licence_products: () => ({ products: [MONTH], missing: [YEAR_ID] }) } });
+    expect(store().querySelectorAll(".sync-product")).toHaveLength(1);
+    expect(store().textContent).not.toContain(YEAR_ID);
+  });
+
+  it("says when the App Store returned none, shows its error, and Retry asks again", async () => {
+    await mount({ answers: { licence_products: fail({ code: "licence.unavailable", message: "The App Store offers none of these." }) } });
+    expect(within(store()).getByText(STORE_TEXT.noProducts)).toBeTruthy();
+    expect(errors()).toEqual(["The App Store offers none of these."]);
+    tauri.answers.licence_products = () => ({ products: [YEAR], missing: [] });
+    await press("Retry");
+    expect([errors(), store().querySelectorAll(".sync-product").length]).toEqual([[], 1]);
+  });
+
+  it("shows an empty product answer and a network failure", async () => {
+    await mount({ answers: { licence_products: () => ({ products: [], missing: [YEAR_ID, MONTH.id] }) } });
+    expect(within(store()).getByText(STORE_TEXT.noProducts)).toBeTruthy();
+    tauri.answers.licence_products = fail({ code: "licence.network", message: "offline" });
+    await press("Retry");
+    expect(within(store()).queryByText(STORE_TEXT.noProducts)).toBeNull();
+    expect(errors()).toEqual([errorSentence("licence.network", "offline")]);
+  });
+
+  it("a lapsed account is told its plans are safe", async () => {
+    await mount({ space: ON, answers: { licence_status: () => status(LAPSED) } });
+    expect(kind()).toBe("offer");
+    expect(within(store()).getByText(STORE_TEXT.lapsedTitle)).toBeTruthy();
+    expect(within(store()).getByText(STORE_TEXT.lapsedLine)).toBeTruthy();
+  });
+
+  it("a ticket refused as lapsed shows the lapsed offer once, without the sync message", async () => {
+    await mount({ space: ON, answers: { sync_ticket: fail({ code: "sync.lapsed", message: "x" }), licence_status: () => status(EMPTY) } });
+    expect(within(store()).getByText(STORE_TEXT.lapsedTitle)).toBeTruthy();
+    expect(settings().querySelector(".sync-message")).toBeNull();
+  });
+
+  it("an account that never bought sees the first offer", async () => {
+    await mount({ space: OFF, answers: { licence_status: () => status(EMPTY) } });
+    expect(within(store()).getByText(STORE_TEXT.offerTitle)).toBeTruthy();
+    expect(calls("sync_turn_on")).toEqual([]);
+  });
+});
+
+describe("buying", () => {
+  it("a purchase turns sync on, restarts it and shows the subscription", async () => {
+    const { w, f } = await mount({
+      answers: {
+        licence_purchase: () => {
+          w.status = () => OFF;
+          tauri.answers.licence_status = () => status(PAID);
+          return { outcome: "purchased", entitlement: PAID, created: OFF.space };
+        },
+      },
+    });
+    await buy();
+    expect(calls("licence_purchase")).toEqual([{ productId: YEAR_ID, server: "https://webboard.rokass.org", deviceName: "Mac" }]);
+    expect(calls("sync_turn_on")).toHaveLength(1);
+    expect([...f.providers.keys()].length).toBeGreaterThan(0);
+    expect(kind()).toBe("subscribed");
+    expect(store().querySelector(".sync-plan")?.textContent).toBe("WebBoard Sync, yearly Renews on 5 Mar 2027");
+    expect(toasts()).toEqual([STORE_TEXT.subscribed]);
+  });
+
+  it("a purchase turns sync on even when the subscription cannot be read afterwards", async () => {
+    const down = fail({ code: "sync.http", message: "The server did not answer." });
+    const { w } = await mount({
+      answers: {
+        licence_purchase: () => {
+          w.status = () => OFF;
+          tauri.answers.licence_status = down;
+          tauri.answers.sync_entitlement = down;
+          return { outcome: "purchased", entitlement: PAID, created: OFF.space };
+        },
+      },
+    });
+    await buy();
+    expect([calls("sync_turn_on").length, kind(), errors()]).toEqual([1, "unreadable", ["The server did not answer."]]);
+  });
+
+  it("a cancelled purchase shows nothing", async () => {
+    await mount({ answers: { licence_purchase: () => ({ outcome: "cancelled", entitlement: null, created: null }) } });
+    await buy();
+    expect([kind(), errors(), toasts(), calls("sync_turn_on")]).toEqual(["offer", [], [], []]);
+  });
+
+  const cancelling = (created: unknown): Record<string, Answer> => ({ licence_purchase: () => ({ outcome: "cancelled", entitlement: null, created }) });
+
+  it("a cancelled first purchase deletes the account it made, so a purchase of another account can be restored", async () => {
+    const { w } = await mount();
+    tauri.answers.licence_purchase = () => {
+      w.status = () => OFF;
+      return { outcome: "cancelled", entitlement: null, created: OFF.space };
+    };
+    tauri.answers.sync_delete_account = () => {
+      w.status = () => NONE;
+      return null;
+    };
+    tauri.answers.licence_restore = () => {
+      if (JSON.stringify(w.status()) !== JSON.stringify(NONE)) throw { code: "licence.held_elsewhere", message: "x" };
+      w.status = () => ON;
+      tauri.answers.licence_status = () => status(PAID);
+      return { outcome: "restored", entitlement: PAID, joined: ACCOUNT, unverified: 0 };
+    };
+    await buy();
+    expect([calls("sync_delete_account").length, kind(), errors(), toasts(), buttons().includes(STORE_TEXT.deleteAccount)]).toEqual([1, "offer", [], [], false]);
+    await press("Restore purchases");
+    expect([kind(), errors()]).toEqual(["subscribed", []]);
+  });
+
+  it("a cancelled purchase deletes no account that was there before", async () => {
+    await mount({ space: OFF, answers: { licence_status: () => status(EMPTY), ...cancelling(null) } });
+    await buy();
+    expect([calls("sync_delete_account"), kind(), errors()]).toEqual([[], "offer", []]);
+  });
+
+  it("a fresh account that cannot be deleted again is said, and stays deletable", async () => {
+    const { w } = await mount({ answers: { sync_delete_account: fail({ code: "sync.http", message: "The server did not answer." }) } });
+    tauri.answers.licence_purchase = () => {
+      w.status = () => OFF;
+      return { outcome: "cancelled", entitlement: null, created: OFF.space };
+    };
+    await buy();
+    expect([kind(), errors(), toasts(), buttons().includes(STORE_TEXT.deleteAccount)]).toEqual(["offer", ["The server did not answer."], [], true]);
+  });
+
+  const pend = async (): Promise<SyncWorld> => {
+    const { w } = await mount({
+      answers: {
+        licence_purchase: () => {
+          w.status = () => OFF;
+          tauri.answers.licence_status = () => status(EMPTY);
+          return { outcome: "pending", entitlement: null, created: OFF.space };
+        },
+      },
+    });
+    await buy();
+    return w;
+  };
+  const approve = async (): Promise<void> => {
+    tauri.answers.licence_status = () => status(PAID);
+    act(() => emitFromRust("licence-changed", { kind: "posted", entitlement: PAID }));
+    await settle();
+  };
+
+  it("a pending purchase waits, and LICENCE_CHANGED moves it to subscribed and starts sync", async () => {
+    await pend();
+    expect(kind()).toBe("pending");
+    expect(within(store()).getByText(STORE_TEXT.pendingLine)).toBeTruthy();
+    expect(calls("sync_turn_on")).toHaveLength(0);
+    await approve();
+    expect([kind(), calls("sync_turn_on").length]).toEqual(["subscribed", 1]);
+  });
+
+  it("a pending purchase survives closing Settings, and its approval starts sync while Settings is closed", async () => {
+    await pend();
+    await click(within(settings()).getByRole("button", { name: "Close" }));
+    await openSync();
+    expect(kind()).toBe("pending");
+    await click(within(settings()).getByRole("button", { name: "Close" }));
+    await approve();
+    expect(calls("sync_turn_on")).toHaveLength(1);
+  });
+
+  it("Check again without an approval returns to the offer with one line, and a later approval still subscribes", async () => {
+    await pend();
+    await press("Check again");
+    expect([kind(), within(store()).queryByText(STORE_TEXT.notApproved) !== null, errors()]).toEqual(["offer", true, []]);
+    await approve();
+    expect([kind(), calls("sync_turn_on").length]).toEqual(["subscribed", 1]);
+  });
+
+  it("Check again finds an approval, and keeps waiting beside an error when it cannot read", async () => {
+    await pend();
+    const down = fail({ code: "sync.http", message: "The server did not answer." });
+    tauri.answers.licence_status = down;
+    tauri.answers.sync_entitlement = down;
+    await press("Check again");
+    expect([kind(), errors()]).toEqual(["pending", ["The server did not answer."]]);
+    tauri.answers.licence_status = () => status(PAID);
+    await press("Check again");
+    expect([kind(), errors()]).toEqual(["subscribed", []]);
+  });
+
+  it("deleting the account while a purchase waits ends the waiting", async () => {
+    const w = await pend();
+    tauri.answers.sync_delete_account = () => {
+      w.status = () => NONE;
+      tauri.answers.licence_status = () => status(null);
+      return null;
+    };
+    await press(STORE_TEXT.deleteAccount);
+    const asked = screen.getByRole("dialog", { name: STORE_TEXT.deleteTitle });
+    expect(within(asked).queryByText(STORE_TEXT.deleteSubscription)).not.toBeNull();
+    await click(within(asked).getByRole("button", { name: "Delete account" }));
+    expect(kind()).toBe("offer");
+    tauri.answers.sync_link_claim = () => {
+      w.status = () => ON;
+      tauri.answers.licence_status = () => status(EMPTY);
+      return ACCOUNT;
+    };
+    await press(STORE_TEXT.haveCode);
+    await press("Join this device");
+    expect([kind(), buttons().includes(STORE_TEXT.deleteAccount)]).toEqual(["offer", true]);
+  });
+
+  it("a waiting purchase is forgotten with an account that is gone, so the next account does not wait", async () => {
+    const w = await pend();
+    const gone = fail({ code: "sync.unknown_account", message: "Unknown." });
+    tauri.answers.licence_status = gone;
+    tauri.answers.sync_entitlement = gone;
+    await press("Check again");
+    expect(kind()).toBe("signed-out");
+    tauri.answers.sync_reset = () => {
+      w.status = () => NONE;
+      tauri.answers.licence_status = () => status(null);
+      return null;
+    };
+    await press("Reset sync");
+    tauri.answers.sync_link_claim = () => {
+      w.status = () => ON;
+      tauri.answers.licence_status = () => status(EMPTY);
+      return ACCOUNT;
+    };
+    await press(STORE_TEXT.haveCode);
+    await press("Join this device");
+    expect([kind(), calls("sync_link_claim").length]).toEqual(["offer", 1]);
+  });
+
+  it("an approval that arrived while the app was closed starts sync at the next start", async () => {
+    await mount({ space: OFF, open: false, answers: { licence_status: () => status(PAID) } });
+    expect(calls("sync_turn_on")).toHaveLength(1);
+  });
+
+  it("a second press while a purchase runs buys once", async () => {
+    await mount();
+    const held = hold("licence_purchase");
+    await buy();
+    await buy(MONTH.id);
+    expect(calls("licence_purchase")).toHaveLength(1);
+    act(() => held.resolve({ outcome: "cancelled", entitlement: null, created: null }));
+    await settle();
+  });
+
+  it.each([
+    ["first_space", /needs no subscription/],
+    ["held_elsewhere", /belongs to another sync account/],
+    ["server_unreachable", /is not applied yet\. The App Store keeps it/],
+    ["unavailable", /does not offer this/],
+    ["system", /reported a problem\. raw detail/],
+    ["not_allowed", /not allowed on this device/],
+    ["network", /could not be reached/],
+    ["unverified", /could not be verified/],
+    ["platform", /only in the App Store version/],
+  ])("licence.%s has its own sentence in the pane and no toast", async (code, text) => {
+    await mount({ answers: { licence_purchase: fail({ code: `licence.${code}`, message: "raw detail" }) } });
+    await buy();
+    expect(errors()).toHaveLength(1);
+    expect(errors()[0]).toMatch(text);
+    expect(toasts()).toEqual([]);
+    expect([buttons().includes("Retry"), store().querySelector(".sync-product") === null]).toEqual([code === "server_unreachable", code === "server_unreachable"]);
+    expect(within(store()).queryByText(STORE_TEXT.purchaseSafe)).toBeNull();
+  });
+
+  const safe = (): boolean => within(store()).queryByText(STORE_TEXT.purchaseSafe) !== null;
+  const products = (): number => store().querySelectorAll(".sync-product").length;
+
+  it.each(["sync.rate_limited", "sync.apple_not_configured", "sync.apple_key_refused", "licence.system"])("%s after the charge says the purchase is safe once the status shows it", async (code) => {
+    const { w } = await mount({
+      answers: {
+        licence_purchase: () => {
+          w.status = () => OFF;
+          tauri.answers.licence_status = () => status(PAID);
+          throw { code, message: "raw" };
+        },
+      },
+    });
+    await buy();
+    expect([kind(), safe(), products(), errors(), buttons().includes("Retry")]).toEqual(["subscribed", true, 0, [errorSentence(code, "raw")], true]);
+    await press("Retry");
+    expect([kind(), safe(), errors(), buttons().includes("Retry")]).toEqual(["subscribed", false, [], false]);
+  });
+
+  it("a failed turn-on after the charge says the purchase is safe and Retry turns sync on", async () => {
+    const down = fail({ code: "sync.io", message: "disk" });
+    const { w } = await mount({
+      answers: {
+        licence_purchase: () => {
+          w.status = () => OFF;
+          tauri.answers.licence_status = () => status(PAID);
+          return { outcome: "purchased", entitlement: PAID, created: OFF.space };
+        },
+      },
+    });
+    const turnOn = tauri.answers.sync_turn_on;
+    tauri.answers.sync_turn_on = down;
+    await buy();
+    expect([safe(), products(), errors(), buttons().includes("Retry")]).toEqual([true, 0, ["disk"], true]);
+    tauri.answers.sync_turn_on = turnOn;
+    await press("Retry");
+    expect([kind(), safe(), errors()]).toEqual(["subscribed", false, []]);
+  });
+
+  it("a failed restore reads the status again and offers no purchase while one waits to be restored", async () => {
+    await mount({ answers: { licence_restore: fail({ code: "sync.rate_limited", message: "Wait." }) } });
+    tauri.answers.licence_status = () => ({ ...status(null), claimable: true });
+    await press("Restore purchases");
+    expect([kind(), safe(), products(), errors(), buttons().includes("Retry")]).toEqual(["offer", true, 0, ["Wait."], true]);
+  });
+
+  it("when the status cannot be read after a failed purchase, nothing is called safe and nothing is sold", async () => {
+    const { w } = await mount({
+      answers: {
+        sync_entitlement: () => EMPTY,
+        licence_purchase: () => {
+          w.status = () => OFF;
+          tauri.answers.licence_status = fail({ code: "sync.rate_limited", message: "Wait." });
+          throw { code: "sync.rate_limited", message: "Wait." };
+        },
+      },
+    });
+    await buy();
+    expect([kind(), safe(), products(), errors(), buttons().includes("Retry")]).toEqual(["offer", false, 0, ["Wait."], true]);
+  });
+
+  it("a failure while Settings is closed is still in the pane when it opens again", async () => {
+    await mount();
+    const held = hold("licence_purchase");
+    await buy();
+    await click(within(settings()).getByRole("button", { name: "Close" }));
+    act(() => held.reject({ code: "licence.not_allowed", message: "x" }));
+    await settle();
+    await openSync();
+    expect(errors()).toEqual([errorSentence("licence.not_allowed", "x")]);
+  });
+
+  it("Retry after an unreachable server applies the purchase", async () => {
+    const { w } = await mount({
+      answers: {
+        licence_purchase: () => {
+          w.status = () => OFF;
+          throw { code: "licence.server_unreachable", message: "x" };
+        },
+      },
+    });
+    await buy();
+    expect(kind()).toBe("offer");
+    tauri.answers.licence_status = () => status(PAID);
+    await press("Retry");
+    expect([kind(), errors(), calls("sync_turn_on").length]).toEqual(["subscribed", [], 1]);
+  });
+});
+
+describe("restoring and linking", () => {
+  it("a restore that finds a purchase joins and shows it", async () => {
+    const { w } = await mount({
+      answers: {
+        licence_restore: () => {
+          w.status = () => ON;
+          tauri.answers.licence_status = () => status(PAID);
+          return { outcome: "restored", entitlement: PAID, joined: ACCOUNT, unverified: 0 };
+        },
+      },
+    });
+    await press("Restore purchases");
+    expect([kind(), toasts()]).toEqual(["subscribed", [STORE_TEXT.restored]]);
+  });
+
+  it.each([
+    ["nothing", true],
+    ["cancelled", false],
+  ])("a restore that answers %s", async (outcome, said) => {
+    await mount({ answers: { licence_restore: () => ({ outcome, entitlement: null, joined: null, unverified: 0 }) } });
+    await press("Restore purchases");
+    expect([kind(), within(store()).queryByText(STORE_TEXT.nothingRestored) !== null, errors(), toasts()]).toEqual(["offer", said, [], []]);
+  });
+
+  it("a purchase on this Apple account is told, and Restore comes before the prices", async () => {
+    await mount({ answers: { licence_status: () => ({ ...status(null), claimable: true }) } });
+    expect(within(store()).getByText(STORE_TEXT.found)).toBeTruthy();
+    expect(within(store()).getAllByRole("button").slice(0, 2).map((b) => [b.textContent, b.classList.contains("button-primary")])).toEqual([
+      ["Restore purchases", true],
+      ["Name of sync.year CHF 11.11 per year", false],
+    ]);
+    expect(buttons().filter((b) => b === "Restore purchases")).toHaveLength(1);
+  });
+
+  it("an unclaimed purchase that arrives is told even when the status cannot be read", async () => {
+    await mount();
+    tauri.answers.licence_status = fail({ code: "licence.network", message: "x" });
+    act(() => emitFromRust("licence-changed", { kind: "unclaimed", productId: YEAR_ID }));
+    await settle();
+    expect(within(store()).queryByText(STORE_TEXT.found)).not.toBeNull();
+    expect(errors()).toEqual([errorSentence("licence.network", "x")]);
+  });
+
+  it("a restore says its own unverified purchase", async () => {
+    await mount({ answers: { licence_restore: () => ({ outcome: "nothing", entitlement: null, joined: null, unverified: 1 }) } });
+    await press("Restore purchases");
+    expect([errors(), within(store()).queryByText(STORE_TEXT.nothingRestored)]).toEqual([[errorSentence("licence.unverified", "")], null]);
+  });
+
+  it("a status that cannot be read keeps the unverified purchase in view", async () => {
+    await mount({ answers: { licence_status: () => status(null, 1) } });
+    tauri.answers.licence_status = fail({ code: "licence.network", message: "x" });
+    act(() => emitFromRust("licence-changed", { kind: "unclaimed", productId: YEAR_ID }));
+    await settle();
+    expect(errors()).toEqual([errorSentence("licence.network", "x"), errorSentence("licence.unverified", "")]);
+  });
+
+  it.each([
+    ["never subscribed", EMPTY],
+    ["lapsed", LAPSED],
+  ])("an account %s takes no link code and is told to delete itself first", async (_, entitlement) => {
+    await mount({ space: ON, answers: { licence_status: () => status(entitlement) } });
+    expect([kind(), buttons().includes(STORE_TEXT.haveCode), within(store()).queryByLabelText("Link code")]).toEqual(["offer", false, null]);
+    expect(within(store()).getByText(STORE_TEXT.oneAccount)).toBeTruthy();
+    expect(buttons()).toContain(STORE_TEXT.deleteAccount);
+  });
+
+  it("an unverified purchase is said", async () => {
+    await mount({ answers: { licence_status: () => status(null, 1) } });
+    expect(errors()).toEqual([errorSentence("licence.unverified", "")]);
+  });
+
+  it("a link code joins this device through the account path", async () => {
+    const { w } = await mount({
+      answers: {
+        sync_link_claim: () => {
+          w.status = () => ON;
+          tauri.answers.licence_status = () => status(PAID);
+          return ACCOUNT;
+        },
+      },
+    });
+    await press(STORE_TEXT.haveCode);
+    const input = within(store()).getByLabelText("Link code");
+    expect(document.activeElement).toBe(input);
+    act(() => {
+      fireEvent.change(input, { target: { value: "ABCDE12345" } });
+    });
+    await press("Join this device");
+    expect(calls("sync_link_claim")).toEqual([{ server: "https://webboard.rokass.org", code: "ABCDE12345", deviceName: "Mac" }]);
+    expect(kind()).toBe("subscribed");
+  });
+
+  it("a refused link code shows the server's message", async () => {
+    await mount({ answers: { sync_link_claim: fail({ code: "sync.bad_code", message: "That code is not valid." }) } });
+    await press(STORE_TEXT.haveCode);
+    await press("Join this device");
+    expect([kind(), errors()]).toEqual(["offer", ["That code is not valid."]]);
+  });
+});
+
+describe("a subscribed account", () => {
+  const paid = (answers: Record<string, Answer> = {}, platform: Platform = MAC_STORE) => mount({ platform, space: ON, answers: { licence_status: () => status(PAID), ...answers } });
+
+  it("shows the plan, the devices, and a link code with its expiry", async () => {
+    await paid({ sync_link_code: () => ({ code: "ABCDE12345", expiresAt: NOW + 600_000 }) });
+    expect([...store().querySelectorAll(".sync-device-name")].map((e) => e.textContent)).toEqual(["Mac"]);
+    await press("Show link code");
+    expect(store().querySelector(".sync-code")?.textContent).toBe("ABCDE12345Expires at 14:12Single use. Enter it on the new device.");
+    expect(within(store()).getByText(STORE_TEXT.addDeviceLine)).toBeTruthy();
+    expect(calls("sync_pair_code")).toEqual([]);
+  });
+
+  it.each([
+    [{ state: "ending", until: UNTIL, renews: false, via: "apple" }, "Ends on 5 Mar 2027"],
+    [{ state: "grace", until: UNTIL, renews: false, via: "apple" }, "The last payment failed; the App Store tries again. Paid until 5 Mar 2027."],
+    [{ state: "active", until: null, renews: false, via: "manual" }, "Active"],
+  ] as const)("says what the entitlement says: %o", async (webboard, text) => {
+    await paid({ licence_status: () => status({ ...PAID, products: { webboard } }) });
+    expect(store().querySelector(".sync-plan .dim")?.textContent).toBe(text);
+  });
+
+  it("names a plan it does not know as the entitlement does", () => {
+    expect(planText("webboard.week")).toBe("webboard.week");
+  });
+
+  it("Manage subscription opens Apple's sheet", async () => {
+    await paid({ licence_manage: () => null });
+    await press("Manage subscription");
+    expect([calls("licence_manage").length, errors(), store().querySelector(".sync-address")]).toEqual([1, [], null]);
+  });
+
+  it("without the sheet it shows Apple's address as text", async () => {
+    await paid({ licence_manage: fail({ code: "licence.unavailable", message: "x" }) });
+    await press("Manage subscription");
+    expect([errors(), store().querySelector(".sync-address")?.textContent]).toEqual([[], "https://apps.apple.com/account/subscriptions"]);
+  });
+
+  it("another manage failure is an error", async () => {
+    await paid({ licence_manage: fail({ code: "licence.system", message: "raw" }) });
+    await press("Manage subscription");
+    expect([errors(), store().querySelector(".sync-address")]).toEqual([["The App Store reported a problem. raw"], null]);
+  });
+
+  it.each([
+    ["given by hand", { ...PAID, products: { webboard: { state: "active", until: null, renews: false, via: "manual" } }, sources: [] }, false],
+    ["given by hand beside a running Apple subscription", { ...PAID, products: { webboard: { state: "active", until: null, renews: false, via: "manual" } } }, true],
+    ["bought from Apple", PAID, true],
+  ] as const)("Manage subscription for an entitlement %s", async (_, entitlement, there) => {
+    await paid({ licence_status: () => ({ products: [], unverified: 0, entitlement, claimable: false }) });
+    expect([kind(), buttons().includes("Manage subscription"), buttons().includes(STORE_TEXT.deleteAccount)]).toEqual(["subscribed", there, true]);
+  });
+
+  it.each([
+    ["never subscribed", EMPTY, 0, false],
+    ["lapsed", LAPSED, 0, false],
+    ["lapsed but still being charged for", { ...LAPSED, sources: [{ ...LAPSED.sources[0], renews: true }] }, 0, true],
+    ["with a purchase that could not be verified", EMPTY, 1, true],
+  ])("an account %s can be deleted from the offer", async (_, entitlement, unverified, warned) => {
+    await paid({ licence_status: () => status(entitlement, unverified) });
+    expect(kind()).toBe("offer");
+    await press(STORE_TEXT.deleteAccount);
+    expect(within(confirm()).queryByText(STORE_TEXT.deleteSubscription) !== null).toBe(warned);
+  });
+
+  it("no account, no Delete", async () => {
+    await mount();
+    expect(buttons()).not.toContain(STORE_TEXT.deleteAccount);
+  });
+
+  const confirm = (): HTMLElement => screen.getByRole("dialog", { name: STORE_TEXT.deleteTitle });
+
+  it("deleting asks first, and Cancel keeps the account", async () => {
+    await paid();
+    await press(STORE_TEXT.deleteAccount);
+    expect(within(confirm()).getByText(STORE_TEXT.deleteLine)).toBeTruthy();
+    expect(within(confirm()).getByText(STORE_TEXT.deleteSubscription)).toBeTruthy();
+    expect(within(confirm()).getAllByRole("button", { name: "Close" })).toHaveLength(1);
+    await click(within(confirm()).getByRole("button", { name: "Cancel" }));
+    expect([screen.queryByRole("dialog", { name: STORE_TEXT.deleteTitle }), calls("sync_delete_account"), kind()]).toEqual([null, [], "subscribed"]);
+  });
+
+  it("Delete account erases it and returns to the offer", async () => {
+    const chip = (): string | null | undefined => document.querySelector(".sync-chip")?.textContent;
+    const { w } = await paid({
+      sync_delete_account: () => {
+        w.status = () => NONE;
+        tauri.answers.licence_status = () => status(null);
+        return null;
+      },
+    });
+    await press(STORE_TEXT.deleteAccount);
+    await click(within(confirm()).getByRole("button", { name: "Delete account" }));
+    expect([calls("sync_delete_account").length, kind(), screen.queryByRole("dialog", { name: STORE_TEXT.deleteTitle })]).toEqual([1, "offer", null]);
+    expect(chip()).toBe("Local only");
+    expect(within(store()).getByText(STORE_TEXT.offerTitle)).toBeTruthy();
+  });
+
+  it("a refused deletion stays subscribed and says why", async () => {
+    await paid({ sync_delete_account: fail({ code: "sync.http", message: "The server did not answer." }) });
+    await press(STORE_TEXT.deleteAccount);
+    await click(within(confirm()).getByRole("button", { name: "Delete account" }));
+    expect([kind(), errors()]).toEqual(["subscribed", ["The server did not answer."]]);
+  });
+
+  it.each([
+    ["confirm", 1],
+    ["cancel", 0],
+  ])("on the iPhone the native alert answers %s", async (answer, deleted) => {
+    await paid({ alert_ask: () => answer, sync_delete_account: () => null }, IPHONE);
+    await press(STORE_TEXT.deleteAccount);
+    expect(calls("alert_ask")).toEqual([{ ask: { title: STORE_TEXT.deleteTitle, message: `${STORE_TEXT.deleteLine} ${STORE_TEXT.deleteSubscription}`, confirm: { label: "Delete account", destructive: true }, cancel: "Cancel" } }]);
+    expect(calls("sync_delete_account")).toHaveLength(deleted);
+  });
+
+  it("an App Store failure keeps the subscription in view beside its error", async () => {
+    await paid({ licence_status: fail({ code: "licence.held_elsewhere", message: "x" }), sync_entitlement: () => PAID });
+    expect([kind(), errors()]).toEqual(["subscribed", [errorSentence("licence.held_elsewhere", "x")]]);
+  });
+
+  it("a subscription that cannot be read says so, and Retry reads it", async () => {
+    const down = fail({ code: "sync.http", message: "The server did not answer." });
+    await paid({ licence_status: down, sync_entitlement: down });
+    expect([kind(), errors()]).toEqual(["unreadable", ["The server did not answer."]]);
+    tauri.answers.licence_status = () => status(PAID);
+    await press("Retry");
+    expect([kind(), errors()]).toEqual(["subscribed", []]);
+  });
+
+  it("an account deleted elsewhere offers Reset sync, never a purchase", async () => {
+    const gone = fail({ code: "sync.unknown_account", message: "Unknown." });
+    const { w } = await paid({
+      licence_status: gone,
+      sync_entitlement: gone,
+      sync_ticket: gone,
+      sync_reset: () => {
+        w.status = () => NONE;
+        tauri.answers.licence_status = () => status(null);
+        return null;
+      },
+    });
+    expect([kind(), store().querySelectorAll(".sync-product").length]).toEqual(["signed-out", 0]);
+    await press("Reset sync");
+    expect([calls("sync_reset").length, kind()]).toEqual([1, "offer"]);
+  });
+
+  it("a failed StoreKit update is shown in the open pane", async () => {
+    await paid();
+    act(() => emitFromRust("licence-changed", { kind: "failed", code: "licence.server_unreachable", message: "x" }));
+    await settle();
+    expect(errors()).toEqual([errorSentence("licence.server_unreachable", "x")]);
+    act(() => emitFromRust("licence-changed", { kind: "unclaimed", productId: YEAR_ID }));
+    await settle();
+    expect(errors()).toEqual([errorSentence("licence.server_unreachable", "x")]);
+    act(() => emitFromRust("licence-changed", { kind: "posted", entitlement: PAID }));
+    await settle();
+    expect(errors()).toEqual([]);
+  });
+
+  it("Retry clears a failed StoreKit update", async () => {
+    await paid();
+    act(() => emitFromRust("licence-changed", { kind: "failed", code: "licence.system", message: "x" }));
+    await settle();
+    expect(errors()).toHaveLength(1);
+    await press("Retry");
+    expect(errors()).toEqual([]);
+  });
+
+  it("a listener that could not start is said after every read, and Retry starts it", async () => {
+    const listening = vi.spyOn(tauriEvent, "listen").mockRejectedValueOnce(new Error("no events"));
+    await paid();
+    expect([kind(), errors()]).toEqual(["subscribed", ["listen licence-changed: no events."]]);
+    expect(listenerCount("licence-changed")).toBe(0);
+    await press("Retry");
+    expect([errors(), listenerCount("licence-changed"), listening.mock.calls.length]).toEqual([[], 1, 2]);
+  });
+
+  it("a subscription that ends while the pane is open leaves no renewal date, and is read once", async () => {
+    const { f } = await paid();
+    expect(store().querySelector(".sync-plan")?.textContent).toContain("Renews on");
+    const before = calls("licence_status").length;
+    tauri.answers.licence_status = () => status(LAPSED);
+    act(() => [...f.providers.values()][0].closeWith(4402, "lapsed"));
+    await settle();
+    expect([kind(), within(store()).queryByText(STORE_TEXT.lapsedTitle) !== null, calls("licence_status").length]).toEqual(["offer", true, before + 1]);
+  });
+
+  it("a server that says lapsed beside a paid entitlement is not asked for ever", async () => {
+    await paid({ sync_ticket: fail({ code: "sync.lapsed", message: "x" }) });
+    expect(calls("sync_turn_on").length).toBeLessThan(4);
+    const seen = calls("licence_status").length;
+    await settle();
+    expect(calls("licence_status")).toHaveLength(seen);
+  });
+
+  it.each([
+    ["removed", { space: ACCOUNT, revoked: true }, {}, "Device removed"],
+    ["unauthorized", ON, { sync_ticket: fail({ code: "sync.unauthorized", message: "This device is not known." }) }, "This device is not known."],
+  ] as const)("a device %s shows the error with Reset sync, and sells, restores and joins nothing", async (_, space, answers, text) => {
+    await mount({ space, answers: { licence_status: () => status(null), ...answers } });
+    expect([kind(), errors(), buttons()]).toEqual(["signed-out", [text], ["Reset sync"]]);
+    expect(store().querySelector("input")).toBeNull();
+    expect(settings().querySelector(".sync-message")).toBeNull();
+  });
+});
+
+describe("the legal links", () => {
+  it("stay out until their addresses exist", async () => {
+    expect(LEGAL_URLS).toEqual({ privacy: null, terms: null });
+    await mount();
+    expect(store().querySelector("a")).toBeNull();
+  });
+
+  it("show each address that is set", () => {
+    const shown = (urls: typeof LEGAL_URLS): (string | null)[][] => {
+      const { container, unmount } = render(<LegalLinks urls={urls} />);
+      const links = [...container.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")]);
+      unmount();
+      return links;
+    };
+    const privacy = "https://example.org/privacy";
+    const terms = "https://example.org/terms";
+    expect(shown({ privacy, terms })).toEqual([["Privacy policy", privacy], ["Terms of use", terms]]);
+    expect(shown({ privacy: null, terms })).toEqual([["Terms of use", terms]]);
+    expect(shown({ privacy: null, terms: null })).toEqual([]);
+  });
+});
+
+describe("the first read and the listener", () => {
+  it("sells nothing before the App Store has said what this Apple account holds", async () => {
+    await mount({ open: false });
+    const held = hold("licence_status");
+    await openSync();
+    expect([kind(), buttons()]).toEqual(["waiting", []]);
+    act(() => held.resolve(status(null)));
+    await settle();
+    expect(kind()).toBe("offer");
+  });
+
+  it("stops listening when the app closes", async () => {
+    await mount({ open: false });
+    expect(listenerCount("licence-changed")).toBe(1);
+    cleanup();
+    expect(listenerCount("licence-changed")).toBe(0);
+  });
+
+  it("a removal that could not be recorded is told once, in the pane", async () => {
+    await mount({
+      space: ON,
+      answers: { licence_status: () => status(EMPTY), sync_ticket: fail({ code: "sync.revoked", message: "Removed." }), sync_mark_revoked: fail({ code: "sync.io", message: "disk" }) },
+    });
+    expect([kind(), errors(), settings().querySelector(".sync-message")]).toEqual(["signed-out", ["disk"], null]);
+  });
+});
+
+describe("which builds have the store pane", () => {
+  it.each([
+    ["the direct Mac build", MAC],
+    ["Linux", LINUX],
+  ])("%s keeps today's panes and asks the App Store nothing", async (_, platform) => {
+    await mount({ platform });
+    expect(within(settings()).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Set up sync", "Join with a code", "Add a device", "Devices"]);
+    expect(within(settings()).getByLabelText("Setup secret")).toBeTruthy();
+    expect(document.querySelector(".sync-store")).toBeNull();
+    expect(tauri.calls.filter((c) => c.cmd.startsWith("licence_"))).toEqual([]);
+    expect(listenerCount("licence-changed")).toBe(0);
+  });
+
+  it.each([
+    ["joined", false],
+    ["removed", true],
+  ])("a store build %s in the first space keeps today's panes", async (_, revoked) => {
+    await mount({ space: { space: SPACE, revoked }, platform: IPAD });
+    expect(within(settings()).getAllByRole("tab")).toHaveLength(4);
+    expect(document.querySelector(".sync-store")).toBeNull();
+    expect(calls("licence_status")).toEqual([]);
+  });
+
+  it("settings search finds no hidden sync tab in a store build", async () => {
+    await mount();
+    const search = within(settings()).getByLabelText("Search settings");
+    act(() => {
+      fireEvent.change(search, { target: { value: "join" } });
+    });
+    expect(settings().querySelectorAll(".settings-nav-row")).toHaveLength(0);
+    act(() => {
+      fireEvent.change(search, { target: { value: "status" } });
+    });
+    expect([...settings().querySelectorAll(".settings-nav-row")].map((e) => e.textContent)).toEqual(["Status"]);
+  });
+
+  it("the iPhone shows the offer on the Settings sheet's Sync page", async () => {
+    await mount({ platform: IPHONE });
+    expect([kind(), settings().classList.contains("sheet"), within(settings()).getAllByRole("button", { name: "Close" }).length]).toEqual(["offer", true, 1]);
+  });
+});

@@ -596,6 +596,30 @@ const onIosPad = (f) => ({ ...f, platform: { os: "ios", idiom: "pad", updates: "
 
 const PROBE_SPACE = { server: "https://probe.invalid", spaceId: "sp000000000", deviceId: "mac", deviceName: "Mac" };
 const SPACE_INDEX = "ix-sp000000000";
+const PROBE_ACCOUNT = { ...PROBE_SPACE, account: "sp000000000", linkId: "6f1c2b3a-0d4e-4f5a-9b8c-7d6e5f4a3b2c" };
+const PAID_UNTIL = new Date(2027, 10, 9, 12, 0, 0, 0).getTime();
+const storeProduct = (id, name, displayPrice, unit) => ({ id: `org.rokass.webboard.${id}`, name, displayPrice, period: { unit, value: 1 } });
+const STORE_PRODUCTS = {
+  products: [
+    storeProduct("sync.month", "WebBoard Sync", "CHF 1.11", "month"),
+    storeProduct("sync.year", "WebBoard Sync", "CHF 11.11", "year"),
+    storeProduct("suite.month", "All apps", "CHF 2.22", "month"),
+    storeProduct("suite.year", "All apps", "CHF 22.22", "year"),
+  ],
+  missing: [],
+};
+const NO_LICENCE = { products: [], unverified: 0, entitlement: null, claimable: false };
+const LICENSED = {
+  products: ["org.rokass.webboard.sync.year"],
+  unverified: 0,
+  entitlement: {
+    products: { webboard: { state: "active", until: PAID_UNTIL, renews: true, via: "apple" } },
+    sources: [{ provider: "apple", plan: "webboard.year", state: "active", until: PAID_UNTIL, renews: true }],
+    devices: 2,
+    deviceLimit: 10,
+  },
+  claimable: false,
+};
 const SYNC_OFF = { space: null, revoked: false };
 const PROBE_TICKET = { ticket: "tk_probe", expiresAt: new Date(2026, 10, 9, 10, 0, 0, 0).getTime() };
 
@@ -610,6 +634,17 @@ const UPDATE_FOUND = {
   date: "2026-11-09 08:00:00.0 +00:00:00",
   body: "",
   rawJson: {},
+};
+
+const withOffer = (f) => ({ ...copyOf(f), ipc: { ...copyOf(f).ipc, licence_status: { ...NO_LICENCE }, licence_products: JSON.parse(JSON.stringify(STORE_PRODUCTS)) } });
+const withSubscription = (f) => {
+  const joined = inSpace(copyOf(f), false);
+  const seen = new Date(2026, 10, 9, 8, 0, 0, 0).getTime();
+  const devices = [
+    { id: "mac", name: "Mac", createdAt: seen, lastSeenAt: seen, current: true },
+    { id: "iphone", name: "iPhone", createdAt: seen, lastSeenAt: seen, current: false },
+  ];
+  return { ...joined, ipc: { ...joined.ipc, sync_status: { space: { ...PROBE_ACCOUNT }, revoked: false }, sync_devices: devices, licence_status: JSON.parse(JSON.stringify(LICENSED)) } };
 };
 
 const withUpdate = (f, answers) => ({ ...copyOf(f), ipc: { ...copyOf(f).ipc, ...answers } });
@@ -866,6 +901,10 @@ export function buildFixtures() {
     "phone-sync-sheet": copyOf(mesaOnMac),
     "phone-removed-banner": phoneRemoved,
     "phone-removed-banner-ios": onIosPhone(phoneRemoved),
+    "store-offer": withOffer(onMacStore(mesaOnMac)),
+    "store-offer-ios-phone": withOffer(onIosPhone(mesaOnMac)),
+    "store-subscribed": withSubscription(onMacStore(mesaOnMac)),
+    "store-subscribed-ios-phone": withSubscription(onIosPhone(mesaOnMac)),
     "update-available": withUpdate(mesaOnMac, { "plugin:updater|check": { ...UPDATE_FOUND } }),
     "update-check-failed": withUpdate(mesaOnMac, { "plugin:updater|check": { __reject: UPDATE_CHECK_FAILED } }),
     "update-downloading": withUpdate(mesaOnMac, {
@@ -882,8 +921,10 @@ export function buildFixtures() {
   const answered = Object.fromEntries(
     Object.entries(fixtures).map(([name, f]) => [name, { ...f, ipc: { sync_status: { ...SYNC_OFF }, "plugin:updater|check": null, "plugin:webview|set_webview_zoom": null, ...f.ipc } }]),
   );
-  return { ...answered, "mesa-store": withoutUpdater(answered["mesa-store"]) };
+  return { ...answered, ...Object.fromEntries(MAC_STORE_STATES.map((name) => [name, withoutUpdater(answered[name])])) };
 }
+
+const MAC_STORE_STATES = ["mesa-store", "store-offer", "store-subscribed"];
 
 const withoutUpdater = (f) => ({
   ...f,

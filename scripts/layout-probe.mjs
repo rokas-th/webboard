@@ -122,6 +122,7 @@ export const CHROME = Object.freeze({
   sheetBar: [".sheet-back, .sheet-edit"],
   iosRows: [".ios-row button", ".ios-add"],
   sync: [`.sync-tabs ${CONTROL}`, `.sync-buttons ${CONTROL}`],
+  store: [`.sync-store ${CONTROL}`],
   banners: [`.banner ${CONTROL}`],
   choiceBanners: [`.choice-banner ${CONTROL}`],
   boardHead: [".col-head .col-btn", ".col-strip"],
@@ -1702,6 +1703,59 @@ function states() {
     expect(`${SETTINGS_SHOWN} .sync-pane button`, "Create or join space"),
     inWindow(SETTINGS_MODAL),
   ];
+  const offered = (scope) => [
+    count(`${scope} .settings-sync [role="tab"]`, 0),
+    count(`${scope} .settings-sync input`, 0),
+    expect(`${scope} .sync-store[data-store-pane="offer"] .sync-store-title`, "WebBoard Sync"),
+    count(`${scope} button.sync-product`, 4),
+    expect(`${scope} button.sync-product[data-product="org.rokass.webboard.sync.year"].button-primary .sync-product-price`, "CHF 11.11 per year"),
+    expect(`${scope} .sync-store button`, "Restore purchases"),
+    expect(`${scope} .sync-store button.sync-have-code`, "Already syncing on another device? Enter its link code"),
+  ];
+  const subscribed = (scope) => [
+    count(`${scope} .settings-sync [role="tab"]`, 0),
+    expect(`${scope} .sync-store[data-store-pane="subscribed"] .sync-plan-name`, "WebBoard Sync, yearly"),
+    expect(`${scope} .sync-plan .dim`, "Renews on 9 Nov 2027"),
+    expect(`${scope} .sync-store button`, "Show link code"),
+    count(`${scope} .sync-store li.sync-device`, 2),
+    expect(`${scope} .sync-store button`, "Manage subscription"),
+    expect(`${scope} .sync-store button`, "Delete sync account…"),
+  ];
+  const DELETE_ACCOUNT = '[role="dialog"][aria-label="Delete the sync account?"]';
+  const DELETE_ACCOUNT_ASK = [
+    ["Delete the sync account?", "The copy on the server is erased now and your other devices stop syncing. The plans stay on each device. This does not cancel the subscription. You cancel that in your App Store account."],
+  ];
+  const openMacStore = (label) => [click(".toolbar .sync-chip", label), ...sectionOn("Sync")];
+  const openPhoneStore = [click(".phone-head button.sync-chip"), expect(SHEET_TITLE, "Sync")];
+  add("store/offer", "store-offer", { sizes: "dialog", dialog: true, actions: [...openMacStore("Local only"), ...offered(SETTINGS_SHOWN), inWindow(SETTINGS_MODAL)] });
+  add("store/subscribed", "store-subscribed", { sizes: "dialog", dialog: true, net: { ws: "sync" }, actions: [...openMacStore("Synced"), ...subscribed(SETTINGS_SHOWN), inWindow(SETTINGS_MODAL)] });
+  add("store/delete", "store-subscribed", {
+    sizes: "dialog",
+    dialog: false,
+    net: { ws: "sync" },
+    actions: [
+      ...openMacStore("Synced"),
+      click(`${SETTINGS_SHOWN} .sync-store button`, "Delete sync account…"),
+      whole(`${DELETE_ACCOUNT} .modal-head`),
+      whole(`${DELETE_ACCOUNT} .modal-actions`),
+      expect(`${DELETE_ACCOUNT} .modal-head .modal-close`),
+      expect(`${DELETE_ACCOUNT} .modal-actions button`, "Cancel"),
+      expect(`${DELETE_ACCOUNT} .modal-actions button.button-danger`, "Delete account"),
+    ],
+  });
+  add("store/phone-offer", "store-offer-ios-phone", { sizes: "phone", dialog: true, actions: [...openPhoneStore, ...offered(sheetPage("sync")), hitChrome("sheetHead", "store"), inWindow(SETTINGS_SHEET)] });
+  add("store/phone-claim", "store-offer-ios-phone", {
+    sizes: "phone",
+    dialog: true,
+    actions: [...openPhoneStore, click(`${sheetPage("sync")} button.sync-have-code`), expect(`${sheetPage("sync")} .sync-store button`, "Join this device"), height(`${sheetPage("sync")} .sync-store input`, 44, 60), hitChrome("sheetHead", "store"), inWindow(SETTINGS_SHEET)],
+  });
+  add("store/phone-subscribed", "store-subscribed-ios-phone", { sizes: "phone", dialog: true, net: { ws: "sync" }, actions: [...openPhoneStore, ...subscribed(sheetPage("sync")), hitChrome("sheetHead", "store"), inWindow(SETTINGS_SHEET)] });
+  add("store/phone-delete", "store-subscribed-ios-phone", {
+    sizes: "phone",
+    dialog: true,
+    net: { ws: "sync" },
+    actions: [...openPhoneStore, click(`${sheetPage("sync")} .sync-store button`, "Delete sync account…"), count(DELETE_ACCOUNT, 0), alerted(DELETE_ACCOUNT_ASK)],
+  });
   add("sync-dialog", "sync-dialog", { sizes: "dialog", dialog: true, actions: syncInSettings });
   const UPDATE_AVAILABLE = `WebBoard ${UPDATE_VERSION} is available`;
   const UPDATE_FAILED = `Could not check for updates: ${UPDATE_CHECK_FAILED}`;
@@ -2469,9 +2523,9 @@ function states() {
     ["Working time", "working-time"],
     ["Defaults", "defaults"],
   ];
-  const phoneSettingsFields = [...rootOpened(fromPlans), ...FIELD_PAGES.flatMap(([label, slug]) => [...pushPage(label), fontMin(pageFields(slug), 16), ...backToRoot(slug)])];
+  const phoneSettingsFields = [...rootOpened(fromPlans), ...FIELD_PAGES.flatMap(([label, slug]) => [...pushPage(label), ...(slug === "sync" ? [click(`${sheetPage(slug)} button.sync-have-code`)] : []), fontMin(pageFields(slug), 16), ...backToRoot(slug)])];
   add("ios-fields/phone-item", "mesa-ios-phone", { place: listPlace, sizes: "phone", dialog: true, actions: [...phoneItemSheet, fontMin(FIELDS, 16)] });
-  add("ios-fields/phone-settings", "mesa-ios-phone", { sizes: "phone", dialog: true, actions: phoneSettingsFields });
+  add("ios-fields/phone-settings", "store-offer-ios-phone", { sizes: "phone", dialog: true, actions: phoneSettingsFields });
   const settingsFromMore = [click('.toolbar button[aria-label="More"]'), chooseNative("Settings")];
   const NEW_ROWS = ["New task", "New milestone", "New group"];
   const PLAN_ROWS = ["Export plan…", "Import plan…", "Update from file…"];
@@ -2640,7 +2694,7 @@ function states() {
   });
   const filesRows = [...pushPage("Import & export"), expect(`${sheetPage("files")} [data-settings-row="files.import"] button`, "Import plan…"), expect(`${sheetPage("files")} [data-settings-row="files.export"] button`, "Export plan…")];
   add("ios44/phone/settings", "mesa-ios-phone", { sizes: "phone", dialog: true, actions: [...rootOpened(fromPlans), hitChrome("sheetHead", "settingsRoot"), ...filesRows, hitChrome("sheetHead", "sheetBar", "settingsRows")] });
-  add("ios44/phone/sync", "mesa-ios-phone", {
+  add("ios44/phone/sync", "store-offer-ios-phone", {
     sizes: "phone",
     dialog: true,
     actions: [
@@ -2648,8 +2702,8 @@ function states() {
       click(".plans-sync button", "Set up sync"),
       expect(SHEET_TITLE, "Sync"),
       count(ROOT_SHOWN, 0),
-      expect(`${sheetPage("sync")} [role="tab"][aria-selected="true"]`, "Set up sync"),
-      hitChrome("sheetHead", "sheetBar", "sync"),
+      expect(`${sheetPage("sync")} .sync-store[data-store-pane="offer"] .sync-store-title`, "WebBoard Sync"),
+      hitChrome("sheetHead", "sheetBar", "store"),
     ],
   });
   add("ios44/phone/new-menu", "mesa-ios-phone", {

@@ -30,6 +30,7 @@ import { syncTone } from "../shell/SyncChip";
 import { useUpdates } from "../shell/UpdateLine";
 import type { SettingsSection, SyncPane } from "../state";
 import { isSyncPane, SyncPanes } from "../sync/SyncPanes";
+import { useStorePane } from "../sync/storeRule";
 import { ThemeBody } from "../theme/ThemePanel";
 import type { SettingsFrame } from "./frame";
 import { Defaults } from "./Defaults";
@@ -94,6 +95,7 @@ export interface SettingsWorld {
   syncName(doc: string): string | null;
   updates: Updates | null;
   syncPanes: ReactNode;
+  syncTabs?: boolean;
   planLocked: boolean;
 }
 
@@ -282,7 +284,7 @@ export function SettingsView(p: SettingsProps & SettingsWorld) {
   const api = useTheme();
   const planId = p.session === null ? null : p.session.view().plan.id;
   const planName = usePlanName(p.session);
-  const list = shownSections(p.session !== null, p.updates !== null, readPlatform(window));
+  const list = shownSections(p.session !== null, p.updates !== null, readPlatform(window), p.syncTabs);
   const [owner, setOwner] = useState<PlanId | null>(planId);
   const [asked, setAsked] = useState<SettingsSection>(p.section);
   const fresh = asked !== p.section;
@@ -707,6 +709,7 @@ export function SettingsView(p: SettingsProps & SettingsWorld) {
 export function Settings(p: SettingsProps) {
   const { state } = useSyncState();
   const registry = useSyncRegistry();
+  const syncTabs = !useStorePane();
   const updates = useUpdates();
   const panes = <SyncPanes pane={p.syncPane} frame={p.frame === "sheet" ? "sheet" : "dialog"} onPane={p.onSyncPane} />;
   const planId = p.session === null ? null : p.session.view().plan.id;
@@ -723,6 +726,7 @@ export function Settings(p: SettingsProps) {
       syncName={docName(registry)}
       updates={updates}
       syncPanes={panes}
+      syncTabs={syncTabs}
       planLocked={planLocked}
     />
   );

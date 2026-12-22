@@ -21,6 +21,7 @@ import {
   licenceProducts,
   licencePurchase,
   licenceRestore,
+  licenceStatus,
   licenceManage,
   type SpaceInfo,
 } from "./ipc";
@@ -287,6 +288,18 @@ describe("licence commands", () => {
         ["licence_manage", undefined],
       ]);
     }
+  });
+
+  it("licenceStatus answers what the account holds in a store build, and calls nothing elsewhere", async () => {
+    const answer = { products: [], unverified: 0, entitlement, claimable: false };
+    setPlatform(IPHONE);
+    resetTauri({ licence_status: () => answer });
+    await expect(licenceStatus()).resolves.toEqual(answer);
+    expect(tauri.calls.map((c) => [c.cmd, c.args])).toEqual([["licence_status", undefined]]);
+    setPlatform(MAC);
+    resetTauri({});
+    await expect(licenceStatus()).rejects.toMatchObject({ code: "licence.platform" });
+    expect(tauri.calls).toEqual([]);
   });
 
   it("a build that updates itself calls no licence command", async () => {

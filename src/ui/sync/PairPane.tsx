@@ -4,10 +4,22 @@ import { inFlight } from "../common/inFlight";
 import { usePaneCommand } from "./command";
 import { clockTime } from "./time";
 
+export interface CodeWords {
+  hint: string;
+  show: string;
+  again: string;
+}
+
+const PAIR_WORDS: CodeWords = { hint: "Single use. Enter it on the new device.", show: "Show pairing code", again: "Show a new code" };
+
 export function PairPane() {
+  return <CodePane pane="pair" issue={syncPairCode} words={PAIR_WORDS} />;
+}
+
+export function CodePane(p: { pane: string; issue(): Promise<PairCode>; words: CodeWords }) {
   const [code, setCode] = useState<PairCode | null>(null);
   const [expired, setExpired] = useState(false);
-  const cmd = usePaneCommand("pair");
+  const cmd = usePaneCommand(p.pane);
   const shown = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (code === null) return;
@@ -22,7 +34,7 @@ export function PairPane() {
   }, [code]);
   const show = (): void =>
     cmd.run(async () => {
-      const next = await syncPairCode();
+      const next = await p.issue();
       setExpired(false);
       setCode(next);
     });
@@ -32,14 +44,14 @@ export function PairPane() {
         <div ref={shown} className="sync-code" tabIndex={-1}>
           <p className="sync-code-value">{code.code}</p>
           <p>{`Expires at ${clockTime(code.expiresAt)}`}</p>
-          <p className="dim">Single use. Enter it on the new device.</p>
+          <p className="dim">{p.words.hint}</p>
         </div>
       )}
       {code !== null && expired && <p className="dim">Code expired</p>}
       {(code === null || expired) && (
         <div className="sync-buttons">
           <button type="button" className="button-primary" {...inFlight(cmd.busy, show)}>
-            {code === null ? "Show pairing code" : "Show a new code"}
+            {code === null ? p.words.show : p.words.again}
           </button>
         </div>
       )}
