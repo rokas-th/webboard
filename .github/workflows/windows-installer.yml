@@ -1,0 +1,127 @@
+name: Windows installer
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-installer-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  installer:
+    name: Build, install and start
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: Build the installer
+        run: npx tauri build --ci
+
+      - name: The installer exists
+        run: |
+          $found = @(Get-ChildItem -Path target/release/bundle/nsis -Filter *.exe -File)
+          if ($found.Count -ne 1) {
+            throw "expected one installer in target/release/bundle/nsis, found $($found.Count): $($found.Name -join ', ')"
+          }
+          $installer = $found[0]
+          $hash = (Get-FileHash -Path $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          Write-Host "name    $($installer.Name)"
+          Write-Host "size    $($installer.Length) bytes"
+          Write-Host "sha256  $hash"
+          "INSTALLER=$($installer.FullName)" >> $env:GITHUB_ENV
+
+      - name: Silent install
+        timeout-minutes: 5
+        run: |
+          $setup = Start-Process -FilePath $env:INSTALLER -ArgumentList '/S' -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "the installer ended with exit code $($setup.ExitCode)" }
+          $entry = Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\WebBoard'
+          $folder = $entry.InstallLocation.Trim('"')
+          $exe = Join-Path $folder $entry.MainBinaryName
+          $uninstaller = $entry.UninstallString.Trim('"')
+          if (-not $folder.StartsWith("$env:LOCALAPPDATA\", [StringComparison]::OrdinalIgnoreCase)) {
+            throw "the app was installed to $folder, which is outside $env:LOCALAPPDATA"
+          }
+          if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "$exe does not exist after the install" }
+          if (-not (Test-Path -LiteralPath $uninstaller -PathType Leaf)) { throw "$uninstaller does not exist after the install" }
+          Write-Host "installed $exe"
+          "APP_EXE=$exe" >> $env:GITHUB_ENV
+          "UNINSTALLER=$uninstaller" >> $env:GITHUB_ENV
+
+      - name: The app starts and shows a window
+        id: start
+        timeout-minutes: 5
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'webboard-stdout.txt'
+          $err = Join-Path $env:RUNNER_TEMP 'webboard-stderr.txt'
+          $app = Start-Process -FilePath $env:APP_EXE -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+          $null = $app.Handle
+          "APP_PID=$($app.Id)" >> $env:GITHUB_ENV
+          Start-Sleep -Seconds 20
+          Write-Host '== stdout'
+          Get-Content -LiteralPath $out
+          Write-Host '== stderr'
+          Get-Content -LiteralPath $err
+          $app.Refresh()
+          if ($app.HasExited) { throw "the app ended within 20 s with exit code $($app.ExitCode)" }
+          if ($app.MainWindowHandle -eq [IntPtr]::Zero) { throw "the app is running as process $($app.Id) but has no visible top-level window" }
+          if ([string]::IsNullOrWhiteSpace($app.MainWindowTitle)) { throw 'the app window has no title' }
+          Write-Host "process $($app.Id) is alive, window title: $($app.MainWindowTitle)"
+
+      - name: Capture the screen
+        id: capture
+        if: ${{ !cancelled() && (steps.start.outcome == 'success' || steps.start.outcome == 'failure') }}
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms
+          Add-Type -AssemblyName System.Drawing
+          $bounds = [System.Windows.Forms.SystemInformation]::VirtualScreen
+          $bitmap = [System.Drawing.Bitmap]::new($bounds.Width, $bounds.Height)
+          $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+          $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+          $png = Join-Path $env:RUNNER_TEMP 'webboard-windows.png'
+          $bitmap.Save($png, [System.Drawing.Imaging.ImageFormat]::Png)
+          $graphics.Dispose()
+          $bitmap.Dispose()
+          Write-Host "captured $($bounds.Width) x $($bounds.Height), $((Get-Item -LiteralPath $png).Length) bytes"
+          "SCREENSHOT=$png" >> $env:GITHUB_ENV
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && steps.capture.outcome == 'success' }}
+        with:
+          name: webboard-windows-screenshot
+          path: ${{ env.SCREENSHOT }}
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Stop the app and uninstall silently
+        timeout-minutes: 5
+        run: |
+          Stop-Process -Id $env:APP_PID -Force
+          Wait-Process -Id $env:APP_PID -Timeout 30 -ErrorAction SilentlyContinue
+          if (Get-Process -Id $env:APP_PID -ErrorAction SilentlyContinue) { throw "process $env:APP_PID is still running after it was stopped" }
+          $removal = Start-Process -FilePath $env:UNINSTALLER -ArgumentList '/S' -Wait -PassThru
+          if ($removal.ExitCode -ne 0) { throw "the uninstaller ended with exit code $($removal.ExitCode)" }
+          $deadline = (Get-Date).AddSeconds(60)
+          while ((Test-Path -LiteralPath $env:APP_EXE) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 1 }
+          if (Test-Path -LiteralPath $env:APP_EXE) { throw "$env:APP_EXE still exists 60 s after the uninstall" }
+          Write-Host "$env:APP_EXE is gone"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: webboard-windows-installer
+          path: ${{ env.INSTALLER }}
+          if-no-files-found: error
+          retention-days: 7
