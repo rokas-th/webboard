@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { IPAD, IPHONE, LINUX, MAC, MAC_STORE, WINDOWS } from "../../test/platform";
+import { IPAD, IPAD_ABSENT, IPHONE, IPHONE_ABSENT, LINUX, MAC, MAC_STORE, MAC_STORE_ABSENT, WINDOWS } from "../../test/platform";
 import type { SettingsSection } from "../state";
 import { filterSections, isPlanSection, sectionTitle, SETTINGS_SECTIONS, shownSections } from "./sections";
 
@@ -86,6 +86,12 @@ describe("the settings sections", () => {
   it("finds the Look rows by label on every platform that shows them", () => {
     const ids = (platform: typeof MAC, q: string): string[] => filterSections(shownSections(false, false, platform), q).flatMap((m) => m.rows.map((r) => r.id));
     expect([ids(MAC, "density"), ids(MAC, "text size"), ids(MAC, "glow"), ids(IPAD, "density"), ids(IPHONE, "text size"), ids(IPHONE, "glow")]).toEqual([["density"], ["text-size"], ["glow"], [], [], ["glow"]]);
+  });
+
+  it("has no Sync section where the build has no sync", () => {
+    const ids = (platform: typeof MAC): string[] => shownSections(false, false, platform).map((s) => s.id);
+    expect([MAC_STORE, IPAD, IPHONE].map(ids)).toEqual([MAC_STORE, IPAD, IPHONE].map(() => ["general", "theme", "sync", "files"]));
+    expect([MAC_STORE_ABSENT, IPAD_ABSENT, IPHONE_ABSENT].map(ids)).toEqual([MAC_STORE, IPAD, IPHONE].map(() => ["general", "theme", "files"]));
   });
 
   it("plan sections need a plan", () => {

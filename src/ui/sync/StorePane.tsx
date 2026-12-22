@@ -19,12 +19,15 @@ import {
   type StoreProduct,
   type SyncStatus,
 } from "../../services/ipc";
+import { openLink } from "../../services/links";
 import { syncHeld, type LicenceView } from "../../sync/licence";
 import { chipText, type SyncState } from "../../sync/manager";
 import { useJoined, useLicence, useSyncRegistry, useSyncState } from "../../sync/SyncProvider";
 import { Dialog } from "../common/Dialog";
 import { inFlight } from "../common/inFlight";
+import { LEGAL_TEXT, LEGAL_URLS, SUBSCRIPTIONS_ADDRESS, type LegalUrls } from "../common/legal";
 import { NativeConfirm } from "../common/NativeConfirm";
+import { OutLink } from "../common/OutLink";
 import { Sheet } from "../common/Sheet";
 import { toast } from "../common/Toast";
 import { useDateStyle } from "../DeviceProvider";
@@ -33,7 +36,7 @@ import { DevicesPane } from "./DevicesPane";
 import { CodePane } from "./PairPane";
 import { DEFAULT_SERVER } from "./SetupPane";
 import { SIGNED_OUT } from "./storeRule";
-import { accessText, errorSentence, LEGAL_URLS, LINK_WORDS, periodText, planText, STORE_TEXT, SUBSCRIPTIONS_ADDRESS, type LegalUrls } from "./storeText";
+import { accessText, errorSentence, LINK_WORDS, periodText, planText, STORE_TEXT } from "./storeText";
 
 type Shown =
   | { k: "waiting" }
@@ -175,16 +178,14 @@ function LinkClaim(p: { asked: boolean; busy: boolean; onClaim(code: string): vo
 
 export function LegalLinks(p: { urls: LegalUrls }) {
   const links = [
-    { text: STORE_TEXT.privacy, url: p.urls.privacy },
-    { text: STORE_TEXT.terms, url: p.urls.terms },
+    { text: LEGAL_TEXT.privacy, url: p.urls.privacy },
+    { text: LEGAL_TEXT.terms, url: p.urls.terms },
   ].flatMap(({ text, url }) => (url === null ? [] : [{ text, url }]));
   if (links.length === 0) return null;
   return (
     <p className="sync-store-line sync-legal">
       {links.map(({ text, url }) => (
-        <a key={text} href={url} target="_blank" rel="noreferrer">
-          {text}
-        </a>
+        <OutLink key={text} url={url} text={text} />
       ))}
     </p>
   );
@@ -250,7 +251,6 @@ export function StorePane(p: { frame: "dialog" | "sheet"; claim: boolean }) {
   const [nothing, setNothing] = useState(false);
   const [restoreUnverified, setRestoreUnverified] = useState(0);
   const [notApproved, setNotApproved] = useState(false);
-  const [address, setAddress] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const root = useRef<HTMLElement>(null);
   const known = joined !== null;
@@ -350,12 +350,11 @@ export function StorePane(p: { frame: "dialog" | "sheet"; claim: boolean }) {
     });
   const manage = (): void =>
     run(async () => {
-      setAddress(false);
       try {
         await licenceManage();
       } catch (e) {
         if (!(e instanceof AppError) || e.code !== "licence.unavailable") throw e;
-        setAddress(true);
+        await openLink(SUBSCRIPTIONS_ADDRESS);
         return;
       }
       await licence.read();
@@ -367,7 +366,6 @@ export function StorePane(p: { frame: "dialog" | "sheet"; claim: boolean }) {
       } finally {
         setDeleting(false);
       }
-      setAddress(false);
       await restart();
       toast(STORE_TEXT.deleted);
       await licence.read();
@@ -473,11 +471,6 @@ export function StorePane(p: { frame: "dialog" | "sheet"; claim: boolean }) {
                   {STORE_TEXT.manage}
                 </button>
               </div>
-            )}
-            {address && (
-              <p className="sync-store-line" role="status">
-                {STORE_TEXT.manageElsewhere} <span className="sync-address">{SUBSCRIPTIONS_ADDRESS}</span>
-              </p>
             )}
           </>
         )}

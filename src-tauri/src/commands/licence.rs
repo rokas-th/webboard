@@ -411,10 +411,10 @@ where
     })
 }
 
-#[cfg(any(target_os = "ios", all(target_os = "macos", feature = "store")))]
+#[cfg(feature = "store-sync")]
 pub use real::*;
 
-#[cfg(any(target_os = "ios", all(target_os = "macos", feature = "store")))]
+#[cfg(feature = "store-sync")]
 mod real {
     use std::ptr::NonNull;
     use std::sync::Arc;

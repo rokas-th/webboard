@@ -13,7 +13,7 @@ fn main() {
         panic!("{e}");
     }
     let os = std::env::var("CARGO_CFG_TARGET_OS").expect("cargo sets CARGO_CFG_TARGET_OS");
-    if store && os == "macos" {
+    if std::env::var_os("CARGO_FEATURE_STORE_SYNC").is_some() && os == "macos" {
         println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
     }
     if os == "windows" {

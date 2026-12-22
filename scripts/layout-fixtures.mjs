@@ -547,7 +547,7 @@ function fixtureOf(plans, o = { trashed: false }) {
   };
   return {
     docs,
-    platform: { os: "macos", idiom: null, updates: "self", glass: "none" },
+    platform: { os: "macos", idiom: null, updates: "self", glass: "none", sync: "offered" },
     ipc: {
       device_info: { deviceId: "mac", platform: "macos" },
       settings_read: { v: 1, lastRegion: { ...ZH }, names: Object.fromEntries(plans.map((p) => [p.id, p.name])), exampleOffered: true },
@@ -579,9 +579,9 @@ const mesa = (log) => ({ id: PLAN_IDS.mesa, name: "MESA 1.0", log });
 
 const offMac = (ipc) => Object.fromEntries(Object.entries(ipc).filter(([cmd]) => cmd !== "plugin:window|is_fullscreen"));
 
-const onMacStore = (f) => ({ ...copyOf(f), platform: { os: "macos", idiom: null, updates: "store", glass: "none" } });
-const onLinux = (f) => ({ ...f, platform: { os: "linux", idiom: null, updates: "self", glass: "none" }, ipc: { ...offMac(f.ipc), device_info: { deviceId: "linux", platform: "linux" } } });
-const onWindows = (f) => ({ ...f, platform: { os: "windows", idiom: null, updates: "none", glass: "none" }, ipc: { ...offMac(f.ipc), device_info: { deviceId: "windows", platform: "windows" } } });
+const onMacStore = (f) => ({ ...copyOf(f), platform: { os: "macos", idiom: null, updates: "store", glass: "none", sync: "offered" } });
+const onLinux = (f) => ({ ...f, platform: { os: "linux", idiom: null, updates: "self", glass: "none", sync: "offered" }, ipc: { ...offMac(f.ipc), device_info: { deviceId: "linux", platform: "linux" } } });
+const onWindows = (f) => ({ ...f, platform: { os: "windows", idiom: null, updates: "none", glass: "none", sync: "offered" }, ipc: { ...offMac(f.ipc), device_info: { deviceId: "windows", platform: "windows" } } });
 const UIKIT_ANSWERS = {
   appearance_set: { __byArg: "scheme", map: { light: null, dark: null, system: null } },
   haptic: { __byArg: "kind", map: { selection: null, light: null, medium: null, success: null, warning: null, error: null } },
@@ -592,8 +592,8 @@ const UIKIT_ANSWERS = {
   tabbar_set: null,
 };
 export const TABBAR_NO_IMAGE = { code: "tabbar.no_image", message: "The system image calendar.day.timeline.left does not exist." };
-const onIosPhone = (f) => ({ ...f, platform: { os: "ios", idiom: "phone", updates: "store", glass: "none" }, ipc: { ...offMac(f.ipc), device_info: { deviceId: "iphone", platform: "ios" }, ...UIKIT_ANSWERS } });
-const onIosPad = (f) => ({ ...f, platform: { os: "ios", idiom: "pad", updates: "store", glass: "none" }, ipc: { ...offMac(f.ipc), device_info: { deviceId: "ipad", platform: "ios" }, ...UIKIT_ANSWERS } });
+const onIosPhone = (f) => ({ ...f, platform: { os: "ios", idiom: "phone", updates: "store", glass: "none", sync: "offered" }, ipc: { ...offMac(f.ipc), device_info: { deviceId: "iphone", platform: "ios" }, ...UIKIT_ANSWERS } });
+const onIosPad = (f) => ({ ...f, platform: { os: "ios", idiom: "pad", updates: "store", glass: "none", sync: "offered" }, ipc: { ...offMac(f.ipc), device_info: { deviceId: "ipad", platform: "ios" }, ...UIKIT_ANSWERS } });
 
 const PROBE_SPACE = { server: "https://probe.invalid", spaceId: "sp000000000", deviceId: "mac", deviceName: "Mac" };
 const SPACE_INDEX = "ix-sp000000000";
@@ -624,13 +624,13 @@ const LICENSED = {
 const SYNC_OFF = { space: null, revoked: false };
 const PROBE_TICKET = { ticket: "tk_probe", expiresAt: new Date(2026, 10, 9, 10, 0, 0, 0).getTime() };
 
-export const UPDATE_VERSION = "0.1.1";
+export const UPDATE_VERSION = "1.0.1";
 export const UPDATE_CHECK_FAILED =
   "error sending request for url (https://webboard.rokass.org/releases/latest.json): client error (Connect): dns error: failed to lookup address information: nodename nor servname provided, or not known";
 const UPDATE_SIZE = 24 * 1024 * 1024;
 const UPDATE_FOUND = {
   rid: 1,
-  currentVersion: "0.1.0",
+  currentVersion: "1.0.0",
   version: UPDATE_VERSION,
   date: "2026-11-09 08:00:00.0 +00:00:00",
   body: "",
@@ -834,6 +834,16 @@ function inSpace(f, revoked, plans = []) {
   };
 }
 
+const EARLIER_PLANS = ["planEarlier1", "planEarlier2"];
+
+function withEarlierPlans(f) {
+  const c = copyOf(f);
+  const docs = { ...c.docs, [SPACE_INDEX]: frame(spaceIndex(EARLIER_PLANS)) };
+  return { ...c, docs, ipc: { ...c.ipc, store_list: Object.keys(docs) } };
+}
+
+const withoutSync = (f) => ({ ...copyOf(f), platform: { ...f.platform, sync: "absent" } });
+
 export function buildFixtures() {
   const mesaOnMac = fixtureOf([mesa(mesaLog("mesaM"))]);
   const unreadable = fixtureOf([mesa(unreadableLog())]);
@@ -856,7 +866,10 @@ export function buildFixtures() {
     "mesa-linux": onLinux(mesaOnMac),
     "mesa-windows": onWindows(mesaOnMac),
     "mesa-store": onMacStore(mesaOnMac),
+    "mesa-store-no-sync": withEarlierPlans(withoutSync(onMacStore(mesaOnMac))),
+    "empty-store-no-sync": withoutSync(onMacStore(empty)),
     "mesa-ios-phone": onIosPhone(mesaOnMac),
+    "mesa-no-sync-ios-phone": withEarlierPlans(withoutSync(onIosPhone(mesaOnMac))),
     "mesa-discard-ios-phone": withUpdate(onIosPhone(mesaOnMac), { alert_ask: "confirm" }),
     "mesa-tabbar-failed-ios-phone": withUpdate(onIosPhone(mesaOnMac), { tabbar_install: { __reject: { ...TABBAR_NO_IMAGE } } }),
     "mesa-ios-pad": onIosPad(mesaOnMac),
@@ -921,12 +934,12 @@ export function buildFixtures() {
     }),
   };
   const answered = Object.fromEntries(
-    Object.entries(fixtures).map(([name, f]) => [name, { ...f, ipc: { sync_status: { ...SYNC_OFF }, "plugin:updater|check": null, "plugin:webview|set_webview_zoom": null, ...f.ipc } }]),
+    Object.entries(fixtures).map(([name, f]) => [name, { ...f, ipc: { ...(f.platform.sync === "offered" ? { sync_status: { ...SYNC_OFF } } : {}), "plugin:updater|check": null, "plugin:webview|set_webview_zoom": null, ...f.ipc } }]),
   );
   return { ...answered, ...Object.fromEntries(WITHOUT_UPDATER.map((name) => [name, withoutUpdater(answered[name])])) };
 }
 
-const WITHOUT_UPDATER = ["mesa-store", "mesa-windows", "store-offer", "store-subscribed"];
+const WITHOUT_UPDATER = ["mesa-store", "mesa-store-no-sync", "empty-store-no-sync", "mesa-windows", "store-offer", "store-subscribed"];
 
 const withoutUpdater = (f) => ({
   ...f,

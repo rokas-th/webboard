@@ -10,6 +10,13 @@
     "core:window:allow-set-background-color",
     "core:window:allow-set-theme",
     "core:webview:allow-set-webview-background-color",
-    "core:webview:allow-set-webview-zoom"
+    "core:webview:allow-set-webview-zoom",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [
+        { "url": "https://rokass.org/en/webboard/privacy/" },
+        { "url": "https://apps.apple.com/account/subscriptions" }
+      ]
+    }
   ]
 }

@@ -4,6 +4,7 @@ import type { Clock } from "../../services/clock";
 import type { Registry } from "../../store/registry";
 import { usePlanView, type PlanSession } from "../../store/session";
 import { chipText } from "../../sync/manager";
+import { syncOffered } from "../../sync/offered";
 import { docName, useSyncRegistry, useSyncState } from "../../sync/SyncProvider";
 import { CalendarBody, type CalendarReview } from "../calendar/CalendarDialog";
 import { Sheet } from "../common/Sheet";
@@ -105,7 +106,7 @@ export function PlanSheet(p: { session: PlanSession; files: PlanFiles; onClose()
             Change calendar…
           </button>
         </div>
-        <SyncSection session={p.session} onClose={p.onClose} />
+        {syncOffered() && <SyncSection session={p.session} onClose={p.onClose} />}
         <h2>File</h2>
         <div className="actions">
           <button type="button" className="button-small" onClick={() => void exportFlow(p.session)}>

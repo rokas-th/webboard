@@ -2,10 +2,12 @@ import { useState } from "react";
 import type { PlanId } from "../../domain/model";
 import type { PlanListing, Registry } from "../../store/registry";
 import type { SyncState } from "../../sync/manager";
+import { syncOffered } from "../../sync/offered";
 import { canReload } from "../../sync/reload";
 import { useSyncState } from "../../sync/SyncProvider";
 import { inFlight } from "../common/inFlight";
 import { Sheet } from "../common/Sheet";
+import { EarlierLine } from "../shell/EarlierLine";
 import { FailedPlanView } from "../shell/PlanFailed";
 import { restorePlan, type PlanFiles } from "../shell/selection";
 import { EntryTag, LocalLine } from "../shell/LocalLine";
@@ -135,7 +137,7 @@ export function PlansSheet(p: {
           <CreateError error={p.error} />
           <ImportButton files={p.files} />
         </div>
-        <SyncRows state={state} onSync={p.onSync} />
+        {syncOffered() && <SyncRows state={state} onSync={p.onSync} />}
         <div className="group-title">Plans</div>
         <ul className="entries">
           {live.map((l) => (
@@ -153,6 +155,7 @@ export function PlansSheet(p: {
           ))}
         </ul>
         <LocalLine plans={plans} shown={canMove} onMoveAll={p.onMoveAll} />
+        <EarlierLine registry={registry} />
         {trashed.length > 0 && (
           <section aria-label="Trash">
             <div className="group-title">Trash</div>

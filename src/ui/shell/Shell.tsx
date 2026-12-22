@@ -53,6 +53,7 @@ import { Timeline, type OutlineControl } from "../timeline/Timeline";
 import { toastRemoteTrash } from "../trashed";
 import { HolidayState } from "./HolidayState";
 import { ListEdge } from "./ListEdge";
+import { syncOffered } from "../../sync/offered";
 import { canReload, stopsArrival } from "../../sync/reload";
 import { docName, useSyncState } from "../../sync/SyncProvider";
 import { RemovedBanner } from "../sync/RemovedBanner";
@@ -75,6 +76,7 @@ import { moveAllToSpace } from "./moving";
 import { messageOf, restorePlan, usePlanFiles, usePlanSelection } from "./selection";
 import { ExampleButton, INSPECTOR_ID, NewPlanButton, PLAN_LIST_ID, Sidebar } from "./Sidebar";
 import { listAttention } from "./sidebarAttention";
+import { SyncStart } from "./SyncStart";
 import { Toolbar } from "./Toolbar";
 import { Tray } from "./Tray";
 import { useUpdates, useUpdateState } from "./UpdateLine";
@@ -171,7 +173,7 @@ function IndexBanner(p: { registry: Registry; error: AppError }) {
   const doc = p.registry.indexErrorDoc();
   const space = p.error.code === "store.corrupt" && doc !== null && doc.startsWith(SPACE_PREFIX) ? doc : null;
   const readOnly = p.registry.spaceReadOnly();
-  const offer = space !== null && !readOnly ? space : null;
+  const offer = space !== null && !readOnly && syncOffered() ? space : null;
   const asking = usesNativeAlert() && offer !== null && (confirm !== null || p.registry.reloading(offer));
   return (
     <Banner message={p.error.message}>
@@ -636,12 +638,7 @@ function WideBody(p: ShellProps & { listMode: WideMode; tier: ToolbarTier | null
             <button type="button" {...inFlight(importing, importPlan)}>
               {importing ? <span className="dim">Importing…</span> : "Import plan…"}
             </button>
-            <button type="button" onClick={() => openSync("join")}>
-              Join with a code
-            </button>
-            <button type="button" onClick={() => openSync("setup")}>
-              Set up sync
-            </button>
+            <SyncStart onSync={openSync} />
           </div>
         </div>
       );

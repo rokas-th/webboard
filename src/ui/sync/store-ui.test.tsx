@@ -11,14 +11,18 @@ import { argsOf, fail, NOW, seedIndex, seedSpace, SP, SPACE, syncWorld, TODAY, t
 import { setScreen } from "../../test/setup";
 import { emitFromRust, hold, listenerCount, tauri, type Answer } from "../../test/tauriMock";
 import { themed } from "../../test/theme";
+import type { LegalUrls } from "../common/legal";
 import { clearToasts } from "../common/Toast";
 import { PhoneShell } from "../phone/PhoneShell";
 import { Shell } from "../shell/Shell";
 import * as tauriEvent from "../../test/tauriMock";
 import { LegalLinks } from "./StorePane";
-import { errorSentence, LEGAL_URLS, planText, STORE_TEXT } from "./storeText";
+import { errorSentence, planText, STORE_TEXT } from "./storeText";
+
+const opener = vi.hoisted(() => ({ openUrl: vi.fn<(url: string) => Promise<void>>() }));
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
+vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: opener.openUrl }));
 
 const UNTIL = new Date(2027, 2, 5, 12).getTime();
 const ACCOUNT = { ...SPACE, account: SP, linkId: "6f1c2b3a-0d4e-4f5a-9b8c-7d6e5f4a3b2c" };
@@ -42,6 +46,8 @@ const status = (entitlement: Entitlement | null, unverified = 0) => ({ products:
 const registries: Registry[] = [];
 
 beforeEach(() => {
+  opener.openUrl.mockReset();
+  opener.openUrl.mockResolvedValue();
   window.localStorage.clear();
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
@@ -632,19 +638,26 @@ describe("a subscribed account", () => {
   it("Manage subscription opens Apple's sheet", async () => {
     await paid({ licence_manage: () => null });
     await press("Manage subscription");
-    expect([calls("licence_manage").length, errors(), store().querySelector(".sync-address")]).toEqual([1, [], null]);
+    expect([calls("licence_manage").length, errors(), opener.openUrl.mock.calls]).toEqual([1, [], []]);
   });
 
-  it("without the sheet it shows Apple's address as text", async () => {
+  it("without the sheet it opens Apple's address in the browser", async () => {
     await paid({ licence_manage: fail({ code: "licence.unavailable", message: "x" }) });
     await press("Manage subscription");
-    expect([errors(), store().querySelector(".sync-address")?.textContent]).toEqual([[], "https://apps.apple.com/account/subscriptions"]);
+    expect([errors(), opener.openUrl.mock.calls]).toEqual([[], [["https://apps.apple.com/account/subscriptions"]]]);
+  });
+
+  it("says when Apple's address could not be opened", async () => {
+    opener.openUrl.mockRejectedValue("no browser");
+    await paid({ licence_manage: fail({ code: "licence.unavailable", message: "x" }) });
+    await press("Manage subscription");
+    expect(errors()).toEqual(["https://apps.apple.com/account/subscriptions could not be opened: no browser"]);
   });
 
   it("another manage failure is an error", async () => {
     await paid({ licence_manage: fail({ code: "licence.system", message: "raw" }) });
     await press("Manage subscription");
-    expect([errors(), store().querySelector(".sync-address")]).toEqual([["The App Store reported a problem. raw"], null]);
+    expect([errors(), opener.openUrl.mock.calls]).toEqual([["The App Store reported a problem. raw"], []]);
   });
 
   it.each([
@@ -810,16 +823,17 @@ describe("a subscribed account", () => {
 });
 
 describe("the legal links", () => {
-  it("stay out until their addresses exist", async () => {
-    expect(LEGAL_URLS).toEqual({ privacy: null, terms: null });
+  it("show the privacy policy beside the offer and open it, with no terms until they have an address", async () => {
     await mount();
-    expect(store().querySelector("a")).toBeNull();
+    expect(within(store()).getAllByRole("link").map((a) => a.textContent)).toEqual(["Privacy policy"]);
+    await click(within(store()).getByRole("link", { name: "Privacy policy" }));
+    expect(opener.openUrl.mock.calls).toEqual([["https://rokass.org/en/webboard/privacy/"]]);
   });
 
   it("show each address that is set", () => {
-    const shown = (urls: typeof LEGAL_URLS): (string | null)[][] => {
+    const shown = (urls: LegalUrls): (string | null)[][] => {
       const { container, unmount } = render(<LegalLinks urls={urls} />);
-      const links = [...container.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")]);
+      const links = [...container.querySelectorAll<HTMLElement>("[role=link]")].map((a) => [a.textContent, a.dataset.url ?? null]);
       unmount();
       return links;
     };

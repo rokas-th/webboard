@@ -365,18 +365,8 @@ html[data-os="ios"] .sync-tabs {
   gap: 4px 16px;
 }
 
-.sync-legal a {
-  display: inline-flex;
-  align-items: center;
+.sync-legal .out-link {
   min-height: 44px;
-  color: var(--cyan);
-}
-
-.sync-address {
-  overflow-wrap: anywhere;
-  color: var(--heading);
-  -webkit-user-select: text;
-  user-select: text;
 }
 
 html[data-os="ios"] .sync-store input {

@@ -1,4 +1,5 @@
 import { chipText, type SyncState } from "../../sync/manager";
+import { syncOffered } from "../../sync/offered";
 import { docName, useSyncRegistry, useSyncState } from "../../sync/SyncProvider";
 import { useUiValue } from "../state";
 
@@ -16,6 +17,7 @@ export function SyncChip(p: { compact?: boolean }) {
   const { setUi } = useUiValue();
   const text = chipText(state, docName(registry));
   const open = (): void => setUi({ settings: "sync", syncPane: null });
+  if (!syncOffered()) return null;
   if (p.compact === true) {
     return (
       <button type="button" className={`sync-chip chip-compact chip-${syncTone(state)}`} aria-label={text} title={text} onClick={open}>

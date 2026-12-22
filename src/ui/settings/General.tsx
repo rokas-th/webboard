@@ -9,6 +9,7 @@ import { peopleOf } from "../../domain/people";
 import type { Clock } from "../../services/clock";
 import { usePlanView, type PlanSession } from "../../store/session";
 import type { Updates } from "../../store/updates";
+import { syncOffered } from "../../sync/offered";
 import { AboutText } from "../common/About";
 import { STALE_CONFIRM } from "../common/NativeConfirm";
 import { pointBelowEnd, usePickMenu } from "../common/pickMenu";
@@ -33,6 +34,7 @@ export const CSV_KEEPS_ISO = "CSV keeps ISO dates.";
 export const NOBODY = "Nobody";
 export const NO_PLAN_ME = "Open a plan to choose who you are in it.";
 export const DEVICE_HINT = "Shown in History and on your other devices. The sync server keeps the name this device joined with.";
+export const DEVICE_HINT_LOCAL = "Shown in History.";
 
 export const meHint = (plan: string): string => `For ${q(plan)} on this device only. Turns on Mine in the List.`;
 
@@ -242,7 +244,7 @@ function DeviceRow(p: { device: string; renameDevice(name: string): void }) {
     return true;
   };
   return (
-    <Row section={SECTION} row="device" label={GENERAL_LABELS.device} rowClassName={ROW_CLASS} hint={{ id: hint, text: DEVICE_HINT }}>
+    <Row section={SECTION} row="device" label={GENERAL_LABELS.device} rowClassName={ROW_CLASS} hint={{ id: hint, text: syncOffered() ? DEVICE_HINT : DEVICE_HINT_LOCAL }}>
       <TextField className="settings-device-name" label={GENERAL_LABELS.device} describedBy={hint} value={p.device} readOnly={false} onCommit={commit} />
     </Row>
   );

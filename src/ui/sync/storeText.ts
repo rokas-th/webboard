@@ -1,15 +1,6 @@
 import type { ProductAccess, StoreProduct } from "../../services/ipc";
 import type { CodeWords } from "./PairPane";
 
-export const SUBSCRIPTIONS_ADDRESS = "https://apps.apple.com/account/subscriptions";
-
-export interface LegalUrls {
-  privacy: string | null;
-  terms: string | null;
-}
-
-export const LEGAL_URLS: LegalUrls = { privacy: null, terms: null };
-
 export const STORE_TEXT = {
   offerTitle: "WebBoard Sync",
   benefits: [
@@ -35,8 +26,6 @@ export const STORE_TEXT = {
   oneAccount: "To join another sync account with a link code, delete this one first.",
   checkAgain: "Check again",
   notApproved: "No approved purchase yet.",
-  privacy: "Privacy policy",
-  terms: "Terms of use",
   checking: "Checking your subscription…",
   unreadable: "Your subscription could not be read.",
   signedOutTitle: "No longer signed in",
@@ -46,7 +35,6 @@ export const STORE_TEXT = {
   addDeviceLine: "A link code joins another device to this sync account. It is not a licence key.",
   devices: "Devices",
   manage: "Manage subscription",
-  manageElsewhere: "Your subscriptions cannot be shown here. Open this address in your browser:",
   deleteAccount: "Delete sync account…",
   deleteTitle: "Delete the sync account?",
   deleteLine: "The copy on the server is erased now and your other devices stop syncing. The plans stay on each device.",

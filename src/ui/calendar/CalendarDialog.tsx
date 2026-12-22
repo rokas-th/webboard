@@ -12,7 +12,7 @@ import { AppError } from "../../services/ipc";
 import type { PlanView } from "../../store/doc";
 import type { Registry } from "../../store/registry";
 import { usePlanView, type PlanSession } from "../../store/session";
-import { HOLIDAY_ATTRIBUTION } from "../common/About";
+import { holidayLine } from "../common/holidaySources";
 import { Dialog } from "../common/Dialog";
 import { useCloseGuard, type DraftGuard } from "../common/dismiss";
 import { inFlight } from "../common/inFlight";
@@ -390,6 +390,7 @@ export function CalendarBody(p: CalendarProps) {
     );
 
   const draftRegion = draft.region;
+  const sourceLine = holidayLine(draftRegion);
   const own = draftRegion !== null && view.plan.calendar.region !== null && regionKey(draftRegion) === regionKey(view.plan.calendar.region);
   const regionYears = draftRegion === null ? new Map<number, DraftYear>() : (drafted.get(regionKey(draftRegion)) ?? new Map<number, DraftYear>());
   const closures = [...draft.closures.values()].sort((a, b) => (a.from === b.from ? (a.id < b.id ? -1 : 1) : a.from < b.from ? -1 : 1));
@@ -454,7 +455,7 @@ export function CalendarBody(p: CalendarProps) {
         />,
       )}
       <p className="impact">{impact}</p>
-      {draftRegion !== null && draftRegion.src === "openholidays" && <p className="dimp">{HOLIDAY_ATTRIBUTION}</p>}
+      {sourceLine !== null && <p className="dimp">{sourceLine}</p>}
       {regionError !== null && (
         <div className="cal-failed">
           <span className="note bad">{regionError.message}</span>

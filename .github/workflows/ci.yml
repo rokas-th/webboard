@@ -87,8 +87,14 @@ jobs:
       - if: runner.os == 'macOS'
         run: cargo test -p webboard --features store --no-fail-fast
       - if: runner.os == 'macOS'
+        run: cargo clippy -p webboard --all-targets --features store,store-sync -- -D warnings
+      - if: runner.os == 'macOS'
+        run: cargo test -p webboard --features store,store-sync --no-fail-fast
+      - if: runner.os == 'macOS'
         run: rustup target add aarch64-apple-ios-sim
       - if: runner.os == 'macOS'
         run: cargo clippy -p webboard --target aarch64-apple-ios-sim -- -D warnings
       - if: runner.os == 'macOS'
         run: cargo clippy -p webboard --target aarch64-apple-ios-sim --features probe -- -D warnings
+      - if: runner.os == 'macOS'
+        run: cargo clippy -p webboard --target aarch64-apple-ios-sim --features store-sync -- -D warnings

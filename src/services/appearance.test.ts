@@ -90,7 +90,7 @@ describe("usesNativeScheme", () => {
     [IPHONE, true],
     [IPAD, true],
     [MAC_GLASS, true],
-    [{ os: "macos", idiom: null, updates: "store", glass: "vibrancy" } as const, true],
+    [{ os: "macos", idiom: null, updates: "store", glass: "vibrancy", sync: "offered" } as const, true],
     [MAC, false],
     [{ ...MAC, glass: "none" } as const, false],
     [LINUX, false],

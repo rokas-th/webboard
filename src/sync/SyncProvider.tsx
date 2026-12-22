@@ -4,6 +4,7 @@ import type { SyncStatus } from "../services/ipc";
 import type { Registry } from "../store/registry";
 import { Licence, type LicenceView } from "./licence";
 import { SyncManager, type SyncState } from "./manager";
+import { syncOffered } from "./offered";
 import { PaneCommands } from "./paneCommands";
 import { yProviderFactory, type ProviderFactory } from "./provider";
 
@@ -60,6 +61,10 @@ export function SyncProvider(props: { registry: Registry; factory?: ProviderFact
   );
   const licence = useMemo(() => new Licence(manager), [manager]);
   useEffect(() => {
+    if (!syncOffered()) {
+      running.set(registry, "not started");
+      return;
+    }
     running.set(registry, manager);
     const started = manager.start();
     const off = readPlatform(window).updates === "store" ? licence.watch(started) : null;

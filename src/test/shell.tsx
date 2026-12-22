@@ -79,6 +79,7 @@ export function testRegistry(t: TestSession, over: Partial<Registry> = {}): Test
     isGone: () => false,
     indexUnreadable: () => [],
     localSpaces: () => [],
+    earlierPlans: () => null,
     spaceReadOnly: () => false,
     reloading: () => false,
     attachedSpace: () => null,

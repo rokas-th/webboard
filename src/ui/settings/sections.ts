@@ -129,7 +129,7 @@ const droppedRows = (id: SettingsSection, hasUpdates: boolean, platform: Platfor
   id === "general" ? (hasUpdates || platform.updates === "none" ? [] : [UPDATES_ROW]) : id === "theme" ? cappedLookRows(platform) : id === "sync" && !hasSyncTabs ? PANE_ORDER : [];
 
 export function shownSections(hasPlan: boolean, hasUpdates: boolean, platform: Platform, hasSyncTabs = true): readonly SectionSpec[] {
-  return SETTINGS_SECTIONS.filter((s) => hasPlan || !s.plan).map((s) => {
+  return SETTINGS_SECTIONS.filter((s) => (hasPlan || !s.plan) && (s.id !== "sync" || platform.sync === "offered")).map((s) => {
     const dropped = droppedRows(s.id, hasUpdates, platform, hasSyncTabs);
     return dropped.length === 0 ? s : { ...s, rows: s.rows.filter((r) => !dropped.includes(r.id)) };
   });

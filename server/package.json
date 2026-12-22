@@ -2,7 +2,7 @@
   "name": "webboard-server",
   "private": true,
   "license": "UNLICENSED",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "test": "vitest run",

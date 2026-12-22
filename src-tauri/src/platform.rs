@@ -26,17 +26,19 @@ struct Global<'a> {
     idiom: Option<&'a str>,
     updates: &'a str,
     glass: &'a str,
+    sync: &'a str,
 }
 
-fn script(os: &str, idiom: Option<&str>, updates: &str, glass: &str) -> String {
+fn script(os: &str, idiom: Option<&str>, updates: &str, glass: &str, sync: &str) -> String {
     let value = serde_json::to_string(&Global {
         os,
         idiom,
         updates,
         glass,
+        sync,
     })
     .unwrap_or_else(|e| {
-        panic!("the platform global {os}/{idiom:?}/{updates}/{glass} did not serialise: {e}")
+        panic!("the platform global {os}/{idiom:?}/{updates}/{glass}/{sync} did not serialise: {e}")
     });
     format!(
         "Object.defineProperty(window, \"__WEBBOARD_PLATFORM__\", {{ value: Object.freeze({value}), enumerable: true }});"
@@ -71,6 +73,21 @@ fn updates() -> &'static str {
     "none"
 }
 
+#[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
+fn sync() -> &'static str {
+    "offered"
+}
+
+#[cfg(not(any(feature = "store-sync", not(any(target_os = "ios", feature = "store")))))]
+fn sync() -> &'static str {
+    "absent"
+}
+
+#[cfg(any(
+    feature = "store-sync",
+    not(any(target_os = "ios", feature = "store")),
+    test
+))]
 pub(crate) fn channel() -> &'static str {
     match updates() {
         "store" => "store",
@@ -79,12 +96,26 @@ pub(crate) fn channel() -> &'static str {
     }
 }
 
-#[cfg(target_os = "ios")]
+#[cfg(all(
+    target_os = "ios",
+    any(
+        feature = "store-sync",
+        not(any(target_os = "ios", feature = "store")),
+        test
+    )
+))]
 pub(crate) fn device_platform() -> &'static str {
     "ios"
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(all(
+    target_os = "macos",
+    any(
+        feature = "store-sync",
+        not(any(target_os = "ios", feature = "store")),
+        test
+    )
+))]
 pub(crate) fn device_platform() -> &'static str {
     "macos"
 }
@@ -127,35 +158,36 @@ pub(crate) fn stamp<R: tauri::Runtime>(
             idiom()?,
             updates(),
             glass,
+            sync(),
         ))
         .build())
 }
 
 #[cfg(all(test, not(target_os = "ios")))]
 mod tests {
-    use super::{glass, idiom_named, script, updates};
+    use super::{glass, idiom_named, script, sync, updates};
 
     #[test]
     fn the_script_freezes_the_platform_global() {
         assert_eq!(
-            script("macos", None, "self", "liquid"),
-            r#"Object.defineProperty(window, "__WEBBOARD_PLATFORM__", { value: Object.freeze({"os":"macos","idiom":null,"updates":"self","glass":"liquid"}), enumerable: true });"#
+            script("macos", None, "self", "liquid", "offered"),
+            r#"Object.defineProperty(window, "__WEBBOARD_PLATFORM__", { value: Object.freeze({"os":"macos","idiom":null,"updates":"self","glass":"liquid","sync":"offered"}), enumerable: true });"#
         );
         assert_eq!(
-            script("macos", None, "store", "vibrancy"),
-            r#"Object.defineProperty(window, "__WEBBOARD_PLATFORM__", { value: Object.freeze({"os":"macos","idiom":null,"updates":"store","glass":"vibrancy"}), enumerable: true });"#
+            script("macos", None, "store", "vibrancy", "absent"),
+            r#"Object.defineProperty(window, "__WEBBOARD_PLATFORM__", { value: Object.freeze({"os":"macos","idiom":null,"updates":"store","glass":"vibrancy","sync":"absent"}), enumerable: true });"#
         );
         assert_eq!(
-            script("linux", None, "self", "none"),
-            r#"Object.defineProperty(window, "__WEBBOARD_PLATFORM__", { value: Object.freeze({"os":"linux","idiom":null,"updates":"self","glass":"none"}), enumerable: true });"#
+            script("linux", None, "self", "none", "offered"),
+            r#"Object.defineProperty(window, "__WEBBOARD_PLATFORM__", { value: Object.freeze({"os":"linux","idiom":null,"updates":"self","glass":"none","sync":"offered"}), enumerable: true });"#
         );
         assert_eq!(
-            script("linux", None, "self", "blur"),
-            r#"Object.defineProperty(window, "__WEBBOARD_PLATFORM__", { value: Object.freeze({"os":"linux","idiom":null,"updates":"self","glass":"blur"}), enumerable: true });"#
+            script("linux", None, "self", "blur", "offered"),
+            r#"Object.defineProperty(window, "__WEBBOARD_PLATFORM__", { value: Object.freeze({"os":"linux","idiom":null,"updates":"self","glass":"blur","sync":"offered"}), enumerable: true });"#
         );
         assert_eq!(
-            script("ios", Some("pad"), "store", "none"),
-            r#"Object.defineProperty(window, "__WEBBOARD_PLATFORM__", { value: Object.freeze({"os":"ios","idiom":"pad","updates":"store","glass":"none"}), enumerable: true });"#
+            script("ios", Some("pad"), "store", "none", "absent"),
+            r#"Object.defineProperty(window, "__WEBBOARD_PLATFORM__", { value: Object.freeze({"os":"ios","idiom":"pad","updates":"store","glass":"none","sync":"absent"}), enumerable: true });"#
         );
     }
 
@@ -229,6 +261,24 @@ mod tests {
     #[test]
     fn the_store_mac_build_is_updated_by_the_store() {
         assert_eq!(updates(), "store");
+    }
+
+    #[cfg(not(feature = "store"))]
+    #[test]
+    fn a_direct_build_offers_sync() {
+        assert_eq!(sync(), "offered");
+    }
+
+    #[cfg(all(feature = "store", not(feature = "store-sync")))]
+    #[test]
+    fn the_default_store_build_has_no_sync() {
+        assert_eq!(sync(), "absent");
+    }
+
+    #[cfg(all(feature = "store", feature = "store-sync"))]
+    #[test]
+    fn a_store_build_with_the_feature_offers_sync() {
+        assert_eq!(sync(), "offered");
     }
 
     #[cfg(target_os = "linux")]

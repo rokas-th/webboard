@@ -15,6 +15,7 @@ import { exportFlow, importFlow } from "../shell/fileFlows";
 import type { UiState } from "../state";
 import type { UpdateState, Updates } from "../../store/updates";
 import type { ThemeApi } from "../../theme/ThemeContext";
+import { MAC_STORE_ABSENT, setPlatform } from "../../test/platform";
 import { commands, createdItem, type CommandCtx } from "./commands";
 import { keyToCommand } from "./keymap";
 
@@ -179,6 +180,15 @@ describe("commands()", () => {
     const h = harness(t, { plan: null }, ["p2"]);
     const ctx: CommandCtx = { ...h.ctx, session: null, run: null, undo: null, redo: null };
     expect(ids(ctx)).toEqual(["new-plan", "example-plan", "import", "sync-setup", "sync-join", "sync-devices", `open-plan:${t.session.view().plan.id}`, "open-plan:p2", "settings", "theme", "theme-cyberdeck", "palette", "about"]);
+  });
+
+  it("has no sync command where the build has no sync", async () => {
+    const t = await made(SMALL);
+    const h = harness(t);
+    const synced = (): string[] => ids(h.ctx).filter((id) => id.startsWith("sync"));
+    expect(synced()).toEqual(["sync-setup", "sync-join", "sync-devices"]);
+    setPlatform(MAC_STORE_ABSENT);
+    expect(synced()).toEqual([]);
   });
 
   it("holds export and import in the File group with an open plan", async () => {

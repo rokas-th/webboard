@@ -1,13 +1,19 @@
 import { version } from "../../../package.json";
-
-export const HOLIDAY_ATTRIBUTION = "Holiday data: OpenHolidays API (openholidaysapi.org), ODbL.";
+import { HOLIDAY_LINES } from "./holidaySources";
+import { LEGAL_TEXT, LEGAL_URLS } from "./legal";
+import { OutLink } from "./OutLink";
 
 export function AboutText() {
   return (
     <>
       <img className="about-mark" src="/logo-mark.svg" alt="" width={48} height={48} />
       <p>{`WebBoard ${version}`}</p>
-      <p className="dimp">{HOLIDAY_ATTRIBUTION}</p>
+      <OutLink url={LEGAL_URLS.privacy} text={LEGAL_TEXT.privacy} />
+      {Object.values(HOLIDAY_LINES).map((line) => (
+        <p key={line} className="dimp">
+          {line}
+        </p>
+      ))}
     </>
   );
 }

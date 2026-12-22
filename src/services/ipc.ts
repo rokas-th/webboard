@@ -213,8 +213,8 @@ export type LicenceChanged =
 export const LICENCE_CHANGED = "licence-changed";
 
 function storeOnly(cmd: string): void {
-  const { updates } = readPlatform(window);
-  if (updates !== "store") throw new AppError("licence.platform", `${cmd} exists only in App Store builds; this build sells no In-App Purchase`);
+  const { updates, sync } = readPlatform(window);
+  if (updates !== "store" || sync === "absent") throw new AppError("licence.platform", `${cmd} exists only in App Store builds with sync; this build sells no In-App Purchase`);
 }
 
 export async function licenceProducts(): Promise<LicenceProducts> {

@@ -152,7 +152,7 @@ function decoded(f: Fixture, doc: string) {
   return { ydoc, actions, log, plan, cs, held: heldItems(cs, plan) };
 }
 
-const DEVICE_NAMES: Readonly<Record<string, string>> = { "mesa-linux": "Linux", "mesa-windows": "Windows", "mesa-ios-phone": "iPhone", "mesa-discard-ios-phone": "iPhone", "mesa-tabbar-failed-ios-phone": "iPhone", "mesa-ios-pad": "iPad", "mesa-steps-ios-pad": "iPad", "mesa-steps-ios-phone": "iPhone", "mesa-people-ios-pad": "iPad", "mesa-people-ios-phone": "iPhone", "mesa-defaults-ios-pad": "iPad", "mesa-defaults-ios-phone": "iPhone", "phone-status-ios": "iPhone", "phone-removed-banner-ios": "iPhone", "sync-removed-ios-pad": "iPad", "choices-ios-pad": "iPad", "unreadable-ios-pad": "iPad", "unreadable-ios-phone": "iPhone", "empty-ios-phone": "iPhone", "update-ios-pad": "iPad", "store-offer-ios-phone": "iPhone", "store-subscribed-ios-phone": "iPhone" };
+const DEVICE_NAMES: Readonly<Record<string, string>> = { "mesa-linux": "Linux", "mesa-windows": "Windows", "mesa-ios-phone": "iPhone", "mesa-no-sync-ios-phone": "iPhone", "mesa-discard-ios-phone": "iPhone", "mesa-tabbar-failed-ios-phone": "iPhone", "mesa-ios-pad": "iPad", "mesa-steps-ios-pad": "iPad", "mesa-steps-ios-phone": "iPhone", "mesa-people-ios-pad": "iPad", "mesa-people-ios-phone": "iPhone", "mesa-defaults-ios-pad": "iPad", "mesa-defaults-ios-phone": "iPhone", "phone-status-ios": "iPhone", "phone-removed-banner-ios": "iPhone", "sync-removed-ios-pad": "iPad", "choices-ios-pad": "iPad", "unreadable-ios-pad": "iPad", "unreadable-ios-phone": "iPhone", "empty-ios-phone": "iPhone", "update-ios-pad": "iPad", "store-offer-ios-phone": "iPhone", "store-subscribed-ios-phone": "iPhone" };
 
 const openRegistries: Registry[] = [];
 
@@ -209,7 +209,9 @@ const seedLinks = (): string[] => MESA_SEED.flatMap((s) => (s.deps ?? []).map((d
 
 const linksOf = (plan: ReturnType<typeof projectPlan>): string[] => [...plan.links.values()].map((l) => `${l.from}>${l.to} ${l.type} ${l.lag}`).sort();
 
-const MAC_STORE_STATES = ["mesa-store", "store-offer", "store-subscribed"];
+const MAC_STORE_STATES = ["mesa-store", "mesa-store-no-sync", "empty-store-no-sync", "store-offer", "store-subscribed"];
+const EARLIER_STATES = ["mesa-store-no-sync", "mesa-no-sync-ios-phone"];
+const NO_SYNC_STATES = ["mesa-store-no-sync", "empty-store-no-sync", "mesa-no-sync-ios-phone"];
 
 describe("layout fixtures", () => {
   it("names the fixtures the probe states use", () => {
@@ -223,6 +225,7 @@ describe("layout fixtures", () => {
       "converted-trimmed",
       "empty",
       "empty-ios-phone",
+      "empty-store-no-sync",
       "example",
       "long-names",
       "mesa",
@@ -234,6 +237,7 @@ describe("layout fixtures", () => {
       "mesa-ios-pad",
       "mesa-ios-phone",
       "mesa-linux",
+      "mesa-no-sync-ios-phone",
       "mesa-people",
       "mesa-people-ios-pad",
       "mesa-people-ios-phone",
@@ -241,6 +245,7 @@ describe("layout fixtures", () => {
       "mesa-steps-ios-pad",
       "mesa-steps-ios-phone",
       "mesa-store",
+      "mesa-store-no-sync",
       "mesa-tabbar-failed-ios-phone",
       "mesa-windows",
       "phone-choice",
@@ -280,11 +285,23 @@ describe("layout fixtures", () => {
     expect(fixture("scale-print").docs).toEqual(fixture("scale").docs);
   });
 
-  it("answers sync_status in every state, local only unless the state joins a space", () => {
+  it("answers sync_status in every state with sync, local only unless the state joins a space", () => {
     const joined = { space: { server: "https://probe.invalid", spaceId: "sp000000000", deviceId: "mac", deviceName: "Mac" }, revoked: false };
     const account = { ...joined, space: { ...joined.space, account: "sp000000000", linkId: "6f1c2b3a-0d4e-4f5a-9b8c-7d6e5f4a3b2c" } };
     const expected: Record<string, unknown> = { "sync-space": joined, "sync-local": joined, "sync-receiving": joined, "sync-removed": { ...joined, revoked: true }, "sync-removed-ios-pad": { ...joined, revoked: true }, "phone-removed-banner": { ...joined, revoked: true }, "phone-removed-banner-ios": { ...joined, revoked: true }, "store-subscribed": account, "store-subscribed-ios-phone": account };
-    Object.entries(FIXTURES).forEach(([name, f]) => expect(f.ipc.sync_status, name).toEqual(expected[name] ?? { space: null, revoked: false }));
+    const synced = Object.entries(FIXTURES).filter(([name]) => !NO_SYNC_STATES.includes(name));
+    synced.forEach(([name, f]) => expect(f.ipc.sync_status, name).toEqual(expected[name] ?? { space: null, revoked: false }));
+  });
+
+  it("answers no sync or licence call in the store builds without sync", () => {
+    expect(Object.entries(FIXTURES).filter(([, f]) => f.platform.sync === "absent").map(([name]) => name)).toEqual(NO_SYNC_STATES);
+    NO_SYNC_STATES.forEach((name) => expect(Object.keys(fixture(name).ipc).filter((cmd) => /^(sync|licence)_/.test(cmd)), name).toEqual([]));
+    expect(fixture("mesa-store-no-sync").platform).toEqual({ os: "macos", idiom: null, updates: "store", glass: "none", sync: "absent" });
+    expect(fixture("mesa-no-sync-ios-phone").platform).toEqual({ os: "ios", idiom: "phone", updates: "store", glass: "none", sync: "absent" });
+    const { "ix-sp000000000": earlier, ...docs } = fixture("mesa-store-no-sync").docs;
+    expect(docs).toEqual(fixture("mesa").docs);
+    expect(earlier.length).toBeGreaterThan(13);
+    expect("ix-sp000000000" in fixture("mesa-no-sync-ios-phone").docs).toBe(true);
   });
 
   it("answers the text size zoom in every state", () => {
@@ -299,7 +316,7 @@ describe("layout fixtures", () => {
         expect(f.ipc["plugin:updater|check"], name).toBeNull();
         expect("plugin:updater|download_and_install" in f.ipc, name).toBe(false);
       });
-    const found = { rid: 1, currentVersion: "0.1.0", version: UPDATE_VERSION, date: "2026-11-09 08:00:00.0 +00:00:00", body: "", rawJson: {} };
+    const found = { rid: 1, currentVersion: "1.0.0", version: UPDATE_VERSION, date: "2026-11-09 08:00:00.0 +00:00:00", body: "", rawJson: {} };
     expect(fixture("update-available").ipc["plugin:updater|check"]).toEqual(found);
     expect(fixture("update-downloading").ipc["plugin:updater|check"]).toEqual(found);
     expect(fixture("update-check-failed").ipc["plugin:updater|check"]).toEqual({ __reject: UPDATE_CHECK_FAILED });
@@ -319,7 +336,7 @@ describe("layout fixtures", () => {
   it("gives every space state its index doc and a ticket, and no other state either", () => {
     Object.entries(FIXTURES).forEach(([name, f]) => {
       const space = ["sync-space", "sync-local", "sync-receiving", "sync-removed", "sync-removed-ios-pad", "phone-removed-banner", "phone-removed-banner-ios", "store-subscribed", "store-subscribed-ios-phone"].includes(name);
-      expect("ix-sp000000000" in f.docs, name).toBe(space);
+      expect("ix-sp000000000" in f.docs, name).toBe(space || EARLIER_STATES.includes(name));
       expect(f.ipc.sync_ticket, name).toEqual(space ? { ticket: "tk_probe", expiresAt: new Date(2026, 10, 9, 10, 0, 0, 0).getTime() } : undefined);
     });
   });
@@ -393,7 +410,7 @@ describe("layout fixtures", () => {
     const mac = fixture("mesa");
     const windows = fixture("mesa-windows");
     expect(windows.docs).toEqual(mac.docs);
-    expect(windows.platform).toEqual({ os: "windows", idiom: null, updates: "none", glass: "none" });
+    expect(windows.platform).toEqual({ os: "windows", idiom: null, updates: "none", glass: "none", sync: "offered" });
     const answers = Object.fromEntries(Object.entries(offMac(mac.ipc)).filter(([cmd]) => !cmd.startsWith("plugin:updater|")));
     expect(windows.ipc).toEqual({ ...answers, device_info: { deviceId: "windows", platform: "windows" } });
   });
@@ -406,16 +423,16 @@ describe("layout fixtures", () => {
     expect(pad.docs).toEqual(mac.docs);
     expect(phone.ipc).toEqual({ ...offMac(mac.ipc), device_info: { deviceId: "iphone", platform: "ios" }, ...UIKIT });
     expect(pad.ipc).toEqual({ ...offMac(mac.ipc), device_info: { deviceId: "ipad", platform: "ios" }, ...UIKIT });
-    expect(phone.platform).toEqual({ os: "ios", idiom: "phone", updates: "store", glass: "none" });
-    expect(pad.platform).toEqual({ os: "ios", idiom: "pad", updates: "store", glass: "none" });
+    expect(phone.platform).toEqual({ os: "ios", idiom: "phone", updates: "store", glass: "none", sync: "offered" });
+    expect(pad.platform).toEqual({ os: "ios", idiom: "pad", updates: "store", glass: "none", sync: "offered" });
   });
 
   it.each([
-    ["phone-removed-banner-ios", "phone-removed-banner", "iphone", { os: "ios", idiom: "phone", updates: "store", glass: "none" }],
-    ["sync-removed-ios-pad", "sync-removed", "ipad", { os: "ios", idiom: "pad", updates: "store", glass: "none" }],
-    ["choices-ios-pad", "choices", "ipad", { os: "ios", idiom: "pad", updates: "store", glass: "none" }],
-    ["unreadable-ios-pad", "unreadable", "ipad", { os: "ios", idiom: "pad", updates: "store", glass: "none" }],
-    ["unreadable-ios-phone", "unreadable", "iphone", { os: "ios", idiom: "phone", updates: "store", glass: "none" }],
+    ["phone-removed-banner-ios", "phone-removed-banner", "iphone", { os: "ios", idiom: "phone", updates: "store", glass: "none", sync: "offered" }],
+    ["sync-removed-ios-pad", "sync-removed", "ipad", { os: "ios", idiom: "pad", updates: "store", glass: "none", sync: "offered" }],
+    ["choices-ios-pad", "choices", "ipad", { os: "ios", idiom: "pad", updates: "store", glass: "none", sync: "offered" }],
+    ["unreadable-ios-pad", "unreadable", "ipad", { os: "ios", idiom: "pad", updates: "store", glass: "none", sync: "offered" }],
+    ["unreadable-ios-phone", "unreadable", "iphone", { os: "ios", idiom: "phone", updates: "store", glass: "none", sync: "offered" }],
   ] as const)("%s is the %s fixture on iOS", (name, of, deviceId, platform) => {
     expect(fixture(name).docs).toEqual(fixture(of).docs);
     expect(fixture(name).ipc).toEqual({ ...offMac(fixture(of).ipc), device_info: { deviceId, platform: "ios" }, ...UIKIT });
@@ -425,19 +442,19 @@ describe("layout fixtures", () => {
   it("phone-status-ios is the phone-status fixture on an iPhone", () => {
     expect(fixture("phone-status-ios").docs).toEqual(fixture("phone-status").docs);
     expect(fixture("phone-status-ios").ipc).toEqual({ ...offMac(fixture("phone-status").ipc), device_info: { deviceId: "iphone", platform: "ios" }, ...UIKIT });
-    expect(fixture("phone-status-ios").platform).toEqual({ os: "ios", idiom: "phone", updates: "store", glass: "none" });
+    expect(fixture("phone-status-ios").platform).toEqual({ os: "ios", idiom: "phone", updates: "store", glass: "none", sync: "offered" });
   });
 
   it("mesa-discard-ios-phone is mesa on the iPhone, with UIKit answering Discard to the discard ask", () => {
     expect(fixture("mesa-discard-ios-phone").docs).toEqual(fixture("mesa-ios-phone").docs);
-    expect(fixture("mesa-discard-ios-phone").platform).toEqual({ os: "ios", idiom: "phone", updates: "store", glass: "none" });
+    expect(fixture("mesa-discard-ios-phone").platform).toEqual({ os: "ios", idiom: "phone", updates: "store", glass: "none", sync: "offered" });
     expect(fixture("mesa-discard-ios-phone").ipc).toEqual({ ...fixture("mesa-ios-phone").ipc, alert_ask: "confirm" });
     expect(fixture("mesa-ios-phone").ipc.alert_ask).toBe("cancel");
   });
 
   it("mesa-tabbar-failed-ios-phone is mesa on the iPhone, with UIKit refusing the tab bar for a missing system image", () => {
     expect(fixture("mesa-tabbar-failed-ios-phone").docs).toEqual(fixture("mesa-ios-phone").docs);
-    expect(fixture("mesa-tabbar-failed-ios-phone").platform).toEqual({ os: "ios", idiom: "phone", updates: "store", glass: "none" });
+    expect(fixture("mesa-tabbar-failed-ios-phone").platform).toEqual({ os: "ios", idiom: "phone", updates: "store", glass: "none", sync: "offered" });
     expect(fixture("mesa-tabbar-failed-ios-phone").ipc).toEqual({ ...fixture("mesa-ios-phone").ipc, tabbar_install: { __reject: TABBAR_NO_IMAGE } });
     expect(TABBAR_NO_IMAGE).toEqual({ code: "tabbar.no_image", message: "The system image calendar.day.timeline.left does not exist." });
   });
@@ -447,7 +464,7 @@ describe("layout fixtures", () => {
       const answered = Object.keys(f.ipc).filter((cmd) => cmd in UIKIT);
       expect([name, answered]).toEqual([name, f.platform.os === "ios" ? Object.keys(UIKIT) : []]);
     });
-    expect(Object.values(FIXTURES).filter((f) => f.platform.os === "ios")).toHaveLength(20);
+    expect(Object.values(FIXTURES).filter((f) => f.platform.os === "ios")).toHaveLength(21);
   });
 
   it("the store fixtures are the mesa plan in a store build, one with nothing bought and one with a yearly subscription", () => {
@@ -469,14 +486,14 @@ describe("layout fixtures", () => {
       if (f.platform.os === "macos") expect([name, ipcOf(f, FULLSCREEN)]).toEqual([name, name === "mesa-fullscreen"]);
     });
     expect(fixture("mesa-fullscreen").docs).toEqual(fixture("mesa").docs);
-    expect(fixture("mesa-fullscreen").platform).toEqual({ os: "macos", idiom: null, updates: "self", glass: "none" });
+    expect(fixture("mesa-fullscreen").platform).toEqual({ os: "macos", idiom: null, updates: "self", glass: "none", sync: "offered" });
     expect(fixture("mesa-fullscreen").ipc).toEqual({ ...fixture("mesa").ipc, [FULLSCREEN]: true });
   });
 
   it("every fixture carries a platform global its device_info agrees with", () => {
-    expect(fixture("mesa").platform).toEqual({ os: "macos", idiom: null, updates: "self", glass: "none" });
-    expect(fixture("empty").platform).toEqual({ os: "macos", idiom: null, updates: "self", glass: "none" });
-    expect(fixture("mesa-linux").platform).toEqual({ os: "linux", idiom: null, updates: "self", glass: "none" });
+    expect(fixture("mesa").platform).toEqual({ os: "macos", idiom: null, updates: "self", glass: "none", sync: "offered" });
+    expect(fixture("empty").platform).toEqual({ os: "macos", idiom: null, updates: "self", glass: "none", sync: "offered" });
+    expect(fixture("mesa-linux").platform).toEqual({ os: "linux", idiom: null, updates: "self", glass: "none", sync: "offered" });
     Object.entries(FIXTURES).forEach(([name, f]) => {
       expect([name, parsePlatform(Object.freeze({ ...f.platform }))]).toEqual([name, f.platform]);
       const device = ipcOf(f, "device_info");
@@ -490,7 +507,7 @@ describe("layout fixtures", () => {
       expect([name, f.platform.updates]).toEqual([name, want]);
     });
     expect(Object.entries(FIXTURES).filter(([, f]) => f.platform.os === "macos" && f.platform.updates === "store").map(([name]) => name)).toEqual(MAC_STORE_STATES);
-    expect(fixture("mesa-store").platform).toEqual({ os: "macos", idiom: null, updates: "store", glass: "none" });
+    expect(fixture("mesa-store").platform).toEqual({ os: "macos", idiom: null, updates: "store", glass: "none", sync: "offered" });
     expect(fixture("mesa-store").docs).toEqual(fixture("mesa").docs);
     const updaterOrProcess = (cmd: string) => cmd.startsWith("plugin:updater|") || cmd.startsWith("plugin:process|");
     expect(Object.keys(fixture("mesa-store").ipc).filter(updaterOrProcess)).toEqual([]);
@@ -571,7 +588,7 @@ describe("layout fixtures", () => {
     const f = fixture("empty");
     expect(fixture("empty-ios-phone").docs).toEqual(f.docs);
     expect(fixture("empty-ios-phone").ipc).toEqual({ ...offMac(f.ipc), device_info: { deviceId: "iphone", platform: "ios" }, ...UIKIT });
-    expect(fixture("empty-ios-phone").platform).toEqual({ os: "ios", idiom: "phone", updates: "store", glass: "none" });
+    expect(fixture("empty-ios-phone").platform).toEqual({ os: "ios", idiom: "phone", updates: "store", glass: "none", sync: "offered" });
   });
 
   it("empty has no plan and blank-plan has one with no items", () => {
@@ -622,10 +639,10 @@ describe("layout fixtures", () => {
     ]);
     expect(fixture("mesa-steps-ios-pad").docs).toEqual(f.docs);
     expect(fixture("mesa-steps-ios-pad").ipc).toEqual({ ...offMac(f.ipc), device_info: { deviceId: "ipad", platform: "ios" }, ...UIKIT });
-    expect(fixture("mesa-steps-ios-pad").platform).toEqual({ os: "ios", idiom: "pad", updates: "store", glass: "none" });
+    expect(fixture("mesa-steps-ios-pad").platform).toEqual({ os: "ios", idiom: "pad", updates: "store", glass: "none", sync: "offered" });
     expect(fixture("mesa-steps-ios-phone").docs).toEqual(f.docs);
     expect(fixture("mesa-steps-ios-phone").ipc).toEqual({ ...offMac(f.ipc), device_info: { deviceId: "iphone", platform: "ios" }, ...UIKIT });
-    expect(fixture("mesa-steps-ios-phone").platform).toEqual({ os: "ios", idiom: "phone", updates: "store", glass: "none" });
+    expect(fixture("mesa-steps-ios-phone").platform).toEqual({ os: "ios", idiom: "phone", updates: "store", glass: "none", sync: "offered" });
   });
 
   it("mesa-people is mesa plus three actions that add four people, assign three open cards and remove Dana Lee, who stays on t4 as a former person", () => {
@@ -654,10 +671,10 @@ describe("layout fixtures", () => {
     expect(["t2", "t3", "t4"].filter((id) => !open.includes(id))).toEqual([]);
     expect(fixture("mesa-people-ios-pad").docs).toEqual(f.docs);
     expect(fixture("mesa-people-ios-pad").ipc).toEqual({ ...offMac(f.ipc), device_info: { deviceId: "ipad", platform: "ios" }, ...UIKIT });
-    expect(fixture("mesa-people-ios-pad").platform).toEqual({ os: "ios", idiom: "pad", updates: "store", glass: "none" });
+    expect(fixture("mesa-people-ios-pad").platform).toEqual({ os: "ios", idiom: "pad", updates: "store", glass: "none", sync: "offered" });
     expect(fixture("mesa-people-ios-phone").docs).toEqual(f.docs);
     expect(fixture("mesa-people-ios-phone").ipc).toEqual({ ...offMac(f.ipc), device_info: { deviceId: "iphone", platform: "ios" }, ...UIKIT });
-    expect(fixture("mesa-people-ios-phone").platform).toEqual({ os: "ios", idiom: "phone", updates: "store", glass: "none" });
+    expect(fixture("mesa-people-ios-phone").platform).toEqual({ os: "ios", idiom: "phone", updates: "store", glass: "none", sync: "offered" });
   });
 
   it("mesa-defaults is mesa-people plus one action that stores defaults of 5 days, undated, the removed Dana Lee, Commission and the first open step", () => {
@@ -680,10 +697,10 @@ describe("layout fixtures", () => {
     });
     expect(fixture("mesa-defaults-ios-pad").docs).toEqual(f.docs);
     expect(fixture("mesa-defaults-ios-pad").ipc).toEqual({ ...offMac(f.ipc), device_info: { deviceId: "ipad", platform: "ios" }, ...UIKIT });
-    expect(fixture("mesa-defaults-ios-pad").platform).toEqual({ os: "ios", idiom: "pad", updates: "store", glass: "none" });
+    expect(fixture("mesa-defaults-ios-pad").platform).toEqual({ os: "ios", idiom: "pad", updates: "store", glass: "none", sync: "offered" });
     expect(fixture("mesa-defaults-ios-phone").docs).toEqual(f.docs);
     expect(fixture("mesa-defaults-ios-phone").ipc).toEqual({ ...offMac(f.ipc), device_info: { deviceId: "iphone", platform: "ios" }, ...UIKIT });
-    expect(fixture("mesa-defaults-ios-phone").platform).toEqual({ os: "ios", idiom: "phone", updates: "store", glass: "none" });
+    expect(fixture("mesa-defaults-ios-phone").platform).toEqual({ os: "ios", idiom: "phone", updates: "store", glass: "none", sync: "offered" });
   });
 
   it("scale holds 1,000 items and 2,000 links with nothing pending", () => {
@@ -860,7 +877,8 @@ describe("layout fixtures", () => {
       const registry = await Registry.open({ clock: fixedClock("2026-11-09") });
       try {
         expect(registry.device.name).toBe(DEVICE_NAMES[name] ?? "Mac");
-        if ("ix-sp000000000" in f.docs) await registry.attachSpace("sp000000000");
+        expect(registry.earlierPlans(), name).toEqual(EARLIER_STATES.includes(name) ? { count: 2 } : null);
+        if ("ix-sp000000000" in f.docs && f.platform.sync === "offered") await registry.attachSpace("sp000000000");
         expect(registry.plans().map((p) => p.id).sort()).toEqual(planDocs(f).sort());
         for (const doc of planDocs(f)) {
           const session = await registry.session(doc);

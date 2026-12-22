@@ -46,6 +46,21 @@ describe("openPersisted", () => {
     vi.useRealTimers();
   });
 
+  it("a read-only document is never written, and a change to it or a compaction is refused", async () => {
+    const record = remoteUpdate((d) => d.getMap("m").set("a", 1));
+    resetTauri({ store_load: () => encodeLoad({ records: [record], lastSeq: 1 }), store_compact: () => null, store_append: () => null });
+    const p = await openPersisted("p1", { readOnly: true });
+    expect(p.ydoc.getMap("m").get("a")).toBe(1);
+    await vi.advanceTimersByTimeAsync(COMPACT_EVERY_MS * 2);
+    expect(() => p.ydoc.getMap("m").set("b", 2)).toThrow("Document p1 is open for reading only");
+    await expect(p.compact()).rejects.toThrow("Document p1 is open for reading only");
+    await p.close();
+    expect(writes()).toEqual([]);
+    const plain = await openPersisted("p1");
+    await plain.close();
+    expect(writes().map((c) => c.cmd)).toEqual(["store_compact"]);
+  });
+
   it("serial appends in seq order", async () => {
     resetTauri({ store_load: () => encodeLoad({ lastSeq: 7 }), store_append: () => null });
     const p = await openPersisted("p1");

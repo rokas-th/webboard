@@ -1,7 +1,15 @@
 #[cfg(all(feature = "store", not(target_os = "macos")))]
 compile_error!("the store feature builds the Mac App Store app only");
 
-#[cfg(any(target_os = "ios", all(target_os = "macos", feature = "store")))]
+#[cfg(all(
+    feature = "store-sync",
+    not(any(target_os = "ios", all(target_os = "macos", feature = "store")))
+))]
+compile_error!(
+    "the store-sync feature belongs to an App Store build: iOS, or macOS with the store feature"
+);
+
+#[cfg(feature = "store-sync")]
 extern crate suite_store;
 
 mod commands;
@@ -11,7 +19,11 @@ mod glass;
 mod glass_linux;
 #[cfg(target_os = "linux")]
 use glass_linux as glass;
-#[cfg(any(target_vendor = "apple", target_os = "linux", target_os = "windows"))]
+#[cfg(any(
+    feature = "store-sync",
+    not(any(target_os = "ios", feature = "store")),
+    test
+))]
 mod keychain;
 #[cfg(target_os = "macos")]
 pub mod menu;
@@ -72,6 +84,7 @@ fn close_every_window<R: tauri::Runtime>(
 struct Services {
     store: webboard_core::store::Store,
     holidays: webboard_core::holidays::Holidays,
+    #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
     sync: commands::sync::SyncState,
     #[cfg(target_os = "ios")]
     staging: commands::file::Staging,
@@ -91,11 +104,11 @@ fn services(
     use webboard_core::holidays::{Holidays, Sources};
     let dir = data.map_err(no_folder)?;
     let holidays = Holidays::new(dir.join("holidays"), Sources::official())?;
-    let http = webboard_core::sync::http_client()?;
+    #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
     let client = webboard_core::sync::SyncClient::new(
         dir.clone(),
         std::sync::Arc::new(keychain::OsKeychain),
-        http,
+        webboard_core::sync::http_client()?,
     );
     #[cfg(feature = "probe")]
     {
@@ -105,6 +118,7 @@ fn services(
     Ok(Services {
         store: webboard_core::store::Store::new(dir.join("docs")),
         holidays,
+        #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
         sync: commands::sync::SyncState::new(dir, client),
         #[cfg(target_os = "ios")]
         staging: commands::file::Staging(documents.map_err(no_folder)?),
@@ -120,6 +134,7 @@ fn manage_services<R: tauri::Runtime, M: tauri::Manager<R>>(
         Ok(s) => {
             app.manage(Started::new(Ok(s.store)));
             app.manage(Started::new(Ok(s.holidays)));
+            #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
             app.manage(Started::new(Ok(s.sync)));
             #[cfg(target_os = "ios")]
             app.manage(Started::new(Ok(s.staging)));
@@ -132,6 +147,7 @@ fn manage_services<R: tauri::Runtime, M: tauri::Manager<R>>(
             )));
             #[cfg(target_os = "ios")]
             app.manage(Started::<commands::file::Staging>::new(Err(e.clone())));
+            #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
             app.manage(Started::<commands::sync::SyncState>::new(Err(e)));
         }
     }
@@ -184,6 +200,11 @@ pub fn run() {
 
     builder
         .plugin(tauri_plugin_dialog::init())
+        .plugin(
+            tauri_plugin_opener::Builder::new()
+                .open_js_links_on_click(false)
+                .build(),
+        )
         .plugin(stamp)
         .setup(move |app| {
             use tauri::Manager;
@@ -195,7 +216,7 @@ pub fn run() {
                 app.path().document_dir(),
             );
             manage_services(app, built);
-            #[cfg(any(target_os = "ios", all(target_os = "macos", feature = "store")))]
+            #[cfg(feature = "store-sync")]
             commands::licence::start(app.handle());
             Ok(())
         })
@@ -220,31 +241,47 @@ pub fn run() {
             commands::settings::settings_read,
             commands::settings::settings_write,
             commands::settings::settings_reset,
+            #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
             commands::sync::sync_setup,
+            #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
             commands::sync::sync_pair_code,
+            #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
             commands::sync::sync_pair_join,
+            #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
             commands::sync::sync_ticket,
+            #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
             commands::sync::sync_devices,
+            #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
             commands::sync::sync_remove_device,
+            #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
             commands::sync::sync_status,
+            #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
             commands::sync::sync_mark_revoked,
+            #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
             commands::sync::sync_reset,
+            #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
             commands::sync::sync_purge_plan,
+            #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
             commands::sync::sync_create_account,
+            #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
             commands::sync::sync_link_claim,
+            #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
             commands::sync::sync_link_code,
+            #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
             commands::sync::sync_entitlement,
+            #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
             commands::sync::sync_delete_account,
+            #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
             commands::sync::sync_turn_on,
-            #[cfg(any(target_os = "ios", all(target_os = "macos", feature = "store")))]
+            #[cfg(feature = "store-sync")]
             commands::licence::licence_products,
-            #[cfg(any(target_os = "ios", all(target_os = "macos", feature = "store")))]
+            #[cfg(feature = "store-sync")]
             commands::licence::licence_purchase,
-            #[cfg(any(target_os = "ios", all(target_os = "macos", feature = "store")))]
+            #[cfg(feature = "store-sync")]
             commands::licence::licence_restore,
-            #[cfg(any(target_os = "ios", all(target_os = "macos", feature = "store")))]
+            #[cfg(feature = "store-sync")]
             commands::licence::licence_manage,
-            #[cfg(any(target_os = "ios", all(target_os = "macos", feature = "store")))]
+            #[cfg(feature = "store-sync")]
             commands::licence::licence_status,
             #[cfg(target_os = "ios")]
             commands::alert::alert_ask,
@@ -392,6 +429,10 @@ mod tests {
             .invoke_handler(tauri::generate_handler![
                 super::commands::store::store_list,
                 super::commands::holidays::holidays_countries,
+                #[cfg(any(
+                    feature = "store-sync",
+                    not(any(target_os = "ios", feature = "store"))
+                ))]
                 super::commands::sync::sync_status
             ])
             .build(mock_context(noop_assets()))
@@ -416,9 +457,14 @@ mod tests {
         assert_eq!(failure.code, "holidays.io", "{}", failure.message);
         let (_app, webview) = app_with(built);
         let answer = serde_json::json!({ "code": failure.code, "message": failure.message });
-        ["store_list", "holidays_countries", "sync_status"]
-            .into_iter()
-            .for_each(|cmd| assert_eq!(invoke_on(&webview, cmd), Err(answer.clone()), "{cmd}"));
+        [
+            "store_list",
+            "holidays_countries",
+            #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
+            "sync_status",
+        ]
+        .into_iter()
+        .for_each(|cmd| assert_eq!(invoke_on(&webview, cmd), Err(answer.clone()), "{cmd}"));
     }
 
     #[test]
@@ -447,10 +493,22 @@ mod tests {
         let tmp = tempfile::TempDir::new().expect("temp dir");
         let (_app, webview) = app_with(super::services(Ok(tmp.path().to_path_buf())));
         assert_eq!(invoke_on(&webview, "store_list"), Ok(serde_json::json!([])));
+        #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
         assert_eq!(
             invoke_on(&webview, "sync_status"),
             Ok(serde_json::json!({ "space": null, "revoked": false }))
         );
+    }
+
+    #[cfg(all(feature = "store", not(feature = "store-sync")))]
+    #[test]
+    fn the_default_store_build_keeps_no_sync_service() {
+        use tauri::Manager;
+        let tmp = tempfile::TempDir::new().expect("temp dir");
+        let (app, _webview) = app_with(super::services(Ok(tmp.path().to_path_buf())));
+        assert!(app
+            .try_state::<super::commands::Started<super::commands::sync::SyncState>>()
+            .is_none());
     }
 
     #[test]
@@ -754,8 +812,7 @@ mod tests {
 
     #[test]
     fn run_offers_the_licence_commands_and_starts_the_listener_only_where_the_bridge_is_built() {
-        const BRIDGE: &str =
-            "#[cfg(any(target_os = \"ios\", all(target_os = \"macos\", feature = \"store\")))]";
+        const BRIDGE: &str = "#[cfg(feature = \"store-sync\")]";
         let body = run_body();
         let named = [
             "commands::licence::start(app.handle());",
@@ -777,7 +834,7 @@ mod tests {
             assert_eq!(
                 attr.trim(),
                 BRIDGE,
-                "{item} is under {attr}, not the bridge cfg: the direct Mac build and Linux would name a module they do not compile"
+                "{item} is under {attr}, not the bridge cfg: a store build without sync would carry the purchase path"
             );
         }
         assert_eq!(
@@ -788,7 +845,7 @@ mod tests {
         let modules = include_str!("commands/mod.rs");
         assert!(
             modules.contains(
-                "#[cfg(any(\n    target_os = \"ios\",\n    all(target_os = \"macos\", feature = \"store\"),\n    all(test, target_vendor = \"apple\")\n))]\npub mod licence;"
+                "#[cfg(any(feature = \"store-sync\", all(test, target_vendor = \"apple\")))]\npub mod licence;"
             ),
             "commands/mod.rs does not declare the licence module under the bridge cfg (and Apple tests)"
         );
@@ -806,6 +863,107 @@ mod tests {
             licence.contains(&format!("{BRIDGE}\npub use real::*;")),
             "the StoreKit commands are exported outside the bridge cfg"
         );
+    }
+
+    const SYNC_OFFERED: &str =
+        "#[cfg(any(feature = \"store-sync\", not(any(target_os = \"ios\", feature = \"store\"))))]";
+
+    #[test]
+    fn run_offers_the_sync_commands_only_where_sync_is_offered() {
+        let body = run_body();
+        let lines: Vec<&str> = body.lines().map(str::trim).collect();
+        let named: Vec<&[&str]> = lines
+            .windows(2)
+            .filter(|w| w[1].starts_with("commands::sync::"))
+            .collect();
+        assert_eq!(named.len(), 16);
+        named.into_iter().for_each(|w| {
+            assert_eq!(
+                w[0], SYNC_OFFERED,
+                "{} is registered in a store build without sync",
+                w[1]
+            )
+        });
+        const PLATFORM: &str = include_str!("platform.rs");
+        assert!(
+            PLATFORM.contains(&format!(
+                "{SYNC_OFFERED}\nfn sync() -> &'static str {{\n    \"offered\"\n}}"
+            )),
+            "the page is told that sync is offered under another cfg than the commands"
+        );
+    }
+
+    #[test]
+    fn the_store_sync_feature_compiles_only_in_a_store_build() {
+        assert!(
+            source_above_these_tests().contains(
+                "#[cfg(all(\n    feature = \"store-sync\",\n    not(any(target_os = \"ios\", all(target_os = \"macos\", feature = \"store\")))\n))]\ncompile_error!("
+            ),
+            "lib.rs lets store-sync compile into a direct build"
+        );
+    }
+
+    #[test]
+    fn run_registers_the_opener_on_every_platform_without_its_link_script() {
+        let body = run_body();
+        let at = body
+            .find("tauri_plugin_opener::Builder::new()")
+            .expect("run() does not register the opener, so no link opens");
+        let statement = &body[at..];
+        assert!(
+            statement
+                .lines()
+                .nth(1)
+                .is_some_and(|l| l.trim() == ".open_js_links_on_click(false)"),
+            "the opener injects its own click script, which drops a failed open"
+        );
+        let chain = &body[body.find("    builder\n").expect("run() builds one chain")..at];
+        assert!(
+            !chain.contains("#["),
+            "the opener is registered under a cfg, but every platform has the privacy link"
+        );
+    }
+
+    #[test]
+    fn every_capability_opens_the_privacy_page_and_the_subscriptions_and_nothing_else() {
+        let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/capabilities"));
+        let mut files: Vec<String> = std::fs::read_dir(dir)
+            .expect("capabilities/ can be listed")
+            .map(|entry| {
+                entry
+                    .expect("capabilities/ can be listed")
+                    .file_name()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        files.sort();
+        assert_eq!(
+            files,
+            ["default.json", "ios.json", "store.json", "windows.json"]
+        );
+        files.iter().for_each(|file| {
+            let text = std::fs::read_to_string(dir.join(file)).expect("a readable capability");
+            let caps = json_file(&text, file);
+            let opener: Vec<serde_json::Value> = caps["permissions"]
+                .as_array()
+                .expect("a permissions array")
+                .iter()
+                .filter(|p| p.to_string().contains("opener:"))
+                .cloned()
+                .collect();
+            assert_eq!(
+                opener,
+                [serde_json::json!({
+                    "identifier": "opener:allow-open-url",
+                    "allow": [
+                        { "url": "https://rokass.org/en/webboard/privacy/" },
+                        { "url": "https://apps.apple.com/account/subscriptions" }
+                    ]
+                })],
+                "capabilities/{file}"
+            );
+        });
     }
 
     #[test]
@@ -864,8 +1022,8 @@ mod tests {
             );
         });
         assert!(
-            modules.contains("#[cfg(any(target_os = \"ios\", all(target_os = \"macos\", feature = \"store\"), test))]\npub(crate) mod main_thread {"),
-            "commands/mod.rs does not declare the shared main-thread helper under the iOS, Mac App Store (and test) cfg"
+            modules.contains("#[cfg(any(target_os = \"ios\", feature = \"store-sync\", test))]\npub(crate) mod main_thread {"),
+            "commands/mod.rs does not declare the shared main-thread helper under the iOS, store-sync (and test) cfg"
         );
     }
 
@@ -1326,8 +1484,27 @@ mod tests {
             "an update or guard plugin became optional, so a capability naming it no longer resolves in the direct build"
         );
         assert!(
-            MANIFEST.contains("\n[features]\nprobe = []\nstore = [\"suite-store/macos\"]\n"),
-            "src-tauri/Cargo.toml does not declare the store feature as store = [\"suite-store/macos\"]"
+            MANIFEST.contains("\n[features]\nprobe = []\nstore = []\nstore-sync = [\"dep:suite-store\", \"suite-store/macos\"]\n\n"),
+            "src-tauri/Cargo.toml does not leave the purchase bridge to store-sync alone, off by default"
+        );
+        let bridges: Vec<&str> = MANIFEST
+            .lines()
+            .filter(|l| l.starts_with("suite-store"))
+            .collect();
+        assert_eq!(
+            bridges,
+            [
+                "suite-store = { path = \"../crates/suite-store\", optional = true }",
+                "suite-store = { path = \"../crates/suite-store\" }",
+            ]
+        );
+        let tests_only = MANIFEST
+            .split("\n[")
+            .find(|s| s.starts_with("target.'cfg(target_vendor = \"apple\")'.dev-dependencies]"))
+            .expect("the bridge types reach the Apple tests as a dev-dependency");
+        assert!(
+            tests_only.contains(bridges[1]),
+            "suite-store is a plain dependency again, so every Apple build links the Swift bridge"
         );
     }
 

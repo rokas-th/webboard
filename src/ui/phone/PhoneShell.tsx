@@ -26,6 +26,7 @@ import { FailedPlanView } from "../shell/PlanFailed";
 import { PurgeConfirm } from "../shell/PurgeConfirm";
 import { usePlanFiles, usePlanSelection, type PlanFiles, type PlanMain } from "../shell/selection";
 import { ExampleButton, NewPlanButton } from "../shell/Sidebar";
+import { SyncStart } from "../shell/SyncStart";
 import { RemovedBanner } from "../sync/RemovedBanner";
 import { SyncActionButtons, syncMessage } from "../sync/SyncPanes";
 import { useDevice, useMe } from "../DeviceProvider";
@@ -245,12 +246,7 @@ function Main(p: {
           <NewPlanButton creating={p.files.creating} onNew={() => p.onNew(NEW_PLAN)} />
           <ExampleButton creating={p.files.creating} onExample={p.onExample} />
           <ImportButton files={p.files} />
-          <button type="button" onClick={() => p.onSync("join")}>
-            Join with a code
-          </button>
-          <button type="button" onClick={() => p.onSync("setup")}>
-            Set up sync
-          </button>
+          <SyncStart onSync={p.onSync} />
         </div>
         <CreateError error={p.error} />
       </div>

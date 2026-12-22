@@ -9,6 +9,7 @@ import { SPACE_PREFIX } from "../../store/plan-id";
 import type { Registry } from "../../store/registry";
 import { NEWER_PLAN, type PlanSession } from "../../store/session";
 import { chipText, holdsPlan, type SyncState } from "../../sync/manager";
+import { syncOffered } from "../../sync/offered";
 import { canReload } from "../../sync/reload";
 import { docName } from "../../sync/SyncProvider";
 import type { CalendarReview } from "../calendar/CalendarDialog";
@@ -115,7 +116,7 @@ export function PhoneStatus(p: { session: PlanSession | null; registry: Registry
   const indexDoc = registry.indexErrorDoc();
   const space = index !== null && index.code === "store.corrupt" && indexDoc !== null && indexDoc.startsWith(SPACE_PREFIX) ? indexDoc : null;
   const spaceReadOnly = registry.spaceReadOnly();
-  const offer = space !== null && !spaceReadOnly ? space : null;
+  const offer = space !== null && !spaceReadOnly && syncOffered() ? space : null;
 
   const registryLines = (): Line[] => {
     const settings = registry.settingsError();

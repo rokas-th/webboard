@@ -897,8 +897,14 @@ function states() {
     expect(`${scope} p.settings-foot`, "Tap Edit to reorder or delete steps."),
     expect(`${scope} [data-settings-row="workflow.new-items"] .workflow-new`, "New undated items go to “Later” until this plan uses steps."),
   ];
+  const HOLIDAY_SOURCES = [
+    "Holiday data: OpenHolidays API (openholidaysapi.org), ODbL.",
+    "UK bank holidays: GOV.UK, Open Government Licence v3.0.",
+    "US federal holidays: opm.gov.",
+  ];
+  const aboutChecks = (scope) => [expect(`${scope} .settings-about .out-link`, "Privacy policy"), unclipped(`${scope} .settings-about .out-link`), ...HOLIDAY_SOURCES.map((line) => expect(`${scope} .settings-about p`, line))];
   const sectionChecks = (scope, form = "table") => [
-    ["general", "General", [count(`${scope} [data-settings-row="general.device"] input.settings-device-name[aria-label="Device name"]`, 1), expect(`${scope} [data-settings-row="general.me"] button.settings-pick[data-pick="me"]`, "Nobody"), expect(`${scope} [data-settings-row="general.updates"] .update-line .update-status`, "Up to date · checked 09:00"), count(`${scope} img.about-mark`, 1), loaded(`${scope} img.about-mark`), expect(`${scope} .settings-about p`, "Holiday data: OpenHolidays API (openholidaysapi.org), ODbL.")]],
+    ["general", "General", [count(`${scope} [data-settings-row="general.device"] input.settings-device-name[aria-label="Device name"]`, 1), expect(`${scope} [data-settings-row="general.me"] button.settings-pick[data-pick="me"]`, "Nobody"), expect(`${scope} [data-settings-row="general.updates"] .update-line .update-status`, "Up to date · checked 09:00"), count(`${scope} img.about-mark`, 1), loaded(`${scope} img.about-mark`), ...aboutChecks(scope)]],
     ["theme", "Theme", [expect(`${scope} .theme-body`), expect(`${scope} button`, "Save theme")]],
     ["sync", "Sync", [expect(`${scope} .settings-status.cyan`, "Local only"), count(`${scope} .settings-sync .sync-tabs [role="tab"]`, 4), expect(`${scope} .settings-sync [role="tab"][aria-selected="true"]`, "Set up sync"), expect(`${scope} .settings-sync .sync-pane[data-settings-row="sync.setup"] button`, "Create or join space"), count(`${scope} .settings-row[data-settings-row^="sync."] button`, 0)]],
     [
@@ -2154,6 +2160,64 @@ function states() {
       style(".plan-sheet button.plans-settings-row", "border-bottom-width", "0px"),
     ],
   });
+  const NO_SYNC_LABELS = APP_LABELS.filter((label) => label !== "Sync");
+  add("no-sync/empty", "empty-store-no-sync", {
+    place: null,
+    actions: [
+      expect(".toolbar"),
+      count(".sync-chip", 0),
+      count(".empty-state button", 3),
+      expect(".empty-state button", "New plan"),
+      expect(".empty-state button", "Show an example plan"),
+      expect(".empty-state button", "Import plan…"),
+    ],
+  });
+  const EARLIER_LINE = "2 plans from an earlier version are stored on this device but cannot be opened in this version. Nothing was deleted.";
+  add("no-sync/earlier-plans", "mesa-store-no-sync", {
+    sizes: "widest",
+    actions: [count(".sidebar .local-line", 1), expect(".sidebar .local-line p", EARLIER_LINE), within_(".local-line p", ".local-line", 1), within_(".local-line", ".sidebar", 1)],
+  });
+  add("no-sync/phone-earlier-plans", "mesa-no-sync-ios-phone", {
+    sizes: "phone",
+    dialog: true,
+    actions: [
+      click(".phone-head button", "Plans"),
+      count(".plans-sheet .local-line", 1),
+      expect(".plans-sheet .local-line p", EARLIER_LINE),
+      within_(".local-line p", ".local-line", 1),
+      within_(".local-line", ".plans-sheet", 1),
+    ],
+  });
+  add("no-sync/settings", "mesa-store-no-sync", {
+    sizes: "desktop-and-compact",
+    dialog: true,
+    actions: [
+      click(SETTINGS_GEAR),
+      ...sectionOn("General"),
+      count(`${SETTINGS_MODAL} .settings-nav-item`, NO_SYNC_LABELS.length + PLAN_LABELS.length),
+      ...NO_SYNC_LABELS.map((label) => expect(`${SETTINGS_MODAL} .settings-nav-item`, label)),
+      count(".sync-chip", 0),
+      expect(`${SETTINGS_SHOWN} [data-settings-row="general.device"] .settings-hint`, "Shown in History."),
+      ...aboutChecks(SETTINGS_SHOWN),
+      inWindow(SETTINGS_MODAL),
+    ],
+  });
+  add("no-sync/phone-settings", "mesa-no-sync-ios-phone", {
+    sizes: "phone",
+    dialog: true,
+    actions: [
+      count(".sync-chip", 0),
+      ...rootOpened(fromPlans),
+      count(`${ROOT_SHOWN} button.settings-root-row`, NO_SYNC_LABELS.length + PLAN_LABELS.length),
+      ...NO_SYNC_LABELS.map((label) => expect(`${ROOT_SHOWN} .settings-root-name`, label)),
+      ...pushPage("General"),
+      expect(`${sheetPage("general")} [data-settings-row="general.device"] .settings-hint`, "Shown in History."),
+      reveal(`${sheetPage("general")} [data-settings-row="general.about"]`),
+      ...aboutChecks(sheetPage("general")),
+      height(`${sheetPage("general")} .settings-about .out-link`, 44, 60),
+      inWindow(SETTINGS_SHEET),
+    ],
+  });
   add("phone-theme", "mesa", {
     sizes: "phone",
     dialog: true,
@@ -2168,7 +2232,8 @@ function states() {
       reveal(`${sheetPage("general")} [data-settings-row="general.about"]`),
       count(`${SETTINGS_SHEET} img.about-mark`, 1),
       loaded(`${SETTINGS_SHEET} img.about-mark`),
-      expect(`${SETTINGS_SHEET} .settings-about p`, "Holiday data: OpenHolidays API (openholidaysapi.org), ODbL."),
+      ...aboutChecks(SETTINGS_SHEET),
+      inWindow(`${SETTINGS_SHEET} .settings-about .out-link`),
     ],
   });
   add("phone-status/strip", "phone-status", {

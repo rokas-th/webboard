@@ -13,6 +13,7 @@ import { rowContext } from "../list/columns";
 import { listCsv } from "../list/csv";
 import { mineLine } from "../list/MineNote";
 import { readSavedListPrefs } from "../list/prefs";
+import { earlierText } from "./earlier";
 import { showConverted } from "./ConvertedReport";
 import { icsOf } from "./ics";
 import { showUpdate } from "./UpdatePreview";
@@ -154,8 +155,9 @@ async function exportIcsOnce(session: PlanSession, clock: Clock): Promise<void> 
 
 async function backupOnce(registry: Registry, clock: Clock): Promise<void> {
   const listed = registry.plans().filter((l) => !l.trashed);
+  const earlier = registry.earlierPlans();
   if (listed.length === 0) {
-    toast(BACKUP_EMPTY);
+    toast(earlier === null ? BACKUP_EMPTY : `${BACKUP_EMPTY} ${earlierText(earlier)}`);
     return;
   }
   const opened = await Promise.allSettled(listed.map((l) => registry.session(l.id)));
@@ -173,7 +175,9 @@ async function backupOnce(registry: Registry, clock: Clock): Promise<void> {
   const written = await shown(exportBackup(sessions, clock.today(), new Date(clock.now())));
   if (!written.ok || written.value === null) return;
   const { name, plans, unreadable } = written.value;
-  toast(`Backed up ${count(plans, "plan", "plans")} to ${name}${unreadable === 0 ? "" : unreadablePlansLine(unreadable)}`);
+  const unread = unreadable === 0 ? "" : unreadablePlansLine(unreadable);
+  const backedUp = `Backed up ${count(plans, "plan", "plans")} to ${name}`;
+  toast(earlier === null ? `${backedUp}${unread}` : `${backedUp}.${unread} ${earlierText(earlier)}`);
 }
 
 export function exportIcsFlow(session: PlanSession, clock: Clock): Promise<void> {

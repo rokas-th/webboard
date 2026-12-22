@@ -3,6 +3,7 @@ import type { PlanId } from "../../domain/model";
 import type { PlanListing, Registry } from "../../store/registry";
 import { useSyncState } from "../../sync/SyncProvider";
 import { inFlight } from "../common/inFlight";
+import { EarlierLine } from "./EarlierLine";
 import { EntryTag, LocalLine } from "./LocalLine";
 import { canMoveToSpace } from "./moving";
 import { useRowHandOver } from "./rowHandOver";
@@ -102,6 +103,7 @@ export function Sidebar(p: SidebarProps) {
         })}
       </ul>
       <LocalLine plans={p.plans} shown={canMove} onMoveAll={p.onMoveAll} />
+      <EarlierLine registry={p.registry} />
       {trashed.length > 0 && (
         <section aria-label="Trash">
           <div className="group-title">Trash</div>

@@ -11,11 +11,11 @@ import { MESA_SEED, testSession, type TestSession } from "../../test/session";
 import { testRegistry } from "../../test/shell";
 import { deviced } from "../../test/theme";
 import { withSync } from "../../test/withSync";
-import { IPAD, IPHONE, MAC, setPlatform } from "../../test/platform";
+import { IPAD, IPAD_ABSENT, IPHONE, IPHONE_ABSENT, LINUX, MAC, MAC_STORE, MAC_STORE_ABSENT, setPlatform, WINDOWS } from "../../test/platform";
 import { resetTauri, tauri } from "../../test/tauriMock";
 import { DEFAULT_STORE } from "../../theme/store";
 import { ThemeProvider } from "../../theme/ThemeContext";
-import { HOLIDAY_ATTRIBUTION } from "../common/About";
+import { HOLIDAY_LINES } from "../common/holidaySources";
 import { UNSAVED_TITLE, type CloseReason } from "../common/dismiss";
 import { CALENDAR_DRAFT } from "../calendar/CalendarDialog";
 import { toast } from "../common/Toast";
@@ -543,7 +543,26 @@ describe("Settings in the modal frame", () => {
     expect(rows[4].querySelector<HTMLInputElement>(".settings-control input.settings-device-name")?.value).toBe("Rokas’s Mac");
     expect(within(rows[5]).getByText("WebBoard 9.9.9 is available")).toBeTruthy();
     expect(rows[6].querySelector("img.about-mark")?.getAttribute("src")).toBe("/logo-mark.svg");
-    expect([...rows[6].querySelectorAll("p")].map((p) => p.textContent)).toEqual([`WebBoard ${version}`, HOLIDAY_ATTRIBUTION]);
+    expect([...rows[6].querySelectorAll("p")].map((p) => p.textContent)).toEqual([`WebBoard ${version}`, ...Object.values(HOLIDAY_LINES)]);
+    expect(within(rows[6]).getByRole("link", { name: "Privacy policy" })).toBeTruthy();
+  });
+
+  it.each([
+    ["the direct Mac build", MAC, "modal"],
+    ["Linux", LINUX, "modal"],
+    ["Windows", WINDOWS, "modal"],
+    ["the Mac store build with sync", MAC_STORE, "modal"],
+    ["the Mac store build without sync", MAC_STORE_ABSENT, "modal"],
+    ["the iPad with sync", IPAD, "modal"],
+    ["the iPad without sync", IPAD_ABSENT, "modal"],
+    ["the iPhone with sync", IPHONE, "sheet"],
+    ["the iPhone without sync", IPHONE_ABSENT, "sheet"],
+  ] as const)("General links the privacy policy beside the version on %s", (_, platform, frame) => {
+    setPlatform(platform);
+    const m = mount({ frame });
+    const about = m.root().querySelector<HTMLElement>('[data-settings-row="general.about"]');
+    if (about === null) throw new Error("General has no About row");
+    expect(within(about).getByText(`WebBoard ${version}`).nextElementSibling).toBe(within(about).getByRole("link", { name: "Privacy policy" }));
   });
 
   it("General has no Updates row without an updater", () => {

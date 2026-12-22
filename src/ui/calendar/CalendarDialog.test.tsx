@@ -323,8 +323,11 @@ describe("region sources", () => {
     await choose("Division", "scotland");
     expect(inDialog().getByText("Region: Scotland")).toBeTruthy();
     expect(inDialog().queryByText("Holiday data: OpenHolidays API (openholidaysapi.org), ODbL.")).toBeNull();
+    expect(inDialog().getByText("UK bank holidays: GOV.UK, Open Government Licence v3.0.")).toBeTruthy();
     await choose("Holiday source", "opm");
     expect(inDialog().getByText("Region: US federal (OPM)")).toBeTruthy();
+    expect(inDialog().queryByText("UK bank holidays: GOV.UK, Open Government Licence v3.0.")).toBeNull();
+    expect(inDialog().getByText("US federal holidays: opm.gov.")).toBeTruthy();
     await clickApply();
     expect(t.session.view().plan.calendar.region).toEqual({ src: "opm" });
   });

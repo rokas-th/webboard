@@ -3,7 +3,7 @@ import { createRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fixedClock } from "../../services/clock";
 import type { PlanSession } from "../../store/session";
-import { IPAD, IPHONE, MAC, setPlatform, stubVisualViewport } from "../../test/platform";
+import { IPAD, IPHONE, MAC, MAC_STORE_ABSENT, setPlatform, stubVisualViewport } from "../../test/platform";
 import { emitFromRust, resetTauri, tauri } from "../../test/tauriMock";
 import { TEST_PLAN, testSession, type SeedItem, type TestSession } from "../../test/session";
 import { shellFor } from "../../test/shell";
@@ -480,6 +480,13 @@ describe("the device name", () => {
       ),
     );
     expect(deviceField().value).toBe("Studio Mac");
+  });
+
+  it("says nothing about other devices where the build has no sync", async () => {
+    setPlatform(MAC_STORE_ABSENT);
+    const t = await made();
+    generalFor(t.session);
+    expect(hintText(deviceField())).toBe("Shown in History.");
   });
 
   it("toasts the refusal of an empty name and puts the field back", async () => {

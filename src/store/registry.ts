@@ -22,6 +22,7 @@ import { openPersisted, type PersistedDoc } from "./persist";
 import { newPlanId, SPACE_PREFIX } from "./plan-id";
 import { readActions } from "./read-actions";
 import { movePlan } from "../sync/move";
+import { syncOffered } from "../sync/offered";
 import { PlanSession, type SessionDeps } from "./session";
 
 export interface Settings {
@@ -48,6 +49,10 @@ export interface PlanListing {
   example: boolean;
 }
 
+export interface EarlierPlans {
+  count: number | null;
+}
+
 export interface GoneNotice {
   text: string;
   bad: boolean;
@@ -63,6 +68,8 @@ const MOVE_READ_ONLY = "This device was removed from the space. Join again to mo
 const INCOMPLETE = "This plan has not arrived yet; it opens once it syncs.";
 const INDEX_REPAIRED = "The last change to the plan list before WebBoard closed was not saved.";
 const UNREAD_SPACE = "The plan list of a space on this device could not be read, so WebBoard cannot tell whether this plan belongs to it.";
+const UNREAD_EARLIER = "WebBoard cannot tell whether this plan is one of the plans from an earlier version, so this version does not delete it.";
+const EARLIER = "This plan is one of the plans from an earlier version, so this version cannot move it to the Trash, restore it or delete it.";
 const FOLLOW_WAIT_MS = 5000;
 const LOCAL_INDEX = "local";
 const PROBE = "probe";
@@ -232,6 +239,7 @@ export class Registry {
   private goneNotices: GoneNotice[] = [];
   private readonly heldNotices = new Map<PlanId, HeldNotice>();
   private readonly followWaitMs: number;
+  private readonly offered = syncOffered();
   private readonly timer: Timer;
   private closed = false;
   private closing: Promise<void> | null = null;
@@ -377,7 +385,7 @@ export class Registry {
     if (!erasing && this.goneHere(id)) return Promise.reject(new PlanGone(id));
     const memo = this.memo.get(id);
     if (memo !== undefined) return memo;
-    const p: Promise<PersistedDoc> = openPersisted(id).then(
+    const p: Promise<PersistedDoc> = openPersisted(id, { readOnly: !this.offered && id.startsWith(SPACE_PREFIX) }).then(
       (d) => this.adopt(id, p, d, record, erasing),
       (e: unknown) => this.loadFailed(id, p, record, e, []),
     );
@@ -591,12 +599,30 @@ export class Registry {
     return this.goneWriters().has(id);
   }
 
+  private readSpacesList(id: PlanId): boolean {
+    return [...this.spaces.values()].some((ix) => ix.plans().some((p) => p.id === id));
+  }
+
+  private isEarlier(id: PlanId): boolean {
+    return !this.offered && this.readSpacesList(id);
+  }
+
+  earlierPlans(): EarlierPlans | null {
+    if (this.offered || this.spaceIds.length === 0) return null;
+    if (this.spaceIds.some((id) => (this.spaces.get(id)?.unreadable().length ?? 1) > 0)) return { count: null };
+    const gone = this.goneWriters();
+    const openable = new Set(this.local.plans().flatMap((p) => (p.trashed ? [] : [p.id])));
+    const ids = new Set([...this.spaces.values()].flatMap((ix) => ix.plans().map((p) => p.id)).filter((id) => !gone.has(id) && !openable.has(id)));
+    if (ids.size === 0) return null;
+    return { count: this.spaceIds.length === 1 ? ids.size : null };
+  }
+
   plans(): readonly PlanListing[] {
     const ix = this.spaceIndex();
     const spaceId = this.attachedSpace();
     const gone = this.goneWriters();
     const inSpace = new Map((ix?.plans() ?? []).filter((p) => !gone.has(p.id)).map((p) => [p.id, p.trashed]));
-    const local = this.local.plans().filter((p) => !gone.has(p.id));
+    const local = this.local.plans().filter((p) => !gone.has(p.id) && !(p.trashed && this.isEarlier(p.id)));
     const localIds = new Set(local.map((p) => p.id));
     return [
       ...local.map((p) => {
@@ -767,21 +793,25 @@ export class Registry {
 
   trashPlan(id: PlanId): void {
     this.usable();
+    if (this.isEarlier(id)) throw new Refused(EARLIER);
     this.planIndex(id).trashPlan(id);
   }
 
   restorePlan(id: PlanId): void {
     this.usable();
+    if (this.isEarlier(id)) throw new Refused(EARLIER);
     this.planIndex(id).restorePlan(id);
   }
 
   purgeRefusal(id: PlanId): string | null {
     if (this.goneHere(id)) return ALREADY_GONE;
+    if (this.isEarlier(id)) return EARLIER;
     const listing = this.plans().find((p) => p.id === id);
     if (listing === undefined || !listing.trashed) return NOT_TRASHED;
     if (listing.space !== null) return this.readOnlySpace ? READ_ONLY : null;
-    if ([...this.spaces.values()].some((ix) => ix.plans().some((p) => p.id === id))) return CONNECT;
-    return this.spaceIds.some((s) => !this.spaces.has(s)) ? UNREAD_SPACE : null;
+    if (this.readSpacesList(id)) return CONNECT;
+    if (this.spaceIds.every((s) => this.spaces.has(s))) return null;
+    return this.offered ? UNREAD_SPACE : UNREAD_EARLIER;
   }
 
   async purgePlan(id: PlanId, capRefused = false): Promise<void> {
@@ -872,7 +902,7 @@ export class Registry {
 
   private async sweepOnce(): Promise<void> {
     if (this.closed) return;
-    const writers = this.goneWriters();
+    const writers = this.offered ? this.goneWriters() : this.local.gone();
     [...this.heldNotices.keys()].filter((id) => (writers.get(id) ?? null) !== null).forEach((id) => this.settleNotice(id));
     const due = [...writers].filter(([id]) => !isIndexDoc(id) && id !== PROBE && this.held(id) && !this.swept.has(id));
     for (const [id, purger] of due) {

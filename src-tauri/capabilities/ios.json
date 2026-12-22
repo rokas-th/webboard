@@ -2,5 +2,15 @@
   "identifier": "ios",
   "platforms": ["iOS"],
   "windows": ["main"],
-  "permissions": ["core:default", "core:webview:allow-set-webview-zoom"]
+  "permissions": [
+    "core:default",
+    "core:webview:allow-set-webview-zoom",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [
+        { "url": "https://rokass.org/en/webboard/privacy/" },
+        { "url": "https://apps.apple.com/account/subscriptions" }
+      ]
+    }
+  ]
 }

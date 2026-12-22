@@ -6,6 +6,7 @@ import type { Registry } from "../../store/registry";
 import { childrenOf } from "../../plan/project";
 import type { PlanSession } from "../../store/session";
 import type { Updates } from "../../store/updates";
+import { syncOffered } from "../../sync/offered";
 import type { ThemeApi } from "../../theme/ThemeContext";
 import { duplicateRow } from "../duplicate";
 import { countedConflicts, goToFirstPatch } from "../choices/HeadCounts";
@@ -390,6 +391,13 @@ export function commands(ctx: CommandCtx): Command[] {
     ctx.theme.preview(null);
     ctx.setUi({ settings: "sync", syncPane: pane });
   };
+  const syncCommands: Command[] = syncOffered()
+    ? [
+        { id: "sync-setup", group: "File", label: "Set up sync", run: () => syncAt("setup") },
+        { id: "sync-join", group: "File", label: "Join with a code", run: () => syncAt("join") },
+        { id: "sync-devices", group: "File", label: "Sync devices", run: () => syncAt("devices") },
+      ]
+    : [];
   const paneToggle = (id: string, pane: PaneToggle | null, name: string, letter: string): Command[] =>
     pane === null
       ? []
@@ -409,9 +417,7 @@ export function commands(ctx: CommandCtx): Command[] {
     ...exportCommand,
     { id: "import", group: "File", label: "Import plan…", run: () => void importFlow(ctx.registry, (id) => ctx.select(id)) },
     ...printCommand,
-    { id: "sync-setup", group: "File", label: "Set up sync", run: () => syncAt("setup") },
-    { id: "sync-join", group: "File", label: "Join with a code", run: () => syncAt("join") },
-    { id: "sync-devices", group: "File", label: "Sync devices", run: () => syncAt("devices") },
+    ...syncCommands,
     ...openPlans,
     ...sidebarCommand,
     ...paneCommands,

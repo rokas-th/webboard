@@ -91,7 +91,7 @@ interface Op {
   waiters: Waiter[];
 }
 
-export async function openPersisted(id: string): Promise<PersistedDoc> {
+export async function openPersisted(id: string, o: { readOnly: boolean } = { readOnly: false }): Promise<PersistedDoc> {
   const load = decodeLoad(id, await callBytes("store_load", { doc: id }));
   const ydoc = rebuild(id, load);
   const listeners = new Set<(e: AppError) => void>();
@@ -100,7 +100,7 @@ export async function openPersisted(id: string): Promise<PersistedDoc> {
   let failure: AppError | null = null;
   let running = false;
   let closed = false;
-  let dirty = load.records.length > 0;
+  let dirty = !o.readOnly && load.records.length > 0;
   let bytesSince = load.records.reduce((n, r) => n + r.length, 0);
   let timer: ReturnType<typeof setTimeout> | null = null;
   let inFlight: Promise<AppError | null> | null = null;
@@ -177,6 +177,7 @@ export async function openPersisted(id: string): Promise<PersistedDoc> {
 
   const onUpdate = (update: Uint8Array, origin: unknown): void => {
     if (origin === LOAD_ORIGIN || closed) return;
+    if (o.readOnly) throw new AppError("store.read_only", `Document ${id} is open for reading only`);
     lastSeq += 1;
     enqueue({ cmd: "store_append", seq: lastSeq, bytes: update });
     dirty = true;
@@ -218,6 +219,7 @@ export async function openPersisted(id: string): Promise<PersistedDoc> {
     flush: settled,
     compact() {
       if (closed) return Promise.reject(new AppError("store.closed", `Document ${id} is closed`));
+      if (o.readOnly) return Promise.reject(new AppError("store.read_only", `Document ${id} is open for reading only`));
       enqueueCompact();
       return settled();
     },
