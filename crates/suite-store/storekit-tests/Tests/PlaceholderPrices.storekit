@@ -1,0 +1,103 @@
+{
+  "identifier": "7B1D4E90",
+  "nonRenewingSubscriptions": [],
+  "products": [],
+  "settings": {},
+  "subscriptionGroups": [
+    {
+      "id": "21000001",
+      "localizations": [],
+      "name": "WebBoard",
+      "subscriptions": [
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "8.88",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "21000011",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "Suite, yearly",
+              "displayName": "Suite, yearly",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "org.rokass.webboard.suite.year",
+          "recurringSubscriptionPeriod": "P1Y",
+          "referenceName": "Suite, yearly",
+          "subscriptionGroupID": "21000001",
+          "type": "RecurringSubscription"
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "7.77",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "21000012",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "Suite, monthly",
+              "displayName": "Suite, monthly",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "org.rokass.webboard.suite.month",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "Suite, monthly",
+          "subscriptionGroupID": "21000001",
+          "type": "RecurringSubscription"
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "6.66",
+          "familyShareable": false,
+          "groupNumber": 2,
+          "internalID": "21000013",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "Sync, yearly",
+              "displayName": "Sync, yearly",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "org.rokass.webboard.sync.year",
+          "recurringSubscriptionPeriod": "P1Y",
+          "referenceName": "Sync, yearly",
+          "subscriptionGroupID": "21000001",
+          "type": "RecurringSubscription"
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "5.55",
+          "familyShareable": false,
+          "groupNumber": 2,
+          "internalID": "21000014",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "Sync, monthly",
+              "displayName": "Sync, monthly",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "org.rokass.webboard.sync.month",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "Sync, monthly",
+          "subscriptionGroupID": "21000001",
+          "type": "RecurringSubscription"
+        }
+      ]
+    }
+  ],
+  "version": {
+    "major": 4,
+    "minor": 0
+  }
+}
