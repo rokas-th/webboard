@@ -48,7 +48,7 @@ Call `listen` once at launch. It delivers renewals, refunds and purchases approv
   ],
   "unverified": 0,
   "unreadable": [
-    { "productId": "org.example.other", "field": "state", "value": 0 }
+    { "productId": "org.example.other", "transactionId": 9, "field": "state", "value": 0 }
   ]
 }
 ```
@@ -70,7 +70,7 @@ That is the bridge's JSON, where an absent date is left out. `Statuses` is also 
 - StoreKit keeps one status for a subscription group, under the product now held. Pass all ids of the group; after a change of plan the old id has no entry.
 - With Family Sharing StoreKit can hold two statuses for one product. The entry is the one with the best state, in the order of the table, then the later end.
 - A status whose transaction or renewal info fails verification is left out and counted in `unverified`.
-- A subscription with a state or revocation reason this crate does not know is only in `unreadable`, never in `statuses`. `field` is `state` or `revocationReason`, `value` the raw number from StoreKit. The other subscriptions are answered as usual.
+- A subscription with a state or revocation reason this crate does not know is only in `unreadable`, never in `statuses`. `field` is `state` or `revocationReason`, `value` the raw number from StoreKit. The entry also names its `transactionId` and, when StoreKit gives one, `revokedAt`: a transaction an app counts that turns up here with `revokedAt` was refunded or revoked for a reason this crate cannot name. The other subscriptions are answered as usual.
 - In the local test service an Ask to Buy purchase that is pending or declined is, after a restore, in `unreadable` with the state 0, which the SDK does not name. `entitlements` lists the same purchase as verified. Check the behaviour in the sandbox before a release.
 - Offline behaviour is not covered by the tests. An error from StoreKit is returned, not turned into an empty answer.
 

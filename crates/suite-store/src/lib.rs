@@ -156,6 +156,8 @@ pub enum UnreadableField {
 #[serde(rename_all = "camelCase")]
 pub struct Unreadable {
     pub product_id: String,
+    pub transaction_id: u64,
+    pub revoked_at: Option<i64>,
     pub field: UnreadableField,
     pub value: i64,
 }
@@ -596,7 +598,7 @@ mod tests {
     #[test]
     fn an_unreadable_entry_decodes_beside_a_readable_one() {
         let answer = decode::<Statuses>(
-            r#"{"ok":{"statuses":[{"productId":"org.example.year","transactionId":8,"state":"subscribed","willAutoRenew":true}],"unverified":0,"unreadable":[{"productId":"org.example.month","field":"state","value":0},{"productId":"org.example.week","field":"revocationReason","value":98}]}}"#,
+            r#"{"ok":{"statuses":[{"productId":"org.example.year","transactionId":8,"state":"subscribed","willAutoRenew":true}],"unverified":0,"unreadable":[{"productId":"org.example.month","transactionId":9,"field":"state","value":0},{"productId":"org.example.week","transactionId":10,"revokedAt":1798000000002,"field":"revocationReason","value":98}]}}"#,
         )
         .expect("statuses");
         assert_eq!(
@@ -612,11 +614,15 @@ mod tests {
             [
                 Unreadable {
                     product_id: "org.example.month".to_owned(),
+                    transaction_id: 9,
+                    revoked_at: None,
                     field: UnreadableField::State,
                     value: 0,
                 },
                 Unreadable {
                     product_id: "org.example.week".to_owned(),
+                    transaction_id: 10,
+                    revoked_at: Some(1_798_000_000_002),
                     field: UnreadableField::RevocationReason,
                     value: 98,
                 },

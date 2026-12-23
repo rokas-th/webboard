@@ -85,6 +85,8 @@ private struct Status: Decodable {
 
 private struct Unreadable: Decodable, Equatable {
     let productId: String
+    let transactionId: UInt64
+    let revokedAt: Int64?
     let field: String
     let value: Int
 }
@@ -327,7 +329,9 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(answer.statuses.map(\.productId), [otherMonth])
         XCTAssertEqual(answer.statuses.map(\.transactionId), [valid.transactionId])
         XCTAssertEqual(answer.statuses.map(\.state), ["subscribed"])
-        XCTAssertEqual(answer.unreadable, [Unreadable(productId: suiteMonth, field: "state", value: 0)])
+        let asked = try XCTUnwrap(answer.unreadable.first)
+        XCTAssertNotEqual(asked.transactionId, valid.transactionId)
+        XCTAssertEqual(answer.unreadable, [Unreadable(productId: suiteMonth, transactionId: asked.transactionId, revokedAt: nil, field: "state", value: 0)])
         XCTAssertEqual(answer.unverified, 0)
     }
 

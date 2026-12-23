@@ -185,6 +185,8 @@ enum SSField: String, Encodable {
 
 struct SSUnreadable: Encodable {
     let productId: String
+    let transactionId: UInt64
+    let revokedAt: Int64?
     let field: SSField
     let value: Int
 }
@@ -293,12 +295,16 @@ func ssSubscription(
 ) -> SSReading {
     let known = ssState(state)
     let reason = transaction.revocationReason.map { (raw: $0.rawValue, name: ssRevocationReason($0)) }
+    let revokedAt = transaction.revocationDate.map(ssMilliseconds)
+    let unread = { (field: SSField, value: Int) in
+        SSUnreadable(productId: transaction.productID, transactionId: transaction.id, revokedAt: revokedAt, field: field, value: value)
+    }
     var unreadable: [SSUnreadable] = []
     if known == nil {
-        unreadable.append(SSUnreadable(productId: transaction.productID, field: .state, value: state.rawValue))
+        unreadable.append(unread(.state, state.rawValue))
     }
     if let reason, reason.name == nil {
-        unreadable.append(SSUnreadable(productId: transaction.productID, field: .revocationReason, value: reason.raw))
+        unreadable.append(unread(.revocationReason, reason.raw))
     }
     guard let known, unreadable.isEmpty else {
         return .unreadable(unreadable)
@@ -308,7 +314,7 @@ func ssSubscription(
         transactionId: transaction.id,
         state: known,
         expiresAt: transaction.expirationDate.map(ssMilliseconds),
-        revokedAt: transaction.revocationDate.map(ssMilliseconds),
+        revokedAt: revokedAt,
         revocationReason: reason?.name,
         willAutoRenew: renewal.willAutoRenew,
         gracePeriodEndsAt: renewal.gracePeriodExpirationDate.map(ssMilliseconds)
