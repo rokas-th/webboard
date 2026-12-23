@@ -17,6 +17,7 @@ import "./styles/calendar.css";
 import "./styles/choices.css";
 import "./styles/palette.css";
 import "./styles/sync.css";
+import "./styles/share.css";
 import "./styles/sheet.css";
 import "./styles/theme.css";
 import "./styles/settings.css";

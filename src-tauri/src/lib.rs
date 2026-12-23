@@ -287,6 +287,8 @@ pub fn run() {
             #[cfg(not(any(target_os = "ios", feature = "store")))]
             commands::sync::share_list,
             #[cfg(not(any(target_os = "ios", feature = "store")))]
+            commands::sync::share_clear_ended_tokens,
+            #[cfg(not(any(target_os = "ios", feature = "store")))]
             commands::sync::share_start,
             #[cfg(not(any(target_os = "ios", feature = "store")))]
             commands::sync::share_adopt,
@@ -942,7 +944,7 @@ mod tests {
             .windows(2)
             .filter(|w| w[1].starts_with("commands::sync::share_"))
             .collect();
-        assert_eq!(named.len(), 14);
+        assert_eq!(named.len(), 15);
         named.into_iter().for_each(|w| {
             assert_eq!(
                 w[0], DIRECT,
@@ -955,7 +957,7 @@ mod tests {
                 .iter()
                 .filter(|l| l.starts_with("commands::sync::"))
                 .count(),
-            30,
+            31,
             "a command in commands/sync.rs is neither a sync nor a share command"
         );
     }

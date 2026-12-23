@@ -6,7 +6,7 @@ import { usesNativeAlert } from "../../services/alert";
 import type { Clock } from "../../services/clock";
 import { AppError } from "../../services/ipc";
 import { SPACE_PREFIX } from "../../store/plan-id";
-import type { PlanListing, Registry } from "../../store/registry";
+import { isGuestCopy, type PlanListing, type Registry } from "../../store/registry";
 import { useNotes, type PlanSession } from "../../store/session";
 import { readPlatform, shortcutsUseCommand } from "../../platform";
 import { openersFrom } from "../common/Dialog";
@@ -53,11 +53,15 @@ import { Timeline, type OutlineControl } from "../timeline/Timeline";
 import { toastRemoteTrash } from "../trashed";
 import { HolidayState } from "./HolidayState";
 import { ListEdge } from "./ListEdge";
-import { syncOffered } from "../../sync/offered";
+import { shareOffered, syncOffered } from "../../sync/offered";
 import { canReload, stopsArrival } from "../../sync/reload";
 import { docName, useSyncState } from "../../sync/SyncProvider";
 import { RemovedBanner } from "../sync/RemovedBanner";
 import { SyncActionButtons, syncMessage } from "../sync/SyncPanes";
+import { GuestPeopleDialog } from "../share/GuestPeopleDialog";
+import { JoinShareDialog } from "../share/JoinShareDialog";
+import { ShareBanner } from "../share/ShareBanner";
+import { SHARE_TEXT, shareRole } from "../share/text";
 import { FILES_STAY, PlanFailed, ReloadButton } from "./PlanFailed";
 import { PlanHead } from "./PlanHead";
 import { PlanMenu } from "./PlanMenu";
@@ -408,6 +412,10 @@ function WideBody(p: ShellProps & { listMode: WideMode; tier: ToolbarTier | null
   );
 
   const closeDialog = useCallback(() => setUi({ dialog: null }), [setUi]);
+  const joinShare = (): void => {
+    setSheet(null);
+    setUi({ dialog: { t: "share-join" } });
+  };
   const openSync = (pane: SyncPane | null): void => setUi({ settings: "sync", syncPane: pane });
 
   const clearNaming = useCallback(() => setUi({ naming: null }), [setUi]);
@@ -433,6 +441,7 @@ function WideBody(p: ShellProps & { listMode: WideMode; tier: ToolbarTier | null
   const sel = ui.plan;
   const listing = sel === null ? undefined : listingOf(sel);
   const failure = sel === null ? undefined : registry.failures().get(sel);
+  const guest = shareOffered() && listing !== undefined && isGuestCopy(listing) ? listing.share : undefined;
   const indexError = registry.indexError();
   const settingsError = registry.settingsError();
   const readOnly = session?.readOnly ?? false;
@@ -638,7 +647,7 @@ function WideBody(p: ShellProps & { listMode: WideMode; tier: ToolbarTier | null
             <button type="button" {...inFlight(importing, importPlan)}>
               {importing ? <span className="dim">Importing…</span> : "Import plan…"}
             </button>
-            <SyncStart onSync={openSync} />
+            <SyncStart onSync={openSync} onJoinShare={joinShare} />
           </div>
         </div>
       );
@@ -647,6 +656,8 @@ function WideBody(p: ShellProps & { listMode: WideMode; tier: ToolbarTier | null
       return <PlanFailed registry={registry} id={sel} error={failure} onTrash={(id) => void trashOwn(id)} />;
     }
     if (main.k === "incomplete" && main.id === sel) {
+      if (guest !== undefined && guest.state !== "live") return <p className="main-note">{SHARE_TEXT.notArrived}</p>;
+      if (guest !== undefined) return <p className="main-note">{main.message}</p>;
       if (!stopsArrival(syncState, sel)) return <p className="main-note">{main.message}</p>;
       return (
         <div className="plan-stopped">
@@ -685,6 +696,13 @@ function WideBody(p: ShellProps & { listMode: WideMode; tier: ToolbarTier | null
           naming={namingPlan === session.view().plan.id}
           onNamed={clearPlanNaming}
           onChoose={(choice) => openChoice(choice)}
+          aside={
+            guest !== undefined && (
+              <button type="button" className="button-small share-role-button" onClick={() => setUi({ dialog: { t: "share-people" } })}>
+                {shareRole(guest)}
+              </button>
+            )
+          }
           menu={(open, setOpen) => (
             <PlanMenu
               session={session}
@@ -731,6 +749,7 @@ function WideBody(p: ShellProps & { listMode: WideMode; tier: ToolbarTier | null
       confirming={purging !== null}
       onMove={moveToSpace}
       onMoveAll={moveAll}
+      onJoinShare={joinShare}
     />
   );
 
@@ -903,6 +922,7 @@ function WideBody(p: ShellProps & { listMode: WideMode; tier: ToolbarTier | null
           )}
           <main className="main" inert={drawerOpen}>
             <RemovedBanner session={session} />
+            <ShareBanner registry={registry} listing={listing} session={session} removeBelow={failure?.code === "store.corrupt"} />
             {indexError !== null && <IndexBanner registry={registry} error={indexError} />}
             {registry.indexUnreadable().map((line) => (
               <p key={line} className="banner bad">
@@ -1030,6 +1050,8 @@ function WideBody(p: ShellProps & { listMode: WideMode; tier: ToolbarTier | null
           <RevertDialog key={ui.dialog.id} session={session} id={ui.dialog.id} onClose={() => setUi({ dialog: null })} />
         )}
         {ui.dialog !== null && ui.dialog.t === "palette" && <Palette commands={commands(ctx)} onClose={closeDialog} />}
+        {ui.dialog !== null && ui.dialog.t === "share-join" && <JoinShareDialog onOpened={openPlan} onClose={closeDialog} />}
+        {guest !== undefined && ui.dialog !== null && ui.dialog.t === "share-people" && <GuestPeopleDialog key={guest.id} share={guest} name={listing?.name ?? "Shared plan"} onClose={closeDialog} />}
         <ConvertedReport />
         <UpdatePreview />
         {purging !== null && <PurgeConfirm registry={registry} id={purging} onClose={() => setPurging((cur) => (cur === purging ? null : cur))} />}

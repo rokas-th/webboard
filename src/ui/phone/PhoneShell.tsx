@@ -64,6 +64,8 @@ function PlanDialog(p: { session: PlanSession; dialog: DialogState; local: strin
       return <RevertDialog key={d.id} session={p.session} id={d.id} frame="sheet" onClose={p.onClose} />;
     case "palette":
     case "item":
+    case "share-join":
+    case "share-people":
       throw new Error(`PhoneShell cannot show dialog ${d.t}`);
   }
 }

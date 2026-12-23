@@ -570,6 +570,47 @@ describe("ShareManager: the list", () => {
     expect([...f.providers.keys()]).toEqual([ROOM]);
   });
 
+  it("reads the list again by itself after an error, with a growing wait, and stops once it is read", async () => {
+    const w = world([]);
+    const broken = fail({ code: "share.io", message: "The list of shared plans could not be read." });
+    w.list = broken;
+    const { m } = await start(w);
+    const reads = (): number => tauri.calls.filter((c) => c.cmd === "share_list").length;
+    expect([reads(), m.faults()]).toEqual([1, ["The list of shared plans could not be read."]]);
+    await advance(999);
+    expect(reads()).toBe(1);
+    await advance(1);
+    expect(reads()).toBe(2);
+    await advance(1000);
+    expect(reads()).toBe(2);
+    w.list = () => [guest("editor")];
+    await advance(1000);
+    expect([reads(), m.faults()]).toEqual([3, []]);
+    await advance(600_000);
+    expect(reads()).toBe(3);
+  });
+
+  it("does not read the list again after it was stopped", async () => {
+    const w = world([]);
+    w.list = fail({ code: "share.io", message: "Unreadable." });
+    const { m } = await start(w);
+    m.stop();
+    await advance(600_000);
+    expect(tauri.calls.filter((c) => c.cmd === "share_list")).toHaveLength(1);
+  });
+
+  it("names a key of an ended share that could not be deleted, until a later try works", async () => {
+    const w = world([guest("editor", { state: "removed" })]);
+    tauri.answers.share_clear_ended_tokens = fail({ code: "keychain.io", message: "The keychain is locked." });
+    const { r, m } = await start(w);
+    expect(m.faults()).toEqual([SHARE_TEXT.keyKept("The keychain is locked.")]);
+    expect(m.listError()).toBeNull();
+    expect(copyIn(r).share?.state).toBe("removed");
+    tauri.answers.share_clear_ended_tokens = () => null;
+    await m.refresh();
+    expect(m.faults()).toEqual([]);
+  });
+
   it("a removed copy opens no room", async () => {
     const w = world([guest("editor", { state: "removed" })]);
     seedPlan(w.sync.mem, S, "Harbour");
@@ -588,6 +629,112 @@ describe("ShareManager: the list", () => {
     late.resolve([]);
     await read;
     expect(copyIn(r).share?.state).toBe("live");
+  });
+});
+
+describe("ShareManager: joining, people and leaving", () => {
+  const people = [
+    { id: "memberOOOOO", name: "Mira", role: "owner" as const, devices: [{ id: "deviceOOOOO", name: "Mac", lastSeenAt: 1 }], removed: false },
+    { id: "memberAAAAA", name: "Ben", role: "editor" as const, devices: [], removed: false },
+  ];
+
+  it("claims a code for the server it is given and lists the plan, without a sync space", async () => {
+    const w = world([]);
+    const { r, f, m } = await start(w);
+    tauri.answers.share_claim = () => {
+      w.list = () => [guest("viewer")];
+      return guest("viewer");
+    };
+    w.view = () => viewOf("viewer");
+    await expect(m.join(SERVER, "ABCD-EFGH-JKLM", "Mac")).resolves.toBe(S);
+    await settle();
+    expect(commandsWith(0, "share_claim", { server: SERVER, code: "ABCD-EFGH-JKLM", deviceName: "Mac" })).toBe(1);
+    expect(copyIn(r)).toMatchObject({ id: S, space: null, share: { role: "viewer", state: "live" } });
+    expect([...f.providers.keys()]).toEqual([ROOM]);
+    expect(tauri.calls.some((c) => c.cmd === "sync_ticket")).toBe(false);
+  });
+
+  it("a refused code changes nothing", async () => {
+    const { r, m } = await start(world([]));
+    tauri.answers.share_claim = fail({ code: "share.bad_code", message: "The code is wrong, used or expired." });
+    await expect(m.join(SERVER, "ABCD", "Mac")).rejects.toMatchObject({ code: "share.bad_code" });
+    expect(r.plans()).toEqual([]);
+  });
+
+  it("learns the owner's name with the role", async () => {
+    const w = world([guest("editor")]);
+    w.view = () => ({ plan: PLAN, role: "editor", members: people });
+    const { f, m } = await start(w);
+    expect(m.ownerName(S)).toBeNull();
+    await up(prov(f));
+    expect(m.ownerName(S)).toBe("Mira");
+  });
+
+  it.each([
+    ["no members", { plan: PLAN, role: "editor" }],
+    ["a member without a name", { plan: PLAN, role: "editor", members: [{ id: "m", role: "owner", devices: [], removed: false }] }],
+    ["the owner's role", { plan: PLAN, role: "owner", members: people }],
+  ])("refuses a view with %s", async (_, view) => {
+    const w = world([guest("editor")]);
+    w.view = () => view;
+    const { m } = await start(w);
+    await expect(m.view(S)).rejects.toMatchObject({ code: "ipc.shape" });
+  });
+
+  it.each([
+    ["share.access_ended", "removed"],
+    ["share.revoked", "device-removed"],
+    ["share.ended", "ended"],
+  ] as const)("a view refused with %s reads the list again", async (code, state) => {
+    const w = world([guest("editor")]);
+    const { r, m } = await start(w);
+    w.view = () => {
+      w.list = () => [guest("editor", { state })];
+      throw { code, message: "Over." };
+    };
+    await expect(m.view(S)).rejects.toMatchObject({ code });
+    expect(copyIn(r).share?.state).toBe(state);
+  });
+
+  it("leaving tells the server first, then forgets the share and deletes the copy", async () => {
+    const w = world([guest("editor")]);
+    seedPlan(w.sync.mem, S, "Harbour");
+    const { r, m } = await start(w);
+    tauri.answers.share_remove_member = () => null;
+    tauri.answers.share_forget = () => null;
+    await m.leave(S);
+    const told = tauri.calls.filter((c) => c.cmd === "share_remove_member" || c.cmd === "share_forget" || c.cmd === "store_delete");
+    expect(told.map((c) => c.cmd)).toEqual(["share_remove_member", "share_forget", "store_delete"]);
+    expect(argsOf(told[0])).toEqual({ shareId: S, member: "memberAAAAA" });
+    expect(r.plans()).toEqual([]);
+    expect(w.sync.mem.docs.has(S)).toBe(false);
+  });
+
+  it("keeps the copy when the server could not be told", async () => {
+    const w = world([guest("editor")]);
+    seedPlan(w.sync.mem, S, "Harbour");
+    const { r, m } = await start(w);
+    tauri.answers.share_remove_member = fail({ code: "share.http", message: "No connection." });
+    await expect(m.leave(S)).rejects.toMatchObject({ code: "share.http" });
+    expect(copyIn(r).share?.state).toBe("live");
+    expect(deletes(0)).toEqual([]);
+    expect(w.sync.mem.docs.has(S)).toBe(true);
+  });
+
+  it("a stopped room opens again on retry, and a running one is left alone", async () => {
+    const w = world([guest("editor")]);
+    const { f, m } = await start(w);
+    const p = prov(f);
+    await up(p);
+    m.retry(S);
+    expect(prov(f)).toBe(p);
+    p.closeWith(4413, "");
+    await settle();
+    expect([m.stopped(S), errorOf(m.state(S)).code]).toEqual([true, "too-large"]);
+    m.retry(S);
+    await settle();
+    expect(prov(f)).not.toBe(p);
+    expect(m.stopped(S)).toBe(false);
   });
 });
 

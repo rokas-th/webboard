@@ -2,12 +2,14 @@ import { useRef } from "react";
 import type { PlanId } from "../../domain/model";
 import { isGuestCopy, type PlanListing, type Registry } from "../../store/registry";
 import { useSyncState } from "../../sync/SyncProvider";
+import { shareOffered } from "../../sync/offered";
 import { inFlight } from "../common/inFlight";
+import { SharedSection } from "../share/SharedSection";
 import { EarlierLine } from "./EarlierLine";
+import { EntryFailure } from "./EntryFailure";
 import { EntryTag, LocalLine } from "./LocalLine";
 import { canMoveToSpace } from "./moving";
 import { useRowHandOver } from "./rowHandOver";
-import { failureShown } from "./sidebarAttention";
 import { UpdateLine, useUpdates } from "./UpdateLine";
 
 export const PLAN_LIST_ID = "plan-list";
@@ -44,17 +46,19 @@ interface SidebarProps {
   confirming: boolean;
   onMove(id: PlanId): void;
   onMoveAll(ids: readonly PlanId[]): void;
+  onJoinShare(): void;
 }
 
 export function Sidebar(p: SidebarProps) {
   const { state } = useSyncState();
   const updates = useUpdates();
-  const failures = p.registry.failures();
   const readOnly = p.registry.spaceReadOnly();
   const canMove = canMoveToSpace(p.registry, state);
   const movable = (l: PlanListing): boolean => l.space === null && l.share === undefined && canMove;
   const locked = (l: PlanListing): boolean => isGuestCopy(l) || (l.space !== null && readOnly);
-  const live = p.plans.filter((l) => !l.trashed);
+  const sharing = shareOffered();
+  const live = p.plans.filter((l) => !l.trashed && !(sharing && isGuestCopy(l)));
+  const copies = p.plans.filter((l) => sharing && isGuestCopy(l));
   const trashed = p.plans.filter((l) => l.trashed);
   const nav = useRef<HTMLElement>(null);
   const leave = useRowHandOver(
@@ -71,39 +75,29 @@ export function Sidebar(p: SidebarProps) {
       </div>
       <div className="group-title">Plans</div>
       <ul className="entries">
-        {live.map((l) => {
-          const failure = failures.get(l.id);
-          const shown = failure !== undefined && failureShown(l, failures, p.selected);
-          return (
-            <li key={l.id} className={l.id === p.selected ? "entry active" : "entry"} data-plan={l.id}>
-              <button type="button" className="entry-open" aria-current={l.id === p.selected ? "page" : undefined} onClick={() => p.onSelect(l.id)}>
-                <span className="entry-name">{l.name ?? "Loading…"}</span>
-                <EntryTag listing={l} shown={canMove} />
-              </button>
-              {shown && <p className="entry-bad">{failure.message}</p>}
-              {shown && l.loaded && (
-                <div className="entry-actions entry-retry">
-                  <button type="button" className="button-small" onClick={() => void p.registry.retryPlan(l.id)}>
-                    Try again
-                  </button>
-                </div>
-              )}
-              <div className="entry-actions entry-more">
-                {movable(l) && (
-                  <button type="button" className="button-small" onClick={() => p.onMove(l.id)}>
-                    Move to space
-                  </button>
-                )}
-                <button type="button" className="button-small" data-control="trash" disabled={locked(l)} onClick={(e) => leave(e.currentTarget, l.id, "trash", () => p.onTrash(l.id))}>
-                  Move to Trash
+        {live.map((l) => (
+          <li key={l.id} className={l.id === p.selected ? "entry active" : "entry"} data-plan={l.id}>
+            <button type="button" className="entry-open" aria-current={l.id === p.selected ? "page" : undefined} onClick={() => p.onSelect(l.id)}>
+              <span className="entry-name">{l.name ?? "Loading…"}</span>
+              <EntryTag listing={l} shown={canMove} />
+            </button>
+            <EntryFailure registry={p.registry} listing={l} selected={p.selected} />
+            <div className="entry-actions entry-more">
+              {movable(l) && (
+                <button type="button" className="button-small" onClick={() => p.onMove(l.id)}>
+                  Move to space
                 </button>
-              </div>
-            </li>
-          );
-        })}
+              )}
+              <button type="button" className="button-small" data-control="trash" disabled={locked(l)} onClick={(e) => leave(e.currentTarget, l.id, "trash", () => p.onTrash(l.id))}>
+                Move to Trash
+              </button>
+            </div>
+          </li>
+        ))}
       </ul>
       <LocalLine plans={p.plans} shown={canMove} onMoveAll={p.onMoveAll} />
       <EarlierLine registry={p.registry} />
+      {sharing && <SharedSection registry={p.registry} copies={copies} selected={p.selected} onSelect={p.onSelect} onJoin={p.onJoinShare} />}
       {trashed.length > 0 && (
         <section aria-label="Trash">
           <div className="group-title">Trash</div>

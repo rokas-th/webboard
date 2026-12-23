@@ -36,6 +36,7 @@ import {
   shareRemoveDevice,
   shareStage,
   shareEnd,
+  shareClearEndedTokens,
   shareForget,
   type SpaceInfo,
 } from "./ipc";
@@ -231,6 +232,7 @@ describe("sync commands", () => {
     const member = { memberId: "memberBBBBB", name: "Ben", role: "editor" };
     resetTauri({
       share_list: () => [own, joined],
+      share_clear_ended_tokens: () => null,
       share_start: () => own,
       share_adopt: () => own,
       share_claim: () => joined,
@@ -246,6 +248,7 @@ describe("sync commands", () => {
       share_forget: () => null,
     });
     await expect(shareList()).resolves.toEqual([own, joined]);
+    await expect(shareClearEndedTokens()).resolves.toBeUndefined();
     await expect(shareStart("planAAAAAAA", "Mira", "Mac")).resolves.toEqual(own);
     await expect(shareAdopt(id, "planAAAAAAA", "Mac")).resolves.toEqual(own);
     await expect(shareClaim("https://webboard.rokass.org", "ABCD-EFGH-JKLM", "Mac")).resolves.toEqual(joined);
@@ -261,6 +264,7 @@ describe("sync commands", () => {
     await expect(shareForget(id)).resolves.toBeUndefined();
     expect(tauri.calls.map((c) => [c.cmd, c.args])).toEqual([
       ["share_list", undefined],
+      ["share_clear_ended_tokens", undefined],
       ["share_start", { plan: "planAAAAAAA", ownerName: "Mira", deviceName: "Mac" }],
       ["share_adopt", { shareId: id, plan: "planAAAAAAA", deviceName: "Mac" }],
       ["share_claim", { server: "https://webboard.rokass.org", code: "ABCD-EFGH-JKLM", deviceName: "Mac" }],

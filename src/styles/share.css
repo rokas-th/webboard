@@ -1,0 +1,110 @@
+.share-banner .banner-text {
+  flex-basis: 280px;
+}
+
+.shared-line {
+  margin: 0;
+  padding: 2px var(--rail) 8px;
+}
+
+div.shared-line {
+  padding-top: 8px;
+}
+
+p.shared-line {
+  font-family: var(--prose);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.entry-tag.tag-shared {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--cyan);
+}
+
+.plan-head .share-role-button {
+  flex-shrink: 0;
+}
+
+.modal p.share-text {
+  margin: 0 0 10px;
+  font-family: var(--prose);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.modal p.share-text.bad {
+  color: var(--magenta);
+}
+
+.sync-form > p.share-text {
+  margin: 0;
+}
+
+.share-people {
+  list-style: none;
+  margin: 0 0 14px;
+  padding: 0;
+}
+
+.share-person {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.avatar.share-avatar {
+  width: 26px;
+  height: 26px;
+  font-size: 10px;
+}
+
+.share-who {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.share-name,
+.share-devices {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.share-name {
+  color: var(--heading);
+}
+
+.share-devices {
+  font-size: 11px;
+}
+
+.share-role {
+  flex-shrink: 0;
+}
+
+.share-guest-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.share-guest-actions .share-leave {
+  margin-left: auto;
+}
+
+.share-guest-actions + .sync-confirm {
+  margin-top: 12px;
+}

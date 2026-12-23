@@ -15,7 +15,7 @@ import { exportFlow, importFlow } from "../shell/fileFlows";
 import type { UiState } from "../state";
 import type { UpdateState, Updates } from "../../store/updates";
 import type { ThemeApi } from "../../theme/ThemeContext";
-import { MAC_STORE_ABSENT, setPlatform } from "../../test/platform";
+import { LINUX, MAC, MAC_STORE, MAC_STORE_ABSENT, setPlatform, WINDOWS } from "../../test/platform";
 import { commands, createdItem, type CommandCtx } from "./commands";
 import { keyToCommand } from "./keymap";
 
@@ -175,11 +175,11 @@ describe("commands()", () => {
     expect(all.filter((x) => x.startsWith("nudge") || x.startsWith("resize") || x === "trash" || x === "go-first-conflict")).toEqual([]);
   });
 
-  it("holds exactly new-plan, example-plan, import, the sync commands, open-plan, palette and about with no session", async () => {
+  it("holds exactly new-plan, example-plan, import, the sync commands, share-join, open-plan, palette and about with no session", async () => {
     const t = await made(SMALL);
     const h = harness(t, { plan: null }, ["p2"]);
     const ctx: CommandCtx = { ...h.ctx, session: null, run: null, undo: null, redo: null };
-    expect(ids(ctx)).toEqual(["new-plan", "example-plan", "import", "sync-setup", "sync-join", "sync-devices", `open-plan:${t.session.view().plan.id}`, "open-plan:p2", "settings", "theme", "theme-cyberdeck", "palette", "about"]);
+    expect(ids(ctx)).toEqual(["new-plan", "example-plan", "import", "sync-setup", "sync-join", "sync-devices", "share-join", `open-plan:${t.session.view().plan.id}`, "open-plan:p2", "settings", "theme", "theme-cyberdeck", "palette", "about"]);
   });
 
   it("has no sync command where the build has no sync", async () => {
@@ -191,6 +191,26 @@ describe("commands()", () => {
     expect(synced()).toEqual([]);
   });
 
+  it.each([
+    ["direct Mac", MAC, ["share-join"]],
+    ["direct Linux", LINUX, ["share-join"]],
+    ["App Store Mac", MAC_STORE, []],
+    ["Windows", WINDOWS, []],
+  ] as const)("has the shared plan command only in a direct build: %s", async (_name, platform, expected) => {
+    const t = await made(SMALL);
+    const h = harness(t);
+    setPlatform(platform);
+    expect(ids(h.ctx).filter((id) => id.startsWith("share"))).toEqual(expected);
+  });
+
+  it("opens the shared plan dialog from the palette command", async () => {
+    const t = await made(SMALL);
+    const h = harness(t);
+    const setUi = vi.fn();
+    find({ ...h.ctx, setUi }, "share-join").run();
+    expect(setUi).toHaveBeenCalledWith({ dialog: { t: "share-join" } });
+  });
+
   it("holds export and import in the File group with an open plan", async () => {
     const t = await made(SMALL);
     const h = harness(t);
@@ -200,12 +220,12 @@ describe("commands()", () => {
     ]);
   });
 
-  it("lists the File commands together: New plan, Create the example plan, Export plan…, Import plan…, Print…, then sync", async () => {
+  it("lists the File commands together: New plan, Create the example plan, Export plan…, Import plan…, Print…, then sync and sharing", async () => {
     const t = await made(SMALL);
     const h = harness(t, { selected: "a" }, ["p2"]);
     const all = commands(h.ctx);
     const at = all.findIndex((c) => c.group === "File");
-    expect(all.slice(at, at + 8).map((c) => [c.id, c.group])).toEqual([
+    expect(all.slice(at, at + 9).map((c) => [c.id, c.group])).toEqual([
       ["new-plan", "File"],
       ["example-plan", "File"],
       ["export", "File"],
@@ -214,10 +234,11 @@ describe("commands()", () => {
       ["sync-setup", "File"],
       ["sync-join", "File"],
       ["sync-devices", "File"],
+      ["share-join", "File"],
     ]);
-    expect(all.filter((c) => c.group === "File")).toHaveLength(8);
+    expect(all.filter((c) => c.group === "File")).toHaveLength(9);
     const none: CommandCtx = { ...h.ctx, session: null, run: null, undo: null, redo: null };
-    expect(commands(none).filter((c) => c.group === "File").map((c) => c.id)).toEqual(["new-plan", "example-plan", "import", "sync-setup", "sync-join", "sync-devices"]);
+    expect(commands(none).filter((c) => c.group === "File").map((c) => c.id)).toEqual(["new-plan", "example-plan", "import", "sync-setup", "sync-join", "sync-devices", "share-join"]);
   });
 
   it.each([

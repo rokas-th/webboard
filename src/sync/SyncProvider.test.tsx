@@ -190,7 +190,7 @@ describe("SyncProvider", () => {
     await settle();
     const main = document.querySelector("main.main");
     if (!(main instanceof HTMLElement)) throw new Error("no main");
-    expect(within(main).getAllByRole("button").map((b) => b.textContent)).toEqual(["New plan", "Show an example plan", "Import plan…", "Join with a code", "Set up sync"]);
+    expect(within(main).getAllByRole("button").map((b) => b.textContent)).toEqual(["New plan", "Show an example plan", "Import plan…", "Join with a code", "Set up sync", "Open a shared plan…"]);
     expect(chip().textContent).toBe("Local only");
     const before = root();
     await click(within(main).getByRole("button", { name: "Join with a code" }));
@@ -309,7 +309,7 @@ describe("SyncProvider", () => {
     await settle();
     const main = document.querySelector("main.main");
     if (!(main instanceof HTMLElement)) throw new Error("no main");
-    expect(within(main).getAllByRole("button").map((b) => b.textContent)).toEqual(["New plan", "Show an example plan", "Import plan…", "Join with a code", "Set up sync"]);
+    expect(within(main).getAllByRole("button").map((b) => b.textContent)).toEqual(["New plan", "Show an example plan", "Import plan…", "Join with a code", "Set up sync", "Open a shared plan…"]);
     expect(chip()).toBeTruthy();
     expect(toasts()).toEqual(["“Plan P” was moved to the Trash on another device. Restore it from the Trash.", "“Plan R” was moved to the Trash on another device. Restore it from the Trash."]);
     expect(appends).not.toHaveBeenCalled();

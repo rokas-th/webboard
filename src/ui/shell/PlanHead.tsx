@@ -19,6 +19,7 @@ export function PlanHead(p: {
   naming: boolean;
   onNamed(): void;
   onChoose(choice: string): void;
+  aside?: ReactNode;
   menu?: (open: boolean, setOpen: (open: boolean) => void) => ReactNode;
   children?: ReactNode;
 }) {
@@ -81,6 +82,7 @@ export function PlanHead(p: {
           <HeadCounts view={view} onChoose={choose} />
         </div>
       </div>
+      {p.aside}
       {p.menu === undefined ? null : p.menu(popover === "menu", setMenuOpen)}
       {listOpen && view.choices.length > 0 && (
         <Popover label="Open choices" className="choice-popover" onClose={closeList}>

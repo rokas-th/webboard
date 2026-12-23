@@ -61,11 +61,11 @@ function RemoveConfirm(p: { shareId: string; frame: "dialog" | "sheet"; onClose(
   );
 }
 
-export function RemoveCopyButton(p: { shareId: string; frame: "dialog" | "sheet" }) {
+export function RemoveCopyButton(p: { shareId: string; frame: "dialog" | "sheet"; small?: boolean }) {
   const [asking, setAsking] = useState(false);
   return (
     <>
-      <button type="button" className="button-danger" onClick={() => setAsking(true)}>
+      <button type="button" className={p.small === true ? "button-small button-danger" : "button-danger"} onClick={() => setAsking(true)}>
         {SHARE_TEXT.remove}
       </button>
       {asking && (

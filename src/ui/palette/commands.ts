@@ -6,7 +6,7 @@ import type { Registry } from "../../store/registry";
 import { childrenOf } from "../../plan/project";
 import type { PlanSession } from "../../store/session";
 import type { Updates } from "../../store/updates";
-import { syncOffered } from "../../sync/offered";
+import { shareOffered, syncOffered } from "../../sync/offered";
 import type { ThemeApi } from "../../theme/ThemeContext";
 import { duplicateRow } from "../duplicate";
 import { countedConflicts, goToFirstPatch } from "../choices/HeadCounts";
@@ -24,6 +24,7 @@ import { STALE_CONFIRM } from "../common/NativeConfirm";
 import { toast } from "../common/Toast";
 import { heldOf } from "../people/assign";
 import { ASSIGN, assignToLabel, unassignLabel } from "../people/text";
+import { SHARE_TEXT } from "../share/text";
 import { lastSection } from "../settings/lastSection";
 import type { SettingsSection, SyncPane, UiState, ViewKind, Zoom } from "../state";
 
@@ -398,6 +399,7 @@ export function commands(ctx: CommandCtx): Command[] {
         { id: "sync-devices", group: "File", label: "Sync devices", run: () => syncAt("devices") },
       ]
     : [];
+  const shareCommands: Command[] = shareOffered() ? [{ id: "share-join", group: "File", label: SHARE_TEXT.open, run: () => ctx.setUi({ dialog: { t: "share-join" } }) }] : [];
   const paneToggle = (id: string, pane: PaneToggle | null, name: string, letter: string): Command[] =>
     pane === null
       ? []
@@ -418,6 +420,7 @@ export function commands(ctx: CommandCtx): Command[] {
     { id: "import", group: "File", label: "Import plan…", run: () => void importFlow(ctx.registry, (id) => ctx.select(id)) },
     ...printCommand,
     ...syncCommands,
+    ...shareCommands,
     ...openPlans,
     ...sidebarCommand,
     ...paneCommands,

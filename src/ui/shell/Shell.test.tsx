@@ -1368,7 +1368,7 @@ describe("Shell on Registry.open", () => {
     await registry.warm();
     render(withSync(shellOn(registry)));
     await settle();
-    fireEvent.click(within(entry("Harbour")).getByRole("button", { name: "Harbour" }));
+    fireEvent.click(within(entry("Harbour")).getByRole("button", { name: /^Harbour/ }));
     await settle();
     const failed = document.querySelector(".plan-failed");
     if (!(failed instanceof HTMLElement)) throw new Error("no PlanFailed");
@@ -1440,7 +1440,7 @@ describe("Shell on Registry.open", () => {
     expect(trashPlan).not.toHaveBeenCalled();
   });
 
-  it("keeps Move to Trash off for a plan shared with this computer", async () => {
+  it("lists a plan shared with this computer under Shared, without Move to Trash", async () => {
     const s = await store(["Alpha", "Gamma"]);
     const [, p3] = s.ids;
     const registry = await opened();
@@ -1451,9 +1451,10 @@ describe("Shell on Registry.open", () => {
     const trashPlan = vi.spyOn(registry, "trashPlan");
     render(withSync(shellOn(registry)));
     await settle();
-    const gamma = within(entry("Gamma")).getByRole("button", { name: "Move to Trash" });
-    expect(gamma.hasAttribute("disabled")).toBe(true);
-    fireEvent.click(gamma);
+    const shared = screen.getByRole("region", { name: SHARE_TEXT.section });
+    expect(shared.contains(entry("Gamma"))).toBe(true);
+    expect(shared.contains(entry("Alpha"))).toBe(false);
+    expect(within(entry("Gamma")).queryByRole("button", { name: "Move to Trash" })).toBeNull();
     expect(trashPlan).not.toHaveBeenCalled();
     expect(within(entry("Alpha")).getByRole("button", { name: "Move to Trash" }).hasAttribute("disabled")).toBe(false);
   });
@@ -1623,7 +1624,7 @@ describe("Shell on Registry.open", () => {
     expectNoTimeline();
     const main = document.querySelector("main.main");
     if (!(main instanceof HTMLElement)) throw new Error("no main");
-    expect(within(main).getAllByRole("button").map((b) => b.textContent)).toEqual(["New plan", "Show an example plan", "Import plan…", "Join with a code", "Set up sync"]);
+    expect(within(main).getAllByRole("button").map((b) => b.textContent)).toEqual(["New plan", "Show an example plan", "Import plan…", "Join with a code", "Set up sync", SHARE_TEXT.open]);
     if (from === "the palette") {
       act(() => {
         fireEvent.keyDown(document.body, { key: "k", metaKey: true });

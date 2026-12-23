@@ -761,6 +761,7 @@ export class Registry {
           }
         };
         this.sessions.set(id, s);
+        s.setReadOnly(this.readOnlyReasonOf(id));
         this.emit();
         return s;
       },
@@ -778,9 +779,7 @@ export class Registry {
     const tracker = this.trackers.get(id);
     if (tracker === undefined) throw new Error(`Plan ${id} is loaded without a name tracker`);
     if (!tracker.projected) throw new AppError("plan.incomplete", INCOMPLETE);
-    const s = await PlanSession.open(id, this.deps());
-    s.setReadOnly(this.readOnlyReasonOf(id));
-    return s;
+    return PlanSession.open(id, this.deps());
   }
 
   openSessions(): readonly PlanSession[] {

@@ -107,7 +107,7 @@ describe("a plan row that leaves its list hands the focus on", () => {
 
   it("Restore of the only plan in the Trash hands the focus to the nearest control before the Trash", async () => {
     await mounted(["Alpha", "Beta"], [0]);
-    const before = control(plansList(), "Beta", "Move to Trash");
+    const before = within(nav()).getByRole("button", { name: "Open a shared plan…" });
     await pressWithFocus(control(trashList(), "Alpha", "Restore"));
     expect([within(nav()).queryByRole("region", { name: "Trash" }), document.activeElement === before]).toEqual([null, true]);
   });

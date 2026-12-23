@@ -1,6 +1,21 @@
 import type * as Y from "yjs";
 import { notifyEach } from "../services/clock";
-import { AppError, shareForget, shareList, shareTicket, shareView, type GuestRole, type Membership, type ShareStage, type ShareState } from "../services/ipc";
+import {
+  AppError,
+  shareClaim,
+  shareClearEndedTokens,
+  shareForget,
+  shareList,
+  shareRemoveMember,
+  shareTicket,
+  shareView,
+  type GuestRole,
+  type Membership,
+  type ShareMember,
+  type ShareRole,
+  type ShareStage,
+  type ShareState,
+} from "../services/ipc";
 import type { PersistedDoc } from "../store/persist";
 import { isPlanId, isShareId } from "../store/plan-id";
 import { PlanGone, RegistryClosed, type Registry } from "../store/registry";
@@ -31,9 +46,15 @@ interface Connection {
 export type Unsent = number | "unknown";
 export type ShareSyncState = SyncState<Unsent>;
 
+export interface GuestView {
+  role: GuestRole;
+  members: readonly ShareMember[];
+}
+
 const STATES: readonly ShareState[] = ["live", "removed", "device-removed", "ended"];
 const STAGES: readonly ShareStage[] = ["filling", "shared", "ending"];
 const GUEST_ROLES: readonly GuestRole[] = ["editor", "viewer"];
+const ROLES: readonly ShareRole[] = ["owner", ...GUEST_ROLES];
 
 const LIST = "list";
 
@@ -57,7 +78,7 @@ const FAULTS: ReadonlyMap<string, ErrorCode> = new Map([
 
 const bad = (cmd: string): AppError => new AppError("ipc.shape", `${cmd} answered an unexpected shape`);
 
-function parseMembership(raw: unknown): Membership {
+function parseMembership(raw: unknown, cmd: string): Membership {
   if (
     typeof raw !== "object" ||
     raw === null ||
@@ -76,10 +97,10 @@ function parseMembership(raw: unknown): Membership {
     !("state" in raw) ||
     !("kind" in raw)
   ) {
-    throw bad("share_list");
+    throw bad(cmd);
   }
   const state = STATES.find((s) => s === raw.state);
-  if (state === undefined) throw bad("share_list");
+  if (state === undefined) throw bad(cmd);
   const base = { server: raw.server, shareId: raw.shareId, plan: raw.plan, memberId: raw.memberId, deviceId: raw.deviceId, state };
   if (raw.kind === "guest" && "role" in raw) {
     const role = GUEST_ROLES.find((r) => r === raw.role);
@@ -89,18 +110,46 @@ function parseMembership(raw: unknown): Membership {
     const stage = STAGES.find((s) => s === raw.stage);
     if (stage !== undefined) return { ...base, kind: "owner", space: raw.space, stage };
   }
-  throw bad("share_list");
+  throw bad(cmd);
 }
 
 function parseShares(raw: unknown): readonly Membership[] {
   if (!Array.isArray(raw)) throw bad("share_list");
-  return raw.map(parseMembership);
+  return raw.map((m) => parseMembership(m, "share_list"));
 }
 
-function guestRoleOf(raw: unknown): GuestRole {
-  const role = typeof raw === "object" && raw !== null && "role" in raw ? GUEST_ROLES.find((r) => r === raw.role) : undefined;
+const isDevice = (raw: unknown): raw is ShareMember["devices"][number] =>
+  typeof raw === "object" &&
+  raw !== null &&
+  "id" in raw &&
+  typeof raw.id === "string" &&
+  "name" in raw &&
+  typeof raw.name === "string" &&
+  "lastSeenAt" in raw &&
+  typeof raw.lastSeenAt === "number";
+
+const isMember = (raw: unknown): raw is ShareMember =>
+  typeof raw === "object" &&
+  raw !== null &&
+  "id" in raw &&
+  typeof raw.id === "string" &&
+  "name" in raw &&
+  typeof raw.name === "string" &&
+  "role" in raw &&
+  ROLES.some((r) => r === raw.role) &&
+  "devices" in raw &&
+  Array.isArray(raw.devices) &&
+  raw.devices.every(isDevice) &&
+  "removed" in raw &&
+  typeof raw.removed === "boolean";
+
+function parseGuestView(raw: unknown): GuestView {
+  if (typeof raw !== "object" || raw === null || !("role" in raw) || !("members" in raw) || !Array.isArray(raw.members) || !raw.members.every(isMember)) {
+    throw bad("share_view");
+  }
+  const role = GUEST_ROLES.find((r) => r === raw.role);
   if (role === undefined) throw bad("share_view");
-  return role;
+  return { role, members: raw.members };
 }
 
 const roomOf = (m: Membership): string => `${m.shareId}.${m.plan}`;
@@ -115,10 +164,16 @@ export class ShareManager {
   private readonly kept = new Map<string, Unsent>();
   private turns = new Map<string, Promise<void>>();
   private readonly shown = new Map<string, ShareSyncState>();
+  private readonly owners = new Map<string, string>();
   private loading = new Set<string>();
   private offs: (() => void)[] = [];
   private shares: readonly Membership[] = [];
   private unread: AppError | null = null;
+  private keyKept: AppError | null = null;
+  private asked = false;
+  private listTries = 0;
+  private listTimer: ReturnType<typeof setTimeout> | null = null;
+  private changes = 0;
   private gen = 0;
   private running = false;
 
@@ -143,7 +198,12 @@ export class ShareManager {
   }
 
   private emit(): void {
+    this.changes += 1;
     notifyEach(this.subscribers);
+  }
+
+  version(): number {
+    return this.changes;
   }
 
   subscribe(cb: () => void): () => void {
@@ -185,14 +245,94 @@ export class ShareManager {
         if (!(e instanceof AppError)) throw e;
         if (gen !== this.gen) return;
         this.unread = e;
+        this.asked = true;
+        this.readListLater();
         this.emit();
         return;
       }
       if (gen !== this.gen || this.registry.isClosed()) return;
       this.unread = null;
+      this.asked = true;
+      this.listRead();
       this.take(shares);
       this.publish();
+      await this.clearKeys(gen);
     });
+  }
+
+  private readListLater(): void {
+    if (this.listTimer !== null) clearTimeout(this.listTimer);
+    this.listTimer = setTimeout(() => {
+      this.listTimer = null;
+      void this.refresh();
+    }, backOffMs(this.listTries));
+    this.listTries += 1;
+  }
+
+  private listRead(): void {
+    if (this.listTimer !== null) clearTimeout(this.listTimer);
+    this.listTimer = null;
+    this.listTries = 0;
+  }
+
+  private async clearKeys(gen: number): Promise<void> {
+    let kept: AppError | null = null;
+    try {
+      await shareClearEndedTokens();
+    } catch (e) {
+      if (!(e instanceof AppError)) throw e;
+      kept = e;
+    }
+    if (gen !== this.gen || kept?.message === this.keyKept?.message) return;
+    this.keyKept = kept;
+    this.emit();
+  }
+
+  async join(server: string, code: string, deviceName: string): Promise<string> {
+    const m = parseMembership(await shareClaim(server, code, deviceName), "share_claim");
+    await this.refresh();
+    return m.shareId;
+  }
+
+  async view(shareId: string): Promise<GuestView> {
+    const gen = this.gen;
+    let seen: GuestView;
+    try {
+      seen = parseGuestView(await shareView(shareId));
+    } catch (e) {
+      if (e instanceof AppError && this.endOf(e) !== null && gen === this.gen) await this.refresh();
+      throw e;
+    }
+    if (gen === this.gen && this.learnOwner(shareId, seen)) this.emit();
+    return seen;
+  }
+
+  async leave(shareId: string): Promise<void> {
+    await shareRemoveMember(shareId, this.membershipOf(shareId).memberId);
+    await this.removeCopy(shareId);
+  }
+
+  retry(shareId: string): void {
+    const link = this.links.get(shareId);
+    if (link === undefined || !link.stopped) return;
+    this.drop(link);
+    this.scan();
+    this.emit();
+  }
+
+  stopped(shareId: string): boolean {
+    return this.links.get(shareId)?.stopped === true;
+  }
+
+  private learnOwner(shareId: string, seen: GuestView): boolean {
+    const owner = seen.members.find((m) => m.role === "owner");
+    if (owner === undefined || this.owners.get(shareId) === owner.name) return false;
+    this.owners.set(shareId, owner.name);
+    return true;
+  }
+
+  ownerName(shareId: string): string | null {
+    return this.owners.get(shareId) ?? null;
   }
 
   async removeCopy(shareId: string): Promise<void> {
@@ -201,7 +341,7 @@ export class ShareManager {
       await this.inTurn([LIST, shareId], async () => {
         if (this.unread !== null || this.shares.some((s) => s.shareId === shareId)) await shareForget(shareId);
         this.shares = this.shares.filter((s) => s.shareId !== shareId);
-        [this.uncertain, this.measured, this.kept, this.shown].forEach((m) => m.delete(shareId));
+        [this.uncertain, this.measured, this.kept, this.shown, this.owners].forEach((m) => m.delete(shareId));
         this.publish();
         await this.registry.removeGuestCopy(shareId);
       });
@@ -215,8 +355,16 @@ export class ShareManager {
     return this.unread;
   }
 
+  asking(): boolean {
+    return !this.asked;
+  }
+
   faults(): readonly string[] {
-    return [...(this.unread === null ? [] : [this.unread.message]), ...(this.registry.strayShareCopies().length > 0 ? [SHARE_TEXT.strayInSpace] : [])];
+    return [
+      ...(this.unread === null ? [] : [this.unread.message]),
+      ...(this.keyKept === null ? [] : [SHARE_TEXT.keyKept(this.keyKept.message)]),
+      ...(this.registry.strayShareCopies().length > 0 ? [SHARE_TEXT.strayInSpace] : []),
+    ];
   }
 
   waiting(shareId: string): Unsent {
@@ -255,10 +403,18 @@ export class ShareManager {
     return m.kind === "guest" ? m.shareId : m.plan;
   }
 
-  private membership(link: ShareLink): Membership {
-    const m = this.shares.find((s) => s.shareId === link.doc);
-    if (m === undefined) throw new Error(`The link for ${link.doc} has no membership`);
+  memberId(shareId: string): string | null {
+    return this.shares.find((s) => s.shareId === shareId)?.memberId ?? null;
+  }
+
+  private membershipOf(shareId: string): Membership {
+    const m = this.shares.find((s) => s.shareId === shareId);
+    if (m === undefined) throw new Error(`Share ${shareId} has no membership on this computer`);
     return m;
+  }
+
+  private membership(link: ShareLink): Membership {
+    return this.membershipOf(link.doc);
   }
 
   private publish(): void {
@@ -448,15 +604,17 @@ export class ShareManager {
     connection.timer = null;
     await this.inTurn([link.doc], async () => {
       if (this.connections.get(link) !== connection) return;
-      let role: GuestRole;
+      let seen: GuestView;
       try {
-        role = guestRoleOf(await shareView(link.doc));
+        seen = parseGuestView(await shareView(link.doc));
       } catch (e) {
         if (!(e instanceof AppError)) throw e;
         if (this.connections.get(link) === connection) this.askAgain(link, connection, e, () => void this.learnRole(link, connection));
         return;
       }
       if (this.connections.get(link) !== connection) return;
+      const role = seen.role;
+      this.learnOwner(link.doc, seen);
       connection.confirmed = true;
       connection.tries = 0;
       link.fault = null;
@@ -546,5 +704,8 @@ export class ShareManager {
     this.loading = new Set();
     this.turns = new Map();
     this.unread = null;
+    this.keyKept = null;
+    this.asked = false;
+    this.listRead();
   }
 }

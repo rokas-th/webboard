@@ -280,7 +280,7 @@ export function Toolbar(p: ToolbarProps) {
             Plans
           </button>
         )}
-        <SyncChip compact={folded} />
+        <SyncChip compact={folded} onShare={() => setUi({ dialog: { t: "share-people" } })} />
       </div>
       {p.session !== null && <ViewTabs ui={p.ui} setUi={p.setUi} short={folded} />}
       <div className="toolbar-group toolbar-end" data-tauri-drag-region>

@@ -240,6 +240,8 @@ export interface MemberState {
 
 export const shareList = (): Promise<Membership[]> => call<Membership[]>("share_list");
 
+export const shareClearEndedTokens = (): Promise<void> => callNull("share_clear_ended_tokens");
+
 export const shareStart = (plan: string, ownerName: string, deviceName: string): Promise<OwnerMembership> =>
   call<OwnerMembership>("share_start", { plan, ownerName, deviceName });
 

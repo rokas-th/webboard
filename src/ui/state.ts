@@ -15,7 +15,9 @@ export type DialogState =
   | { t: "choice"; id: string; side?: string }
   | { t: "palette" }
   | { t: "revert"; id: string }
-  | { t: "item" };
+  | { t: "item" }
+  | { t: "share-join" }
+  | { t: "share-people" };
 
 export interface UiState {
   plan: PlanId | null;

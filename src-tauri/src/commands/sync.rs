@@ -241,13 +241,16 @@ mod share {
     #[tauri::command]
     pub async fn share_list(sync: State<'_, Started<SyncState>>) -> Result<Vec<Membership>> {
         let sync = sync.get()?;
-        if let Err(e) = sync.shares.clear_ended_tokens().await {
-            eprintln!(
-                "webboard: the key of an ended shared plan was not removed: {}: {}",
-                e.code, e.message
-            );
-        }
         sync.shares.list().await.map_err(CommandError::from)
+    }
+
+    #[tauri::command]
+    pub async fn share_clear_ended_tokens(sync: State<'_, Started<SyncState>>) -> Result<()> {
+        let sync = sync.get()?;
+        sync.shares
+            .clear_ended_tokens()
+            .await
+            .map_err(CommandError::from)
     }
 
     #[tauri::command]
@@ -474,6 +477,8 @@ mod tests {
                 #[cfg(not(any(target_os = "ios", feature = "store")))]
                 share_list,
                 #[cfg(not(any(target_os = "ios", feature = "store")))]
+                share_clear_ended_tokens,
+                #[cfg(not(any(target_os = "ios", feature = "store")))]
                 share_start,
                 #[cfg(not(any(target_os = "ios", feature = "store")))]
                 share_adopt,
@@ -664,6 +669,10 @@ mod tests {
     fn share_commands_answer_without_tokens_and_name_an_unknown_share() {
         let h = harness();
         assert_eq!(invoke(&h, "share_list", json!({})), Ok(json!([])));
+        assert_eq!(
+            invoke(&h, "share_clear_ended_tokens", json!({})),
+            Ok(json!(null))
+        );
         let membership = json!({
             "server": "https://webboard.rokass.org", "shareId": "s-shareAAAAAA", "plan": "planAAAAAAA",
             "memberId": "memberAAAAA", "deviceId": "deviceAAAAA", "kind": "guest", "role": "viewer", "state": "ended"

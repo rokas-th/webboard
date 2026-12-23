@@ -112,6 +112,13 @@ export function useShares(): ShareManager {
   return useSyncValue().shares;
 }
 
+export function useLiveShares(): ShareManager {
+  const { shares } = useSyncValue();
+  const subscribe = useCallback((cb: () => void) => shares.subscribe(cb), [shares]);
+  useSyncExternalStore(subscribe, () => shares.version());
+  return shares;
+}
+
 export function useShareState(shareId: string): ShareSyncState {
   const { shares } = useSyncValue();
   const subscribe = useCallback((cb: () => void) => shares.subscribe(cb), [shares]);

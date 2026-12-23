@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { extname, join, normalize } from "node:path";
-import { buildFixtures, CONVERTED_FILE, LONG_NAMES, PLAN_IDS, STEP_QA, UNREADABLE_LINE, UPDATE_CHECK_FAILED, UPDATE_FILE, UPDATE_VERSION } from "./layout-fixtures.mjs";
+import { buildFixtures, CONVERTED_FILE, LONG_NAMES, PLAN_IDS, SHARE_CODE, SHARE_KEY_KEPT, SHARE_OWNER, STEP_QA, UNREADABLE_LINE, UPDATE_CHECK_FAILED, UPDATE_FILE, UPDATE_VERSION } from "./layout-fixtures.mjs";
 
 const DIST = fileURLToPath(new URL("../dist", import.meta.url));
 
@@ -285,6 +285,10 @@ const L1_TODAY = 174.5;
 const L1_BAR = 70;
 const stripShut = [style(STRIP, "background-color", "rgba(0, 0, 0, 0)"), style(STRIP, "background-image", "none"), style(STRIP, "border-right-color", "rgba(0, 0, 0, 0)"), style(STRIP, "border-right-width", "1px"), width(STRIP, 8, 8)];
 
+const SHARED = '.sidebar section[aria-label="Shared"]';
+const OPEN_SHARED = "Open a shared plan…";
+const FROM_OWNER = `FROM ${SHARE_OWNER.toUpperCase()}`;
+
 const viewExpect = (view) =>
   view === "timeline" ? expect(".tl-canvas") : view === "board" ? count('.nnl:has(> .col-strip[data-strip="done"]):not(:has(> .col-strip[data-strip="done"] ~ .col-strip[data-strip="done"])) > section.col', 3) : expect("table.list tbody tr");
 
@@ -318,6 +322,9 @@ function states() {
       expect(".empty-state button", "Import plan…"),
       expect(".empty-state button", "Join with a code"),
       expect(".empty-state button", "Set up sync"),
+      expect(".empty-state button", OPEN_SHARED),
+      expect(`${SHARED} p`, "Nothing shared with you yet."),
+      expect(`${SHARED} button`, OPEN_SHARED),
       expect(".toolbar .sync-chip", "Local only"),
     ],
   });
@@ -1724,6 +1731,54 @@ function states() {
       count(".removed-banner button", 2),
     ],
   });
+  const shareClip = [...LONG_NAMES, FROM_OWNER, SHARE_OWNER, "Mac, The workshop computer next to the big telescope, Linux desktop in the observatory basement"];
+  const joinForm = [
+    expect('[role="dialog"] h3', "Open a shared plan"),
+    count('[role="dialog"] .sync-field input', 2),
+    expect('[role="dialog"] button.button-primary', "Open plan"),
+    count('[role="dialog"] .modal-close', 1),
+    inWindow('[role="dialog"]'),
+  ];
+  const sharedPeople = [
+    expect(".plan-head .share-role-button", "EDITOR"),
+    click(".plan-head .share-role-button"),
+    count('[role="dialog"] .share-person', 3),
+    count('[role="dialog"] .modal-close', 1),
+    expect('[role="dialog"] button', "Add another device"),
+    expect('[role="dialog"] button', "Leave this plan"),
+    inWindow('[role="dialog"]'),
+  ];
+  const ENDED_BANNER = [expect(".share-banner button", "Export…"), expect(".share-banner button", "Remove from this computer"), count(".share-banner button", 2)];
+  const live = { net: { ws: "sync" }, clip: shareClip };
+  ["standard", "widest"].forEach((sizes) =>
+    add(`share/section/${sizes}`, "share-beside-own", {
+      ...live,
+      sizes,
+      actions: [
+        viewExpect("timeline"),
+        expect(`${SHARED} .tag-shared`, FROM_OWNER),
+        expect(`${SHARED} .entry-bad`, `The key of an ended shared plan could not be deleted from this computer. WebBoard tries again at the next start. ${SHARE_KEY_KEPT.message}`),
+        expect(`${SHARED} button`, OPEN_SHARED),
+      ],
+    }),
+  );
+  add("share/editor", "share-editor", { ...live, actions: [viewExpect("timeline"), expect(".toolbar button.sync-chip", "Synced"), count(".share-banner", 0), expect(".plan-head .share-role-button", "EDITOR")] });
+  add("share/viewer", "share-viewer", { net: { ws: "silent" }, clip: shareClip, actions: [viewExpect("timeline"), expect(".share-banner", "You can view this plan. Ask the owner if you need to edit."), expect(".plan-head .share-role-button", "VIEWER")] });
+  add("share/viewer-unsent", "share-viewer", { ...live, actions: [viewExpect("timeline"), expect(".share-banner button", "Export…"), count(".share-banner button", 1)] });
+  add("share/removed", "share-removed", { clip: shareClip, actions: [viewExpect("timeline"), expect(".plan-head .share-role-button", "ACCESS ENDED"), ...ENDED_BANNER] });
+  add("share/removed-narrow", "share-removed", { sizes: "narrow", clip: shareClip, actions: [viewExpect("timeline"), ...ENDED_BANNER] });
+  add("share/remove-dialog", "share-removed", {
+    sizes: "dialog",
+    dialog: true,
+    clip: shareClip,
+    actions: [viewExpect("timeline"), click(".share-banner button", "Remove from this computer"), count('[role="dialog"] .modal-close', 1), inWindow('[role="dialog"]')],
+  });
+  add("share/join", "empty", { place: null, dialog: true, actions: [click(`${SHARED} button`, OPEN_SHARED), ...joinForm] });
+  add("share/join-narrow", "empty", { place: null, sizes: "narrow", dialog: true, actions: [click(".empty-state button", OPEN_SHARED), ...joinForm] });
+  add("share/people", "share-editor", { ...live, dialog: true, actions: [viewExpect("timeline"), ...sharedPeople] });
+  add("share/people-narrow", "share-editor", { ...live, sizes: "narrow", dialog: true, actions: [viewExpect("timeline"), ...sharedPeople] });
+  add("share/people-code", "share-editor", { ...live, dialog: true, actions: [viewExpect("timeline"), ...sharedPeople, click('[role="dialog"] button', "Add another device"), expect('[role="dialog"] .sync-code-value', SHARE_CODE), inWindow('[role="dialog"]')] });
+  add("share/people-leave", "share-editor", { ...live, dialog: true, actions: [viewExpect("timeline"), ...sharedPeople, click('[role="dialog"] button', "Leave this plan"), expect('[role="dialog"] .sync-confirm button.button-danger', "Leave this plan"), inWindow('[role="dialog"]')] });
   const syncInSettings = [
     click(".toolbar .sync-chip", "Local only"),
     ...sectionOn("Sync"),
@@ -2309,6 +2364,7 @@ function states() {
       expect(".empty-state button", "Import plan…"),
       expect(".empty-state button", "Join with a code"),
       expect(".empty-state button", "Set up sync"),
+      expect(".empty-state button", OPEN_SHARED),
       expect(".toolbar .sync-chip", "Local only"),
       count('.toolbar button[aria-label="Settings"]', 1),
     ],

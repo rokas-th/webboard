@@ -834,6 +834,44 @@ function inSpace(f, revoked, plans = []) {
   };
 }
 
+const SHARE_ID = "s-shareAAAAAA";
+export const SHARE_OWNER = "Mira of the harbour office with a long family name";
+export const SHARE_CODE = "ABCD-EFGH-JKLM";
+export const SHARE_KEY_KEPT = { code: "keychain.io", message: "The keychain is locked." };
+
+function sharedPlan({ role, state, own = false, answers = {} }) {
+  const f = fixtureOf(own ? [mesa(mesaLog("mesaO"))] : []);
+  const docs = { ...f.docs, [SHARE_ID]: frame(longLog().doc()) };
+  const seen = new Date(2026, 10, 8, 9, 0, 0, 0).getTime();
+  const devices = [
+    { id: "deviceAAAAA", name: "Mac", lastSeenAt: seen },
+    { id: "deviceAAAAB", name: "The workshop computer next to the big telescope", lastSeenAt: seen },
+    { id: "deviceAAAAC", name: "Linux desktop in the observatory basement", lastSeenAt: seen },
+  ];
+  return {
+    ...f,
+    docs,
+    ipc: {
+      ...f.ipc,
+      store_list: Object.keys(docs),
+      settings_read: { ...f.ipc.settings_read, names: { ...f.ipc.settings_read.names, [SHARE_ID]: LONG.plan } },
+      share_list: [{ server: "https://probe.invalid", shareId: SHARE_ID, plan: "planShared1", memberId: "memberBBBBB", deviceId: "deviceBBBBB", kind: "guest", role, state }],
+      share_ticket: { ...PROBE_TICKET },
+      share_view: {
+        plan: "planShared1",
+        role,
+        members: [
+          { id: "memberAAAAA", name: SHARE_OWNER, role: "owner", devices, removed: false },
+          { id: "memberBBBBB", name: "Ben", role, devices: [{ id: "deviceBBBBB", name: "Mac", lastSeenAt: seen }], removed: false },
+          { id: "memberCCCCC", name: "Dana", role: "viewer", devices: [], removed: false },
+        ],
+      },
+      share_invite: { id: "inviteAAAAA", code: SHARE_CODE, expiresAt: new Date(2026, 10, 9, 10, 0, 0, 0).getTime() },
+      ...answers,
+    },
+  };
+}
+
 const EARLIER_PLANS = ["planEarlier1", "planEarlier2"];
 
 function withEarlierPlans(f) {
@@ -905,6 +943,10 @@ export function buildFixtures() {
     "sync-dialog": copyOf(mesaOnMac),
     "sync-space": inSpace(mesaOnMac, false),
     "sync-local": syncLocal(),
+    "share-editor": sharedPlan({ role: "editor", state: "live" }),
+    "share-beside-own": sharedPlan({ role: "editor", state: "live", own: true, answers: { share_clear_ended_tokens: { __reject: { ...SHARE_KEY_KEPT } } } }),
+    "share-viewer": sharedPlan({ role: "viewer", state: "live" }),
+    "share-removed": sharedPlan({ role: "editor", state: "removed" }),
     converted: converted(GANTT_SOURCE),
     "converted-people": converted(GANTT_PEOPLE_SOURCE),
     "converted-trimmed": converted(GANTT_TRIMMED_SOURCE),
@@ -934,7 +976,7 @@ export function buildFixtures() {
     }),
   };
   const answered = Object.fromEntries(
-    Object.entries(fixtures).map(([name, f]) => [name, { ...f, ipc: { ...(f.platform.sync === "offered" ? { sync_status: { ...SYNC_OFF } } : {}), share_list: [], "plugin:updater|check": null, "plugin:webview|set_webview_zoom": null, ...f.ipc } }]),
+    Object.entries(fixtures).map(([name, f]) => [name, { ...f, ipc: { ...(f.platform.sync === "offered" ? { sync_status: { ...SYNC_OFF } } : {}), share_list: [], share_clear_ended_tokens: null, "plugin:updater|check": null, "plugin:webview|set_webview_zoom": null, ...f.ipc } }]),
   );
   return { ...answered, ...Object.fromEntries(WITHOUT_UPDATER.map((name) => [name, withoutUpdater(answered[name])])) };
 }
