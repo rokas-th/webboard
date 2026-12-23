@@ -1,7 +1,8 @@
 import { dueAfter, type AppleWrite } from './apple';
 import { grantsOf, PRODUCTS, type Product } from './catalogue';
 import { entitlement, heldThrough, PROVIDERS, SOURCE_STATES, type Entitlement, type Provider, type Source, type SourceState } from './entitlement';
-import { int, metaValue, text } from './sql';
+import { shareRooms } from './share-list';
+import { hasTable, int, metaValue, text } from './sql';
 
 const DAY_MS = 86_400_000;
 
@@ -160,10 +161,6 @@ function appleTables(sql: SqlStorage): void {
   sql.exec('CREATE TABLE IF NOT EXISTS apple_checks (id TEXT PRIMARY KEY, environment TEXT NOT NULL, bundle_id TEXT NOT NULL, due INTEGER NOT NULL)');
 }
 
-function hasTable(sql: SqlStorage, name: string): boolean {
-  return sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", name).toArray().length > 0;
-}
-
 export function writeApple(sql: SqlStorage, now: number, write: AppleWrite): 'stored' | 'stale' | 'repeat' {
   appleTables(sql);
   if (write.eventId !== null) {
@@ -247,11 +244,12 @@ function metaTime(sql: SqlStorage, key: string): number | null {
   return time;
 }
 
-function joinedRooms(sql: SqlStorage): string[] {
-  return sql
+function openRooms(sql: SqlStorage): string[] {
+  const joined = sql
     .exec('SELECT DISTINCT doc FROM joins ORDER BY doc')
     .toArray()
     .map((row) => text(row, 'doc'));
+  return [...joined, ...shareRooms(sql)];
 }
 
 function lastSeen(sql: SqlStorage): number {
@@ -263,7 +261,7 @@ function lastSeen(sql: SqlStorage): number {
 }
 
 function closePending(sql: SqlStorage, held: Entitlement): boolean {
-  return held.webboard === undefined && metaValue(sql, 'rooms_closed_at') === null && joinedRooms(sql).length > 0;
+  return held.webboard === undefined && metaValue(sql, 'rooms_closed_at') === null && openRooms(sql).length > 0;
 }
 
 function emptySince(sql: SqlStorage, sourceCount: number): number | null {
@@ -300,7 +298,7 @@ export function reviewStep(sql: SqlStorage, now: number): Step {
   if (eraseDue(sql, sources.length, now)) {
     return { kind: 'erase' };
   }
-  return closePending(sql, held) ? { kind: 'close', account, rooms: joinedRooms(sql) } : { kind: 'idle' };
+  return closePending(sql, held) ? { kind: 'close', account, rooms: openRooms(sql) } : { kind: 'idle' };
 }
 
 export function markRoomsClosed(sql: SqlStorage, now: number): void {

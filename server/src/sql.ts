@@ -21,6 +21,10 @@ export function text(row: Record<string, SqlStorageValue>, column: string): stri
   return value;
 }
 
+export function hasTable(sql: SqlStorage, name: string): boolean {
+  return sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", name).toArray().length > 0;
+}
+
 export function metaValue(sql: SqlStorage, key: string): string | null {
   const rows = sql.exec('SELECT value FROM meta WHERE key = ?', key).toArray();
   return rows.length === 0 ? null : text(rows[0], 'value');

@@ -12,9 +12,25 @@ import {
 } from './apple';
 import * as auth from './auth';
 import type { Admission, DeviceEntry, DeviceInfo, EntitlementAnswer, Enrolled, Failure, Joined, Linked, Result } from './auth';
-import { directory, roomOf } from './places';
+import { directory, ORIGINAL_SPACE, roomOf, shareRoom, spaceOf } from './places';
 import * as purchases from './purchases';
 import type { AppleCheck, SourceInput } from './purchases';
+import { dropRemoval, markOpened, markPending, pendingShares, removalsOf, sharesOf, unlistShare, type SharedPlan, type ShareRemoval } from './share-list';
+import * as shares from './shares';
+import type {
+  InviteAsk,
+  InviteIssued,
+  MemberEdit,
+  MemberState,
+  NewShare,
+  RoleChange,
+  ShareAdmission,
+  ShareEnd,
+  ShareJoined,
+  ShareOpened,
+  ShareView,
+  Standing,
+} from './shares';
 import { metaValue } from './sql';
 
 const CLOSE_CHUNK = 50;
@@ -60,6 +76,17 @@ export interface RoomCalls {
   restore(doc: string, deviceId: string): Promise<void>;
   purge(doc: string): Promise<number>;
   lapse(doc: string): Promise<number>;
+  role(doc: string, change: RoleChange): Promise<number>;
+}
+
+export interface ShareCalls {
+  standing(owner: string, shareId: string): Promise<Standing>;
+  unlist(end: ShareEnd): Promise<void>;
+  end(end: ShareEnd): Promise<boolean>;
+  create(asked: NewShare): Promise<Result<ShareOpened>>;
+  openDevice(shareId: string, owner: string, ownerDevice: string, deviceName: string): Promise<Result<ShareOpened>>;
+  removeDevice(removal: ShareRemoval): Promise<{ closed: number; untold: number }>;
+  endedFor(shareId: string, owner: string): Promise<boolean>;
 }
 
 export class Space extends DurableObject<Env> {
@@ -68,6 +95,19 @@ export class Space extends DurableObject<Env> {
     restore: (doc, deviceId) => roomOf(this.env, doc).restoreDevice(deviceId),
     purge: (doc) => roomOf(this.env, doc).purge(),
     lapse: (doc) => roomOf(this.env, doc).lapse(),
+    role: (doc, { member, change }) => roomOf(this.env, doc).changeRole(member, change),
+  };
+
+  readonly shares: ShareCalls = {
+    standing: (owner, shareId) => spaceOf(this.env, owner).shareStanding(shareId),
+    unlist: ({ owner, shareId }) => spaceOf(this.env, owner).unlistShare(shareId),
+    end: (end) => spaceOf(this.env, end.shareId).endShareFor(end),
+    create: async (asked) => ({ ...(await spaceOf(this.env, asked.shareId).createShare(asked)) }),
+    openDevice: async (shareId, owner, ownerDevice, deviceName) => ({
+      ...(await spaceOf(this.env, shareId).openOwnerDevice(owner, ownerDevice, deviceName)),
+    }),
+    removeDevice: ({ share, device }) => spaceOf(this.env, share).removeOwnerDevice(device),
+    endedFor: (shareId, owner) => spaceOf(this.env, shareId).isEndedFor(owner),
   };
 
   apple: AppleDeps = PRODUCTION_APPLE;
@@ -115,9 +155,11 @@ export class Space extends DurableObject<Env> {
       if (!removed.ok) {
         return removed;
       }
-      const { untold, closed } = await this.tell(id, removed.value.joins, true);
+      const own = await this.tell(id, removed.value.joins, true);
+      const shared = await this.tellShares(id);
       await this.arm();
-      return untold > 0 ? roomCloseFailed(untold) : { ok: true, value: { closed } };
+      const untold = own.untold + shared.untold;
+      return untold > 0 ? roomCloseFailed(untold) : { ok: true, value: { closed: own.closed + shared.closed } };
     });
   }
 
@@ -128,7 +170,8 @@ export class Space extends DurableObject<Env> {
     }
     await this.arm();
     const erased = await this.erase(purged.value.device, doc);
-    if (erased === null) {
+    const unended = await this.endShares(this.account(), auth.purgedShares(this.ctx.storage.sql));
+    if (erased === null || unended > 0) {
       return auth.PURGE_PENDING;
     }
     return { ok: true, value: { closed: erased } };
@@ -245,9 +288,287 @@ export class Space extends DurableObject<Env> {
     return { ok: true, value: { account } };
   }
 
+  private account(): string {
+    return metaValue(this.ctx.storage.sql, 'account') ?? ORIGINAL_SPACE;
+  }
+
+  async sharePlan(token: string, shareId: string, plan: string, ownerName: string, deviceName: string): Promise<Result<ShareOpened>> {
+    const who = await this.whoIs(token);
+    if (!who.ok) {
+      return who;
+    }
+    return this.serialised(who.value.deviceId, async (): Promise<Result<ShareOpened>> => {
+      const listed = await shares.openShare(this.ctx.storage, Date.now(), token, shareId, plan);
+      if (!listed.ok) {
+        return listed;
+      }
+      await this.arm();
+      const owner = this.account();
+      try {
+        await directory(this.env).addShare(shareId);
+        const created = await this.shares.create({ shareId, plan, owner, ownerDevice: listed.value.ownerDevice, ownerName, deviceName });
+        if (!created.ok) {
+          return created;
+        }
+        if (this.listed(shareId) === undefined) {
+          return shares.SHARE_ENDED;
+        }
+        markOpened(this.ctx.storage.sql, shareId);
+        return created;
+      } catch (error) {
+        await this.endShares(owner, [{ id: shareId, plan }]);
+        throw error;
+      }
+    });
+  }
+
+  async openOwnShare(token: string, shareId: string, deviceName: string): Promise<Result<ShareOpened>> {
+    const who = await this.whoIs(token);
+    if (!who.ok) {
+      return who;
+    }
+    return this.serialised(who.value.deviceId, async (): Promise<Result<ShareOpened>> => {
+      const still = await this.whoIs(token);
+      if (!still.ok) {
+        return still;
+      }
+      if (this.listed(shareId) === undefined) {
+        return this.unlisted(shareId);
+      }
+      const pending = pendingShares(this.ctx.storage.sql).find(({ id }) => id === shareId);
+      if (pending !== undefined) {
+        return pending.kind === 'ending' ? shares.SHARE_ENDED : shares.SHARE_PENDING;
+      }
+      const { deviceId } = still.value;
+      const opened = await this.shares.openDevice(shareId, this.account(), deviceId, deviceName);
+      if (opened.ok) {
+        dropRemoval(this.ctx.storage.sql, { share: shareId, device: deviceId });
+      }
+      return opened;
+    });
+  }
+
+  async endOwnShare(token: string, shareId: string): Promise<Result<{ shareId: string }>> {
+    const who = await this.whoIs(token);
+    if (!who.ok) {
+      return who;
+    }
+    const shared = this.listed(shareId);
+    if (shared === undefined) {
+      return this.unlisted(shareId);
+    }
+    markPending(this.ctx.storage.sql, shareId, 'ending', who.value.deviceId);
+    await this.arm();
+    const unended = await this.endShares(this.account(), [shared]);
+    return unended === 0 ? { ok: true, value: { shareId } } : shares.END_PENDING;
+  }
+
+  private listed(shareId: string): SharedPlan | undefined {
+    return sharesOf(this.ctx.storage.sql).find(({ id }) => id === shareId);
+  }
+
+  private async unlisted(shareId: string): Promise<Failure> {
+    const known = await directory(this.env).knowsShare(shareId);
+    return known && (await this.shares.endedFor(shareId, this.account())) ? shares.SHARE_ENDED : shares.WRONG_SHARE;
+  }
+
+  private async tellShares(device: string): Promise<{ closed: number; untold: number }> {
+    const removals = removalsOf(this.ctx.storage.sql).filter((removal) => removal.device === device);
+    const settled = await Promise.allSettled(removals.map((removal) => this.shares.removeDevice(removal)));
+    this.logFailures('removeOwnerDevice', device, removals.map(({ share }) => share), settled);
+    return settled.reduce(
+      (sum, outcome, index) => {
+        if (outcome.status === 'rejected') {
+          return { ...sum, untold: sum.untold + 1 };
+        }
+        dropRemoval(this.ctx.storage.sql, removals[index]);
+        return { closed: sum.closed + outcome.value.closed, untold: sum.untold + outcome.value.untold };
+      },
+      { closed: 0, untold: 0 },
+    );
+  }
+
+  async openOwnerDevice(owner: string, ownerDevice: string, deviceName: string): Promise<Result<ShareOpened>> {
+    const opened = await shares.openOwnerDevice(this.ctx.storage, Date.now(), owner, ownerDevice, deviceName);
+    if (!opened.ok) {
+      return opened;
+    }
+    await this.disconnect(opened.value.room, opened.value.replaced);
+    return { ok: true, value: opened.value.opened };
+  }
+
+  async removeOwnerDevice(ownerDevice: string): Promise<{ closed: number; untold: number }> {
+    const removed = shares.removeOwnerDevice(this.ctx.storage, Date.now(), ownerDevice);
+    if (removed === null) {
+      return { closed: 0, untold: 0 };
+    }
+    const { closed, untold } = await this.disconnect(removed.room, removed.devices);
+    return { closed, untold: untold > 0 ? 1 : 0 };
+  }
+
+  async isEndedFor(owner: string): Promise<boolean> {
+    return shares.isEndedFor(this.ctx.storage, owner);
+  }
+
+  async shareStanding(shareId: string): Promise<Standing> {
+    return shares.standingOf(this.ctx.storage, Date.now(), shareId);
+  }
+
+  private async refusal(owner: string, shareId: string): Promise<Failure | null> {
+    const standing = await this.shares.standing(owner, shareId);
+    if (standing === 'held') {
+      return null;
+    }
+    return standing === 'ended' ? shares.SHARE_ENDED : shares.SHARE_LAPSED;
+  }
+
+  async unlistShare(shareId: string): Promise<void> {
+    unlistShare(this.ctx.storage.sql, shareId);
+  }
+
+  async createShare(asked: NewShare): Promise<Result<ShareOpened>> {
+    return shares.createShare(this.ctx.storage, Date.now(), asked);
+  }
+
+  async viewShare(token: string): Promise<Result<ShareView>> {
+    return shares.viewShare(this.ctx.storage, Date.now(), token);
+  }
+
+  async issueInvite(token: string, ask: InviteAsk): Promise<Result<InviteIssued>> {
+    const issued = await shares.issueInvite(this.ctx.storage, Date.now(), token, ask);
+    if (!issued.ok) {
+      return issued;
+    }
+    const { hash, shareId, issued: invite } = issued.value;
+    try {
+      await directory(this.env).addShareCode(hash, shareId, invite.expiresAt);
+    } catch (error) {
+      shares.dropInvite(this.ctx.storage, hash);
+      throw error;
+    }
+    return { ok: true, value: invite };
+  }
+
+  async cancelInvite(token: string, id: string): Promise<Result<{ id: string }>> {
+    return shares.cancelInvite(this.ctx.storage, Date.now(), token, id);
+  }
+
+  async claimInvite(hash: string, deviceName: string): Promise<Result<ShareJoined>> {
+    return shares.claimInvite(this.ctx.storage, Date.now(), hash, deviceName);
+  }
+
+  async editShareMember(token: string, member: string, edit: MemberEdit): Promise<Result<MemberState & { closed: number }>> {
+    const set = await shares.editMember(this.ctx.storage, token, member, edit);
+    if (!set.ok) {
+      return set;
+    }
+    const { room, change, state } = set.value;
+    const closed = change === null ? 0 : await this.tellRole(room, change);
+    await this.arm();
+    return closed === null ? shares.ROLE_UNTOLD : { ok: true, value: { ...state, closed } };
+  }
+
+  async removeShareMember(token: string, member: string): Promise<Result<{ closed: number }>> {
+    return this.shutOut(await shares.removeMember(this.ctx.storage, Date.now(), token, member));
+  }
+
+  async removeShareDevice(token: string, device: string): Promise<Result<{ closed: number }>> {
+    return this.shutOut(await shares.removeShareDevice(this.ctx.storage, Date.now(), token, device));
+  }
+
+  async shareTicket(token: string): Promise<Result<{ ticket: string; expiresAt: number }>> {
+    const who = await shares.shareOwner(this.ctx.storage, token);
+    if (!who.ok) {
+      return who;
+    }
+    const refusal = await this.refusal(who.value.owner, who.value.shareId);
+    if (refusal !== null) {
+      return refusal;
+    }
+    return shares.shareTicket(this.ctx.storage, Date.now(), token);
+  }
+
+  async consumeShareTicket(ticket: string, doc: string): Promise<Result<ShareAdmission>> {
+    const consumed = await shares.consumeShareTicket(this.ctx.storage, Date.now(), ticket, doc);
+    if (!consumed.ok) {
+      return consumed;
+    }
+    const { admission, owner, shareId } = consumed.value;
+    return (await this.refusal(owner, shareId)) ?? { ok: true, value: admission };
+  }
+
+  async endShare(token: string): Promise<Result<{ shareId: string }>> {
+    const begun = await shares.beginEnd(this.ctx.storage, Date.now(), token);
+    if (!begun.ok) {
+      return begun;
+    }
+    await this.arm();
+    return (await this.finishEnd()) ? { ok: true, value: { shareId: begun.value.shareId } } : shares.END_PENDING;
+  }
+
+  async endShareFor(end: ShareEnd): Promise<boolean> {
+    shares.beginEndFor(this.ctx.storage, Date.now(), end);
+    await this.arm();
+    return this.finishEnd();
+  }
+
+  private async finishEnd(): Promise<boolean> {
+    const end = shares.pendingEnd(this.ctx.storage);
+    if (end === null) {
+      return true;
+    }
+    const room = shareRoom(end.shareId, end.plan);
+    const wipe = async (): Promise<void> => {
+      await this.rooms.purge(room);
+      await this.shares.unlist(end);
+    };
+    if (this.logFailures('endShare', end.shareId, [room], await Promise.allSettled([wipe()])) > 0) {
+      return false;
+    }
+    shares.finishEnd(this.ctx.storage);
+    return true;
+  }
+
+  private async tellRole(room: string, change: RoleChange): Promise<number | null> {
+    const settled = await Promise.allSettled([this.rooms.role(room, change)]);
+    this.logFailures('changeRole', change.member, [room], settled);
+    const [outcome] = settled;
+    if (outcome.status === 'rejected') {
+      return null;
+    }
+    shares.roleTold(this.ctx.storage, change);
+    return outcome.value;
+  }
+
+  private async shutOut(removed: Result<{ room: string; devices: string[] }>): Promise<Result<{ closed: number }>> {
+    if (!removed.ok) {
+      return removed;
+    }
+    const { closed, untold } = await this.disconnect(removed.value.room, removed.value.devices);
+    return untold > 0 ? shares.ACCESS_UNTOLD : { ok: true, value: { closed } };
+  }
+
+  private async disconnect(room: string, devices: readonly string[]): Promise<{ closed: number; untold: number }> {
+    const told = await Promise.all(devices.map((device) => this.serialised(device, () => this.tell(device, [room], true))));
+    await this.arm();
+    return told.reduce((sum, { closed, untold }) => ({ closed: sum.closed + closed, untold: sum.untold + untold }), { closed: 0, untold: 0 });
+  }
+
+  private async endShares(owner: string, listed: readonly SharedPlan[]): Promise<number> {
+    const settled = await Promise.allSettled(listed.map(({ id, plan }) => this.shares.end({ shareId: id, plan, owner })));
+    this.logFailures('endShare', owner, listed.map(({ id, plan }) => shareRoom(id, plan)), settled);
+    const ended = listed.filter((_share, index) => {
+      const outcome = settled[index];
+      return outcome.status === 'fulfilled' && outcome.value;
+    });
+    ended.forEach(({ id }) => unlistShare(this.ctx.storage.sql, id));
+    return listed.length - ended.length;
+  }
+
   private async finishErase(account: string, rooms: readonly string[]): Promise<number> {
     const settled = await this.inChunks(rooms, (doc) => this.rooms.purge(doc));
-    const unerased = this.logFailures('purge', account, rooms, settled);
+    const unended = await this.endShares(account, sharesOf(this.ctx.storage.sql));
+    const unerased = this.logFailures('purge', account, rooms, settled) + unended;
     if (unerased > 0) {
       return unerased;
     }
@@ -280,6 +601,28 @@ export class Space extends DurableObject<Env> {
       await done;
       await this.erase(device, doc);
     }, Promise.resolve());
+    await shares.untoldRoles(this.ctx.storage).reduce<Promise<void>>(async (done, { room, change }) => {
+      await done;
+      await this.tellRole(room, change);
+    }, Promise.resolve());
+    await this.finishEnd();
+    await [...new Set(removalsOf(this.ctx.storage.sql).map(({ device }) => device))].reduce<Promise<void>>(async (done, device) => {
+      await done;
+      await this.serialised(device, () => this.tellShares(device));
+    }, Promise.resolve());
+    const pending = pendingShares(this.ctx.storage.sql);
+    const purged = auth.purgedShares(this.ctx.storage.sql);
+    const ending = pending.filter(({ id, kind }) => kind === 'ending' && !purged.some((shared) => shared.id === id));
+    await this.endShares(this.account(), [...purged, ...ending]);
+    await pending
+      .filter(({ kind }) => kind === 'opening')
+      .reduce<Promise<void>>(async (done, { id, device }) => {
+        await done;
+        await this.serialised(device, async () => {
+          const halfMade = pendingShares(this.ctx.storage.sql).filter((share) => share.id === id && share.kind === 'opening');
+          await this.endShares(this.account(), halfMade);
+        });
+      }, Promise.resolve());
     await this.review(Date.now());
   }
 
@@ -297,10 +640,17 @@ export class Space extends DurableObject<Env> {
   private async arm(now: number = Date.now()): Promise<void> {
     const retry = auth.nextUntoldRetry(this.ctx.storage);
     const review = purchases.nextReview(this.ctx.storage.sql, now, PURGE_RETRY_MS);
+    const sharePending =
+      shares.untoldRoles(this.ctx.storage).length > 0 ||
+      shares.pendingEnd(this.ctx.storage) !== null ||
+      removalsOf(this.ctx.storage.sql).length > 0 ||
+      pendingShares(this.ctx.storage.sql).length > 0 ||
+      auth.purgedShares(this.ctx.storage.sql).length > 0;
     const wanted = [
       ...(retry === null ? [] : [retry]),
       ...(auth.unerased(this.ctx.storage).length > 0 ? [now + PURGE_RETRY_MS] : []),
       ...(review === null ? [] : [review]),
+      ...(sharePending ? [now + PURGE_RETRY_MS] : []),
     ];
     if (wanted.length === 0) {
       return;

@@ -16,10 +16,11 @@ import {
   type AppleWrite,
 } from './apple';
 import type { ProofReason } from './x509';
-import { configuredSecret, DEVICE_ID, randomBase64url, type DeviceInfo, type ErrorCode, type Failure, type Linked, type Result } from './auth';
-import { directory, ORIGINAL_SPACE, roomJurisdiction, spaceOf } from './places';
+import { BAD_DOC as BAD_PLAN, configuredSecret, DEVICE_ID, PLAN_DOC, randomBase64url, type DeviceInfo, type ErrorCode, type Failure, type Linked, type Result } from './auth';
+import { directory, isShareId, ORIGINAL_SPACE, roomJurisdiction, shareIdFrom, shareOfRoom, spaceOf } from './places';
+import { WRONG_SHARE, type InviteAsk, type MemberEdit, type ShareAdmission } from './shares';
 import type { Space } from './space';
-import { DEVICE_HEADER } from './limits';
+import { DEVICE_HEADER, MEMBER_HEADER, ROLE_CHANGE_HEADER, ROLE_HEADER } from './limits';
 
 export { Directory } from './directory';
 export { Room } from './room';
@@ -92,6 +93,7 @@ const BAD_DOC = 'The document id is not valid. Update WebBoard on this device.';
 const WRONG_ACCOUNT = 'This plan belongs to another sync account.';
 const BAD_DEVICE_ID = 'The device id is not valid. Update WebBoard on this device.';
 const MOVE_NOT_BUILT = 'This device is already in a sync account. Moving it to another account is not available yet.';
+const BAD_ROLE = 'The role is not editor or viewer.';
 const BAD_TICKET = 'The connection ticket is unknown, used or expired. Connect again.';
 
 const UNKNOWN: Failure = { ok: false, status: 401, error: 'unauthorized', message: UNKNOWN_DEVICE };
@@ -106,17 +108,17 @@ interface Located extends Parsed {
   stub: DurableObjectStub<Space>;
 }
 
-function refuse(status: number, error: ErrorCode, message: string, retryAfter?: number): Response {
+function refuse(status: number, error: ErrorCode, message: string, retryAfter?: number, shareId?: string): Response {
   const headers = new Headers({ 'Content-Type': JSON_TYPE });
   if (retryAfter !== undefined) {
     headers.set('Retry-After', String(retryAfter));
   }
-  return new Response(JSON.stringify({ error, message }), { status, headers });
+  return new Response(JSON.stringify(shareId === undefined ? { error, message } : { error, message, shareId }), { status, headers });
 }
 
 function answer<T>(result: Result<T>): Response {
   if (!result.ok) {
-    return refuse(result.status, result.error, result.message, result.retryAfter);
+    return refuse(result.status, result.error, result.message, result.retryAfter, result.shareId);
   }
   return new Response(JSON.stringify(result.value), { status: 200, headers: { 'Content-Type': JSON_TYPE } });
 }
@@ -192,6 +194,77 @@ function joined(account: string, linked: Result<Linked>): Response {
   }
   const { deviceId, token, linkId, spaceId } = linked.value;
   return answer({ ok: true, value: { account, linkId, deviceId, token: tokenOf(account, token), spaceId } });
+}
+
+async function ownerDevice(env: Env, req: Request): Promise<Located | Response> {
+  const token = bearer(req);
+  if (token === null) {
+    return refuse(401, 'unauthorized', UNKNOWN_DEVICE);
+  }
+  const located = await locate(env, token);
+  return located.ok ? located : answer(located);
+}
+
+function holdsShareToken(req: Request): boolean {
+  const token = bearer(req);
+  return token !== null && isShareId(token.split('.')[0]);
+}
+
+async function shareDevice(env: Env, req: Request, shareId: string): Promise<Located | Response> {
+  const token = bearer(req);
+  if (token === null) {
+    return refuse(401, 'unauthorized', UNKNOWN_DEVICE);
+  }
+  const dot = token.indexOf('.');
+  const account = token.slice(0, dot);
+  if (dot === -1 || !isShareId(account)) {
+    const parsed = parseToken(token);
+    return answer(parsed.ok ? WRONG_SHARE : parsed);
+  }
+  const secret = token.slice(dot + 1);
+  if (!TOKEN_SECRET.test(secret)) {
+    return refuse(401, 'unauthorized', UNKNOWN_DEVICE);
+  }
+  if (account !== shareId) {
+    return answer(WRONG_SHARE);
+  }
+  if (!(await directory(env).knowsShare(shareId))) {
+    return refuse(401, 'unauthorized', UNKNOWN_DEVICE);
+  }
+  return { ok: true, account, secret, stub: spaceOf(env, shareId) };
+}
+
+function editFrom(fields: Record<string, unknown> | null): MemberEdit | Response {
+  if (fields === null || (fields.name === undefined && fields.role === undefined)) {
+    return refuse(400, 'bad_request', MALFORMED);
+  }
+  const { name, role } = fields;
+  if (name !== undefined && typeof name !== 'string') {
+    return refuse(400, 'bad_request', MALFORMED);
+  }
+  if (name !== undefined && !named(name)) {
+    return refuse(400, 'bad_request', EMPTY_NAME);
+  }
+  if (role !== undefined && role !== 'editor' && role !== 'viewer') {
+    return refuse(400, 'bad_request', BAD_ROLE);
+  }
+  return { name, role };
+}
+
+function inviteFrom(fields: Record<string, unknown> | null): InviteAsk | Response {
+  if (fields !== null && fields.kind === 'device') {
+    return { kind: 'device' };
+  }
+  if (fields === null || fields.kind !== 'person' || typeof fields.name !== 'string') {
+    return refuse(400, 'bad_request', MALFORMED);
+  }
+  if (!named(fields.name)) {
+    return refuse(400, 'bad_request', EMPTY_NAME);
+  }
+  if (fields.role !== 'editor' && fields.role !== 'viewer') {
+    return refuse(400, 'bad_request', BAD_ROLE);
+  }
+  return { kind: 'person', name: fields.name, role: fields.role };
 }
 
 function oneOf(value: unknown, allowed: readonly string[]): value is string {
@@ -708,6 +781,153 @@ const ROUTES: readonly Route[] = [
       return new Response(null, { status: 204 });
     },
   },
+  {
+    path: /^\/v1\/shares$/,
+    method: 'POST',
+    run: async ({ env, req, body }) => {
+      const token = bearer(req);
+      if (token === null) {
+        return refuse(401, 'unauthorized', UNKNOWN_DEVICE);
+      }
+      const fields = parse(body);
+      if (
+        fields === null ||
+        typeof fields.plan !== 'string' ||
+        typeof fields.ownerName !== 'string' ||
+        typeof fields.deviceName !== 'string'
+      ) {
+        return refuse(400, 'bad_request', MALFORMED);
+      }
+      const { plan, ownerName, deviceName } = fields;
+      if (!named(ownerName) || !named(deviceName)) {
+        return refuse(400, 'bad_request', EMPTY_NAME);
+      }
+      if (!PLAN_DOC.test(plan)) {
+        return answer(BAD_PLAN);
+      }
+      const located = await locate(env, token);
+      if (!located.ok) {
+        return answer(located);
+      }
+      return answer(await located.stub.sharePlan(located.secret, shareIdFrom(randomBase64url(8)), plan, ownerName, deviceName));
+    },
+  },
+  {
+    path: /^\/v1\/shares\/(s-[A-Za-z0-9_-]{11})\/owner-device$/,
+    method: 'POST',
+    run: async ({ env, req, match, body }) => {
+      const fields = parse(body);
+      if (fields === null || typeof fields.deviceName !== 'string') {
+        return refuse(400, 'bad_request', MALFORMED);
+      }
+      if (!named(fields.deviceName)) {
+        return refuse(400, 'bad_request', EMPTY_NAME);
+      }
+      const owner = await ownerDevice(env, req);
+      return owner instanceof Response ? owner : answer(await owner.stub.openOwnShare(owner.secret, match[1], fields.deviceName));
+    },
+  },
+  {
+    path: /^\/v1\/shares\/claim$/,
+    method: 'POST',
+    run: async ({ env, req, body }) => {
+      const ip = address(req);
+      if (ip === null) {
+        return refuse(400, 'bad_request', NO_ADDRESS);
+      }
+      const fields = parse(body);
+      if (fields === null || typeof fields.code !== 'string' || typeof fields.deviceName !== 'string') {
+        return refuse(400, 'bad_request', MALFORMED);
+      }
+      const { code, deviceName } = fields;
+      if (!named(deviceName)) {
+        return refuse(400, 'bad_request', EMPTY_NAME);
+      }
+      const found = await directory(env).findShareCode(code, ip);
+      if (!found.ok) {
+        return answer(found);
+      }
+      const { shareId, hash } = found.value;
+      return answer(await spaceOf(env, shareId).claimInvite(hash, deviceName));
+    },
+  },
+  {
+    path: /^\/v1\/shares\/(s-[A-Za-z0-9_-]{11})$/,
+    method: 'GET',
+    run: async ({ env, req, match }) => {
+      const device = await shareDevice(env, req, match[1]);
+      return device instanceof Response ? device : answer(await device.stub.viewShare(device.secret));
+    },
+  },
+  {
+    path: /^\/v1\/shares\/(s-[A-Za-z0-9_-]{11})$/,
+    method: 'DELETE',
+    run: async ({ env, req, match }) => {
+      const byMember = holdsShareToken(req);
+      const device = byMember ? await shareDevice(env, req, match[1]) : await ownerDevice(env, req);
+      if (device instanceof Response) {
+        return device;
+      }
+      const ended = byMember ? await device.stub.endShare(device.secret) : await device.stub.endOwnShare(device.secret, match[1]);
+      return ended.ok ? new Response(null, { status: 204 }) : answer(ended);
+    },
+  },
+  {
+    path: /^\/v1\/shares\/(s-[A-Za-z0-9_-]{11})\/invites$/,
+    method: 'POST',
+    run: async ({ env, req, match, body }) => {
+      const device = await shareDevice(env, req, match[1]);
+      if (device instanceof Response) {
+        return device;
+      }
+      const ask = inviteFrom(parse(body));
+      return ask instanceof Response ? ask : answer(await device.stub.issueInvite(device.secret, ask));
+    },
+  },
+  {
+    path: /^\/v1\/shares\/(s-[A-Za-z0-9_-]{11})\/invites\/([0-9a-f]{16})$/,
+    method: 'DELETE',
+    run: async ({ env, req, match }) => {
+      const device = await shareDevice(env, req, match[1]);
+      return device instanceof Response ? device : answer(await device.stub.cancelInvite(device.secret, match[2]));
+    },
+  },
+  {
+    path: /^\/v1\/shares\/(s-[A-Za-z0-9_-]{11})\/members\/([A-Za-z0-9_-]{11})$/,
+    method: 'PATCH',
+    run: async ({ env, req, match, body }) => {
+      const device = await shareDevice(env, req, match[1]);
+      if (device instanceof Response) {
+        return device;
+      }
+      const edit = editFrom(parse(body));
+      return edit instanceof Response ? edit : answer(await device.stub.editShareMember(device.secret, match[2], edit));
+    },
+  },
+  {
+    path: /^\/v1\/shares\/(s-[A-Za-z0-9_-]{11})\/members\/([A-Za-z0-9_-]{11})$/,
+    method: 'DELETE',
+    run: async ({ env, req, match }) => {
+      const device = await shareDevice(env, req, match[1]);
+      return device instanceof Response ? device : answer(await device.stub.removeShareMember(device.secret, match[2]));
+    },
+  },
+  {
+    path: /^\/v1\/shares\/(s-[A-Za-z0-9_-]{11})\/devices\/([A-Za-z0-9_-]{11})$/,
+    method: 'DELETE',
+    run: async ({ env, req, match }) => {
+      const device = await shareDevice(env, req, match[1]);
+      return device instanceof Response ? device : answer(await device.stub.removeShareDevice(device.secret, match[2]));
+    },
+  },
+  {
+    path: /^\/v1\/shares\/(s-[A-Za-z0-9_-]{11})\/ticket$/,
+    method: 'POST',
+    run: async ({ env, req, match }) => {
+      const device = await shareDevice(env, req, match[1]);
+      return device instanceof Response ? device : answer(await device.stub.shareTicket(device.secret));
+    },
+  },
 ];
 
 async function api(req: Request, env: Env, pathname: string, apple: AppleDeps): Promise<Response> {
@@ -730,6 +950,23 @@ async function api(req: Request, env: Env, pathname: string, apple: AppleDeps): 
   return chosen.route.run({ env, req, match: chosen.match, body, apple });
 }
 
+async function admitted(env: Env, ticket: string, name: string): Promise<{ deviceId: string; share: ShareAdmission | null } | Response> {
+  const shareId = shareOfRoom(name);
+  if (shareId !== null) {
+    if (!(await directory(env).knowsShare(shareId))) {
+      return refuse(401, 'unauthorized', BAD_TICKET);
+    }
+    const consumed = await spaceOf(env, shareId).consumeShareTicket(ticket, name);
+    return consumed.ok ? { deviceId: consumed.value.deviceId, share: consumed.value } : answer(consumed);
+  }
+  const owner = await roomOwner(env, name);
+  if (owner instanceof Response) {
+    return owner;
+  }
+  const consumed = await owner.consumeTicket(ticket, name);
+  return consumed.ok ? { deviceId: consumed.value.deviceId, share: null } : answer(consumed);
+}
+
 async function admit(req: Request, lobby: Lobby<Env>, env: Env): Promise<Request | Response> {
   if (lobby.className !== 'Room') {
     return refuse(404, 'not_found', NOT_FOUND);
@@ -739,18 +976,20 @@ async function admit(req: Request, lobby: Lobby<Env>, env: Env): Promise<Request
   if (ticket === null) {
     return refuse(401, 'unauthorized', NO_TICKET);
   }
-  const owner = await roomOwner(env, lobby.name);
-  if (owner instanceof Response) {
-    return owner;
-  }
-  const consumed = await owner.consumeTicket(ticket, lobby.name);
-  if (!consumed.ok) {
-    return answer(consumed);
+  const socket = await admitted(env, ticket, lobby.name);
+  if (socket instanceof Response) {
+    return socket;
   }
   url.searchParams.delete('ticket');
   url.searchParams.delete(CONNECTION_PARAM);
   const forwarded = new Request(url.toString(), req);
-  forwarded.headers.set(DEVICE_HEADER, consumed.value.deviceId);
+  forwarded.headers.set(DEVICE_HEADER, socket.deviceId);
+  [MEMBER_HEADER, ROLE_HEADER, ROLE_CHANGE_HEADER].forEach((header) => forwarded.headers.delete(header));
+  if (socket.share !== null) {
+    forwarded.headers.set(MEMBER_HEADER, socket.share.member);
+    forwarded.headers.set(ROLE_HEADER, socket.share.role);
+    forwarded.headers.set(ROLE_CHANGE_HEADER, String(socket.share.change));
+  }
   forwarded.headers.delete(PROPS_HEADER);
   return forwarded;
 }

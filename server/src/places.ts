@@ -6,6 +6,30 @@ export const ORIGINAL_SPACE = 'space';
 export const DIRECTORY_NAME = 'directory';
 
 const ACCOUNT_JURISDICTION = 'eu';
+const SHARE_PREFIX = 's-';
+const SHARE_ID = /^s-[A-Za-z0-9_-]{11}$/;
+const SHARE_ROOM = /^(s-[A-Za-z0-9_-]{11})\.[A-Za-z0-9_-]{11}$/;
+
+export function shareIdFrom(random: string): string {
+  const id = SHARE_PREFIX + random;
+  if (!SHARE_ID.test(id)) {
+    throw new Error(`${id} is not a share id`);
+  }
+  return id;
+}
+
+export function isShareId(value: string): boolean {
+  return SHARE_ID.test(value);
+}
+
+export function shareRoom(shareId: string, plan: string): string {
+  return shareId + '.' + plan;
+}
+
+export function shareOfRoom(doc: string): string | null {
+  const match = SHARE_ROOM.exec(doc);
+  return match === null ? null : match[1];
+}
 
 export function roomJurisdiction(doc: string): DurableObjectJurisdiction | undefined {
   return doc.includes('.') ? ACCOUNT_JURISDICTION : undefined;

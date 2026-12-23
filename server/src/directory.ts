@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { newCode, normalizeCode, sha256Hex, type Failure, type Result } from './auth';
+import { BAD_INVITE } from './shares';
 import { int, text } from './sql';
 
 export { DIRECTORY_NAME } from './places';
@@ -44,6 +45,8 @@ export function directorySchema(sql: SqlStorage): void {
   sql.exec('CREATE INDEX IF NOT EXISTS attempts_scope ON attempts (scope, at)');
   sql.exec('CREATE INDEX IF NOT EXISTS codes_account ON codes (account)');
   sql.exec('CREATE INDEX IF NOT EXISTS links_account ON links (account)');
+  sql.exec('CREATE TABLE IF NOT EXISTS shares (id TEXT PRIMARY KEY, created_at INTEGER NOT NULL)');
+  sql.exec('CREATE TABLE IF NOT EXISTS share_codes (hash TEXT PRIMARY KEY, share TEXT NOT NULL, expires_at INTEGER NOT NULL)');
 }
 
 function retryAfter(sql: SqlStorage, scope: string, limit: number, window: number, now: number): number | null {
@@ -193,6 +196,41 @@ export class Directory extends DurableObject<Env> {
 
   async knows(account: string): Promise<boolean> {
     return this.ctx.storage.sql.exec('SELECT 1 FROM links WHERE account = ? LIMIT 1', account).toArray().length > 0;
+  }
+
+  async addShare(shareId: string): Promise<void> {
+    this.ctx.storage.sql.exec('INSERT INTO shares (id, created_at) VALUES (?, ?)', shareId, Date.now());
+  }
+
+  async knowsShare(shareId: string): Promise<boolean> {
+    return this.ctx.storage.sql.exec('SELECT 1 FROM shares WHERE id = ?', shareId).toArray().length > 0;
+  }
+
+  async addShareCode(hash: string, shareId: string, expiresAt: number): Promise<void> {
+    this.ctx.storage.transactionSync(() => {
+      const sql = this.ctx.storage.sql;
+      sql.exec('DELETE FROM share_codes WHERE expires_at <= ?', Date.now());
+      sql.exec('INSERT INTO share_codes (hash, share, expires_at) VALUES (?, ?, ?)', hash, shareId, expiresAt);
+    });
+  }
+
+  async findShareCode(code: string, ip: string): Promise<Result<{ shareId: string; hash: string }>> {
+    const now = Date.now();
+    const hash = await sha256Hex(normalizeCode(code));
+    const scope = 'share-claim:' + ip;
+    return this.ctx.storage.transactionSync((): Result<{ shareId: string; hash: string }> => {
+      const sql = this.ctx.storage.sql;
+      const found = sql.exec('SELECT share FROM share_codes WHERE hash = ? AND expires_at > ?', hash, now).toArray();
+      if (found.length > 0) {
+        return { ok: true, value: { shareId: text(found[0], 'share'), hash } };
+      }
+      const wait = retryAfter(sql, scope, MAX_CLAIM_FAILURES_PER_IP, CLAIM_WINDOW_MS, now);
+      if (wait !== null) {
+        return limited('Too many wrong invitation codes.', wait);
+      }
+      record(sql, scope, now);
+      return BAD_INVITE;
+    });
   }
 
   async forget(account: string): Promise<void> {

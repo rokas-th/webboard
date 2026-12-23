@@ -1,4 +1,5 @@
 import { entitlementView, holdsSync, type EntitlementView } from './purchases';
+import { queueRemovals, sharesOf, type SharedPlan } from './share-list';
 import { int, metaValue, text } from './sql';
 
 export type ErrorCode =
@@ -21,7 +22,17 @@ export type ErrorCode =
   | 'held_elsewhere'
   | 'apple_not_configured'
   | 'apple_key_refused'
-  | 'internal';
+  | 'internal'
+  | 'access_ended'
+  | 'share_ended'
+  | 'share_limit'
+  | 'already_shared'
+  | 'share_pending'
+  | 'owner_device'
+  | 'member_limit'
+  | 'invite_limit'
+  | 'not_owner'
+  | 'wrong_share';
 
 export type Failure = {
   ok: false;
@@ -29,6 +40,7 @@ export type Failure = {
   error: ErrorCode;
   message: string;
   retryAfter?: number;
+  shareId?: string;
 };
 
 export type Result<T> = { ok: true; value: T } | Failure;
@@ -86,8 +98,8 @@ export interface Admission {
 
 const ATTEMPT_WINDOW_MS = 600_000;
 const CODE_TTL_MS = 600_000;
-const TICKET_TTL_MS = 60_000;
-const TICKET_KEEP_MS = 3_600_000;
+export const TICKET_TTL_MS = 60_000;
+export const TICKET_KEEP_MS = 3_600_000;
 const MAX_LIVE_CODES = 3;
 const MAX_ENROL_FAILURES_PER_IP = 5;
 const MAX_CLAIM_FAILURES_PER_IP = 5;
@@ -101,7 +113,7 @@ const MAX_DEVICES = 10;
 const CODE_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const CODE_LENGTH = 8;
 export const DEVICE_ID = /^[A-Za-z0-9_-]{11}$/;
-const PLAN_DOC = /^[A-Za-z0-9_-]{11}$/;
+export const PLAN_DOC = /^[A-Za-z0-9_-]{11}$/;
 
 const NOT_CONFIGURED: Failure = {
   ok: false,
@@ -135,13 +147,13 @@ const BAD_CODE: Failure = {
   error: 'bad_code',
   message: 'The pairing code is wrong, used or expired. Show a new code on a device in the space.',
 };
-const BAD_TICKET: Failure = {
+export const BAD_TICKET: Failure = {
   ok: false,
   status: 401,
   error: 'unauthorized',
   message: 'The connection ticket is unknown, used or expired. Connect again.',
 };
-const BAD_DOC: Failure = {
+export const BAD_DOC: Failure = {
   ok: false,
   status: 400,
   error: 'bad_request',
@@ -153,7 +165,7 @@ const TOO_MANY_PLANS: Failure = {
   error: 'too_many_plans',
   message: `This device has joined ${MAX_PLANS_PER_DEVICE} plans, the most one device may join. Delete a plan forever from the Trash to free a place.`,
 };
-const GONE: Failure = { ok: false, status: 410, error: 'gone', message: 'This plan was deleted forever on another device.' };
+export const GONE: Failure = { ok: false, status: 410, error: 'gone', message: 'This plan was deleted forever on another device.' };
 const UNKNOWN_PLAN: Failure = {
   ok: false,
   status: 404,
@@ -174,13 +186,13 @@ const DEVICE_LIMIT: Failure = {
   error: 'device_limit',
   message: `This account already has ${MAX_DEVICES} devices. Remove one first.`,
 };
-const LAPSED: Failure = {
+export const LAPSED: Failure = {
   ok: false,
   status: 402,
   error: 'lapsed',
   message: 'This account does not hold WebBoard Sync. Subscribe or restore a purchase to sync again.',
 };
-const ERASING: Failure = { ok: false, status: 410, error: 'gone', message: 'This account is being deleted.' };
+export const ERASING: Failure = { ok: false, status: 410, error: 'gone', message: 'This account is being deleted.' };
 export const NOT_AN_ACCOUNT: Failure = {
   ok: false,
   status: 400,
@@ -188,7 +200,7 @@ export const NOT_AN_ACCOUNT: Failure = {
   message: 'The original sync space cannot be deleted.',
 };
 
-function ok<T>(value: T): Result<T> {
+export function ok<T>(value: T): Result<T> {
   return { ok: true, value };
 }
 
@@ -253,11 +265,11 @@ export function schema(sql: SqlStorage): void {
   sql.exec('CREATE INDEX IF NOT EXISTS attempts_scope ON attempts (scope, at)');
 }
 
-function inTransaction<T>(storage: DurableObjectStorage, run: (sql: SqlStorage) => T): T {
+export function inTransaction<T>(storage: DurableObjectStorage, run: (sql: SqlStorage) => T): T {
   return storage.transactionSync(() => run(storage.sql));
 }
 
-function spaceIdOf(sql: SqlStorage): string | null {
+export function spaceIdOf(sql: SqlStorage): string | null {
   const rows = sql.exec("SELECT value FROM meta WHERE key = 'spaceId'").toArray();
   return rows.length === 0 ? null : text(rows[0], 'value');
 }
@@ -266,7 +278,7 @@ function metaOf(sql: SqlStorage, key: string): string | null {
   return metaValue(sql, key);
 }
 
-function prefixOf(sql: SqlStorage): string {
+export function prefixOf(sql: SqlStorage): string {
   const account = metaOf(sql, 'account');
   return account === null ? '' : account + '.';
 }
@@ -275,7 +287,7 @@ function isPlanIn(prefix: string, doc: string): boolean {
   return doc.startsWith(prefix) && PLAN_DOC.test(doc.slice(prefix.length));
 }
 
-function isErasing(sql: SqlStorage): boolean {
+export function isErasing(sql: SqlStorage): boolean {
   return metaOf(sql, 'erasing') !== null;
 }
 
@@ -323,7 +335,7 @@ function recordFailure(sql: SqlStorage, scopes: readonly string[], now: number):
 
 type Caller = { ok: true; id: string } | Failure;
 
-function caller(sql: SqlStorage, tokenHash: string): Caller {
+export function caller(sql: SqlStorage, tokenHash: string): Caller {
   const rows = sql.exec('SELECT id, revoked_at IS NOT NULL AS revoked FROM devices WHERE token_hash = ?', tokenHash).toArray();
   if (rows.length === 0) {
     return UNKNOWN_DEVICE;
@@ -338,7 +350,7 @@ function joinsOf(sql: SqlStorage, device: string): string[] {
     .map((row) => text(row, 'doc'));
 }
 
-function isPurged(sql: SqlStorage, doc: string): boolean {
+export function isPurged(sql: SqlStorage, doc: string): boolean {
   return sql.exec('SELECT 1 FROM purged WHERE doc = ?', doc).toArray().length > 0;
 }
 
@@ -668,6 +680,7 @@ export async function removeDevice(
     }
     sql.exec('UPDATE devices SET revoked_at = COALESCE(revoked_at, ?) WHERE id = ?', now, id);
     sql.exec('DELETE FROM codes WHERE issuer = ? AND used_at IS NULL', id);
+    queueRemovals(sql, id);
     return ok({ joins: joinsOf(sql, id) });
   });
 }
@@ -737,7 +750,8 @@ export async function purgePlan(
     if (!isPlanIn(prefixOf(sql), doc)) {
       return BAD_DOC;
     }
-    if (!isPurged(sql, doc) && sql.exec('SELECT 1 FROM joins WHERE doc = ? LIMIT 1', doc).toArray().length === 0) {
+    const shared = sharesOf(sql).some(({ plan }) => prefixOf(sql) + plan === doc);
+    if (!shared && !isPurged(sql, doc) && sql.exec('SELECT 1 FROM joins WHERE doc = ? LIMIT 1', doc).toArray().length === 0) {
       return UNKNOWN_PLAN;
     }
     sql.exec('INSERT INTO purged (doc, device, at, erased_at) VALUES (?, ?, ?, NULL) ON CONFLICT (doc) DO NOTHING', doc, who.id, now);
@@ -745,6 +759,11 @@ export async function purgePlan(
     dropSettledRetries(sql);
     return ok({ device: who.id });
   });
+}
+
+export function purgedShares(sql: SqlStorage): SharedPlan[] {
+  const prefix = prefixOf(sql);
+  return sharesOf(sql).filter(({ plan }) => isPurged(sql, prefix + plan));
 }
 
 export function markErased(storage: DurableObjectStorage, now: number, doc: string): void {
