@@ -13,7 +13,8 @@ import { importPlan, type Imported } from "../../store/file";
 import { IndexDoc } from "../../store/index-doc";
 import type { PersistedDoc } from "../../store/persist";
 import { Registry } from "../../store/registry";
-import { NEWER_PLAN, type PlanSession } from "../../store/session";
+import { READ_ONLY, NEWER_PLAN, type PlanSession } from "../../store/session";
+import { SHARE_TEXT } from "../share/text";
 import { deleteClash } from "../../test/fixtures/deleteClash";
 import { memoryStore } from "../../test/fixtures/store";
 import { MESA_SEED, memoryDoc, testSession, type SeedItem, type TestSession } from "../../test/session";
@@ -238,7 +239,7 @@ describe("Shell on testSession(MESA_SEED)", () => {
     expect([undo.hasAttribute("disabled"), redo.hasAttribute("disabled")]).toEqual([false, true]);
     fireEvent.click(undo);
     expect([undo.hasAttribute("disabled"), redo.hasAttribute("disabled")]).toEqual([true, false]);
-    act(() => t.session.setReadOnly(true));
+    act(() => t.session.setReadOnly(READ_ONLY));
     expect([undo.hasAttribute("disabled"), redo.hasAttribute("disabled")]).toEqual([true, true]);
   });
 
@@ -299,7 +300,7 @@ describe("Shell on testSession(MESA_SEED)", () => {
 
   it("lists Export plan…, Import plan…, Update from file… and Print… under ⋯, all enabled while read-only, and runs each flow", async () => {
     const t = await made(MESA_SEED);
-    t.session.setReadOnly(true);
+    t.session.setReadOnly(READ_ONLY);
     const { ui, registry } = shellFor(t);
     render(withSync(ui));
     await settle();
@@ -1350,6 +1351,41 @@ describe("Shell on Registry.open", () => {
     expect(trashPlan).not.toHaveBeenCalled();
   });
 
+  it("offers a damaged guest copy Load again and Remove from this computer without an own space, never the Trash", async () => {
+    const share = "s-shareAAAAAA";
+    const s = await store(["Alpha"]);
+    s.mem.seed(share, new Uint8Array([0, 0]));
+    s.mem.fail("store_load", share, { code: "store.corrupt", message: "The plan file is damaged at record 12." });
+    let held: unknown[] = [{ server: "https://webboard.rokass.org", shareId: share, plan: "planAAAAAAA", memberId: "memberAAAAA", deviceId: "deviceAAAAA", kind: "guest", role: "viewer", state: "live" }];
+    tauri.answers.share_list = () => held;
+    tauri.answers.share_forget = () => {
+      held = [];
+      return null;
+    };
+    const registry = await opened();
+    const real = registry.plans.bind(registry);
+    vi.spyOn(registry, "plans").mockImplementation(() => real().map((l) => (l.id === share ? { ...l, name: "Harbour" } : l)));
+    await registry.warm();
+    render(withSync(shellOn(registry)));
+    await settle();
+    fireEvent.click(within(entry("Harbour")).getByRole("button", { name: "Harbour" }));
+    await settle();
+    const failed = document.querySelector(".plan-failed");
+    if (!(failed instanceof HTMLElement)) throw new Error("no PlanFailed");
+    expect(within(failed).queryByRole("button", { name: "Move to Trash" })).toBeNull();
+    expect(within(failed).getByRole("button", { name: RELOAD }).hasAttribute("disabled")).toBe(false);
+    fireEvent.click(within(failed).getByRole("button", { name: SHARE_TEXT.remove }));
+    const dialog = screen.getByRole("dialog", { name: SHARE_TEXT.remove });
+    expect(within(dialog).getByText(SHARE_TEXT.removeText)).toBeTruthy();
+    expect(s.mem.docs.has(share)).toBe(true);
+    fireEvent.click(within(dialog).getByRole("button", { name: SHARE_TEXT.removeConfirm }));
+    await settle();
+    expect(s.mem.docs.has(share)).toBe(false);
+    expect(registry.plans().some((l) => l.id === share)).toBe(false);
+    expect(document.querySelector(".plan-failed")).toBeNull();
+    expect(toastTexts()).toEqual([]);
+  });
+
   it("keeps the dialog open when Load again fails", async () => {
     const s = await store(["Alpha", "Gamma"]);
     const p3 = s.ids[1];
@@ -1402,6 +1438,24 @@ describe("Shell on Registry.open", () => {
     expect(within(failed).queryByRole("button")).toBeNull();
     expect(reload).not.toHaveBeenCalled();
     expect(trashPlan).not.toHaveBeenCalled();
+  });
+
+  it("keeps Move to Trash off for a plan shared with this computer", async () => {
+    const s = await store(["Alpha", "Gamma"]);
+    const [, p3] = s.ids;
+    const registry = await opened();
+    const real = registry.plans.bind(registry);
+    vi.spyOn(registry, "plans").mockImplementation(() =>
+      real().map((l) => (l.id === p3 ? { ...l, share: { id: p3, kind: "guest" as const, role: "viewer" as const, state: "live" as const } } : l)),
+    );
+    const trashPlan = vi.spyOn(registry, "trashPlan");
+    render(withSync(shellOn(registry)));
+    await settle();
+    const gamma = within(entry("Gamma")).getByRole("button", { name: "Move to Trash" });
+    expect(gamma.hasAttribute("disabled")).toBe(true);
+    fireEvent.click(gamma);
+    expect(trashPlan).not.toHaveBeenCalled();
+    expect(within(entry("Alpha")).getByRole("button", { name: "Move to Trash" }).hasAttribute("disabled")).toBe(false);
   });
 
   it("disables trash and restore of space plans while read-only", async () => {
@@ -2040,11 +2094,11 @@ describe("the panel slot", () => {
     expect(document.querySelectorAll(".nub").length).toBeGreaterThan(0);
     expect(document.querySelectorAll(".h").length).toBeGreaterThan(0);
     expect(panel().querySelectorAll("input, select").length).toBeGreaterThan(0);
-    act(() => t.session.setReadOnly(true));
+    act(() => t.session.setReadOnly(READ_ONLY));
     expect(document.querySelectorAll(".nub")).toHaveLength(0);
     expect(document.querySelectorAll(".h")).toHaveLength(0);
     expect(panel().querySelectorAll("input, select")).toHaveLength(0);
-    act(() => t.session.setReadOnly(false));
+    act(() => t.session.setReadOnly(null));
     expect(document.querySelectorAll(".nub").length).toBeGreaterThan(0);
   });
 
@@ -2702,7 +2756,7 @@ describe("Shell: ⌥⌘1-9 moves the selection to a step", () => {
 
   it("says why while read-only, writing nothing", async () => {
     const t = await made(MESA_SEED);
-    t.session.setReadOnly(true);
+    t.session.setReadOnly(READ_ONLY);
     render(withSync(shellFor(t).ui));
     await settle();
     setUiNow({ selected: "t3" });

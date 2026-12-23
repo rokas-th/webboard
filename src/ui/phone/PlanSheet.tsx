@@ -42,7 +42,7 @@ function SyncSection(p: { session: PlanSession; onClose(): void }) {
   useEffect(() => registry.subscribe(bump), [registry]);
   const id = p.session.view().plan.id;
   const listing = registry.plans().find((l) => l.id === id);
-  const movable = listing !== undefined && listing.space === null && canMoveToSpace(registry, state);
+  const movable = listing !== undefined && listing.space === null && listing.share === undefined && canMoveToSpace(registry, state);
   const move = (): void => {
     try {
       registry.movePlanToSpace(id);

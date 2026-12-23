@@ -12,7 +12,7 @@ export function canMoveToSpace(registry: Registry, state: SyncState): boolean {
   return registry.attachedSpace() !== null && !registry.spaceReadOnly() && state.kind !== "off" && !(state.kind === "error" && state.code === "local-failed");
 }
 
-export const onThisDeviceOnly = (l: PlanListing): boolean => !l.trashed && l.space === null && l.loaded && !l.example;
+export const onThisDeviceOnly = (l: PlanListing): boolean => !l.trashed && l.space === null && l.share === undefined && l.loaded && !l.example;
 
 export function localLineText(n: number): string {
   return n === 1

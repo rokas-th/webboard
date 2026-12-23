@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import type { PlanId } from "../../domain/model";
-import type { PlanListing, Registry } from "../../store/registry";
+import { isGuestCopy, type PlanListing, type Registry } from "../../store/registry";
 import { useSyncState } from "../../sync/SyncProvider";
 import { inFlight } from "../common/inFlight";
 import { EarlierLine } from "./EarlierLine";
@@ -52,8 +52,8 @@ export function Sidebar(p: SidebarProps) {
   const failures = p.registry.failures();
   const readOnly = p.registry.spaceReadOnly();
   const canMove = canMoveToSpace(p.registry, state);
-  const movable = (l: PlanListing): boolean => l.space === null && canMove;
-  const locked = (l: PlanListing): boolean => l.space !== null && readOnly;
+  const movable = (l: PlanListing): boolean => l.space === null && l.share === undefined && canMove;
+  const locked = (l: PlanListing): boolean => isGuestCopy(l) || (l.space !== null && readOnly);
   const live = p.plans.filter((l) => !l.trashed);
   const trashed = p.plans.filter((l) => l.trashed);
   const nav = useRef<HTMLElement>(null);

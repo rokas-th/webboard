@@ -5,7 +5,7 @@ import { encodeAction } from "../../store/doc";
 import { fixedClock } from "../../services/clock";
 import type { ChangeSet, UpdateFile } from "../../actions/update";
 import { exportBackup, exportIcs, exportListCsv, exportPlan, importPlan, pickUpdateFile } from "../../store/file";
-import type { PlanSession, UpdatePreview } from "../../store/session";
+import { READ_ONLY, type PlanSession, type UpdatePreview } from "../../store/session";
 import { fs, testSession, type SeedItem, type TestSession, type TestSessionOpts } from "../../test/session";
 import { testRegistry } from "../../test/shell";
 import { hold, tauri } from "../../test/tauriMock";
@@ -742,7 +742,7 @@ describe("updateFlow", () => {
 
   it("refuses a read-only plan before asking for a file", async () => {
     const t = await made([]);
-    t.session.setReadOnly(true);
+    t.session.setReadOnly(READ_ONLY);
     await updateFlow(t.session, testRegistry(t));
     expect(vi.mocked(pickUpdateFile)).not.toHaveBeenCalled();
     expect(toasts()).toEqual([[t.session.readOnlyReason, "bad"]]);

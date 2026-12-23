@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { PlanSession } from "../../store/session";
+import { READ_ONLY, type PlanSession } from "../../store/session";
+import { SHARE_TEXT } from "../share/text";
 import { deleteClash } from "../../test/fixtures/deleteClash";
 import { IPAD, LINUX, MAC, WINDOWS, setPlatform, stubVisualViewport } from "../../test/platform";
 import { fs, TEST_PLAN, testSession, type SeedItem, type TestSession, type TestSessionOpts } from "../../test/session";
@@ -394,9 +395,9 @@ describe("List", () => {
     expect(sections()).toEqual(["# G", "b", "a", "# Not in a group", "c"]);
   });
 
-  it.each([false, true])("opens a clicked row (read-only %s)", async (readOnly) => {
+  it.each([null, READ_ONLY, SHARE_TEXT.viewer])("opens a clicked row (read-only %s)", async (reason) => {
     const t = await made(STATUS_SEED);
-    act(() => t.session.setReadOnly(readOnly));
+    act(() => t.session.setReadOnly(reason));
     await list(t);
     const apply = vi.spyOn(t.session, "apply");
     pointer(row("P"), "down", 10, 10);

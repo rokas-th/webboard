@@ -4,7 +4,8 @@ import type { Calendar, HolidayYear, RegionRef } from "../../domain/calendar";
 import { toDay, toIso, weekday } from "../../domain/dates";
 import { derive } from "../../domain/derive";
 import { linkKey, type LinkType } from "../../domain/model";
-import type { PlanSession } from "../../store/session";
+import { READ_ONLY, type PlanSession } from "../../store/session";
+import { SHARE_TEXT } from "../share/text";
 import { fs, testSession, type SeedItem, type TestSession, type TestSessionOpts } from "../../test/session";
 import { emptyYear, shellFor } from "../../test/shell";
 import { clearToasts } from "../common/Toast";
@@ -903,9 +904,9 @@ describe("gestures", () => {
     expect(one('[role="alert"]').className).toBe("toast bad");
   });
 
-  it("offers no gesture when read-only, and a click still selects", async () => {
+  it.each([READ_ONLY, SHARE_TEXT.viewer])("offers no gesture when read-only, and a click still selects: %s", async (reason) => {
     const t = await made(SEED);
-    act(() => t.session.setReadOnly(true));
+    act(() => t.session.setReadOnly(reason));
     render(withSync(shellFor(t).ui));
     await settle();
     const apply = vi.spyOn(t.session, "apply");
@@ -954,7 +955,7 @@ describe("tray", () => {
 
   it("drops nothing while read-only", async () => {
     const t = await made(SEED);
-    act(() => t.session.setReadOnly(true));
+    act(() => t.session.setReadOnly(READ_ONLY));
     render(withSync(shellFor(t).ui));
     await settle();
     const apply = vi.spyOn(t.session, "apply");
@@ -969,7 +970,7 @@ describe("tray", () => {
 
   it.each([false, true])("selects a clicked chip and issues nothing (refinement 48, read-only %s)", async (readOnly) => {
     const t = await made(SEED);
-    act(() => t.session.setReadOnly(readOnly));
+    act(() => t.session.setReadOnly(readOnly ? READ_ONLY : null));
     render(withSync(shellFor(t).ui));
     await settle();
     const apply = vi.spyOn(t.session, "apply");

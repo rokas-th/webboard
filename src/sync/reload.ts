@@ -6,7 +6,7 @@ export type SyncAction = "export" | "reset" | "retry";
 
 const isIndex = (doc: string): boolean => doc.startsWith(SPACE_PREFIX);
 
-export function canReload(s: SyncState): boolean {
+export function canReload(s: SyncState<unknown>): boolean {
   switch (s.kind) {
     case "off":
     case "offline":

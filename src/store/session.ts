@@ -85,7 +85,7 @@ export class PlanSession implements HolidayHost {
   private seenMissing: ReadonlySet<number> = new Set();
   private lastName = "";
   private repairPending: boolean;
-  private ro = false;
+  private held: string | null = null;
   private closed = false;
   private quiet = false;
 
@@ -501,7 +501,7 @@ export class PlanSession implements HolidayHost {
   }
 
   get readOnlyReason(): string | null {
-    if (this.ro) return READ_ONLY;
+    if (this.held !== null) return this.held;
     if (this.current.newer) return NEWER_PLAN;
     return null;
   }
@@ -510,8 +510,9 @@ export class PlanSession implements HolidayHost {
     return this.readOnlyReason !== null;
   }
 
-  setReadOnly(on: boolean): void {
-    this.ro = on;
+  setReadOnly(reason: string | null): void {
+    if (this.held === reason) return;
+    this.held = reason;
     this.notify();
   }
 

@@ -276,7 +276,7 @@ describe("touch on the timeline bars", () => {
     wait(500);
     touch(chart(), "move", x0(t) + 140, y);
     expect(document.querySelectorAll(".drop-ghost")).toHaveLength(1);
-    act(() => t.session.setReadOnly(true));
+    act(() => t.session.setReadOnly(READ_ONLY));
     expect(document.querySelector(".drop-ghost")).toBeNull();
     expect(touchMove(chart()).defaultPrevented).toBe(false);
     touch(chart(), "move", x0(t) + 180, y);
@@ -440,7 +440,7 @@ describe("touch on the timeline bars", () => {
   it("offers taps and pinch but no pickup while read-only", async () => {
     const t = await testSession(SEED);
     sessions.push(t.session);
-    act(() => t.session.setReadOnly(true));
+    act(() => t.session.setReadOnly(READ_ONLY));
     render(withSync(shellFor(t).ui));
     await settle();
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });

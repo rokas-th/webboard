@@ -117,6 +117,7 @@ const tabBarSet: Answer = (args) => {
 
 export const DEFAULT_ANSWERS: Readonly<Record<string, Answer>> = {
   sync_status: () => ({ space: null, revoked: false }),
+  share_list: () => [],
   ...Object.fromEntries(UIKIT_COMMANDS.map(([cmd, key, allowed]) => [cmd, iosOnly(cmd, key, allowed)])),
   menu_show: iosShaped("menu_show", "menu", goodMenu, "a menu menu.rs accepts"),
   menu_dismiss: iosShaped("menu_dismiss", "token", filled, "a non-empty string"),

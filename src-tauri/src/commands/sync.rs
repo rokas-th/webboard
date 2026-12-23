@@ -10,11 +10,23 @@ use webboard_core::CommandError;
 pub struct SyncState {
     dir: PathBuf,
     pub(crate) client: SyncClient,
+    #[cfg(not(any(target_os = "ios", feature = "store")))]
+    shares: webboard_core::share::ShareClient,
 }
 
 impl SyncState {
-    pub fn new(dir: PathBuf, client: SyncClient) -> Self {
-        Self { dir, client }
+    pub fn new(
+        dir: PathBuf,
+        client: SyncClient,
+        #[cfg(not(any(target_os = "ios", feature = "store")))]
+        shares: webboard_core::share::ShareClient,
+    ) -> Self {
+        Self {
+            dir,
+            client,
+            #[cfg(not(any(target_os = "ios", feature = "store")))]
+            shares,
+        }
     }
 
     async fn device_id(&self, cmd: &str) -> Result<String> {
@@ -209,6 +221,200 @@ pub async fn sync_purge_plan(
         .map_err(CommandError::from)
 }
 
+#[cfg(not(any(target_os = "ios", feature = "store")))]
+pub use share::*;
+
+#[cfg(not(any(target_os = "ios", feature = "store")))]
+mod share {
+    use tauri::State;
+    use webboard_core::error::Result;
+    use webboard_core::share::{
+        InviteAsk, InviteCode, MemberEdit, MemberState, Membership, ShareRole, ShareStage,
+        ShareView,
+    };
+    use webboard_core::sync::Ticket;
+    use webboard_core::CommandError;
+
+    use super::SyncState;
+    use crate::commands::Started;
+
+    #[tauri::command]
+    pub async fn share_list(sync: State<'_, Started<SyncState>>) -> Result<Vec<Membership>> {
+        let sync = sync.get()?;
+        if let Err(e) = sync.shares.clear_ended_tokens().await {
+            eprintln!(
+                "webboard: the key of an ended shared plan was not removed: {}: {}",
+                e.code, e.message
+            );
+        }
+        sync.shares.list().await.map_err(CommandError::from)
+    }
+
+    #[tauri::command]
+    pub async fn share_start(
+        sync: State<'_, Started<SyncState>>,
+        plan: String,
+        owner_name: String,
+        device_name: String,
+    ) -> Result<Membership> {
+        let sync = sync.get()?;
+        sync.shares
+            .start(&sync.client, &plan, &owner_name, &device_name)
+            .await
+            .map_err(CommandError::from)
+    }
+
+    #[tauri::command]
+    pub async fn share_adopt(
+        sync: State<'_, Started<SyncState>>,
+        share_id: String,
+        plan: String,
+        device_name: String,
+    ) -> Result<Membership> {
+        let sync = sync.get()?;
+        sync.shares
+            .adopt(&sync.client, &share_id, &plan, &device_name)
+            .await
+            .map_err(CommandError::from)
+    }
+
+    #[tauri::command]
+    pub async fn share_claim(
+        sync: State<'_, Started<SyncState>>,
+        server: String,
+        code: String,
+        device_name: String,
+    ) -> Result<Membership> {
+        let sync = sync.get()?;
+        sync.shares
+            .claim(&server, &code, &device_name)
+            .await
+            .map_err(CommandError::from)
+    }
+
+    #[tauri::command]
+    pub async fn share_ticket(
+        sync: State<'_, Started<SyncState>>,
+        share_id: String,
+    ) -> Result<Ticket> {
+        let sync = sync.get()?;
+        sync.shares
+            .ticket(&share_id)
+            .await
+            .map_err(CommandError::from)
+    }
+
+    #[tauri::command]
+    pub async fn share_view(
+        sync: State<'_, Started<SyncState>>,
+        share_id: String,
+    ) -> Result<ShareView> {
+        let sync = sync.get()?;
+        sync.shares
+            .view(&share_id)
+            .await
+            .map_err(CommandError::from)
+    }
+
+    #[tauri::command]
+    pub async fn share_invite(
+        sync: State<'_, Started<SyncState>>,
+        share_id: String,
+        ask: InviteAsk,
+    ) -> Result<InviteCode> {
+        let sync = sync.get()?;
+        sync.shares
+            .invite(&share_id, &ask)
+            .await
+            .map_err(CommandError::from)
+    }
+
+    #[tauri::command]
+    pub async fn share_cancel_invite(
+        sync: State<'_, Started<SyncState>>,
+        share_id: String,
+        invite: String,
+    ) -> Result<()> {
+        let sync = sync.get()?;
+        sync.shares
+            .cancel_invite(&share_id, &invite)
+            .await
+            .map_err(CommandError::from)
+    }
+
+    #[tauri::command]
+    pub async fn share_edit_member(
+        sync: State<'_, Started<SyncState>>,
+        share_id: String,
+        member: String,
+        name: Option<String>,
+        role: Option<ShareRole>,
+    ) -> Result<MemberState> {
+        let sync = sync.get()?;
+        sync.shares
+            .edit_member(&share_id, &member, &MemberEdit { name, role })
+            .await
+            .map_err(CommandError::from)
+    }
+
+    #[tauri::command]
+    pub async fn share_remove_member(
+        sync: State<'_, Started<SyncState>>,
+        share_id: String,
+        member: String,
+    ) -> Result<()> {
+        let sync = sync.get()?;
+        sync.shares
+            .remove_member(&share_id, &member)
+            .await
+            .map_err(CommandError::from)
+    }
+
+    #[tauri::command]
+    pub async fn share_remove_device(
+        sync: State<'_, Started<SyncState>>,
+        share_id: String,
+        device: String,
+    ) -> Result<()> {
+        let sync = sync.get()?;
+        sync.shares
+            .remove_device(&share_id, &device)
+            .await
+            .map_err(CommandError::from)
+    }
+
+    #[tauri::command]
+    pub async fn share_stage(
+        sync: State<'_, Started<SyncState>>,
+        share_id: String,
+        stage: ShareStage,
+    ) -> Result<()> {
+        let sync = sync.get()?;
+        sync.shares
+            .stage(&share_id, stage)
+            .await
+            .map_err(CommandError::from)
+    }
+
+    #[tauri::command]
+    pub async fn share_end(sync: State<'_, Started<SyncState>>, share_id: String) -> Result<()> {
+        let sync = sync.get()?;
+        sync.shares
+            .end(&sync.client, &share_id)
+            .await
+            .map_err(CommandError::from)
+    }
+
+    #[tauri::command]
+    pub async fn share_forget(sync: State<'_, Started<SyncState>>, share_id: String) -> Result<()> {
+        let sync = sync.get()?;
+        sync.shares
+            .forget(&share_id)
+            .await
+            .map_err(CommandError::from)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -235,10 +441,18 @@ mod tests {
             Arc::new(MemoryTokens::new()),
             webboard_core::sync::http_client().expect("http client"),
         );
+        #[cfg(not(any(target_os = "ios", feature = "store")))]
+        let shares = webboard_core::share::ShareClient::new(
+            tmp.path().to_path_buf(),
+            Arc::new(MemoryTokens::new()),
+            webboard_core::sync::http_client().expect("http client"),
+        );
         let app = mock_builder()
             .manage(crate::commands::Started::new(Ok(SyncState::new(
                 tmp.path().to_path_buf(),
                 client,
+                #[cfg(not(any(target_os = "ios", feature = "store")))]
+                shares,
             ))))
             .invoke_handler(tauri::generate_handler![
                 sync_setup,
@@ -256,7 +470,35 @@ mod tests {
                 sync_link_code,
                 sync_entitlement,
                 sync_delete_account,
-                sync_turn_on
+                sync_turn_on,
+                #[cfg(not(any(target_os = "ios", feature = "store")))]
+                share_list,
+                #[cfg(not(any(target_os = "ios", feature = "store")))]
+                share_start,
+                #[cfg(not(any(target_os = "ios", feature = "store")))]
+                share_adopt,
+                #[cfg(not(any(target_os = "ios", feature = "store")))]
+                share_claim,
+                #[cfg(not(any(target_os = "ios", feature = "store")))]
+                share_ticket,
+                #[cfg(not(any(target_os = "ios", feature = "store")))]
+                share_view,
+                #[cfg(not(any(target_os = "ios", feature = "store")))]
+                share_invite,
+                #[cfg(not(any(target_os = "ios", feature = "store")))]
+                share_cancel_invite,
+                #[cfg(not(any(target_os = "ios", feature = "store")))]
+                share_edit_member,
+                #[cfg(not(any(target_os = "ios", feature = "store")))]
+                share_remove_member,
+                #[cfg(not(any(target_os = "ios", feature = "store")))]
+                share_remove_device,
+                #[cfg(not(any(target_os = "ios", feature = "store")))]
+                share_stage,
+                #[cfg(not(any(target_os = "ios", feature = "store")))]
+                share_end,
+                #[cfg(not(any(target_os = "ios", feature = "store")))]
+                share_forget
             ])
             .build(mock_context(noop_assets()))
             .expect("mock app");
@@ -415,5 +657,111 @@ mod tests {
                 "direct"
             }
         );
+    }
+
+    #[cfg(not(any(target_os = "ios", feature = "store")))]
+    #[test]
+    fn share_commands_answer_without_tokens_and_name_an_unknown_share() {
+        let h = harness();
+        assert_eq!(invoke(&h, "share_list", json!({})), Ok(json!([])));
+        let membership = json!({
+            "server": "https://webboard.rokass.org", "shareId": "s-shareAAAAAA", "plan": "planAAAAAAA",
+            "memberId": "memberAAAAA", "deviceId": "deviceAAAAA", "kind": "guest", "role": "viewer", "state": "ended"
+        });
+        fs::write(
+            h.tmp.path().join("shares.json"),
+            json!({ "v": 1, "shares": [membership] }).to_string(),
+        )
+        .expect("write");
+        assert_eq!(invoke(&h, "share_list", json!({})), Ok(json!([membership])));
+        let ended =
+            Err(json!({ "code": "share.ended", "message": "The owner has ended this share." }));
+        let id = "s-shareAAAAAA";
+        for (cmd, args) in [
+            ("share_ticket", json!({ "shareId": id })),
+            ("share_view", json!({ "shareId": id })),
+            (
+                "share_invite",
+                json!({ "shareId": id, "ask": { "kind": "person", "name": "Ben", "role": "viewer" } }),
+            ),
+            (
+                "share_invite",
+                json!({ "shareId": id, "ask": { "kind": "device" } }),
+            ),
+            (
+                "share_cancel_invite",
+                json!({ "shareId": id, "invite": "0123456789abcdef" }),
+            ),
+            (
+                "share_edit_member",
+                json!({ "shareId": id, "member": "memberBBBBB", "role": "editor" }),
+            ),
+            (
+                "share_remove_member",
+                json!({ "shareId": id, "member": "memberBBBBB" }),
+            ),
+            (
+                "share_remove_device",
+                json!({ "shareId": id, "device": "deviceBBBBB" }),
+            ),
+        ] {
+            assert_eq!(invoke(&h, cmd, args), ended.clone(), "{cmd}");
+        }
+        assert_eq!(
+            invoke(&h, "share_forget", json!({ "shareId": id })),
+            Ok(Value::Null)
+        );
+        let unknown = Err(
+            json!({ "code": "share.unknown", "message": "This shared plan is not known on this computer." }),
+        );
+        assert_eq!(
+            invoke(&h, "share_forget", json!({ "shareId": id })),
+            unknown.clone()
+        );
+        assert_eq!(
+            invoke(
+                &h,
+                "share_stage",
+                json!({ "shareId": id, "stage": "shared" })
+            ),
+            unknown
+        );
+    }
+
+    #[cfg(not(any(target_os = "ios", feature = "store")))]
+    #[test]
+    fn owner_share_commands_need_a_space_and_a_claim_refuses_another_host() {
+        let h = harness();
+        let not_joined = Err(json!({ "code": "sync.not_joined", "message": NOT_JOINED }));
+        let id = "s-shareAAAAAA";
+        assert_eq!(
+            invoke(
+                &h,
+                "share_start",
+                json!({ "plan": "planAAAAAAA", "ownerName": "Mira", "deviceName": "Mac" })
+            ),
+            not_joined.clone()
+        );
+        assert_eq!(
+            invoke(
+                &h,
+                "share_adopt",
+                json!({ "shareId": id, "plan": "planAAAAAAA", "deviceName": "Mac" })
+            ),
+            not_joined.clone()
+        );
+        assert_eq!(
+            invoke(&h, "share_end", json!({ "shareId": id })),
+            not_joined
+        );
+        assert_eq!(
+            invoke(
+                &h,
+                "share_claim",
+                json!({ "server": "https://example.org", "code": "ABCD-EFGH-JKLM", "deviceName": "Mac" })
+            ),
+            Err(json!({ "code": "share.host", "message": HOST }))
+        );
+        assert!(!h.tmp.path().join("shares.json").exists());
     }
 }

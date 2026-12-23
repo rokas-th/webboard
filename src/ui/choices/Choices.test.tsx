@@ -7,7 +7,7 @@ import { schedView } from "../../domain/derive";
 import { LOG_STYLE, toDay } from "../../domain/dates";
 import { lagThatHolds, type Conflict } from "../../domain/schedule";
 import { sideText, type Choice } from "../../plan/choices";
-import type { PlanSession } from "../../store/session";
+import { READ_ONLY, type PlanSession } from "../../store/session";
 import { deleteClash } from "../../test/fixtures/deleteClash";
 import { fs, testSession, type SeedItem, type TestSession, type TestSessionOpts } from "../../test/session";
 import { shellFor } from "../../test/shell";
@@ -304,7 +304,7 @@ describe("fix actions", () => {
     );
     const c = only(t);
     await shown(t);
-    act(() => t.session.setReadOnly(true));
+    act(() => t.session.setReadOnly(READ_ONLY));
     const apply = vi.spyOn(t.session, "apply");
     setUi({ selected: "Review" });
     click(buttonIn(panel(), "Open the choice"));
@@ -391,7 +391,7 @@ describe("fix actions", () => {
       { name: "Sat", start: "2026-11-14", dur: 1 },
     ]);
     await shown(t);
-    act(() => t.session.setReadOnly(true));
+    act(() => t.session.setReadOnly(READ_ONLY));
     const apply = vi.spyOn(t.session, "apply");
     setUi({ selected: "Review" });
     expect(within(panel()).getByText("Starts earlier than the link from “Build” allows.")).toBeTruthy();
@@ -626,7 +626,10 @@ describe("choice dialog", () => {
       sides: c.sides.map((s) => ({ ...s, values: new Map([...s.values].filter(([u]) => u !== "n:B")) })),
     };
     vi.spyOn(t.session, "view").mockReturnValue({ ...t.session.view(), choices: [shrunk] });
-    act(() => t.session.setReadOnly(false));
+    act(() => {
+      t.session.setReadOnly(READ_ONLY);
+      t.session.setReadOnly(null);
+    });
     expect(all(".pick-row", dialog())).toHaveLength(1);
     expect(preview.mock.calls.map((x) => x[1])).toEqual([{ side: keyOf(c, "Mac") }, { side: keyOf(c, "iPhone") }]);
     expect(toastTexts()).toEqual([`Your pick for “${nameOf(t, "B")}” no longer applies.`]);
@@ -636,7 +639,10 @@ describe("choice dialog", () => {
     setUi({ dialog: { t: "choice", id: c.id } });
     expect(preview).not.toHaveBeenCalled();
     vi.mocked(t.session.view).mockReturnValue({ ...t.session.view(), choices: [c] });
-    act(() => t.session.setReadOnly(false));
+    act(() => {
+      t.session.setReadOnly(READ_ONLY);
+      t.session.setReadOnly(null);
+    });
     const rejoined = all(".pick-row select", dialog());
     expect(rejoined).toHaveLength(2);
     expect(rejoined.map((s) => (s instanceof HTMLSelectElement ? s.value : null))).toEqual(["", ""]);
@@ -848,7 +854,7 @@ describe("a read-only choice dialog", () => {
     p.sync();
     await shown(t);
     click(screen.getByRole("button", { name: "Undo" }));
-    act(() => t.session.setReadOnly(true));
+    act(() => t.session.setReadOnly(READ_ONLY));
     const apply = vi.spyOn(t.session, "apply");
     const resolve = vi.spyOn(t.session, "resolve");
     const preview = vi.spyOn(t.session, "previewResolve");

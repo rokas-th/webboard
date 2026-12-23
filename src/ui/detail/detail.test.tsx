@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Registry } from "../../store/registry";
-import type { PlanSession } from "../../store/session";
+import { READ_ONLY, type PlanSession } from "../../store/session";
 import { deleteClash } from "../../test/fixtures/deleteClash";
 import { seedPanesClosed } from "../../test/panes";
 import { IPAD, setPlatform } from "../../test/platform";
@@ -509,7 +509,7 @@ describe("the item modal", () => {
   });
 
   it.each<readonly [string, (t: TestSession) => void]>([
-    ["a read-only plan", (t) => t.session.setReadOnly(true)],
+    ["a read-only plan", (t) => t.session.setReadOnly(READ_ONLY)],
     ["no change", () => undefined],
   ])("opens on a double click with %s, focusing the detail, and Return only selects when the name is text", async (_, before) => {
     const t = await shown();

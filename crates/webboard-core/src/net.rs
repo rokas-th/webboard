@@ -8,6 +8,10 @@ pub(crate) fn client_builder() -> reqwest::ClientBuilder {
     reqwest::Client::builder().user_agent(USER_AGENT)
 }
 
+pub(crate) fn token_client_builder() -> reqwest::ClientBuilder {
+    client_builder().redirect(reqwest::redirect::Policy::none())
+}
+
 pub(crate) fn innermost(e: &(dyn std::error::Error + 'static)) -> String {
     std::iter::successors(Some(e), |cur| cur.source())
         .last()

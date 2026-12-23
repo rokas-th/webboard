@@ -4,7 +4,8 @@ import { refusal } from "../../actions/copy";
 import type { StepColour } from "../../domain/model";
 import { peopleOf } from "../../domain/people";
 import { stepModeOf, stepsOf } from "../../domain/steps";
-import type { PlanSession } from "../../store/session";
+import { READ_ONLY, type PlanSession } from "../../store/session";
+import { SHARE_TEXT } from "../share/text";
 import { IPAD, MAC, setPlatform, stubVisualViewport } from "../../test/platform";
 import { TEST_PLAN, testSession, type SeedItem, type TestSession } from "../../test/session";
 import { shellFor } from "../../test/shell";
@@ -461,7 +462,7 @@ describe("Board card badges", () => {
 describe("Board read-only", () => {
   it("takes no drops on columns or strips and offers no Move all to…, but strips still expand", async () => {
     const t = await made(SEED);
-    act(() => t.session.setReadOnly(true));
+    act(() => t.session.setReadOnly(READ_ONLY));
     await board(t);
     expect(all("[data-drop]")).toEqual([]);
     const apply = vi.spyOn(t.session, "apply");
@@ -926,7 +927,7 @@ describe("Board step delete", () => {
 describe("Board read-only headers", () => {
   it("offers no + and only Hide on this device in the header menu, and headers do not drag", async () => {
     const t = await made(SEED);
-    act(() => t.session.setReadOnly(true));
+    act(() => t.session.setReadOnly(READ_ONLY));
     await board(t);
     expect(screen.queryByRole("button", { name: "Add a task to Now" })).toBeNull();
     expect(head("now").getAttribute("draggable")).toBe("false");
@@ -1460,7 +1461,7 @@ describe("Board headers on iPad", () => {
     const unstub = stubVisualViewport();
     try {
       const t = await made(SEED);
-      act(() => t.session.setReadOnly(true));
+      act(() => t.session.setReadOnly(READ_ONLY));
       render(withSync(shellFor(t, { device: { deviceId: "ipad", name: "iPad", platform: "ios" } }).ui));
       await settle();
       fireEvent.click(screen.getByRole("tab", { name: "Board" }));
@@ -1980,12 +1981,12 @@ describe("Board people", () => {
     expect(menuRows().map(([title]) => title)).toEqual(["Open", "Now", "Next", "Later", "Done", "Move up", "Duplicate", "Delete"]);
   });
 
-  it("offers only Open on a read-only plan, people or not, and still shows the avatars", async () => {
+  it.each([READ_ONLY, SHARE_TEXT.viewer])("offers only Open on a read-only plan, people or not, and still shows the avatars: %s", async (reason) => {
     const t = await made(SEED);
     const ids = addPeople(t, CREW);
     act(() => {
       t.session.apply({ t: "assign", items: ["u"], person: ids.MO });
-      t.session.setReadOnly(true);
+      t.session.setReadOnly(reason);
     });
     await board(t);
     openCardMenu("u");

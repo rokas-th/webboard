@@ -173,6 +173,103 @@ export async function syncDeleteAccount(): Promise<void> {
 
 export const syncTurnOn = (): Promise<SpaceInfo> => call<SpaceInfo>("sync_turn_on");
 
+export type GuestRole = "editor" | "viewer";
+export type ShareRole = "owner" | GuestRole;
+export type ShareState = "live" | "removed" | "device-removed" | "ended";
+export type ShareStage = "filling" | "shared" | "ending";
+
+interface MembershipBase {
+  server: string;
+  shareId: string;
+  plan: string;
+  memberId: string;
+  deviceId: string;
+  state: ShareState;
+}
+
+export interface GuestMembership extends MembershipBase {
+  kind: "guest";
+  role: GuestRole;
+}
+
+export interface OwnerMembership extends MembershipBase {
+  kind: "owner";
+  space: string;
+  stage: ShareStage;
+}
+
+export type Membership = GuestMembership | OwnerMembership;
+
+export interface ShareMember {
+  id: string;
+  name: string;
+  role: ShareRole;
+  devices: { id: string; name: string; lastSeenAt: number }[];
+  removed: boolean;
+}
+
+export interface ShareInvite {
+  id: string;
+  kind: "person" | "device";
+  role: ShareRole | null;
+  name: string | null;
+  member: string | null;
+  expiresAt: number;
+}
+
+export interface ShareView {
+  plan: string;
+  role: ShareRole;
+  members: ShareMember[];
+  invites?: ShareInvite[];
+}
+
+export type InviteAsk = { kind: "person"; name: string; role: GuestRole } | { kind: "device" };
+
+export interface InviteCode {
+  id: string;
+  code: string;
+  expiresAt: number;
+}
+
+export interface MemberState {
+  memberId: string;
+  name: string;
+  role: ShareRole;
+}
+
+export const shareList = (): Promise<Membership[]> => call<Membership[]>("share_list");
+
+export const shareStart = (plan: string, ownerName: string, deviceName: string): Promise<OwnerMembership> =>
+  call<OwnerMembership>("share_start", { plan, ownerName, deviceName });
+
+export const shareAdopt = (shareId: string, plan: string, deviceName: string): Promise<OwnerMembership> =>
+  call<OwnerMembership>("share_adopt", { shareId, plan, deviceName });
+
+export const shareClaim = (server: string, code: string, deviceName: string): Promise<GuestMembership> =>
+  call<GuestMembership>("share_claim", { server, code, deviceName });
+
+export const shareTicket = (shareId: string): Promise<Ticket> => call<Ticket>("share_ticket", { shareId });
+
+export const shareView = (shareId: string): Promise<ShareView> => call<ShareView>("share_view", { shareId });
+
+export const shareInvite = (shareId: string, ask: InviteAsk): Promise<InviteCode> => call<InviteCode>("share_invite", { shareId, ask });
+
+export const shareCancelInvite = (shareId: string, invite: string): Promise<void> => callNull("share_cancel_invite", { shareId, invite });
+
+export const shareEditMember = (shareId: string, member: string, edit: { name?: string; role?: GuestRole }): Promise<MemberState> =>
+  call<MemberState>("share_edit_member", { shareId, member, ...edit });
+
+export const shareRemoveMember = (shareId: string, member: string): Promise<void> => callNull("share_remove_member", { shareId, member });
+
+export const shareRemoveDevice = (shareId: string, device: string): Promise<void> => callNull("share_remove_device", { shareId, device });
+
+export const shareStage = (shareId: string, stage: ShareStage): Promise<void> => callNull("share_stage", { shareId, stage });
+
+export const shareEnd = (shareId: string): Promise<void> => callNull("share_end", { shareId });
+
+export const shareForget = (shareId: string): Promise<void> => callNull("share_forget", { shareId });
+
 export interface StoreProduct {
   id: string;
   name: string;

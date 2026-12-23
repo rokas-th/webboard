@@ -1,15 +1,13 @@
-import type * as Y from "yjs";
-import type { ActionId, DeviceId } from "../log/types";
 import { notifyEach } from "../services/clock";
 import { AppError, syncMarkRevoked, syncStatus, syncTicket, type SpaceInfo, type SyncStatus } from "../services/ipc";
 import type { PersistedDoc } from "../store/persist";
-import { SPACE_PREFIX } from "../store/plan-id";
-import { readActions } from "../store/read-actions";
+import { isShareId, SPACE_PREFIX } from "../store/plan-id";
 import { PlanGone, RegistryClosed, type Registry } from "../store/registry";
 import type { PlanSession } from "../store/session";
-import type { ProviderFactory, ProviderLike, ProviderStatus } from "./provider";
+import { Links, rateWait, type Link } from "./link";
+import type { ProviderFactory, ProviderStatus } from "./provider";
 
-type ErrorCode =
+export type ErrorCode =
   | "revoked"
   | "unknown-account"
   | "unauthorized"
@@ -24,25 +22,25 @@ type ErrorCode =
   | "rejected"
   | "too-large";
 
-export type SyncState =
+export type SyncState<W = number> =
   | { kind: "off" }
   | { kind: "synced" }
   | { kind: "syncing" }
   | { kind: "receiving" }
-  | { kind: "offline"; waiting: number }
+  | { kind: "offline"; waiting: W }
   | {
       kind: "error";
       code: ErrorCode;
       since: number;
       doc: string | null;
-      waiting: number;
+      waiting: W;
       message: string | null;
       cause: string | null;
       op: "load" | "save" | null;
     };
 
 type ErrorState = Extract<SyncState, { kind: "error" }>;
-type Fault = Omit<ErrorState, "kind" | "waiting">;
+export type Fault = Omit<ErrorState, "kind" | "waiting">;
 
 export interface SyncManagerDeps {
   factory: ProviderFactory;
@@ -71,12 +69,12 @@ const PRECEDENCE: readonly ErrorCode[] = [
 const rank = (c: ErrorCode): number => PRECEDENCE.indexOf(c);
 const LIMITED = rank("limited");
 
+export const outranksOffline = (c: ErrorCode): boolean => rank(c) <= LIMITED;
+
+export const graver = (held: Fault | null, next: Fault): Fault => (held === null || rank(next.code) <= rank(held.code) ? next : held);
+
 const isIndex = (doc: string): boolean => doc.startsWith(SPACE_PREFIX);
 const RESET_HINT = " Reset sync, then join with a code again.";
-const MAX_BACKOFF_MS = 30_000;
-const LATER_MS = 300_000;
-const MINUTES = /Try again in (\d+) minutes?\.$/;
-const LATER = /Try again later\.$/;
 
 const MESSAGES = {
   tooLargeHeld: "This plan is too large to sync. It keeps working on this device; export it to keep a copy.",
@@ -195,93 +193,13 @@ function parseStatus(raw: unknown): { space: SpaceInfo | null; revoked: boolean 
   throw bad();
 }
 
-class Waiting {
-  private readonly par = new Map<ActionId, readonly ActionId[]>();
-  private readonly mine = new Set<ActionId>();
-  private readonly unreadable = new Set<ActionId>();
-  private covered = new Set<ActionId>();
-  count = 0;
-
-  constructor(
-    private readonly map: Y.Map<unknown>,
-    private readonly dev: DeviceId,
-    heads: readonly ActionId[],
-  ) {
-    this.add([...map.keys()]);
-    this.cover(heads);
-  }
-
-  add(ids: readonly ActionId[]): void {
-    const fresh = ids.filter((id) => !this.par.has(id) && !this.unreadable.has(id));
-    const read = readActions(
-      fresh.map((id): readonly [string, unknown] => [id, this.map.get(id)]),
-      () => undefined,
-    );
-    read.ok.forEach((a) => {
-      this.par.set(a.id, a.par);
-      if (a.dev !== this.dev) return;
-      this.mine.add(a.id);
-      if (!this.covered.has(a.id)) this.count += 1;
-    });
-    read.unreadable
-      .filter((u) => u.dev === this.dev)
-      .forEach((u) => {
-        this.unreadable.add(u.id);
-        this.count += 1;
-      });
-  }
-
-  heads(): ActionId[] {
-    const parents = new Set([...this.par.values()].flat());
-    return [...this.par.keys()].filter((id) => !parents.has(id));
-  }
-
-  cover(heads: readonly ActionId[]): void {
-    const seen = new Set<ActionId>();
-    const stack = [...heads];
-    for (let id = stack.pop(); id !== undefined; id = stack.pop()) {
-      if (seen.has(id)) continue;
-      seen.add(id);
-      stack.push(...(this.par.get(id) ?? []));
-    }
-    this.covered = seen;
-    this.count = [...this.mine].filter((id) => !seen.has(id)).length + this.unreadable.size;
-  }
-}
-
-interface Link {
-  readonly doc: string;
-  readonly persisted: PersistedDoc;
-  readonly waiting: Waiting;
-  provider: ProviderLike | null;
-  status: ProviderStatus;
-  synced: boolean;
-  stopped: boolean;
-  dead: boolean;
-  fault: Fault | null;
-  attempt: number;
-  timer: ReturnType<typeof setTimeout> | null;
-  off: () => void;
-}
-
-class StoppedWhileConnecting extends Error {
-  constructor(doc: string) {
-    super(`Sync of ${doc} stopped while its ticket was fetched`);
-    this.name = "StoppedWhileConnecting";
-  }
-}
-
-const providerOf = (link: Link): ProviderLike => {
-  if (link.provider === null) throw new Error(`The link for ${link.doc} has no provider yet`);
-  return link.provider;
-};
+type SyncLink = Link<Fault>;
 
 export class SyncManager {
   private readonly deps: SyncManagerDeps;
   private readonly subscribers = new Set<() => void>();
-  private readonly links = new Map<string, Link>();
+  private readonly links: Links<Fault>;
   private readonly carried = new Map<string, Fault>();
-  private readonly handled = new WeakSet<object>();
   private loading = new Set<string>();
   private offs: (() => void)[] = [];
   private gen = 0;
@@ -300,6 +218,18 @@ export class SyncManager {
 
   constructor(deps: SyncManagerDeps) {
     this.deps = deps;
+    this.links = new Links<Fault>({
+      factory: deps.factory,
+      online: () => deps.online(),
+      ticketCommand: "sync_ticket",
+      ticket: (doc) => syncTicket(doc),
+      ticketFailed: (link, e) => this.ticketFailed(link, e),
+      delivered: (link) => this.recordHeads(link),
+      changed: () => this.emit(),
+      onStatus: (link, status) => this.onStatus(link, status),
+      onSynced: (link, on) => this.onSynced(link, on),
+      onClose: (link, ev) => this.onClose(link, ev),
+    });
   }
 
   private get registry(): Registry {
@@ -397,7 +327,7 @@ export class SyncManager {
     const gen = this.gen;
     if (this.read !== null) this.read = { ...this.read, revoked: true };
     this.global = this.fault("revoked", null, null, null);
-    this.links.forEach((l) => this.halt(l));
+    this.links.all().forEach((l) => this.links.halt(l));
     this.emit();
     let failure: AppError | null = null;
     try {
@@ -430,15 +360,15 @@ export class SyncManager {
 
   private compute(): SyncState {
     if (!this.running) return { kind: "off" };
-    const links = [...this.links.values()];
+    const links = this.links.all();
     const faults = [this.global, this.indexFault, ...links.map((l) => l.fault)].filter((f): f is Fault => f !== null);
     if (this.space === null && faults.length === 0) return { kind: "off" };
     const waiting = links.reduce((n, l) => n + l.waiting.count, 0);
     const top = [...faults].sort((a, b) => rank(a.code) - rank(b.code) || a.since - b.since)[0];
-    if (top !== undefined && rank(top.code) <= LIMITED) return { kind: "error", ...top, waiting };
+    if (top !== undefined && outranksOffline(top.code)) return { kind: "error", ...top, waiting };
     if (!this.deps.online()) return { kind: "offline", waiting };
     if (top !== undefined) return { kind: "error", ...top, waiting };
-    if ([...this.deps.sessions()].some((s) => s.view().pending > 0)) return { kind: "receiving" };
+    if ([...this.deps.sessions()].some((s) => !isShareId(s.view().plan.id) && s.view().pending > 0)) return { kind: "receiving" };
     if (links.length === 0 || links.some((l) => !l.synced)) return { kind: "syncing" };
     return { kind: "synced" };
   }
@@ -510,7 +440,10 @@ export class SyncManager {
     const reg = this.registry;
     const ix = this.indexId;
     const spaceId = this.space.spaceId;
-    [...this.links.values()].filter((l) => reg.reloading(l.doc) || (!isIndex(l.doc) && reg.isGone(l.doc))).forEach((l) => this.drop(l));
+    this.links
+      .all()
+      .filter((l) => reg.reloading(l.doc) || (!isIndex(l.doc) && reg.isGone(l.doc)))
+      .forEach((l) => this.links.drop(l));
     const open = reg.attachedSpace() === spaceId;
     if (this.attached && !open) this.attached = false;
     const e = reg.indexErrorOf(ix);
@@ -543,12 +476,12 @@ export class SyncManager {
     if (this.space === null) throw new Error("No space is joined");
     const spaceId = this.space.spaceId;
     const docs = [this.indexId, ...this.registry.plans().flatMap((p) => (p.space === spaceId ? [p.id] : []))];
-    this.links.forEach((link) => {
+    this.links.all().forEach((link) => {
       if (this.failing(link.doc) || this.registry.reloading(link.doc)) return;
       void this.registry.doc(link.doc).then(
         (d) => {
           if (gen !== this.gen || this.links.get(link.doc) !== link || d === link.persisted) return;
-          this.drop(link);
+          this.links.drop(link);
           this.makeLink(link.doc, d);
           this.emit();
         },
@@ -586,73 +519,13 @@ export class SyncManager {
   }
 
   private makeLink(doc: string, persisted: PersistedDoc): void {
-    const map = persisted.ydoc.getMap("actions");
-    const link: Link = {
-      doc,
-      persisted,
-      waiting: new Waiting(map, this.registry.device.deviceId, this.registry.syncedHeads(doc) ?? []),
-      provider: null,
-      status: "connecting",
-      synced: false,
-      stopped: false,
-      dead: false,
-      fault: this.carried.get(doc) ?? null,
-      attempt: 0,
-      timer: null,
-      off: () => map.unobserve(observer),
-    };
-    const observer = (event: Y.YMapEvent<unknown>): void => {
-      link.waiting.add([...event.keysChanged]);
-      if (event.transaction.origin !== link.provider && link.status === "connected" && link.synced && this.deps.online()) this.recordHeads(link);
-      this.emit();
-    };
-    map.observe(observer);
+    const fault = this.carried.get(doc) ?? null;
     this.carried.delete(doc);
-    const provider = this.deps.factory(this.host, this.room(doc), persisted.ydoc, () => this.params(link));
-    link.provider = provider;
-    provider.on("status", (s) => this.onStatus(link, s.status));
-    provider.on("synced", (on) => this.onSynced(link, on));
-    provider.on("connection-close", (ev) => this.onClose(link, ev));
-    this.links.set(doc, link);
-    this.connect(link);
+    this.links.make({ doc, host: this.host, room: this.room(doc), persisted, device: this.registry.device.deviceId, heads: this.registry.syncedHeads(doc) ?? [], fault });
   }
 
-  private connect(link: Link): void {
-    link.timer = null;
-    if (link.dead || link.stopped) return;
-    void providerOf(link)
-      .connect()
-      .catch((e: unknown) => {
-        if (typeof e === "object" && e !== null && this.handled.has(e)) return;
-        throw e;
-      });
-  }
-
-  private async params(link: Link): Promise<Record<string, string>> {
-    let ticket: string;
-    try {
-      const t: unknown = await syncTicket(link.doc);
-      if (typeof t !== "object" || t === null || !("ticket" in t) || typeof t.ticket !== "string") {
-        throw new AppError("ipc.shape", "sync_ticket answered an unexpected shape");
-      }
-      ticket = t.ticket;
-    } catch (e) {
-      providerOf(link).disconnect();
-      if (e instanceof AppError) {
-        this.handled.add(e);
-        if (!link.dead && (!link.stopped || e.code === "sync.revoked")) this.ticketFailed(link, e);
-      }
-      throw e;
-    }
-    if (link.dead || link.stopped) {
-      const stop = new StoppedWhileConnecting(link.doc);
-      this.handled.add(stop);
-      throw stop;
-    }
-    return { ticket };
-  }
-
-  private ticketFailed(link: Link, e: AppError): void {
+  private ticketFailed(link: SyncLink, e: AppError): void {
+    if (link.stopped && e.code !== "sync.revoked") return;
     switch (e.code) {
       case "sync.revoked":
         void this.markRevoked();
@@ -682,20 +555,19 @@ export class SyncManager {
         else this.erase(link);
         return;
       case "sync.rate_limited": {
-        const wait = this.rateWait(e.message);
+        const wait = rateWait(e.message);
         if (wait === null) {
           this.stopDoc(link, this.fault("failed", link.doc, e.message, e.code));
           return;
         }
         this.setFault(link, this.fault("limited", link.doc, e.message, e.code));
-        this.schedule(link, wait);
+        this.links.schedule(link, wait);
         this.emit();
         return;
       }
       case "sync.http":
         this.setFault(link, link.fault?.code === "unreachable" ? { ...link.fault, message: e.message, cause: e.code } : this.fault("unreachable", link.doc, e.message, e.code));
-        this.schedule(link, Math.min(1000 * 2 ** link.attempt, MAX_BACKOFF_MS));
-        link.attempt += 1;
+        this.links.backOff(link);
         this.emit();
         return;
       default:
@@ -703,17 +575,11 @@ export class SyncManager {
     }
   }
 
-  private rateWait(message: string): number | null {
-    const minutes = MINUTES.exec(message);
-    if (minutes !== null) return Number(minutes[1]) * 60_000;
-    return LATER.test(message) ? LATER_MS : null;
+  private setFault(link: SyncLink, fault: Fault): void {
+    link.fault = graver(link.fault, fault);
   }
 
-  private setFault(link: Link, fault: Fault): void {
-    if (link.fault === null || rank(fault.code) <= rank(link.fault.code)) link.fault = fault;
-  }
-
-  private recordHeads(link: Link): void {
+  private recordHeads(link: SyncLink): void {
     const heads = link.waiting.heads();
     link.waiting.cover(heads);
     void this.registry.setSyncedHeads(link.doc, heads);
@@ -738,25 +604,12 @@ export class SyncManager {
     );
   }
 
-  private schedule(link: Link, ms: number): void {
-    if (link.timer !== null) clearTimeout(link.timer);
-    link.timer = setTimeout(() => this.connect(link), ms);
-  }
-
-  private onStatus(link: Link, status: ProviderStatus): void {
-    if (link.dead) return;
-    link.status = status;
-    if (status === "connected") {
-      link.attempt = 0;
-      if (link.fault?.code === "unreachable" || link.fault?.code === "limited") link.fault = null;
-    }
-    if (status === "disconnected") link.synced = false;
+  private onStatus(link: SyncLink, status: ProviderStatus): void {
+    if (status === "connected" && (link.fault?.code === "unreachable" || link.fault?.code === "limited")) link.fault = null;
     this.emit();
   }
 
-  private onSynced(link: Link, on: boolean): void {
-    if (link.dead) return;
-    link.synced = on;
+  private onSynced(link: SyncLink, on: boolean): void {
     if (on) {
       if (link.fault?.code === "store-failed" || link.fault?.code === "unreachable" || link.fault?.code === "limited") link.fault = null;
       this.recordHeads(link);
@@ -765,8 +618,7 @@ export class SyncManager {
     this.emit();
   }
 
-  private onClose(link: Link, ev: { code: number; reason: string }): void {
-    if (link.dead || link.stopped) return;
+  private onClose(link: SyncLink, ev: { code: number; reason: string }): void {
     switch (ev.code) {
       case 4403:
         void this.markRevoked();
@@ -815,29 +667,22 @@ export class SyncManager {
     return name === null ? MESSAGES.store : MESSAGES.storeNamed(name);
   }
 
-  private halt(link: Link): void {
-    link.stopped = true;
-    if (link.timer !== null) clearTimeout(link.timer);
-    link.timer = null;
-    providerOf(link).disconnect();
-  }
-
-  private stopDoc(link: Link, fault: Fault): void {
+  private stopDoc(link: SyncLink, fault: Fault): void {
     this.setFault(link, fault);
-    this.halt(link);
+    this.links.halt(link);
     this.emit();
   }
 
   private stopAll(fault: Fault): void {
     this.global = fault;
-    this.links.forEach((l) => {
-      if (!l.stopped) this.halt(l);
+    this.links.all().forEach((l) => {
+      if (!l.stopped) this.links.halt(l);
     });
     this.emit();
   }
 
-  private erase(link: Link): void {
-    this.drop(link);
+  private erase(link: SyncLink): void {
+    this.links.drop(link);
     this.emit();
     if (this.registry.isClosed()) return;
     void this.registry.markGone(link.doc);
@@ -849,33 +694,25 @@ export class SyncManager {
 
   retryCapped(): void {
     if (this.global !== null || this.revokedLatch) return;
-    [...this.links.values()]
+    this.links
+      .all()
       .filter((l) => !l.dead && l.fault?.cause === "sync.too_many_plans")
       .forEach((l) => {
         l.fault = null;
         l.stopped = false;
         l.attempt = 0;
-        this.connect(l);
+        this.links.connect(l);
       });
     this.emit();
-  }
-
-  private drop(link: Link): void {
-    link.dead = true;
-    if (link.timer !== null) clearTimeout(link.timer);
-    link.timer = null;
-    link.off();
-    providerOf(link).destroy();
-    if (this.links.get(link.doc) === link) this.links.delete(link.doc);
   }
 
   private teardown(): void {
     this.gen += 1;
     this.running = false;
     this.offs.splice(0).forEach((off) => off());
-    [...this.links.values()].forEach((l) => {
+    this.links.all().forEach((l) => {
       if (l.fault?.code === "store-failed") this.carried.set(l.doc, l.fault);
-      this.drop(l);
+      this.links.drop(l);
     });
     this.loading = new Set();
     this.space = null;

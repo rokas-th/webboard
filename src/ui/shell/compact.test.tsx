@@ -4,7 +4,7 @@ import type { Built } from "../../actions/intents";
 import { fixedClock } from "../../services/clock";
 import { Registry } from "../../store/registry";
 import type { UpdateState, Updates } from "../../store/updates";
-import { NEWER_PLAN, type PlanSession } from "../../store/session";
+import { READ_ONLY, NEWER_PLAN, type PlanSession } from "../../store/session";
 import { MESA_SEED, testSession, type TestSession } from "../../test/session";
 import { setScreen } from "../../test/setup";
 import { IPAD, setPlatform } from "../../test/platform";
@@ -337,7 +337,7 @@ describe('compact shell, data-form="compact"', () => {
     fireEvent.click(within(toolbar()).getByRole("button", { name: "Plan" }));
     summaryRow(planSheet(), "history");
     expect(within(planSheet()).getAllByRole("button", { name: "Revert this action" }).length).toBeGreaterThan(0);
-    act(() => t.session.setReadOnly(true));
+    act(() => t.session.setReadOnly(READ_ONLY));
     const sheet = planSheet();
     expect(sheet.querySelector("input")).toBeNull();
     expect(within(sheet).queryByLabelText("Plan name")).toBeNull();

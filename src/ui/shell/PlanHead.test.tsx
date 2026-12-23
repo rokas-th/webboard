@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { NEWER_PLAN, type PlanSession } from "../../store/session";
+import { READ_ONLY, NEWER_PLAN, type PlanSession } from "../../store/session";
 import { testSession, type TestSession } from "../../test/session";
 import { shellFor } from "../../test/shell";
 import { withSync } from "../../test/withSync";
@@ -91,7 +91,7 @@ describe("the plan name in the heading", () => {
   it("shows the name as text with no field when the plan is read-only", async () => {
     const t = await made();
     await shown(t);
-    act(() => t.session.setReadOnly(true));
+    act(() => t.session.setReadOnly(READ_ONLY));
     const h1 = document.querySelector(".plan-head h1");
     if (!(h1 instanceof HTMLElement)) throw new Error("no heading");
     expect([h1.querySelector("input"), h1.textContent, within(h1).getByLabelText("Plan name").tagName]).toEqual([null, "Plan", "SPAN"]);
@@ -138,7 +138,7 @@ describe("the plan name in the heading", () => {
 
   it("only clears the naming signal on a read-only plan", async () => {
     const t = await made();
-    act(() => t.session.setReadOnly(true));
+    act(() => t.session.setReadOnly(READ_ONLY));
     const onNamed = vi.fn();
     render(head(t.session, { readOnly: true, naming: true, onNamed }));
     expect([onNamed.mock.calls.length, document.activeElement]).toEqual([1, document.body]);

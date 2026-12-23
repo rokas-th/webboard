@@ -1,0 +1,550 @@
+import type * as Y from "yjs";
+import { notifyEach } from "../services/clock";
+import { AppError, shareForget, shareList, shareTicket, shareView, type GuestRole, type Membership, type ShareStage, type ShareState } from "../services/ipc";
+import type { PersistedDoc } from "../store/persist";
+import { isPlanId, isShareId } from "../store/plan-id";
+import { PlanGone, RegistryClosed, type Registry } from "../store/registry";
+import { SHARE_TEXT } from "../ui/share/text";
+import { backOffMs, LATER_MS, Links, rateWait, ticketOf, type Link } from "./link";
+import { graver, outranksOffline, type ErrorCode, type Fault, type SyncState } from "./manager";
+import type { ProviderFactory, ProviderStatus } from "./provider";
+import { readBack, unsentIn, type ReadBack } from "./readBack";
+
+export interface ShareManagerDeps {
+  factory: ProviderFactory;
+  registry: Registry;
+  online: () => boolean;
+  onlineChange: (cb: () => void) => () => void;
+  now: () => number;
+}
+
+type ShareLink = Link<Fault>;
+type Over = Exclude<ShareState, "live">;
+
+interface Connection {
+  confirmed: boolean;
+  tries: number;
+  timer: ReturnType<typeof setTimeout> | null;
+  reading: ReadBack | null;
+}
+
+export type Unsent = number | "unknown";
+export type ShareSyncState = SyncState<Unsent>;
+
+const STATES: readonly ShareState[] = ["live", "removed", "device-removed", "ended"];
+const STAGES: readonly ShareStage[] = ["filling", "shared", "ending"];
+const GUEST_ROLES: readonly GuestRole[] = ["editor", "viewer"];
+
+const LIST = "list";
+
+const ENDS: ReadonlyMap<string, Over> = new Map([
+  ["share.access_ended", "removed"],
+  ["share.revoked", "device-removed"],
+  ["share.ended", "ended"],
+]);
+
+const FAULTS: ReadonlyMap<string, ErrorCode> = new Map([
+  ["share.lapsed", "lapsed"],
+  ["share.rate_limited", "limited"],
+  ["share.http", "unreachable"],
+  ["share.readback", "unreachable"],
+  ["share.unauthorized", "unauthorized"],
+  ["keychain.missing", "unauthorized"],
+  ["keychain.unavailable", "keychain"],
+  ["keychain.io", "keychain"],
+  ["share.io", "local-failed"],
+]);
+
+const bad = (cmd: string): AppError => new AppError("ipc.shape", `${cmd} answered an unexpected shape`);
+
+function parseMembership(raw: unknown): Membership {
+  if (
+    typeof raw !== "object" ||
+    raw === null ||
+    !("server" in raw) ||
+    typeof raw.server !== "string" ||
+    !("shareId" in raw) ||
+    typeof raw.shareId !== "string" ||
+    !isShareId(raw.shareId) ||
+    !("plan" in raw) ||
+    typeof raw.plan !== "string" ||
+    !isPlanId(raw.plan) ||
+    !("memberId" in raw) ||
+    typeof raw.memberId !== "string" ||
+    !("deviceId" in raw) ||
+    typeof raw.deviceId !== "string" ||
+    !("state" in raw) ||
+    !("kind" in raw)
+  ) {
+    throw bad("share_list");
+  }
+  const state = STATES.find((s) => s === raw.state);
+  if (state === undefined) throw bad("share_list");
+  const base = { server: raw.server, shareId: raw.shareId, plan: raw.plan, memberId: raw.memberId, deviceId: raw.deviceId, state };
+  if (raw.kind === "guest" && "role" in raw) {
+    const role = GUEST_ROLES.find((r) => r === raw.role);
+    if (role !== undefined) return { ...base, kind: "guest", role };
+  }
+  if (raw.kind === "owner" && "space" in raw && typeof raw.space === "string" && "stage" in raw) {
+    const stage = STAGES.find((s) => s === raw.stage);
+    if (stage !== undefined) return { ...base, kind: "owner", space: raw.space, stage };
+  }
+  throw bad("share_list");
+}
+
+function parseShares(raw: unknown): readonly Membership[] {
+  if (!Array.isArray(raw)) throw bad("share_list");
+  return raw.map(parseMembership);
+}
+
+function guestRoleOf(raw: unknown): GuestRole {
+  const role = typeof raw === "object" && raw !== null && "role" in raw ? GUEST_ROLES.find((r) => r === raw.role) : undefined;
+  if (role === undefined) throw bad("share_view");
+  return role;
+}
+
+const roomOf = (m: Membership): string => `${m.shareId}.${m.plan}`;
+
+export class ShareManager {
+  private readonly deps: ShareManagerDeps;
+  private readonly links: Links<Fault>;
+  private readonly subscribers = new Set<() => void>();
+  private readonly connections = new Map<ShareLink, Connection>();
+  private readonly uncertain = new Map<string, string | null>();
+  private readonly measured = new Map<string, number>();
+  private readonly kept = new Map<string, Unsent>();
+  private turns = new Map<string, Promise<void>>();
+  private readonly shown = new Map<string, ShareSyncState>();
+  private loading = new Set<string>();
+  private offs: (() => void)[] = [];
+  private shares: readonly Membership[] = [];
+  private unread: AppError | null = null;
+  private gen = 0;
+  private running = false;
+
+  constructor(deps: ShareManagerDeps) {
+    this.deps = deps;
+    this.links = new Links<Fault>({
+      factory: deps.factory,
+      online: () => deps.online(),
+      ticketCommand: "share_ticket",
+      ticket: (shareId) => shareTicket(shareId),
+      ticketFailed: (link, e) => this.ticketFailed(link, e),
+      delivered: (link) => this.recordHeads(link),
+      changed: () => this.emit(),
+      onStatus: (link, status) => this.onStatus(link, status),
+      onSynced: (link, on) => this.onSynced(link, on),
+      onClose: (link, ev) => this.onClose(link, ev.code),
+    });
+  }
+
+  private get registry(): Registry {
+    return this.deps.registry;
+  }
+
+  private emit(): void {
+    notifyEach(this.subscribers);
+  }
+
+  subscribe(cb: () => void): () => void {
+    this.subscribers.add(cb);
+    return () => {
+      this.subscribers.delete(cb);
+    };
+  }
+
+  async start(): Promise<void> {
+    this.teardown();
+    const gen = this.gen;
+    this.running = true;
+    this.offs.push(this.deps.onlineChange(() => this.emit()));
+    this.offs.push(
+      this.registry.subscribe(() => {
+        if (gen !== this.gen) return;
+        this.scan();
+        this.emit();
+      }),
+    );
+    await this.refresh();
+  }
+
+  stop(): void {
+    this.teardown();
+    this.emit();
+  }
+
+  async refresh(): Promise<void> {
+    if (!this.running) throw new Error("The share manager is not running");
+    const gen = this.gen;
+    await this.inTurn([LIST, ...this.shares.map((s) => s.shareId)], async () => {
+      if (gen !== this.gen) return;
+      let shares: readonly Membership[];
+      try {
+        shares = parseShares(await shareList());
+      } catch (e) {
+        if (!(e instanceof AppError)) throw e;
+        if (gen !== this.gen) return;
+        this.unread = e;
+        this.emit();
+        return;
+      }
+      if (gen !== this.gen || this.registry.isClosed()) return;
+      this.unread = null;
+      this.take(shares);
+      this.publish();
+    });
+  }
+
+  async removeCopy(shareId: string): Promise<void> {
+    const gen = this.gen;
+    try {
+      await this.inTurn([LIST, shareId], async () => {
+        if (this.unread !== null || this.shares.some((s) => s.shareId === shareId)) await shareForget(shareId);
+        this.shares = this.shares.filter((s) => s.shareId !== shareId);
+        [this.uncertain, this.measured, this.kept, this.shown].forEach((m) => m.delete(shareId));
+        this.publish();
+        await this.registry.removeGuestCopy(shareId);
+      });
+    } catch (e) {
+      if (gen === this.gen && this.running) void this.refresh();
+      throw e;
+    }
+  }
+
+  listError(): AppError | null {
+    return this.unread;
+  }
+
+  faults(): readonly string[] {
+    return [...(this.unread === null ? [] : [this.unread.message]), ...(this.registry.strayShareCopies().length > 0 ? [SHARE_TEXT.strayInSpace] : [])];
+  }
+
+  waiting(shareId: string): Unsent {
+    const kept = this.kept.get(shareId);
+    if (kept !== undefined) return kept;
+    const m = this.shares.find((s) => s.shareId === shareId);
+    const link = this.links.get(shareId);
+    if (m === undefined || link === undefined || this.uncertain.has(shareId)) return "unknown";
+    if (m.kind === "guest" && m.role === "viewer") return this.measured.get(shareId) ?? "unknown";
+    return link.waiting.count;
+  }
+
+  state(shareId: string): ShareSyncState {
+    const next = this.compute(shareId);
+    const last = this.shown.get(shareId);
+    if (last !== undefined && JSON.stringify(next) === JSON.stringify(last)) return last;
+    this.shown.set(shareId, next);
+    return next;
+  }
+
+  private compute(shareId: string): ShareSyncState {
+    const m = this.shares.find((s) => s.shareId === shareId);
+    if (!this.running || m === undefined || m.state !== "live") return { kind: "off" };
+    const link = this.links.get(shareId);
+    if (link === undefined) return this.deps.online() ? { kind: "syncing" } : { kind: "offline", waiting: "unknown" };
+    const waiting = this.waiting(shareId);
+    const fault = link.fault;
+    if (fault !== null && outranksOffline(fault.code)) return { kind: "error", ...fault, waiting };
+    if (!this.deps.online()) return { kind: "offline", waiting };
+    if (fault !== null) return { kind: "error", ...fault, waiting };
+    if (this.registry.openSessions().some((s) => s.view().plan.id === this.docOf(m) && s.view().pending > 0)) return { kind: "receiving" };
+    return link.synced ? { kind: "synced" } : { kind: "syncing" };
+  }
+
+  private docOf(m: Membership): string {
+    return m.kind === "guest" ? m.shareId : m.plan;
+  }
+
+  private membership(link: ShareLink): Membership {
+    const m = this.shares.find((s) => s.shareId === link.doc);
+    if (m === undefined) throw new Error(`The link for ${link.doc} has no membership`);
+    return m;
+  }
+
+  private publish(): void {
+    this.registry.setShares(this.shares, new Map(this.uncertain));
+  }
+
+  private scan(): void {
+    const listed = new Map(this.registry.plans().flatMap((p) => (p.share?.state === "live" ? [[p.share.id, p.id]] : [])));
+    this.links
+      .all()
+      .filter((l) => {
+        const doc = listed.get(l.doc);
+        return doc === undefined || this.registry.reloading(doc);
+      })
+      .forEach((l) => this.drop(l));
+    listed.forEach((doc, shareId) => {
+      if (this.loading.has(shareId) || this.registry.failures().has(doc) || this.registry.reloading(doc)) return;
+      this.load(shareId, doc);
+    });
+  }
+
+  private load(shareId: string, doc: string): void {
+    const gen = this.gen;
+    const loading = this.loading;
+    loading.add(shareId);
+    void this.registry.doc(doc).then(
+      (d) => {
+        loading.delete(shareId);
+        if (gen !== this.gen || this.registry.reloading(doc)) return;
+        const m = this.shares.find((s) => s.shareId === shareId);
+        if (m === undefined || m.state !== "live") return;
+        const link = this.links.get(shareId);
+        if (link?.persisted === d) return;
+        if (link !== undefined) this.drop(link);
+        this.makeLink(m, d);
+        this.emit();
+      },
+      (e: unknown) => {
+        loading.delete(shareId);
+        if (e instanceof AppError && this.registry.failures().get(doc) === e) return;
+        if (gen !== this.gen && e instanceof RegistryClosed) return;
+        if (e instanceof PlanGone) return;
+        throw e;
+      },
+    );
+  }
+
+  private makeLink(m: Membership, persisted: PersistedDoc): void {
+    const room = roomOf(m);
+    this.links.make({
+      doc: m.shareId,
+      host: new URL(m.server).host,
+      room,
+      persisted,
+      device: this.registry.device.deviceId,
+      heads: this.registry.syncedHeads(room) ?? [],
+      fault: null,
+    });
+  }
+
+  private fault(link: ShareLink, code: ErrorCode, message: string | null, cause: string | null): Fault {
+    return { code, since: this.deps.now(), doc: this.docOf(this.membership(link)), message, cause, op: null };
+  }
+
+  private stopLink(link: ShareLink, fault: Fault): void {
+    link.fault = graver(link.fault, fault);
+    this.disconnected(link);
+    this.links.halt(link);
+    this.emit();
+  }
+
+  private endOf(e: AppError): Over | null {
+    return ENDS.get(e.code) ?? null;
+  }
+
+  private faultFor(link: ShareLink, e: AppError): Fault {
+    const code = FAULTS.get(e.code) ?? "failed";
+    if (code === "unreachable" && link.fault?.code === "unreachable") return { ...link.fault, message: e.message, cause: e.code };
+    return this.fault(link, code, code === "lapsed" ? SHARE_TEXT.lapsed : e.message, e.code);
+  }
+
+  private checkFailed(link: ShareLink, e: AppError): void {
+    if (!this.uncertain.has(link.doc) || this.uncertain.get(link.doc) === e.message) return;
+    this.uncertain.set(link.doc, e.message);
+    this.publish();
+  }
+
+  private ticketFailed(link: ShareLink, e: AppError): void {
+    if (link.stopped) return;
+    const end = this.endOf(e);
+    if (end !== null) {
+      void this.inTurn([link.doc], async () => {
+        if (this.links.get(link.doc) === link) this.over(link, end);
+      });
+      return;
+    }
+    const fault = this.faultFor(link, e);
+    this.checkFailed(link, e);
+    const wait = fault.code === "lapsed" ? LATER_MS : fault.code === "limited" ? rateWait(e.message) : null;
+    if (wait === null && fault.code !== "unreachable") {
+      this.stopLink(link, fault);
+      if (fault.code === "keychain") void this.refresh();
+      return;
+    }
+    link.fault = graver(link.fault, fault);
+    if (wait === null) this.links.backOff(link);
+    else this.links.schedule(link, wait);
+    this.emit();
+  }
+
+  private askAgain(link: ShareLink, connection: Connection, e: AppError, again: () => void): void {
+    const end = this.endOf(e);
+    if (end !== null) {
+      this.over(link, end);
+      return;
+    }
+    const fault = this.faultFor(link, e);
+    const wait = fault.code === "lapsed" ? LATER_MS : fault.code === "limited" ? rateWait(e.message) : null;
+    link.fault = graver(link.fault, fault);
+    connection.timer = setTimeout(again, wait ?? backOffMs(connection.tries));
+    connection.tries += 1;
+    this.checkFailed(link, e);
+    this.emit();
+  }
+
+  private over(link: ShareLink, state: Over): void {
+    this.uncertainEnd(link);
+    this.take(this.shares.map((s) => (s.shareId === link.doc ? { ...s, state } : s)));
+    this.drop(link);
+    this.publish();
+  }
+
+  private uncertainEnd(link: ShareLink): void {
+    if (this.uncertain.has(link.doc)) this.kept.set(link.doc, "unknown");
+    this.uncertain.delete(link.doc);
+  }
+
+  private take(shares: readonly Membership[]): void {
+    shares.forEach((s) => {
+      if (s.state === "live") this.kept.delete(s.shareId);
+      else if (!this.kept.has(s.shareId)) this.kept.set(s.shareId, this.waiting(s.shareId));
+    });
+    this.shares = shares;
+  }
+
+  private inTurn<T>(keys: readonly string[], work: () => Promise<T>): Promise<T> {
+    const before = keys.map((k) => this.turns.get(k) ?? Promise.resolve());
+    const run = Promise.all(before).then(work);
+    const settled = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    keys.forEach((k) => this.turns.set(k, settled));
+    return run;
+  }
+
+  private recordHeads(link: ShareLink): void {
+    const m = this.membership(link);
+    if (m.kind === "guest" && (m.role === "viewer" || this.connections.get(link)?.confirmed !== true)) return;
+    const heads = link.waiting.heads();
+    link.waiting.cover(heads);
+    void this.registry.setSyncedHeads(roomOf(m), heads);
+  }
+
+  private onStatus(link: ShareLink, status: ProviderStatus): void {
+    this.disconnected(link);
+    if (status === "connected") {
+      if (link.fault?.code === "unreachable" || link.fault?.code === "limited" || link.fault?.code === "lapsed") link.fault = null;
+      if (this.membership(link).kind === "guest") {
+        const connection: Connection = { confirmed: false, tries: 0, timer: null, reading: null };
+        this.connections.set(link, connection);
+        void this.learnRole(link, connection);
+      }
+    }
+    this.emit();
+  }
+
+  private disconnected(link: ShareLink): void {
+    const connection = this.connections.get(link);
+    if (connection === undefined) return;
+    if (connection.timer !== null) clearTimeout(connection.timer);
+    this.connections.delete(link);
+    connection.reading?.cancel();
+  }
+
+  private async learnRole(link: ShareLink, connection: Connection): Promise<void> {
+    connection.timer = null;
+    await this.inTurn([link.doc], async () => {
+      if (this.connections.get(link) !== connection) return;
+      let role: GuestRole;
+      try {
+        role = guestRoleOf(await shareView(link.doc));
+      } catch (e) {
+        if (!(e instanceof AppError)) throw e;
+        if (this.connections.get(link) === connection) this.askAgain(link, connection, e, () => void this.learnRole(link, connection));
+        return;
+      }
+      if (this.connections.get(link) !== connection) return;
+      connection.confirmed = true;
+      connection.tries = 0;
+      link.fault = null;
+      this.uncertain.delete(link.doc);
+      if (role === "editor") this.measured.delete(link.doc);
+      this.take(this.shares.map((s) => (s.shareId === link.doc && s.kind === "guest" ? { ...s, role } : s)));
+      if (link.synced) this.recordHeads(link);
+      if (role === "viewer" && !this.measured.has(link.doc)) void this.measure(link, connection);
+      this.publish();
+    });
+  }
+
+  private async measure(link: ShareLink, connection: Connection): Promise<void> {
+    connection.timer = null;
+    const m = this.membership(link);
+    const reading = readBack({
+      factory: this.deps.factory,
+      host: new URL(m.server).host,
+      room: roomOf(m),
+      ticket: async () => ticketOf(await shareTicket(link.doc), "share_ticket"),
+    });
+    connection.reading = reading;
+    let room: Y.Doc;
+    try {
+      room = await reading.done;
+    } catch (e) {
+      if (!(e instanceof AppError)) throw e;
+      if (this.connections.get(link) !== connection) return;
+      connection.reading = null;
+      this.askAgain(link, connection, e, () => void this.measure(link, connection));
+      return;
+    }
+    if (this.connections.get(link) !== connection) return;
+    connection.reading = null;
+    connection.tries = 0;
+    link.fault = null;
+    this.measured.set(link.doc, unsentIn(link.persisted.ydoc, room));
+    this.emit();
+  }
+
+  private onSynced(link: ShareLink, on: boolean): void {
+    if (on) {
+      if (link.fault?.code === "store-failed") link.fault = null;
+      this.recordHeads(link);
+    }
+    this.emit();
+  }
+
+  private onClose(link: ShareLink, code: number): void {
+    switch (code) {
+      case 4402:
+      case 4403:
+      case 4410:
+        return;
+      case 4409:
+        this.uncertain.set(link.doc, null);
+        this.measured.delete(link.doc);
+        this.publish();
+        return;
+      case 4413:
+        this.stopLink(link, this.fault(link, "too-large", SHARE_TEXT.tooLarge, null));
+        return;
+      case 1007:
+        this.stopLink(link, this.fault(link, "rejected", SHARE_TEXT.rejected, null));
+        return;
+      case 1011:
+      case 4500:
+        this.stopLink(link, this.fault(link, "store-failed", SHARE_TEXT.store, null));
+        return;
+      default:
+        if (link.status === "connected") return;
+        if (link.fault?.code !== "unreachable") link.fault = graver(link.fault, this.fault(link, "unreachable", null, null));
+        this.emit();
+    }
+  }
+
+  private drop(link: ShareLink): void {
+    this.disconnected(link);
+    this.links.drop(link);
+  }
+
+  private teardown(): void {
+    this.gen += 1;
+    this.running = false;
+    this.offs.splice(0).forEach((off) => off());
+    this.links.all().forEach((l) => this.drop(l));
+    this.loading = new Set();
+    this.turns = new Map();
+    this.unread = null;
+  }
+}

@@ -451,7 +451,7 @@ describe("PlanSession", () => {
     expect(s.readOnly).toBe(false);
     const cb = vi.fn();
     s.subscribe(cb);
-    s.setReadOnly(true);
+    s.setReadOnly(READ_ONLY);
     expect(s.readOnly).toBe(true);
     expect(cb).toHaveBeenCalledTimes(1);
     await settle(e);
@@ -470,7 +470,7 @@ describe("PlanSession", () => {
     });
     await settle(e);
     expect(appends()).toBe(before);
-    s.setReadOnly(false);
+    s.setReadOnly(null);
     s.apply({ t: "rename", item: itemId(s, "B"), name: "B2" });
     await settle(e);
     expect(appends()).toBe(before + 1);
@@ -820,12 +820,12 @@ describe("PlanSession", () => {
     const r = remoteOf(s);
     remoteRaw(r, newId(), ["dev-B", "s-dev-B", 0, [...logOf(r).heads], 5, []]);
     deliver(r, e);
-    s.setReadOnly(true);
+    s.setReadOnly(READ_ONLY);
     expect(s.readOnlyReason).toBe(READ_ONLY);
     const err = thrown(() => s.apply({ t: "rename", item: a, name: "X" }));
     expect(err).toBeInstanceOf(Refused);
     expect(err instanceof Error && err.message).toBe(READ_ONLY);
-    s.setReadOnly(false);
+    s.setReadOnly(null);
     expect(s.readOnly).toBe(true);
     expect(s.readOnlyReason).toBe(NEWER_PLAN);
     const again = thrown(() => s.apply({ t: "rename", item: a, name: "X" }));
@@ -1057,7 +1057,7 @@ describe("PlanSession", () => {
     const bytes = s.encodeState();
     await settle(e);
     const before = appends();
-    s.setReadOnly(true);
+    s.setReadOnly(READ_ONLY);
     expect(s.encodeState()).toEqual(bytes);
     await settle(e);
     expect(appends()).toBe(before);
@@ -1122,7 +1122,7 @@ describe("PlanSession", () => {
       throw boom;
     });
     s.subscribe(second);
-    expect(thrown(() => s.setReadOnly(true))).toBe(boom);
+    expect(thrown(() => s.setReadOnly(READ_ONLY))).toBe(boom);
     expect(second).toHaveBeenCalledTimes(1);
   });
 

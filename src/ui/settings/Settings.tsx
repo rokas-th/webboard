@@ -4,7 +4,7 @@ import type { PersonId, PlanId, StepId } from "../../domain/model";
 import { readPlatform } from "../../platform";
 import { usesNativeAlert } from "../../services/alert";
 import { AppError } from "../../services/ipc";
-import type { PlanListing } from "../../store/registry";
+import { isGuestCopy, type PlanListing } from "../../store/registry";
 import type { Clock } from "../../services/clock";
 import { stepsOf } from "../../domain/steps";
 import { usePlanView, type PlanSession } from "../../store/session";
@@ -256,7 +256,7 @@ function useDetailName(session: PlanSession | null, detail: DetailRef | null): s
 export function trashLocked(plans: readonly PlanListing[], planId: PlanId | null, spaceReadOnly: boolean): boolean {
   if (planId === null) return false;
   const listing = plans.find((l) => l.id === planId);
-  return listing === undefined || (listing.space !== null && spaceReadOnly);
+  return listing === undefined || isGuestCopy(listing) || (listing.space !== null && spaceReadOnly);
 }
 
 const countLine = (n: number, q: string): string => (n === 0 ? `No setting matches “${q}”.` : n === 1 ? "1 section matches." : `${n} sections match.`);

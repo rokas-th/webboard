@@ -23,6 +23,20 @@ import {
   licenceRestore,
   licenceStatus,
   licenceManage,
+  shareList,
+  shareStart,
+  shareAdopt,
+  shareClaim,
+  shareTicket,
+  shareView,
+  shareInvite,
+  shareCancelInvite,
+  shareEditMember,
+  shareRemoveMember,
+  shareRemoveDevice,
+  shareStage,
+  shareEnd,
+  shareForget,
   type SpaceInfo,
 } from "./ipc";
 import { resetTauri, commandsSince, hold, tauri } from "../test/tauriMock";
@@ -204,6 +218,62 @@ describe("sync commands", () => {
       ["sync_status", undefined],
       ["sync_mark_revoked", undefined],
       ["sync_reset", undefined],
+    ]);
+  });
+
+  it("each share wrapper calls its command with the Rust argument names", async () => {
+    const id = "s-shareAAAAAA";
+    const held = { server: "https://webboard.rokass.org", shareId: id, plan: "planAAAAAAA", memberId: "memberAAAAA", deviceId: "deviceAAAAA", state: "live" };
+    const own = { ...held, kind: "owner", space: "sp000000000", stage: "filling" };
+    const joined = { ...held, kind: "guest", role: "viewer" };
+    const view = { plan: "planAAAAAAA", role: "owner", members: [], invites: [] };
+    const code = { id: "0123456789abcdef", code: "ABCD-EFGH-JKLM", expiresAt: 5 };
+    const member = { memberId: "memberBBBBB", name: "Ben", role: "editor" };
+    resetTauri({
+      share_list: () => [own, joined],
+      share_start: () => own,
+      share_adopt: () => own,
+      share_claim: () => joined,
+      share_ticket: () => ({ ticket: "tk_1", expiresAt: 6 }),
+      share_view: () => view,
+      share_invite: () => code,
+      share_cancel_invite: () => null,
+      share_edit_member: () => member,
+      share_remove_member: () => null,
+      share_remove_device: () => null,
+      share_stage: () => null,
+      share_end: () => null,
+      share_forget: () => null,
+    });
+    await expect(shareList()).resolves.toEqual([own, joined]);
+    await expect(shareStart("planAAAAAAA", "Mira", "Mac")).resolves.toEqual(own);
+    await expect(shareAdopt(id, "planAAAAAAA", "Mac")).resolves.toEqual(own);
+    await expect(shareClaim("https://webboard.rokass.org", "ABCD-EFGH-JKLM", "Mac")).resolves.toEqual(joined);
+    await expect(shareTicket(id)).resolves.toEqual({ ticket: "tk_1", expiresAt: 6 });
+    await expect(shareView(id)).resolves.toEqual(view);
+    await expect(shareInvite(id, { kind: "person", name: "Ben", role: "viewer" })).resolves.toEqual(code);
+    await expect(shareCancelInvite(id, "0123456789abcdef")).resolves.toBeUndefined();
+    await expect(shareEditMember(id, "memberBBBBB", { role: "editor" })).resolves.toEqual(member);
+    await expect(shareRemoveMember(id, "memberBBBBB")).resolves.toBeUndefined();
+    await expect(shareRemoveDevice(id, "deviceBBBBB")).resolves.toBeUndefined();
+    await expect(shareStage(id, "shared")).resolves.toBeUndefined();
+    await expect(shareEnd(id)).resolves.toBeUndefined();
+    await expect(shareForget(id)).resolves.toBeUndefined();
+    expect(tauri.calls.map((c) => [c.cmd, c.args])).toEqual([
+      ["share_list", undefined],
+      ["share_start", { plan: "planAAAAAAA", ownerName: "Mira", deviceName: "Mac" }],
+      ["share_adopt", { shareId: id, plan: "planAAAAAAA", deviceName: "Mac" }],
+      ["share_claim", { server: "https://webboard.rokass.org", code: "ABCD-EFGH-JKLM", deviceName: "Mac" }],
+      ["share_ticket", { shareId: id }],
+      ["share_view", { shareId: id }],
+      ["share_invite", { shareId: id, ask: { kind: "person", name: "Ben", role: "viewer" } }],
+      ["share_cancel_invite", { shareId: id, invite: "0123456789abcdef" }],
+      ["share_edit_member", { shareId: id, member: "memberBBBBB", role: "editor" }],
+      ["share_remove_member", { shareId: id, member: "memberBBBBB" }],
+      ["share_remove_device", { shareId: id, device: "deviceBBBBB" }],
+      ["share_stage", { shareId: id, stage: "shared" }],
+      ["share_end", { shareId: id }],
+      ["share_forget", { shareId: id }],
     ]);
   });
 

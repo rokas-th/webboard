@@ -26,7 +26,7 @@ import {
   type SyncWorld,
 } from "../test/syncWorld";
 import { setScreen } from "../test/setup";
-import { IPHONE } from "../test/platform";
+import { IPHONE, LINUX, MAC, MAC_STORE, WINDOWS } from "../test/platform";
 import { requestWindowClose, tauri } from "../test/tauriMock";
 import { themed } from "../test/theme";
 import { clearToasts } from "../ui/common/Toast";
@@ -464,6 +464,44 @@ describe("SyncProvider", () => {
     rerender(tree(2));
     await settle();
     expect([screen.getByText(/^render /).textContent, subscribe.mock.calls.length]).toEqual(["render 2 off", 1]);
+  });
+
+  it.each([
+    ["macOS", MAC, 1],
+    ["Linux", LINUX, 1],
+    ["Windows", WINDOWS, 0],
+    ["the Mac App Store", MAC_STORE, 0],
+    ["the iPhone", IPHONE, 0],
+  ] as const)("on %s it reads the list of shared plans only in a direct build", async (_, platform, reads) => {
+    const w = syncWorld({ platform });
+    w.status = () => ({ space: null, revoked: false });
+    const r = await Registry.open({ clock: fixedClock("2026-11-08", NOW) });
+    opened.push(Promise.resolve(r));
+    render(
+      <SyncProvider registry={r} factory={f}>
+        <p>on</p>
+      </SyncProvider>,
+    );
+    await settle();
+    expect(calls("share_list")).toBe(reads);
+  });
+
+  it("stopSync closes the rooms of shared plans too", async () => {
+    const share = { server: SPACE.server, shareId: "s-shareAAAAAA", plan: "planAAAAAAA", memberId: "memberAAAAA", deviceId: "deviceAAAAA", kind: "guest", role: "editor", state: "live" };
+    const w = syncWorld({ answers: { share_list: () => [share], share_ticket: () => ({ ticket: "tk", expiresAt: 0 }) } });
+    w.status = () => ({ space: null, revoked: false });
+    const r = await Registry.open({ clock: fixedClock("2026-11-08", NOW) });
+    opened.push(Promise.resolve(r));
+    render(
+      <SyncProvider registry={r} factory={f}>
+        <p>on</p>
+      </SyncProvider>,
+    );
+    await settle();
+    const p = prov("s-shareAAAAAA.planAAAAAAA");
+    expect(p.calls).toEqual(["connect"]);
+    act(() => stopSync(r));
+    expect(p.calls).toContain("destroy");
   });
 
   it("closing the window stops sync before the registry closes", async () => {

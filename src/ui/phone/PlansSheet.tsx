@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { PlanId } from "../../domain/model";
-import type { PlanListing, Registry } from "../../store/registry";
+import { isGuestCopy, type PlanListing, type Registry } from "../../store/registry";
 import type { SyncState } from "../../sync/manager";
 import { syncOffered } from "../../sync/offered";
 import { canReload } from "../../sync/reload";
@@ -124,7 +124,7 @@ export function PlansSheet(p: {
   const registry = p.registry;
   const plans = registry.plans();
   const readOnly = registry.spaceReadOnly();
-  const locked = (l: PlanListing): boolean => l.space !== null && readOnly;
+  const locked = (l: PlanListing): boolean => isGuestCopy(l) || (l.space !== null && readOnly);
   const canMove = canMoveToSpace(registry, state);
   const live = plans.filter((l) => !l.trashed);
   const trashed = plans.filter((l) => l.trashed);

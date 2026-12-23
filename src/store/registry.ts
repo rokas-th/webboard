@@ -14,16 +14,17 @@ import { planRules } from "../plan/rules";
 import { region as regionCodec, validateWrite } from "../plan/units";
 import { collected, notifyEach, systemClock, type Clock } from "../services/clock";
 import { HolidayService } from "../services/holidays";
-import { AppError, call, storeDelete, syncPurgePlan } from "../services/ipc";
+import { AppError, call, storeDelete, syncPurgePlan, type Membership, type ShareRole, type ShareState } from "../services/ipc";
 import { LOCAL, PlanDoc } from "./doc";
 import type { ImportResult } from "./file";
 import { IndexDoc } from "./index-doc";
 import { openPersisted, type PersistedDoc } from "./persist";
-import { newPlanId, SPACE_PREFIX } from "./plan-id";
+import { isShareId, newPlanId, SPACE_PREFIX } from "./plan-id";
 import { readActions } from "./read-actions";
 import { movePlan } from "../sync/move";
 import { syncOffered } from "../sync/offered";
-import { PlanSession, type SessionDeps } from "./session";
+import { SHARE_TEXT } from "../ui/share/text";
+import { PlanSession, READ_ONLY, type SessionDeps } from "./session";
 
 export interface Settings {
   v: 1;
@@ -40,6 +41,13 @@ export interface DeviceInfo {
   platform: Os;
 }
 
+export interface PlanShare {
+  id: string;
+  kind: Membership["kind"];
+  role: ShareRole | null;
+  state: ShareState | "unknown";
+}
+
 export interface PlanListing {
   id: PlanId;
   name: string | null;
@@ -47,7 +55,10 @@ export interface PlanListing {
   loaded: boolean;
   space: string | null;
   example: boolean;
+  share?: PlanShare;
 }
+
+export const isGuestCopy = (l: PlanListing): boolean => l.share?.kind === "guest";
 
 export interface EarlierPlans {
   count: number | null;
@@ -58,7 +69,6 @@ export interface GoneNotice {
   bad: boolean;
 }
 
-const READ_ONLY = "This device was removed from the space; its plans are read-only.";
 const NOT_TRASHED = "Move the plan to the Trash first.";
 export const NOT_DAMAGED = "Nothing was loaded again: it is no longer damaged on this device.";
 const ALREADY_GONE = "This plan was already deleted forever.";
@@ -214,6 +224,8 @@ export class Registry {
   private offSpace: (() => void) | null = null;
   private readonly attaching = new Map<string, Promise<IndexDoc>>();
   private readOnlySpace = false;
+  private shares: readonly Membership[] = [];
+  private uncertainRoles: ReadonlyMap<string, string | null> = new Map();
   private spaceJoined = true;
   private readonly memo = new Map<string, Promise<PersistedDoc>>();
   private readonly loaded = new Map<string, PersistedDoc>();
@@ -316,7 +328,7 @@ export class Registry {
     if (this.spaceIds.some((id) => !this.spaces.has(id))) return;
     const local = this.local;
     const indexes = [local, ...this.spaces.values()];
-    this.stored.filter((id) => !isIndexDoc(id) && id !== PROBE && !indexes.some((ix) => ix.lists(id))).forEach((id) => local.addPlan(id));
+    this.stored.filter((id) => !isIndexDoc(id) && id !== PROBE && !isShareId(id) && !indexes.some((ix) => ix.lists(id))).forEach((id) => local.addPlan(id));
   }
 
   private async openIndex(id: string): Promise<IndexDoc> {
@@ -535,10 +547,7 @@ export class Registry {
     this.unhookSpace();
     this.hookedSpace = ix;
     this.offSpace = ix.subscribe(() => this.onIndexChange());
-    if (this.readOnlySpace) {
-      const listed = new Set(ix.plans().map((p) => p.id));
-      [...this.sessions].filter(([id, s]) => listed.has(id) && !s.readOnly).forEach(([, s]) => s.setReadOnly(true));
-    }
+    this.applyReadOnly();
     this.onIndexChange();
   }
 
@@ -550,7 +559,10 @@ export class Registry {
 
   attachSpace(spaceId: string, joined = true): Promise<IndexDoc> {
     this.usable();
-    this.spaceJoined = joined;
+    if (this.spaceJoined !== joined) {
+      this.spaceJoined = joined;
+      this.emit();
+    }
     const id = SPACE_PREFIX + spaceId;
     if (this.attachedId !== id) {
       this.unhookSpace();
@@ -584,14 +596,66 @@ export class Registry {
     return this.attachedId !== null && this.spaceIndex() !== null ? this.attachedId.slice(SPACE_PREFIX.length) : null;
   }
 
+  joinedSpace(): string | null {
+    return this.spaceJoined && !this.readOnlySpace ? this.attachedSpace() : null;
+  }
+
+  setShares(shares: readonly Membership[], uncertainRoles: ReadonlyMap<string, string | null>): void {
+    this.usable();
+    this.shares = shares;
+    this.uncertainRoles = uncertainRoles;
+    this.applyReadOnly();
+    this.emit();
+  }
+
+  private guestShare(id: string): PlanShare | null {
+    if (!isShareId(id)) return null;
+    const m = this.shares.find((s) => s.shareId === id);
+    if (m === undefined || m.kind !== "guest") return { id, kind: "guest", role: null, state: "unknown" };
+    return { id, kind: "guest", role: m.role, state: m.state };
+  }
+
+  private ownShare(plan: PlanId): PlanShare | null {
+    const space = this.joinedSpace();
+    const m = this.shares.find((s) => s.kind === "owner" && s.plan === plan && s.state === "live" && s.space === space);
+    return m === undefined ? null : { id: m.shareId, kind: "owner", role: "owner", state: "live" };
+  }
+
+  private guestCopies(): readonly string[] {
+    return [...new Set([...this.shares.flatMap((s) => (s.kind === "guest" ? [s.shareId] : [])), ...this.stored.filter(isShareId)])];
+  }
+
+  readOnlyReasonOf(id: PlanId): string | null {
+    const share = this.guestShare(id);
+    if (share === null) return this.readOnlySpace && this.listsInSpace(id) !== null ? READ_ONLY : null;
+    switch (share.state) {
+      case "unknown":
+        return SHARE_TEXT.unknown;
+      case "removed":
+        return SHARE_TEXT.removed;
+      case "device-removed":
+        return SHARE_TEXT.deviceRemoved;
+      case "ended":
+        return SHARE_TEXT.ended;
+      case "live":
+        if (share.role === "viewer") return SHARE_TEXT.viewer;
+        return this.uncertainRoles.has(id) ? SHARE_TEXT.checking(this.uncertainRoles.get(id) ?? null) : null;
+    }
+  }
+
+  private applyReadOnly(): void {
+    [...this.sessions].forEach(([id, s]) => s.setReadOnly(this.readOnlyReasonOf(id)));
+  }
+
   private listingOf(id: PlanId, trashed: boolean, space: string | null): PlanListing {
     const tracker = this.trackers.get(id);
     const loaded = tracker?.projected ?? false;
-    return { id, name: this.settings.names[id] ?? null, trashed, loaded, space, example: loaded && tracker !== undefined && tracker.example };
+    const share = this.guestShare(id) ?? this.ownShare(id);
+    return { id, name: this.settings.names[id] ?? null, trashed, loaded, space, example: loaded && tracker !== undefined && tracker.example, ...(share === null ? {} : { share }) };
   }
 
   private goneWriters(): ReadonlyMap<PlanId, DeviceId | null> {
-    const all = [this.local, ...this.spaces.values()].flatMap((ix) => [...ix.gone()]);
+    const all = [this.local, ...this.spaces.values()].flatMap((ix) => [...ix.gone()]).filter(([id]) => !isShareId(id));
     return new Map([...all.filter(([, by]) => by === null), ...all.filter(([, by]) => by !== null)]);
   }
 
@@ -612,7 +676,7 @@ export class Registry {
     if (this.spaceIds.some((id) => (this.spaces.get(id)?.unreadable().length ?? 1) > 0)) return { count: null };
     const gone = this.goneWriters();
     const openable = new Set(this.local.plans().flatMap((p) => (p.trashed ? [] : [p.id])));
-    const ids = new Set([...this.spaces.values()].flatMap((ix) => ix.plans().map((p) => p.id)).filter((id) => !gone.has(id) && !openable.has(id)));
+    const ids = new Set([...this.spaces.values()].flatMap((ix) => ix.plans().map((p) => p.id)).filter((id) => !isShareId(id) && !gone.has(id) && !openable.has(id)));
     if (ids.size === 0) return null;
     return { count: this.spaceIds.length === 1 ? ids.size : null };
   }
@@ -621,8 +685,8 @@ export class Registry {
     const ix = this.spaceIndex();
     const spaceId = this.attachedSpace();
     const gone = this.goneWriters();
-    const inSpace = new Map((ix?.plans() ?? []).filter((p) => !gone.has(p.id)).map((p) => [p.id, p.trashed]));
-    const local = this.local.plans().filter((p) => !gone.has(p.id) && !(p.trashed && this.isEarlier(p.id)));
+    const inSpace = new Map((ix?.plans() ?? []).filter((p) => !isShareId(p.id) && !gone.has(p.id)).map((p) => [p.id, p.trashed]));
+    const local = this.local.plans().filter((p) => !isShareId(p.id) && !gone.has(p.id) && !(p.trashed && this.isEarlier(p.id)));
     const localIds = new Set(local.map((p) => p.id));
     return [
       ...local.map((p) => {
@@ -630,7 +694,45 @@ export class Registry {
         return t === undefined ? this.listingOf(p.id, p.trashed, null) : this.listingOf(p.id, t, spaceId);
       }),
       ...[...inSpace].filter(([id]) => !localIds.has(id)).map(([id, t]) => this.listingOf(id, t, spaceId)),
+      ...this.guestCopies().map((id) => this.listingOf(id, false, null)),
     ];
+  }
+
+  strayShareCopies(): readonly string[] {
+    return (this.spaceIndex()?.plans() ?? []).map((p) => p.id).filter(isShareId);
+  }
+
+  async removeGuestCopy(id: string): Promise<void> {
+    this.usable();
+    if (!isShareId(id)) throw new Error(`${id} is not a copy of a shared plan`);
+    if (this.shares.some((s) => s.shareId === id)) throw new Error(`The membership of ${id} is not forgotten yet`);
+    this.swept.add(id);
+    try {
+      await this.memo.get(id)?.then(afterEither, afterEither);
+      await this.release(id);
+      this.detach(id);
+      let unsynced: AppError | null = null;
+      try {
+        await storeDelete(id);
+      } catch (e) {
+        if (!(e instanceof AppError) || e.code !== "store.unsynced") throw e;
+        unsynced = e;
+      }
+      this.stored = this.stored.filter((x) => x !== id);
+      this.failed.delete(id);
+      const { names, syncedHeads } = this.settings;
+      const rooms = `${id}.`;
+      this.settings = {
+        ...this.settings,
+        names: Object.fromEntries(Object.entries(names).filter(([x]) => x !== id)),
+        ...(syncedHeads === undefined ? {} : { syncedHeads: Object.fromEntries(Object.entries(syncedHeads).filter(([x]) => !x.startsWith(rooms))) }),
+      };
+      this.saveSettings();
+      if (unsynced !== null) throw unsynced;
+    } finally {
+      this.swept.delete(id);
+      this.emit();
+    }
   }
 
   private listsInSpace(id: PlanId): IndexDoc | null {
@@ -677,7 +779,7 @@ export class Registry {
     if (tracker === undefined) throw new Error(`Plan ${id} is loaded without a name tracker`);
     if (!tracker.projected) throw new AppError("plan.incomplete", INCOMPLETE);
     const s = await PlanSession.open(id, this.deps());
-    if (this.readOnlySpace && this.listsInSpace(id) !== null) s.setReadOnly(true);
+    s.setReadOnly(this.readOnlyReasonOf(id));
     return s;
   }
 
@@ -793,17 +895,20 @@ export class Registry {
 
   trashPlan(id: PlanId): void {
     this.usable();
+    if (isShareId(id)) throw new Refused(SHARE_TEXT.notYours);
     if (this.isEarlier(id)) throw new Refused(EARLIER);
     this.planIndex(id).trashPlan(id);
   }
 
   restorePlan(id: PlanId): void {
     this.usable();
+    if (isShareId(id)) throw new Refused(SHARE_TEXT.notYours);
     if (this.isEarlier(id)) throw new Refused(EARLIER);
     this.planIndex(id).restorePlan(id);
   }
 
   purgeRefusal(id: PlanId): string | null {
+    if (isShareId(id)) return SHARE_TEXT.notYours;
     if (this.goneHere(id)) return ALREADY_GONE;
     if (this.isEarlier(id)) return EARLIER;
     const listing = this.plans().find((p) => p.id === id);
@@ -1016,6 +1121,7 @@ export class Registry {
 
   movePlanToSpace(id: PlanId): void {
     this.usable();
+    if (isShareId(id)) throw new Refused(SHARE_TEXT.notYours);
     if (this.readOnlySpace) throw new Refused(MOVE_READ_ONLY);
     const ix = this.spaceIndex();
     if (ix === null) throw new Error("No space is attached.");
@@ -1033,7 +1139,7 @@ export class Registry {
     const listed = new Set(local.map((p) => p.id));
     const stray = ids.find((id) => !listed.has(id) || !(live.has(id) || inSpace.has(id)));
     if (stray !== undefined) throw new Error(`Cannot move ${stray}: not a plan on this device.`);
-    const half = [...inSpace].filter((id) => live.has(id));
+    const half = [...inSpace].filter((id) => !isShareId(id) && live.has(id));
     half.forEach((id) => this.moveOne(id, ix, (e) => `Could not finish moving ${this.settings.names[id] ?? id} to the space: ${messageOf(e)}`));
     ids.forEach((id, at) => this.moveOne(id, ix, (e) => `Moved ${at} of ${ids.length} plans to the space. ${this.settings.names[id] ?? id}: ${messageOf(e)}`));
     return new Set([...half, ...ids]).size;
@@ -1150,7 +1256,7 @@ export class Registry {
     this.usable();
     if (this.readOnlySpace === on) return;
     this.readOnlySpace = on;
-    [...this.sessions].filter(([id]) => this.listsInSpace(id) !== null).forEach(([, s]) => s.setReadOnly(on));
+    this.applyReadOnly();
     this.emit();
   }
 
@@ -1172,7 +1278,9 @@ export class Registry {
 
   async reloadFromServer(docId: string): Promise<void> {
     this.usable();
-    if (this.spaceReadOnly()) throw new Refused(READ_ONLY);
+    const guest = this.guestShare(docId);
+    if (guest === null && this.spaceReadOnly()) throw new Refused(READ_ONLY);
+    if (guest !== null && guest.state !== "live") throw new Refused(this.readOnlyReasonOf(docId) ?? SHARE_TEXT.unknown);
     if (docId === LOCAL_INDEX) throw new Error("The local plan list is not loaded from the server");
     const inFlight = this.reloads.get(docId);
     if (inFlight !== undefined) return inFlight;

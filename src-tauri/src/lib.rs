@@ -110,6 +110,12 @@ fn services(
         std::sync::Arc::new(keychain::OsKeychain),
         webboard_core::sync::http_client()?,
     );
+    #[cfg(not(any(target_os = "ios", feature = "store")))]
+    let shares = webboard_core::share::ShareClient::new(
+        dir.clone(),
+        std::sync::Arc::new(keychain::OsKeychain),
+        webboard_core::sync::http_client()?,
+    );
     #[cfg(feature = "probe")]
     {
         commands::probe::record(&dir, "ready")?;
@@ -119,7 +125,12 @@ fn services(
         store: webboard_core::store::Store::new(dir.join("docs")),
         holidays,
         #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
-        sync: commands::sync::SyncState::new(dir, client),
+        sync: commands::sync::SyncState::new(
+            dir,
+            client,
+            #[cfg(not(any(target_os = "ios", feature = "store")))]
+            shares,
+        ),
         #[cfg(target_os = "ios")]
         staging: commands::file::Staging(documents.map_err(no_folder)?),
     })
@@ -273,6 +284,34 @@ pub fn run() {
             commands::sync::sync_delete_account,
             #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
             commands::sync::sync_turn_on,
+            #[cfg(not(any(target_os = "ios", feature = "store")))]
+            commands::sync::share_list,
+            #[cfg(not(any(target_os = "ios", feature = "store")))]
+            commands::sync::share_start,
+            #[cfg(not(any(target_os = "ios", feature = "store")))]
+            commands::sync::share_adopt,
+            #[cfg(not(any(target_os = "ios", feature = "store")))]
+            commands::sync::share_claim,
+            #[cfg(not(any(target_os = "ios", feature = "store")))]
+            commands::sync::share_ticket,
+            #[cfg(not(any(target_os = "ios", feature = "store")))]
+            commands::sync::share_view,
+            #[cfg(not(any(target_os = "ios", feature = "store")))]
+            commands::sync::share_invite,
+            #[cfg(not(any(target_os = "ios", feature = "store")))]
+            commands::sync::share_cancel_invite,
+            #[cfg(not(any(target_os = "ios", feature = "store")))]
+            commands::sync::share_edit_member,
+            #[cfg(not(any(target_os = "ios", feature = "store")))]
+            commands::sync::share_remove_member,
+            #[cfg(not(any(target_os = "ios", feature = "store")))]
+            commands::sync::share_remove_device,
+            #[cfg(not(any(target_os = "ios", feature = "store")))]
+            commands::sync::share_stage,
+            #[cfg(not(any(target_os = "ios", feature = "store")))]
+            commands::sync::share_end,
+            #[cfg(not(any(target_os = "ios", feature = "store")))]
+            commands::sync::share_forget,
             #[cfg(feature = "store-sync")]
             commands::licence::licence_products,
             #[cfg(feature = "store-sync")]
@@ -875,7 +914,7 @@ mod tests {
         let lines: Vec<&str> = body.lines().map(str::trim).collect();
         let named: Vec<&[&str]> = lines
             .windows(2)
-            .filter(|w| w[1].starts_with("commands::sync::"))
+            .filter(|w| w[1].starts_with("commands::sync::sync_"))
             .collect();
         assert_eq!(named.len(), 16);
         named.into_iter().for_each(|w| {
@@ -891,6 +930,33 @@ mod tests {
                 "{SYNC_OFFERED}\nfn sync() -> &'static str {{\n    \"offered\"\n}}"
             )),
             "the page is told that sync is offered under another cfg than the commands"
+        );
+    }
+
+    #[test]
+    fn run_offers_the_share_commands_only_in_direct_builds() {
+        const DIRECT: &str = "#[cfg(not(any(target_os = \"ios\", feature = \"store\")))]";
+        let body = run_body();
+        let lines: Vec<&str> = body.lines().map(str::trim).collect();
+        let named: Vec<&[&str]> = lines
+            .windows(2)
+            .filter(|w| w[1].starts_with("commands::sync::share_"))
+            .collect();
+        assert_eq!(named.len(), 14);
+        named.into_iter().for_each(|w| {
+            assert_eq!(
+                w[0], DIRECT,
+                "{} is registered in an iOS or store build",
+                w[1]
+            )
+        });
+        assert_eq!(
+            lines
+                .iter()
+                .filter(|l| l.starts_with("commands::sync::"))
+                .count(),
+            30,
+            "a command in commands/sync.rs is neither a sync nor a share command"
         );
     }
 

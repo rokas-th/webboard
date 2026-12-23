@@ -844,7 +844,7 @@ describe("ItemPanel read-only", () => {
     expect(panel().textContent).toContain("40 %");
     const note = inPanel().getByLabelText("Notes");
     const apply = vi.spyOn(t.session, "apply");
-    act(() => t.session.setReadOnly(true));
+    act(() => t.session.setReadOnly(READ_ONLY));
     expect(inPanel().getByLabelText("Notes")).toBe(note);
     expect(panel().querySelectorAll("input, select")).toHaveLength(0);
     ["−", "+", "×"].forEach((text) => expect([text, all("button", panel()).filter((b) => b.textContent === text)]).toEqual([text, []]));
@@ -857,7 +857,7 @@ describe("ItemPanel read-only", () => {
     });
     all(".detail-body button", panel()).forEach(click);
     expect(apply).not.toHaveBeenCalled();
-    act(() => t.session.setReadOnly(false));
+    act(() => t.session.setReadOnly(null));
     expect(input("Name").value).toBe("X");
     expect(selectOf("Status").value).toBe("doing");
     expect(button("Delete")).not.toBeNull();
@@ -1048,7 +1048,7 @@ describe("PlanPanel", () => {
     click(row());
     expect([uiNow()[0].settings, uiNow()[0].dialog, panel().querySelector(".summary-back")]).toEqual(["working-time", null, null]);
     act(() => uiNow()[1]({ settings: null }));
-    act(() => t.session.setReadOnly(true));
+    act(() => t.session.setReadOnly(READ_ONLY));
     expect(row().hasAttribute("disabled")).toBe(false);
     click(row());
     expect(uiNow()[0].settings).toBe("working-time");
@@ -1067,7 +1067,7 @@ describe("PlanPanel", () => {
     click(row());
     expect([uiNow()[0].settings, panel().querySelector(".summary-back")]).toEqual(["baselines", null]);
     act(() => uiNow()[1]({ settings: null }));
-    act(() => t.session.setReadOnly(true));
+    act(() => t.session.setReadOnly(READ_ONLY));
     expect(row().hasAttribute("disabled")).toBe(false);
     click(row());
     expect(uiNow()[0].settings).toBe("baselines");
@@ -1286,7 +1286,7 @@ describe("PlanPanel read-only", () => {
     back();
     const apply = vi.spyOn(t.session, "apply");
     const revert = vi.spyOn(t.session, "revert");
-    act(() => t.session.setReadOnly(true));
+    act(() => t.session.setReadOnly(READ_ONLY));
     expect(panel().querySelectorAll("input, select")).toHaveLength(0);
     expect(panel().textContent).toContain("Plan");
     expect(one('button.summary-row[data-summary-row="baselines"] .summary-row-count', panel()).textContent).toBe("1");

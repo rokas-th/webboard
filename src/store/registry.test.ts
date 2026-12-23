@@ -19,6 +19,7 @@ import { hold, offeredSettings, resetTauri, tauri, type Answer, type Call } from
 import { IPAD, IPHONE, LINUX, MAC, WINDOWS, setPlatform } from "../test/platform";
 import type { Platform } from "../platform";
 import { VALID_WEBBOARD } from "../test/fixtures/webboard";
+import { SHARE_TEXT } from "../ui/share/text";
 import { decodeAction, encodeAction, PlanDoc } from "./doc";
 import { buildImport } from "./file";
 import { readActions } from "./read-actions";
@@ -941,6 +942,58 @@ describe("Registry: listing and loading", () => {
     expect(only.map((a) => a.lbl)).toEqual(["Name device"]);
     expect(failing.plans().map((p) => p.id)).toEqual(["P"]);
     expect(failing.indexError()?.code).toBe("store.io");
+  });
+
+  it("a copy of a shared plan is never adopted into the local list, nor moved, trashed or purged", async () => {
+    const share = "s-shareAAAAAA";
+    const e = env();
+    seedIndex(e.mem, "local", [ixAct("l1", [], [ip("P", false)])]);
+    seedPlan(e.mem, "P", "Pea");
+    seedPlan(e.mem, share, "Harbour");
+    const r = await open();
+    await flush();
+    const unknown = { id: share, space: null, trashed: false, share: { id: share, kind: "guest", role: null, state: "unknown" } };
+    expect(r.plans().map((p) => p.id)).toEqual(["P", share]);
+    expect(planOf(r, share)).toMatchObject(unknown);
+    expect(planOf(r, "P")).not.toHaveProperty("share");
+    expect(appendsTo(0, "local").flatMap(bodyActions).map((a) => a.lbl)).toEqual(["Name device"]);
+    const session = await r.session(share);
+    expect(session.readOnlyReason).toBe(SHARE_TEXT.unknown);
+    [() => r.trashPlan(share), () => r.restorePlan(share), () => r.movePlanToSpace(share)].forEach((act) => expect(act).toThrow(new Refused(SHARE_TEXT.notYours)));
+    expect(r.purgeRefusal(share)).toBe(SHARE_TEXT.notYours);
+    const membership = { server: "https://webboard.rokass.org", shareId: share, plan: "planAAAAAAA", memberId: "memberAAAAA", deviceId: "deviceAAAAA", kind: "guest", role: "editor", state: "live" } as const;
+    r.setShares([membership], new Map());
+    expect(session.readOnlyReason).toBeNull();
+    r.setShares([{ ...membership, role: "viewer" }], new Map());
+    expect(session.readOnlyReason).toBe(SHARE_TEXT.viewer);
+    r.setSpaceReadOnly(true);
+    expect(session.readOnlyReason).toBe(SHARE_TEXT.viewer);
+    r.setShares([], new Map());
+    expect(planOf(r, share)).toMatchObject(unknown);
+  });
+
+  it("lists a joined plan before its copy arrives, and shows an own share only in its joined space", async () => {
+    const e = env();
+    seedIndex(e.mem, "local", []);
+    seedIndex(e.mem, "ix-S1", [ixAct("s1", [], [ip("R", false)])]);
+    seedPlan(e.mem, "R", "Arr");
+    const r = await open();
+    const base = { server: "https://webboard.rokass.org", plan: "R", memberId: "memberAAAAA", deviceId: "deviceAAAAA", state: "live" } as const;
+    r.setShares(
+      [
+        { ...base, shareId: "s-shareAAAAAA", kind: "owner", space: "S1", stage: "shared" },
+        { ...base, shareId: "s-shareBBBBBB", kind: "guest", role: "viewer" },
+      ],
+      new Map(),
+    );
+    expect(planOf(r, "s-shareBBBBBB")).toMatchObject({ name: null, loaded: false, share: { state: "live", role: "viewer" } });
+    await r.attachSpace("S1", false);
+    await flush();
+    expect(planOf(r, "R")).not.toHaveProperty("share");
+    await r.attachSpace("S1");
+    expect(planOf(r, "R").share).toEqual({ id: "s-shareAAAAAA", kind: "owner", role: "owner", state: "live" });
+    r.setSpaceReadOnly(true);
+    expect(planOf(r, "R")).not.toHaveProperty("share");
   });
 
   it("orphan plans are listed once every space index that failed at start opens on retry", async () => {

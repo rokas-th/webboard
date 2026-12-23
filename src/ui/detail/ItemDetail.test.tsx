@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Refused, type Built, type Intent } from "../../actions/intents";
 import type { ItemId } from "../../domain/model";
 import { projectBoard, stepsOf } from "../../domain/steps";
-import { NEWER_PLAN, type PlanSession } from "../../store/session";
+import { READ_ONLY, NEWER_PLAN, type PlanSession } from "../../store/session";
+import { SHARE_TEXT } from "../share/text";
 import { fs, testSession, type SeedItem, type TestSession, type TestSessionOpts } from "../../test/session";
 import { themed } from "../../test/theme";
 import { clearToasts, Toasts } from "../common/Toast";
@@ -577,7 +578,7 @@ describe("ItemDetail's body, from the phone's item sheet", () => {
     shown(t, "Loose");
     expect(root().querySelector('[data-detail-field="end"]')).toBeNull();
     cleanup();
-    t.session.setReadOnly(true);
+    t.session.setReadOnly(READ_ONLY);
     shown(t, "Review");
     expect(root().querySelectorAll("input")).toHaveLength(0);
     expect(root().textContent).toContain("3 working days");
@@ -677,11 +678,11 @@ describe("ItemDetail's body, from the phone's item sheet", () => {
     expect(inDetail().queryByText(/Progress/)).toBeNull();
   });
 
-  it("drops every writing control while read-only and brings them back", async () => {
+  it.each([READ_ONLY, SHARE_TEXT.viewer])("drops every writing control while read-only and brings them back: %s", async (reason) => {
     const t = await live([REVIEW, SHIP, { name: "Notes", start: "2026-11-09", dur: 1 }]);
     const { apply } = shown(t, "Ship");
     opened("Review");
-    act(() => t.session.setReadOnly(true));
+    act(() => t.session.setReadOnly(reason));
     ["Longer by one working day", "Shorter by one working day", "One working day more", "One working day less", "Unlink “Review”", "+ This waits for…", "+ This blocks…", "Move up", "Move down", "Unschedule", "Delete"].forEach((n) =>
       expect([n, noButton(n)]).toEqual([n, null]),
     );
@@ -692,7 +693,7 @@ describe("ItemDetail's body, from the phone's item sheet", () => {
     const area = inDetail().getByRole("textbox", { name: "Notes" });
     expect(area instanceof HTMLTextAreaElement && area.readOnly).toBe(true);
     expect(apply).toHaveBeenCalledTimes(0);
-    act(() => t.session.setReadOnly(false));
+    act(() => t.session.setReadOnly(null));
     expect(button("Longer by one working day")).toBeTruthy();
   });
 
@@ -739,15 +740,15 @@ describe("ItemDetail's body, from the phone's item sheet", () => {
   it("fix actions read-only", async () => {
     const t = await live([REVIEW, { name: "Sat", start: "2026-11-14", dur: 1 }, { name: "Ship", start: "2026-11-16", dur: 1, deps: [fs("Review")] }]);
     const sat = shown(t, "Sat");
-    act(() => t.session.setReadOnly(true));
+    act(() => t.session.setReadOnly(READ_ONLY));
     expect(noButton("Snap to next working day")).toBeNull();
-    act(() => t.session.setReadOnly(false));
+    act(() => t.session.setReadOnly(null));
     expect(button("Snap to next working day")).toBeTruthy();
     cleanup();
     const ship = shown(t, "Ship");
-    act(() => t.session.setReadOnly(true));
+    act(() => t.session.setReadOnly(READ_ONLY));
     expect(noButton("Push “Ship” to Wed 18 Nov")).toBeNull();
-    act(() => t.session.setReadOnly(false));
+    act(() => t.session.setReadOnly(null));
     expect(button("Push “Ship” to Wed 18 Nov")).toBeTruthy();
     expect([sat.apply.mock.calls.length, ship.apply.mock.calls.length]).toEqual([0, 0]);
   });
@@ -1004,10 +1005,10 @@ describe("ItemDetail's body, from the phone's item sheet", () => {
         const { t, qa } = await withQa();
         t.session.apply({ t: "toStep", items: ["u"], step: qa });
         shown(t, "u");
-        act(() => t.session.setReadOnly(true));
+        act(() => t.session.setReadOnly(READ_ONLY));
         expect(inDetail().queryByRole("combobox", { name: "Step" })).toBeNull();
         expect(root().textContent).toContain("StepQAStatus");
-        act(() => t.session.setReadOnly(false));
+        act(() => t.session.setReadOnly(null));
         act(() => {
           t.session.apply({ t: "trash", items: ["u"] });
         });

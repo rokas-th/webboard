@@ -1,11 +1,12 @@
 import { useState, type Ref } from "react";
 import type { PlanId } from "../../domain/model";
 import type { AppError } from "../../services/ipc";
-import type { Registry } from "../../store/registry";
+import { isGuestCopy, type Registry } from "../../store/registry";
 import { usesNativeAlert } from "../../services/alert";
 import { canReload } from "../../sync/reload";
-import { useSyncState } from "../../sync/SyncProvider";
-import { failureActions } from "./failure";
+import { useShareState, useSyncState } from "../../sync/SyncProvider";
+import { RemoveCopyButton } from "../share/RemoveCopy";
+import { failureActions, guestFailureActions } from "./failure";
 import { RELOAD_LABEL, ReloadConfirm } from "./ReloadConfirm";
 
 export const FILES_STAY = "The plan’s files stay on this device.";
@@ -34,7 +35,10 @@ export function FailedPlanView(p: {
   const [confirm, setConfirm] = useState<PlanId | null>(null);
   const listing = p.registry.plans().find((l) => l.id === p.id);
   if (listing === undefined) throw new Error(`Plan ${p.id} is not listed`);
-  const { action, filesStay } = failureActions(p.error, listing.space, p.registry.spaceReadOnly());
+  const shareState = useShareState(p.id);
+  const guest = isGuestCopy(listing) && listing.share !== undefined ? guestFailureActions(p.error, listing.share) : null;
+  const { action, filesStay } = guest === null ? failureActions(p.error, listing.space, p.registry.spaceReadOnly()) : { action: guest.action, filesStay: guest.remove && guest.action === null };
+  const reloadEnabled = guest === null ? p.reloadEnabled : canReload(shareState);
   return (
     <div className="plan-failed">
       <p className="failed-message bad">{p.error.message}</p>
@@ -49,7 +53,8 @@ export function FailedPlanView(p: {
             Move to Trash
           </button>
         )}
-        {action === "reload" && <ReloadButton enabled={p.reloadEnabled} asking={usesNativeAlert() && (confirm !== null || p.registry.reloading(p.id))} onOpen={() => setConfirm(p.id)} />}
+        {action === "reload" && <ReloadButton enabled={reloadEnabled} asking={usesNativeAlert() && (confirm !== null || p.registry.reloading(p.id))} onOpen={() => setConfirm(p.id)} />}
+        {guest?.remove === true && <RemoveCopyButton shareId={p.id} frame={p.frame} />}
       </div>
       {filesStay && <p className="failed-note">{FILES_STAY}</p>}
       {confirm !== null && (

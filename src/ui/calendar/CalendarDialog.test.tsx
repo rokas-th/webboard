@@ -7,7 +7,7 @@ import { fixedClock, type Clock } from "../../services/clock";
 import { noticeText, type HolidayNotice } from "../../services/holidays";
 import { AppError } from "../../services/ipc";
 import { Registry as RealRegistry } from "../../store/registry";
-import type { PlanSession } from "../../store/session";
+import { READ_ONLY, type PlanSession } from "../../store/session";
 import { CH_ZH, CH_ZH_2026, CH_ZH_2027, holidayDay, holidayYear } from "../../test/fixtures/calendars";
 import { fs, testSession, type SeedItem, type TestSession, type TestSessionOpts } from "../../test/session";
 import { emptyYear, seededStore, testRegistry } from "../../test/shell";
@@ -1139,7 +1139,7 @@ describe("review notices", () => {
     const dismiss = vi.spyOn(t.holidays, "dismiss");
     const save = vi.fn(async () => undefined);
     await shown(t, { setLastRegion: save });
-    if (o.readOnly === true) act(() => t.session.setReadOnly(true));
+    if (o.readOnly === true) act(() => t.session.setReadOnly(READ_ONLY));
     await openNotice();
     return { t, n, intent, dismiss, save };
   };
@@ -1577,7 +1577,7 @@ describe("read-only", () => {
     const save = vi.fn(async () => undefined);
     await shown(t, { setLastRegion: save });
     await openDialog();
-    act(() => t.session.setReadOnly(true));
+    act(() => t.session.setReadOnly(READ_ONLY));
     const apply = vi.spyOn(t.session, "apply");
     fireEvent.click(within(inDialog().getByRole("group", { name: "Working days" })).getByRole("button", { name: "Fri" }));
     expect(impact()).toBe(`Applying changes the end date of 1 item. ${CLOSE}`);
@@ -1595,7 +1595,7 @@ describe("read-only", () => {
     vi.spyOn(t.holidays, "notices").mockReturnValue([{ k: "ready", year: 2028, count: 0, intent, preview: t.session.preview(intent) }]);
     const dismiss = vi.spyOn(t.holidays, "dismiss");
     await shown(t);
-    act(() => t.session.setReadOnly(true));
+    act(() => t.session.setReadOnly(READ_ONLY));
     await openNotice();
     const apply = vi.spyOn(t.session, "apply");
     expect(applyButton().disabled).toBe(true);

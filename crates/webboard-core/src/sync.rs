@@ -12,11 +12,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::CommandError;
 use crate::fsutil::replace_file;
-use crate::net::{client_builder, innermost};
+use crate::net::{innermost, token_client_builder};
 
 const HOST: &str = "webboard.rokass.org";
 const FILE: &str = "sync.json";
-const TIMEOUT: Duration = Duration::from_secs(10);
+pub(crate) const TIMEOUT: Duration = Duration::from_secs(10);
 
 const BAD_ADDRESS: &str = "The server address must start with https://";
 const OTHER_HOST: &str = "This build syncs only with webboard.rokass.org.";
@@ -25,7 +25,7 @@ const MISSING: &str = "This device has no sync key. Join the space again with a 
 const REVOKED: &str = "This device was removed from the space.";
 const NOT_CONFIGURED: &str =
     "Sync is not set up on the server: its owner runs wrangler secret put SETUP_SECRET.";
-const SYNC_OFF: &str = "Sync is not turned on on this device.";
+pub(crate) const SYNC_OFF: &str = "Sync is not turned on on this device.";
 const ORIGINAL_SPACE: &str = "space";
 const APP: &str = "webboard";
 const ACCOUNT_ID_LEN: usize = 11;
@@ -295,12 +295,12 @@ enum Caller<'a> {
 }
 
 #[derive(Clone)]
-struct Member {
-    server: Url,
-    space_id: String,
-    token: String,
+pub(crate) struct Member {
+    pub(crate) server: Url,
+    pub(crate) space_id: String,
+    pub(crate) token: String,
     account: Option<String>,
-    sync_off: bool,
+    pub(crate) sync_off: bool,
 }
 
 impl Member {
@@ -384,7 +384,7 @@ fn joined_space(
 }
 
 pub fn http_client() -> Result<reqwest::Client, SyncError> {
-    client_builder().build().map_err(|e| {
+    token_client_builder().build().map_err(|e| {
         SyncError::new(
             "sync.http",
             format!("Could not start the HTTP client: {}.", innermost(&e)),
@@ -429,7 +429,7 @@ fn test_server(url: &Url) -> bool {
         && url.port().is_some()
 }
 
-fn server_url(server: &str) -> Result<Url, SyncError> {
+pub(crate) fn server_url(server: &str) -> Result<Url, SyncError> {
     let url = Url::parse(server).map_err(|_| http(BAD_ADDRESS))?;
     let plain = url.username().is_empty()
         && url.password().is_none()
@@ -451,7 +451,7 @@ fn server_url(server: &str) -> Result<Url, SyncError> {
     Ok(url)
 }
 
-fn endpoint(server: &Url, segments: &[&str]) -> Result<Url, SyncError> {
+pub(crate) fn endpoint(server: &Url, segments: &[&str]) -> Result<Url, SyncError> {
     let mut url = server.clone();
     url.path_segments_mut()
         .map_err(|()| http(BAD_ADDRESS))?
@@ -472,7 +472,7 @@ fn timed_out(host: &str, timeout: Duration) -> SyncError {
     ))
 }
 
-fn transport(url: &Url, timeout: Duration, e: &reqwest::Error) -> SyncError {
+pub(crate) fn transport(url: &Url, timeout: Duration, e: &reqwest::Error) -> SyncError {
     let host = host_of(url);
     if e.is_timeout() {
         timed_out(&host, timeout)
@@ -486,7 +486,7 @@ fn transport(url: &Url, timeout: Duration, e: &reqwest::Error) -> SyncError {
     }
 }
 
-fn unexpected(status: StatusCode) -> SyncError {
+pub(crate) fn unexpected(status: StatusCode) -> SyncError {
     http(format!(
         "Server answered {} with an unexpected response.",
         status.as_u16()
@@ -499,7 +499,7 @@ fn forbidden(message: impl Into<String>) -> SyncError {
     SyncError::new("sync.forbidden", message)
 }
 
-fn forbidden_text(bytes: &[u8]) -> SyncError {
+pub(crate) fn forbidden_text(bytes: &[u8]) -> SyncError {
     let text = String::from_utf8_lossy(bytes);
     let text = text.trim();
     if text.is_empty() {
@@ -512,7 +512,7 @@ fn forbidden_text(bytes: &[u8]) -> SyncError {
     forbidden(format!("Server answered 403: {shown}"))
 }
 
-fn retry_after(headers: &HeaderMap) -> Option<u64> {
+pub(crate) fn retry_after(headers: &HeaderMap) -> Option<u64> {
     headers
         .get(RETRY_AFTER)?
         .to_str()
@@ -522,7 +522,7 @@ fn retry_after(headers: &HeaderMap) -> Option<u64> {
         .ok()
 }
 
-fn rate_limited(message: Option<String>, retry: Option<u64>) -> SyncError {
+pub(crate) fn rate_limited(message: Option<String>, retry: Option<u64>) -> SyncError {
     let wait = match retry.map(|secs| secs.div_ceil(60).max(1)) {
         Some(1) => "Try again in 1 minute.".to_string(),
         Some(n) => format!("Try again in {n} minutes."),
@@ -945,7 +945,7 @@ impl SyncClient {
         self.enrol(&server, enrolled, device_id, device_name).await
     }
 
-    async fn member(&self) -> Result<Member, SyncError> {
+    pub(crate) async fn member(&self) -> Result<Member, SyncError> {
         self.off(Local::member).await
     }
 
@@ -3989,5 +3989,39 @@ mod tests {
         assert_eq!(stored.space.account, None);
         assert_eq!(stored.space.link_id, None);
         assert!(!stored.space.sync_off);
+    }
+
+    #[tokio::test]
+    async fn a_redirect_is_not_followed() {
+        let mut f = Fixture::new().await;
+        let target = f
+            .server
+            .mock("POST", "/elsewhere")
+            .expect(0)
+            .create_async()
+            .await;
+        f.server
+            .mock("POST", "/space")
+            .with_status(307)
+            .with_header("location", "/elsewhere")
+            .create_async()
+            .await;
+        let client = SyncClient::new(
+            f.dir.path().to_path_buf(),
+            f.tokens.clone(),
+            http_client().expect("http client"),
+        );
+        let e = client
+            .setup(&f.server.url(), "secret", "devA0000000", "Mac")
+            .await
+            .expect_err("a redirect");
+        assert_eq!(
+            e,
+            SyncError::new(
+                "sync.http",
+                "Server answered 307 with an unexpected response."
+            )
+        );
+        target.assert_async().await;
     }
 }

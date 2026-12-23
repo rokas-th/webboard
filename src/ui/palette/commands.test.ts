@@ -3,7 +3,7 @@ import type { Intent } from "../../actions/intents";
 import { childrenOf } from "../../plan/project";
 import { AppError } from "../../services/ipc";
 import type { Registry } from "../../store/registry";
-import type { PlanSession } from "../../store/session";
+import { READ_ONLY, type PlanSession } from "../../store/session";
 import { fs, MESA_SEED, testSession, type SeedItem, type TestSession } from "../../test/session";
 import { testRegistry } from "../../test/shell";
 import { render } from "@testing-library/react";
@@ -681,7 +681,7 @@ describe("new items", () => {
 
   it("selects nothing when the create is refused", async () => {
     const t = await made(SMALL);
-    t.session.setReadOnly(true);
+    t.session.setReadOnly(READ_ONLY);
     const h = harness(t);
     const apply = vi.spyOn(t.session, "apply");
     ["new-task", "new-milestone", "new-group"].forEach((id) => find(h.ctx, id).run());

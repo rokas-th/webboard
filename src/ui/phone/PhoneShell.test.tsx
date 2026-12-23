@@ -8,7 +8,7 @@ import { fixedClock, type Clock } from "../../services/clock";
 import { AppError } from "../../services/ipc";
 import { importPlan } from "../../store/file";
 import { Registry, type PlanListing } from "../../store/registry";
-import type { PlanSession } from "../../store/session";
+import { READ_ONLY, type PlanSession } from "../../store/session";
 import { memoryStore } from "../../test/fixtures/store";
 import { phoneRegistry, startOnList } from "../../test/phone";
 import { testSession, type SeedItem, type TestSession } from "../../test/session";
@@ -1783,7 +1783,7 @@ describe("PhoneShell read-only (Step 4b)", () => {
     await shown(t);
     const root = document.querySelector(".app.phone");
     setUiNow({ selected: "Review" });
-    act(() => t.session.setReadOnly(true));
+    act(() => t.session.setReadOnly(READ_ONLY));
     const plus = within(topBar()).getByRole("button", { name: "+" });
     expect(plus.hasAttribute("disabled")).toBe(true);
     fireEvent.click(plus);
@@ -1804,13 +1804,13 @@ describe("PhoneShell read-only (Step 4b)", () => {
       .filter((b) => b.textContent !== "Close" && b.getAttribute("aria-label") !== "Close" && b.closest(".detail-head") === null)
       .forEach((b) => fireEvent.click(b));
     expect(apply).not.toHaveBeenCalled();
-    act(() => t.session.setReadOnly(false));
+    act(() => t.session.setReadOnly(null));
     const back = screen.getByRole("dialog", { name: "Review" });
     expect(within(back).getByRole("textbox", { name: "Name" })).toBeTruthy();
     expect(within(back).getByRole("combobox", { name: "Group" })).toBeTruthy();
     EDITS.filter((n) => n !== "Group").forEach((n) => expect(within(back).getByRole("button", { name: n })).toBeTruthy());
     setUiNow({ selected: "Notes" });
-    act(() => t.session.setReadOnly(true));
+    act(() => t.session.setReadOnly(READ_ONLY));
     const notes = screen.getByRole("dialog", { name: "Notes" });
     expect(notes.textContent).toContain("Now");
     expect(within(notes).queryByRole("combobox", { name: "Horizon" })).toBeNull();
@@ -1835,7 +1835,7 @@ describe("PhoneShell read-only (Step 4b)", () => {
     expect(within(planRow("Beta")).getByRole("button", { name: "Move to Trash" }).hasAttribute("disabled")).toBe(false);
     spaceReadOnly.mockReturnValue(false);
     const session = await r.registry.session(alpha);
-    act(() => session.setReadOnly(true));
+    act(() => session.setReadOnly(READ_ONLY));
     closePlans();
     openPlans();
     expect(within(planRow("Alpha")).getByRole("button", { name: "Move to Trash" }).hasAttribute("disabled")).toBe(false);
@@ -2180,7 +2180,7 @@ describe("PhoneShell read-only plan sheet (Task 5.8 Step 3b)", () => {
     openPlanSheet();
     expect(within(planSheet()).getAllByRole("button", { name: "Bring this action back" }).length).toBeGreaterThan(0);
     expect(within(planSheet()).getAllByRole("button", { name: "Revert this action" }).length).toBeGreaterThan(0);
-    act(() => t.session.setReadOnly(true));
+    act(() => t.session.setReadOnly(READ_ONLY));
     const sheet = planSheet();
     expect(sheet.querySelector("input")).toBeNull();
     expect(within(sheet).getByLabelText("Plan name").textContent).toBe("MESA 1.0");
@@ -2205,7 +2205,7 @@ describe("PhoneShell read-only plan sheet (Task 5.8 Step 3b)", () => {
     expect(apply).not.toHaveBeenCalled();
     expect(revert).not.toHaveBeenCalled();
     expect(restorePlan).not.toHaveBeenCalled();
-    act(() => t.session.setReadOnly(false));
+    act(() => t.session.setReadOnly(null));
     openPlanSheet();
     expect(nameField().value).toBe("MESA 1.0");
   });

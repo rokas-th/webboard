@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { PlanSession } from "../../store/session";
+import { READ_ONLY, type PlanSession } from "../../store/session";
 import { fs, testSession, type SeedItem, type TestSession, type TestSessionOpts } from "../../test/session";
 import { shellFor } from "../../test/shell";
 import { clearToasts } from "../common/Toast";
@@ -328,7 +328,10 @@ describe("Board moves", () => {
     const stripped = { ...real, plan: { ...real.plan, items: new Map([...real.plan.items].filter(([id]) => id !== "u")) } };
     vi.spyOn(t.session, "view").mockReturnValue(stripped);
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    act(() => t.session.setReadOnly(false));
+    act(() => {
+      t.session.setReadOnly(READ_ONLY);
+      t.session.setReadOnly(null);
+    });
     expect(document.querySelector('[data-card="u"]')).toBeNull();
     act(() => {
       fireEvent.drop(col("next"), { dataTransfer });
@@ -341,7 +344,7 @@ describe("Board moves", () => {
 describe("Board clicks (refinement 48)", () => {
   it.each([false, true])("opens a clicked card and issues nothing (read-only %s)", async (readOnly) => {
     const t = await made([{ name: "a", start: "2026-11-20" }]);
-    act(() => t.session.setReadOnly(readOnly));
+    act(() => t.session.setReadOnly(readOnly ? READ_ONLY : null));
     await board(t);
     const apply = vi.spyOn(t.session, "apply");
     pointer(card("a"), "down", 10, 10);
@@ -390,7 +393,7 @@ describe("Board read-only", () => {
     act(() => {
       fireEvent.keyDown(one(".context-menu"), { key: "Escape" });
     });
-    act(() => t.session.setReadOnly(true));
+    act(() => t.session.setReadOnly(READ_ONLY));
     const apply = vi.spyOn(t.session, "apply");
     expect(all("[data-card]").map((c) => c.draggable)).toEqual([false, false]);
     openCardMenu("u");

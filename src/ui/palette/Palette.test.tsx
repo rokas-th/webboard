@@ -782,7 +782,7 @@ describe("read-only", () => {
   it("disables + New, and refuses every new item with the read-only toast", async () => {
     const t = await made(MESA_SEED);
     await shown(t);
-    act(() => t.session.setReadOnly(true));
+    act(() => t.session.setReadOnly(READ_ONLY));
     const add = button(bar(), "+ New");
     expect(add.disabled).toBe(true);
     const apply = vi.spyOn(t.session, "apply");
@@ -793,7 +793,7 @@ describe("read-only", () => {
     press("m");
     expect(apply).toHaveBeenCalledTimes(0);
     expect(toastTexts()).toEqual([READ_ONLY, READ_ONLY, READ_ONLY, READ_ONLY, READ_ONLY]);
-    act(() => t.session.setReadOnly(false));
+    act(() => t.session.setReadOnly(null));
     expect(add.disabled).toBe(false);
   });
 
@@ -805,7 +805,7 @@ describe("read-only", () => {
     const rejected = vi.fn();
     window.addEventListener("unhandledrejection", rejected);
     try {
-      act(() => t.session.setReadOnly(true));
+      act(() => t.session.setReadOnly(READ_ONLY));
       press("z", { metaKey: true });
       press("ArrowRight");
       press("Delete");

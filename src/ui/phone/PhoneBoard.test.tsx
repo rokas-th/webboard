@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StepColour } from "../../domain/model";
 import { peopleOf } from "../../domain/people";
 import { projectBoard, stepModeOf, stepsOf } from "../../domain/steps";
-import type { PlanSession } from "../../store/session";
+import { READ_ONLY, type PlanSession } from "../../store/session";
 import { BareDetail } from "../../test/detail";
 import { setReducedMotion } from "../../test/matchMedia";
 import { IPHONE, MAC, setPlatform, stubVisualViewport } from "../../test/platform";
@@ -632,7 +632,7 @@ describe("PhoneBoard +", () => {
   it("offers no + and only Open in the card menu on a read-only plan", async () => {
     const t = await made(SEED);
     act(() => {
-      t.session.setReadOnly(true);
+      t.session.setReadOnly(READ_ONLY);
     });
     shown(t);
     expect(document.querySelector(".col-add")).toBeNull();
@@ -1092,7 +1092,7 @@ describe("PhoneBoard drag", () => {
   it("only ends the lift on a read-only plan", async () => {
     const t = await boardShown();
     act(() => {
-      t.session.setReadOnly(true);
+      t.session.setReadOnly(READ_ONLY);
     });
     const apply = vi.spyOn(t.session, "apply");
     await lift("c");

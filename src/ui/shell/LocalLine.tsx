@@ -3,7 +3,7 @@ import type { PlanListing } from "../../store/registry";
 import { EXAMPLE_TAG, LOCAL_TAG, localLineText, moveAllLabel, onThisDeviceOnly } from "./moving";
 
 export function EntryTag(p: { listing: PlanListing; shown: boolean }) {
-  if (!p.shown || p.listing.trashed || p.listing.space !== null) return null;
+  if (!p.shown || p.listing.trashed || p.listing.space !== null || p.listing.share !== undefined) return null;
   if (p.listing.example) return <span className="entry-tag tag-example">{EXAMPLE_TAG}</span>;
   if (onThisDeviceOnly(p.listing)) return <span className="entry-tag tag-local">{LOCAL_TAG}</span>;
   return null;

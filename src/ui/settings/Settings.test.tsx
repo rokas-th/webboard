@@ -3,7 +3,8 @@ import { createRef, type ReactElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { version } from "../../../package.json";
 import { stepsOf } from "../../domain/steps";
-import type { PlanSession } from "../../store/session";
+import { READ_ONLY, type PlanSession } from "../../store/session";
+import { SHARE_TEXT } from "../share/text";
 import type { UpdateState, Updates } from "../../store/updates";
 import type { SyncState } from "../../sync/manager";
 import { fixedClock } from "../../services/clock";
@@ -1156,10 +1157,10 @@ describe("Working time", () => {
     await t.session.close();
   });
 
-  it("Review changes is disabled while the plan is read-only", async () => {
+  it.each([READ_ONLY, SHARE_TEXT.viewer])("Review changes is disabled while the plan is read-only: %s", async (reason) => {
     const t = await testSession(MESA_SEED);
     mount({ t, section: "working-time", readOnly: true });
-    act(() => t.session.setReadOnly(true));
+    act(() => t.session.setReadOnly(reason));
     fireEvent.click(weekday("Fri"));
     expect([action("Discard changes").disabled, action("Review changes…").disabled]).toEqual([false, true]);
     await t.session.close();
