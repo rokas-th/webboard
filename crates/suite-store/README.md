@@ -61,7 +61,7 @@ That is the bridge's JSON, where an absent date is left out. `Statuses` is also 
 |---|---|
 | `state` | `subscribed`, `inGracePeriod`, `inBillingRetry`, `expired`, `revoked` |
 | `expiresAt` | end of the current period |
-| `revokedAt`, `revocationReason` | set after a refund or revocation; the reason is `developerIssue`, `other` or `upgradedToBundle` |
+| `revokedAt`, `revocationReason` | set after a refund or revocation; the reason is `developerIssue` or `other`; any other reason, such as the bundle upgrade newer systems report, arrives in `unreadable` with its raw value |
 | `willAutoRenew` | false once the customer has turned renewal off |
 | `gracePeriodEndsAt` | set only in the grace period, which has to be enabled in App Store Connect |
 

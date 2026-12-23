@@ -411,7 +411,6 @@ final class StoreTests: XCTestCase {
         XCTAssertNil(ssRevocationReason(.init(rawValue: 98)))
         XCTAssertEqual(ssRevocationReason(.developerIssue), "developerIssue")
         XCTAssertEqual(ssRevocationReason(.other), "other")
-        XCTAssertEqual(ssRevocationReason(.upgradedToBundle), "upgradedToBundle")
     }
 
     func testOfTwoStatusesForOneProductTheOneThatEntitlesIsKept() {

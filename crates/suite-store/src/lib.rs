@@ -130,7 +130,6 @@ pub enum SubscriptionState {
 pub enum RevocationReason {
     DeveloperIssue,
     Other,
-    UpgradedToBundle,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -586,7 +585,6 @@ mod tests {
         for (name, reason) in [
             ("developerIssue", RevocationReason::DeveloperIssue),
             ("other", RevocationReason::Other),
-            ("upgradedToBundle", RevocationReason::UpgradedToBundle),
         ] {
             assert_eq!(
                 decode::<RevocationReason>(&format!(r#"{{"ok":"{name}"}}"#)).expect(name),

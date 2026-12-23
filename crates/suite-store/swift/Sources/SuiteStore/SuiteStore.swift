@@ -276,8 +276,6 @@ func ssRevocationReason(_ reason: Transaction.RevocationReason) -> String? {
         return "developerIssue"
     case .other:
         return "other"
-    case .upgradedToBundle:
-        return "upgradedToBundle"
     default:
         return nil
     }
