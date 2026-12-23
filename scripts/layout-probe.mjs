@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { extname, join, normalize } from "node:path";
-import { buildFixtures, CONVERTED_FILE, LONG_NAMES, PLAN_IDS, SHARE_CODE, SHARE_KEY_KEPT, SHARE_OWNER, STEP_QA, UNREADABLE_LINE, UPDATE_CHECK_FAILED, UPDATE_FILE, UPDATE_VERSION } from "./layout-fixtures.mjs";
+import { buildFixtures, CONVERTED_FILE, LONG_NAMES, PLAN_IDS, SHARE_CODE, SHARE_GUEST, SHARE_KEY_KEPT, SHARE_LAPSED, SHARE_OWNER, STEP_QA, UNREADABLE_LINE, UPDATE_CHECK_FAILED, UPDATE_FILE, UPDATE_VERSION } from "./layout-fixtures.mjs";
 
 const DIST = fileURLToPath(new URL("../dist", import.meta.url));
 
@@ -323,7 +323,7 @@ function states() {
       expect(".empty-state button", "Join with a code"),
       expect(".empty-state button", "Set up sync"),
       expect(".empty-state button", OPEN_SHARED),
-      expect(`${SHARED} p`, "Nothing shared with you yet."),
+      expect(`${SHARED} p`, "Nothing shared yet."),
       expect(`${SHARED} button`, OPEN_SHARED),
       expect(".toolbar .sync-chip", "Local only"),
     ],
@@ -1763,6 +1763,48 @@ function states() {
     }),
   );
   add("share/editor", "share-editor", { ...live, actions: [viewExpect("timeline"), expect(".toolbar button.sync-chip", "Synced"), count(".share-banner", 0), expect(".plan-head .share-role-button", "EDITOR")] });
+  const lapse = { net: { ws: "lapse" }, clip: shareClip, logs: [{ refusedReconnect: `Failed to refresh params, reconnecting with stale params AppError: ${SHARE_LAPSED.message}` }] };
+  ["standard", "narrow"].forEach((sizes) =>
+    add(`share/lapsed/${sizes}`, "share-lapsed", {
+      ...lapse,
+      sizes,
+      actions: [viewExpect("timeline"), expect(".share-banner", "The owner's subscription has ended, so this plan is not syncing. Your changes stay on this computer and are sent when it resumes."), expect(".plan-head .share-role-button", "EDITOR")],
+    }),
+  );
+  const ownerClip = [...shareClip, SHARE_GUEST];
+  const owned = { net: { ws: "sync" }, clip: ownerClip };
+  const D = '[role="dialog"]';
+  const ownerPeople = [
+    expect(".plan-head .share-role-button", "SHARED · 3"),
+    click(".plan-head .share-role-button"),
+    count(`${D} .share-people[aria-label="People"] .share-person`, 3),
+    count(`${D} .share-invites .share-person`, 2),
+    count(`${D} .modal-close`, 1),
+    count(`${D} .share-roles tbody tr`, 5),
+    expect(`${D} button`, "+ Invite a person"),
+    expect(`${D} button`, "Stop sharing"),
+    ellipsed(`${D} .modal-head h3`),
+    inWindow(D),
+  ];
+  const ownerForms = [
+    ["people", []],
+    ["invite", [click(`${D} button`, "+ Invite a person"), count(`${D} .share-invite-fields .sync-field`, 2)]],
+    ["code", [click(`${D} button`, "+ Invite a person"), fill(`${D} .share-invite-fields input`, "Dana"), click(`${D} button`, "Show invite code"), expect(`${D} .sync-code-value`, SHARE_CODE)]],
+    ["rename", [click(`${D} button`, "Rename"), expect(`${D} button`, "Save name")]],
+    ["remove", [click(`${D} button`, "Remove"), expect(`${D} button`, "Remove Ben")]],
+    ["stop", [click(`${D} .share-stop button`, "Stop sharing"), expect(`${D} .sync-confirm p`, "Everyone else keeps a read-only copy. The plan stays in your plans with everything in it.")]],
+  ];
+  ["standard", "narrow"].forEach((sizes) =>
+    ownerForms.forEach(([name, steps]) => add(`share/owner-${name}/${sizes}`, "share-owner", { ...owned, sizes, dialog: true, actions: [viewExpect("timeline"), ...ownerPeople, ...steps, inWindow(D)] })),
+  );
+  ["standard", "narrow", "desk-toolbar"].forEach((sizes) =>
+    add(`share/chip-fault/${sizes}`, "share-beside-own", { net: { ws: "sync" }, sizes, panes: { closed: ["list", "inspector"] }, actions: [viewExpect("timeline"), expect(".toolbar button.sync-chip.chip-magenta", "Sharing needs attention"), whole(".toolbar .sync-chip")] }),
+  );
+  add("share/owner-section", "share-owner", { ...owned, sizes: "widest", actions: [viewExpect("timeline"), expect(`${SHARED} .tag-shared`, "3 PEOPLE")] });
+  ["standard", "narrow"].forEach((sizes) => {
+    add(`share/start/${sizes}`, "sync-space", { net: { ws: "sync" }, sizes, dialog: true, actions: [viewExpect("timeline"), click(".plan-head .share-role-button", "SHARE…"), expect(`${D} p`, "Sharing also moves this plan to your sync space."), expect(`${D} button`, "Share this plan"), count(`${D} .modal-close`, 1), inWindow(D)] });
+    add(`share/no-sync/${sizes}`, "mesa", { sizes, dialog: true, actions: [viewExpect("timeline"), click(".plan-head .share-role-button", "SHARE…"), expect(`${D} p`, "Sharing needs WebBoard Sync on this computer. People you invite do not pay."), expect(`${D} button`, "Set up sync"), count(`${D} .modal-close`, 1), inWindow(D)] });
+  });
   add("share/viewer", "share-viewer", { net: { ws: "silent" }, clip: shareClip, actions: [viewExpect("timeline"), expect(".share-banner", "You can view this plan. Ask the owner if you need to edit."), expect(".plan-head .share-role-button", "VIEWER")] });
   add("share/viewer-unsent", "share-viewer", { ...live, actions: [viewExpect("timeline"), expect(".share-banner button", "Export…"), count(".share-banner button", 1)] });
   add("share/removed", "share-removed", { clip: shareClip, actions: [viewExpect("timeline"), expect(".plan-head .share-role-button", "ACCESS ENDED"), ...ENDED_BANNER] });
@@ -4120,6 +4162,7 @@ const SHIM = String.raw`
     return typeof id === "string" && /^[A-Za-z0-9_-]{11}$/.test(id) && id.indexOf("ix-") !== 0;
   }
   var ipc = P.fixture.ipc;
+  var onceAsked = {};
   function missing(cmd, why) {
     window.__PROBE_MISSING__.push(cmd + ": " + why);
     return Promise.reject({ code: "probe.missing", message: "The layout probe has no answer for " + cmd + " (" + why + ")" });
@@ -4149,6 +4192,10 @@ const SHIM = String.raw`
     if (!(cmd in ipc)) return missing(cmd, "no fixture");
     var a = ipc[cmd];
     if (a !== null && typeof a === "object" && typeof a.__bytes === "string") return Promise.resolve(bytes(a.__bytes).buffer);
+    if (a !== null && typeof a === "object" && "__once" in a) {
+      a = cmd in onceAsked ? a.__then : a.__once;
+      onceAsked[cmd] = true;
+    }
     if (a !== null && typeof a === "object" && "__reject" in a) return Promise.reject(a.__reject);
     if (a !== null && typeof a === "object" && typeof a.__channel === "string") {
       var channel = args ? args[a.__channel] : undefined;
@@ -4168,6 +4215,7 @@ const SHIM = String.raw`
     return Promise.resolve(JSON.parse(JSON.stringify(a)));
   }
   var SYNCED = [0, 1, 2, 0, 0];
+  var lapsedOnce = false;
   class ProbeSocket extends EventTarget {
     constructor(url) {
       super();
@@ -4186,9 +4234,12 @@ const SHIM = String.raw`
     }
     send(data) {
       var b = new Uint8Array(data);
-      if (P.net.ws !== "sync" || b[0] !== 0 || b[1] !== 0) return;
+      if ((P.net.ws !== "sync" && P.net.ws !== "lapse") || b[0] !== 0 || b[1] !== 0) return;
       setTimeout(() => {
         if (this.readyState === 1) this.dispatchEvent(new MessageEvent("message", { data: new Uint8Array(SYNCED).buffer }));
+        if (P.net.ws !== "lapse" || lapsedOnce) return;
+        lapsedOnce = true;
+        this.close(4402);
       }, 0);
     }
     close(code) {
@@ -6505,8 +6556,9 @@ function judge(state, viewport, r, errors, notFound, form) {
   const unloaded = r.fonts.filter((f) => !f.loaded).map((f) => `${f.family} (${f.faces} faces)`);
   if (unloaded.length > 0) problems.push(`fonts not loaded: ${unloaded.join(", ")}`);
   notFound.forEach((p) => problems.push(`dist has no ${p}: the page asked for it and got 404`));
-  state.logs.filter((l) => !errors.includes(l)).forEach((l) => problems.push(`the page did not log the error this state expects: ${l}`));
-  errors.filter((e) => !state.logs.includes(e)).forEach((e) => problems.push(`the page reported an error: ${e}`));
+  const { missing, unexpected } = logFaults(state.logs, errors);
+  missing.forEach((l) => problems.push(`the page did not log the error this state expects: ${l}`));
+  unexpected.forEach((e) => problems.push(`the page reported an error: ${e}`));
   return { ok: problems.length === 0, problems };
 }
 
@@ -6547,6 +6599,23 @@ function printTable(rows) {
 }
 
 const base64 = (bytes) => Buffer.from(bytes).toString("base64");
+
+const STACK_FRAME = /^ {4}at \S/;
+
+const isRefusedReconnect = (line, error) => {
+  const [first, ...rest] = error.split("\n");
+  return first === line && rest.every((l) => STACK_FRAME.test(l));
+};
+
+export function logFaults(logs, errors) {
+  const matches = (l, e) => (typeof l === "string" ? l === e : isRefusedReconnect(l.refusedReconnect, e));
+  const once = logs.filter((l) => typeof l !== "string");
+  const extra = once.flatMap((l) => errors.filter((e) => matches(l, e)).slice(1));
+  return {
+    missing: logs.filter((l) => !errors.some((e) => matches(l, e))).map((l) => (typeof l === "string" ? l : l.refusedReconnect)),
+    unexpected: [...errors.filter((e) => !logs.some((l) => matches(l, e))), ...extra],
+  };
+}
 
 export function unexpectedAlerts(state, alerts) {
   if (alerts.length === 0 || state.actions.some((a) => a.alerted !== undefined)) return null;

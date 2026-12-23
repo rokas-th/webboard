@@ -12,7 +12,7 @@ import { withSync } from "../../test/withSync";
 import { clearToasts } from "../common/Toast";
 import { exportFlow } from "../shell/fileFlows";
 import { Shell } from "../shell/Shell";
-import { PEOPLE_REFRESH_MS } from "./GuestPeopleDialog";
+import { PEOPLE_REFRESH_MS } from "./People";
 import { SHARE_TEXT, shareChip, shareNotice, shareTag } from "./text";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
@@ -26,6 +26,7 @@ const S = "s-shareAAAAAA";
 const ROOM = `${S}.planAAAAAAA`;
 const SERVER = "https://webboard.rokass.org";
 const CODE = "ABCD-EFGH-JKLM";
+const TEN_MINUTES = 600_000;
 
 const guest = (role: GuestRole, state: GuestMembership["state"] = "live"): GuestMembership => ({
   server: SERVER,
@@ -54,7 +55,7 @@ const registries: Registry[] = [];
 
 const settle = async (): Promise<void> => {
   await act(async () => {
-    for (let i = 0; i < 12; i += 1) await new Promise<void>((r) => setTimeout(r, 0));
+    for (let i = 0; i < 12; i += 1) await vi.advanceTimersByTimeAsync(0);
   });
 };
 
@@ -79,7 +80,9 @@ async function shown(o: { list?: () => unknown; role?: GuestRole; platform?: Pla
   o.before?.(sync);
   const registry = await Registry.open({ clock: fixedClock(TODAY, NOW) });
   registries.push(registry);
-  await registry.warm();
+  const warmed = registry.warm();
+  await settle();
+  await warmed;
   const f = fakeFactory();
   render(withSync(<Shell registry={registry} clock={fixedClock(TODAY, NOW)} />, { registry, factory: f, status: { space: null, revoked: false } }));
   await settle();
@@ -136,7 +139,7 @@ const openPeople = async (label: string): Promise<HTMLElement> => {
 
 beforeEach(() => {
   window.localStorage.clear();
-  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
   vi.setSystemTime(NOW);
 });
 
@@ -422,13 +425,17 @@ describe("the guest's People dialog", () => {
     const w = await shown();
     await up(w);
     const d = await openPeople("EDITOR");
-    tauri.answers.share_invite = () => ({ id: "inviteAAAAA", code: CODE, expiresAt: Date.now() + 1000 });
+    tauri.answers.share_invite = () => ({ id: "inviteAAAAA", code: CODE, expiresAt: Date.now() + TEN_MINUTES });
     await click(within(d).getByRole("button", { name: SHARE_TEXT.addDevice }));
     expect(tauri.calls.filter((c) => c.cmd === "share_invite").map(argsOf)).toEqual([{ shareId: S, ask: { kind: "device" } }]);
     expect(within(d).getByText(CODE)).toBeTruthy();
     expect(within(d).getByText(SHARE_TEXT.addDeviceHint)).toBeTruthy();
     await act(async () => {
-      await new Promise<void>((r) => setTimeout(r, 1100));
+      await vi.advanceTimersByTimeAsync(TEN_MINUTES - 1);
+    });
+    expect(within(d).getByText(CODE)).toBeTruthy();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
     });
     expect(within(d).queryByText(CODE)).toBeNull();
     expect(within(d).getByRole("button", { name: SHARE_TEXT.addDeviceAgain })).toBeTruthy();

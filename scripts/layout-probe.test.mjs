@@ -5,7 +5,7 @@ import { mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ACT, Cdp, devtoolsUrl, evaluate, findShell, stopChild, unexpectedAlerts } from "./layout-probe.mjs";
+import { ACT, Cdp, devtoolsUrl, evaluate, findShell, logFaults, stopChild, unexpectedAlerts } from "./layout-probe.mjs";
 
 const page = {};
 
@@ -606,4 +606,22 @@ test("within passes a sort arrow inside its head cell and names one that hangs o
   assert.deepEqual(await act(body(70), { within: [".sort-chev", "th", 1] }), { ok: true });
   assert.equal((await act(body(90), { within: [".sort-chev", "th", 1] })).fail, '1 .sort-chev are empty or not inside their th: "▲"');
   assert.equal((await act(body(70), { within: [".sort-chev", "th", 2] })).fail, ".sort-chev matches 1 elements, not 2");
+});
+
+const REFUSED = "Failed to refresh params, reconnecting with stale params AppError: Lapsed.";
+const TRACE = `${REFUSED}\n    at http://127.0.0.1:50311/assets/index-a1.js:12:9\n    at async o (http://127.0.0.1:50311/assets/index-a1.js:14:2)`;
+
+test("the refused reconnect of a lapsed share is accepted once, with any stack", () => {
+  const logs = [{ refusedReconnect: REFUSED }];
+  assert.deepEqual(logFaults(logs, [TRACE]), { missing: [], unexpected: [] });
+  assert.deepEqual(logFaults(logs, []), { missing: [REFUSED], unexpected: [] });
+  assert.deepEqual(logFaults(logs, [TRACE, TRACE]), { missing: [], unexpected: [TRACE] });
+});
+
+test("nothing near the refused reconnect is accepted, and no other state accepts it", () => {
+  const logs = [{ refusedReconnect: REFUSED }];
+  const other = ["Failed to refresh params, reconnecting with stale params AppError: No connection.", `${REFUSED} And more.`, `${REFUSED}\nTypeError: x is undefined`, `Error: ${REFUSED}`];
+  other.forEach((e) => assert.deepEqual(logFaults(logs, [e]), { missing: [REFUSED], unexpected: [e] }));
+  assert.deepEqual(logFaults([], [TRACE]), { missing: [], unexpected: [TRACE] });
+  assert.deepEqual(logFaults([REFUSED], [TRACE]), { missing: [REFUSED], unexpected: [TRACE] });
 });

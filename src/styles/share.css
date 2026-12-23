@@ -54,11 +54,26 @@ p.shared-line {
 
 .share-person {
   display: flex;
-  align-items: center;
-  gap: 10px;
+  flex-direction: column;
+  gap: 8px;
   min-width: 0;
   padding: 8px 0;
   border-bottom: 1px solid var(--line);
+}
+
+.share-person-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  min-width: 0;
+}
+
+.share-person-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
 
 .avatar.share-avatar {
@@ -68,7 +83,7 @@ p.shared-line {
 }
 
 .share-who {
-  flex: 1;
+  flex: 1 1 140px;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -106,5 +121,67 @@ p.shared-line {
 }
 
 .share-guest-actions + .sync-confirm {
+  margin-top: 12px;
+}
+
+.modal-head h3.one-line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.share-invite {
+  margin-bottom: 14px;
+}
+
+.share-invite-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.share-invite-fields .sync-field:first-child {
+  flex: 1 1 200px;
+}
+
+.share-invites h4 {
+  margin: 0 0 4px;
+  font-family: var(--display);
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.share-invites .share-people {
+  margin-bottom: 8px;
+}
+
+.share-roles {
+  width: 100%;
+  margin: 0 0 12px;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.share-roles caption {
+  padding: 0 0 6px;
+  text-align: left;
+  font-family: var(--display);
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.share-roles th,
+.share-roles td {
+  padding: 5px 8px 5px 0;
+  border-bottom: 1px solid var(--line);
+  font-weight: 400;
+  text-align: left;
+}
+
+.share-stop {
   margin-top: 12px;
 }

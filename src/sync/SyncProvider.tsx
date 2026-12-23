@@ -65,7 +65,7 @@ export function SyncProvider(props: { registry: Registry; factory?: ProviderFact
       }),
     [registry, factory],
   );
-  const shares = useMemo(() => new ShareManager({ factory, registry, online: () => navigator.onLine, onlineChange, now: Date.now }), [registry, factory]);
+  const shares = useMemo(() => new ShareManager({ factory, registry, own: manager, online: () => navigator.onLine, onlineChange, now: Date.now }), [registry, factory, manager]);
   const licence = useMemo(() => new Licence(manager), [manager]);
   useEffect(() => {
     if (!syncOffered()) {

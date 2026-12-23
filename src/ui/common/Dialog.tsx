@@ -59,7 +59,7 @@ export function modalKeyDown(e: KeyboardEvent<HTMLElement>, onClose: () => void)
 
 type DialogBody = { closeIn?: "head"; children?: ReactNode } | { closeIn: "content"; children(close: () => void): ReactNode };
 
-export function Dialog(p: { label: string; wide?: boolean; size?: "item" | "settings"; onClose(): void; onKeyDown?(e: KeyboardEvent<HTMLDivElement>): void } & DialogBody) {
+export function Dialog(p: { label: string; title?: string; wide?: boolean; size?: "item" | "settings"; onClose(): void; onKeyDown?(e: KeyboardEvent<HTMLDivElement>): void } & DialogBody) {
   const ref = useRef<HTMLDivElement>(null);
   useModalFocus(ref, "Dialog", readPlatform(window).os === "ios");
   const { close, scope } = useRequestClose(ref, p.onClose, "Dialog");
@@ -88,7 +88,9 @@ export function Dialog(p: { label: string; wide?: boolean; size?: "item" | "sett
           <>
             <div className="modal-head">
               <CloseButton className="modal-close" onPress={() => close("x")} />
-              <h3>{p.label}</h3>
+              <h3 className={p.title === undefined ? undefined : "one-line"} title={p.title}>
+                {p.label}
+              </h3>
             </div>
             {scope(p.children)}
           </>

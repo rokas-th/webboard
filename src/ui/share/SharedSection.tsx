@@ -8,9 +8,10 @@ function ShareTag(p: { listing: PlanListing }) {
   const shares = useLiveShares();
   const share = p.listing.share;
   if (share === undefined) throw new Error(`Plan ${p.listing.id} is listed as shared without its share`);
-  const text = shareTag(share, shares.ownerName(share.id));
+  const text = shareTag(share, shares.ownerName(share.id), shares.people(share.id));
+  const fault = shares.peopleFault(share.id);
   return (
-    <span className="entry-tag tag-shared" title={text}>
+    <span className="entry-tag tag-shared" title={fault === null ? text : `${text}. ${SHARE_TEXT.countUnknown(fault)}`}>
       {text}
     </span>
   );

@@ -1,16 +1,8 @@
 import { invoke, type InvokeArgs, type InvokeOptions } from "@tauri-apps/api/core";
 import { readPlatform } from "../platform";
+import { AppError } from "./appError";
 
-export class AppError extends Error {
-  readonly code: string;
-  readonly cause: unknown;
-  constructor(code: string, message: string, cause?: unknown) {
-    super(message);
-    this.name = "AppError";
-    this.code = code;
-    this.cause = cause;
-  }
-}
+export { AppError };
 
 function commandError(e: unknown): e is { code: string; message: string } {
   return (
@@ -190,6 +182,7 @@ interface MembershipBase {
 export interface GuestMembership extends MembershipBase {
   kind: "guest";
   role: GuestRole;
+  ownerName?: string;
 }
 
 export interface OwnerMembership extends MembershipBase {

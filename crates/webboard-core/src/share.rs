@@ -59,7 +59,15 @@ pub enum ShareStage {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Holder {
-    Guest { role: ShareRole },
+    Guest {
+        role: ShareRole,
+        #[serde(
+            rename = "ownerName",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
+        owner_name: Option<String>,
+    },
     Owner { space: String, stage: ShareStage },
 }
 
@@ -401,6 +409,13 @@ impl Local {
             (Some(Holder::Owner { stage, .. }), Holder::Owner { space, .. }) if keep_stage => {
                 Holder::Owner { space, stage }
             }
+            (
+                Some(Holder::Guest { owner_name, .. }),
+                Holder::Guest {
+                    role,
+                    owner_name: None,
+                },
+            ) => Holder::Guest { role, owner_name },
             (_, holder) => holder,
         };
         let membership = Membership { holder, ..fresh };
@@ -429,15 +444,22 @@ impl Local {
         })
     }
 
-    fn set_role(&self, held: &Held, now: ShareRole) -> Result<(), SyncError> {
+    fn learn(&self, held: &Held, now: ShareRole, owner: Option<String>) -> Result<(), SyncError> {
         let _guard = self.guard()?;
         let mut shares = self.read()?;
         let Some(membership) = shares.iter_mut().find(|m| m.share_id == held.share_id) else {
             return Err(unknown());
         };
         match &mut membership.holder {
-            Holder::Guest { role } if *role != now => *role = now,
-            _ => return Ok(()),
+            Holder::Guest { role, owner_name } => {
+                let named = owner.or_else(|| owner_name.clone());
+                if *role == now && *owner_name == named {
+                    return Ok(());
+                }
+                *role = now;
+                *owner_name = named;
+            }
+            Holder::Owner { .. } => return Ok(()),
         }
         self.write(shares)
     }
@@ -811,7 +833,10 @@ impl ShareClient {
             plan,
             member_id: opened.member_id,
             device_id: opened.device_id,
-            holder: Holder::Guest { role },
+            holder: Holder::Guest {
+                role,
+                owner_name: None,
+            },
             state: ShareState::Live,
         };
         let token = opened.token;
@@ -863,7 +888,12 @@ impl ShareClient {
         if held.guest && role == ShareRole::Owner {
             return Err(http(OWNER_VIEW));
         }
-        self.off(move |l| l.set_role(&held, role)).await?;
+        let owner = view
+            .members
+            .iter()
+            .find(|m| m.role == ShareRole::Owner)
+            .map(|m| m.name.clone());
+        self.off(move |l| l.learn(&held, role, owner)).await?;
         Ok(view)
     }
 
@@ -1517,7 +1547,25 @@ mod tests {
         f.answer("GET", &at(""), TOKEN, 200, body.clone()).await;
         let view = f.client().view(SHARE).await.expect("view");
         assert_eq!(serde_json::to_value(&view).expect("json"), body);
-        assert_eq!(f.stored()["shares"], json!([f.guest("viewer", "live")]));
+        let mut named = f.guest("viewer", "live");
+        named["ownerName"] = json!("Mira");
+        assert_eq!(f.stored()["shares"], json!([named]));
+        assert_eq!(
+            serde_json::to_value(f.client().list().await.expect("list")).expect("json"),
+            json!([named])
+        );
+        let mut renamed = body.clone();
+        renamed["members"][0]["name"] = json!("Mira Okafor");
+        f.server.reset();
+        f.answer("GET", &at(""), TOKEN, 200, renamed).await;
+        f.client().view(SHARE).await.expect("view");
+        assert_eq!(f.stored()["shares"][0]["ownerName"], json!("Mira Okafor"));
+        let mut unnamed = body.clone();
+        unnamed["members"] = json!([]);
+        f.server.reset();
+        f.answer("GET", &at(""), TOKEN, 200, unnamed).await;
+        f.client().view(SHARE).await.expect("view");
+        assert_eq!(f.stored()["shares"][0]["ownerName"], json!("Mira Okafor"));
         let mut owned = body;
         owned["role"] = json!("owner");
         owned["invites"] = json!([{ "id": "0123456789abcdef", "kind": "person", "role": "editor", "name": "Ben", "member": null, "expiresAt": 9 }]);

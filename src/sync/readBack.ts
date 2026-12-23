@@ -1,5 +1,5 @@
 import * as Y from "yjs";
-import { AppError } from "../services/ipc";
+import { AppError } from "../services/appError";
 import type { ProviderFactory } from "./provider";
 
 export const READ_BACK_MS = 30_000;
@@ -11,7 +11,7 @@ export interface ReadBack {
 
 const failed = (why: string): AppError => new AppError("share.readback", `The shared plan could not be read back from the server: ${why}.`);
 
-export function readBack(o: { factory: ProviderFactory; host: string; room: string; ticket: () => Promise<string> }): ReadBack {
+export function readBack(o: { factory: ProviderFactory; host: string; room: string; ticket: () => Promise<string>; ms?: number }): ReadBack {
   const ydoc = new Y.Doc();
   let over = false;
   let settle: (e: unknown) => void = () => undefined;
@@ -32,7 +32,7 @@ export function readBack(o: { factory: ProviderFactory; host: string; room: stri
     settle = (e) => {
       if (close()) reject(e);
     };
-    const timer = setTimeout(() => settle(failed("it did not answer in time")), READ_BACK_MS);
+    const timer = setTimeout(() => settle(failed("it did not answer in time")), o.ms ?? READ_BACK_MS);
     provider.on("synced", (on) => {
       if (on && close()) resolve(ydoc);
     });

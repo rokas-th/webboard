@@ -29,7 +29,7 @@ export const SHARE_TEXT = {
   removeText: "The copy of this shared plan on this computer is deleted. Changes that are only on this computer are lost. This cannot be undone.",
   removeConfirm: "Remove",
   section: "Shared",
-  none: "Nothing shared with you yet.",
+  none: "Nothing shared yet.",
   open: "Open a shared plan…",
   joinTitle: "Open a shared plan",
   joinText: "No account and no purchase. You get this one plan, nothing else of the owner's.",
@@ -52,9 +52,85 @@ export const SHARE_TEXT = {
   leaveUnsent: (n: number): string => `${changes(n)} that ${n === 1 ? "was" : "were"} not sent ${n === 1 ? "is" : "are"} lost.`,
   leaveUnknown: "Changes that were not sent are lost.",
   left: (plan: string): string => `You left ${plan}`,
+  share: "Share…",
+  stopFirst: "Stop sharing this plan first.",
+  halted: "Sync started again before this was finished. Try again.",
+  notListed: "This plan is not in your plan list, so it cannot be shared.",
+  notShared: "This plan is not shared any more.",
+  pending: "An earlier share of this plan is still being cleaned up. Try again in a minute.",
+  ownLapsed: "Your subscription has ended. Renew it to share.",
+  ownDeviceRemoved: "This computer was removed from the sharing of this plan. Changes from others do not arrive here directly.",
+  connectToShare: "Connect to the internet to share this plan.",
+  connectToStop: "Connect to the internet to stop sharing.",
+  ownFault: (plan: string | null, error: string): string => `${plan === null ? "A plan" : `“${plan}”`}: ${error}`,
+  yourName: "Your name",
+  yourNameHint: "The people you invite see it next to the plan.",
+  yourNameEmpty: "Your name is empty. Type the name the others should see.",
+  startText: "You invite each person with a code. Only they can open this plan. Your other plans stay invisible to them.",
+  alsoMoves: "Sharing also moves this plan to your sync space.",
+  start: "Share this plan",
+  needsSync: "Sharing needs WebBoard Sync on this computer. People you invite do not pay.",
+  setUpSync: "Set up sync",
+  turnOnSync: "Turn on sync",
+  openSync: "Open sync",
+  syncBroken: "Sync on this computer needs attention before a plan can be shared.",
+  filling: "WebBoard is sending the plan to the server and checks that it arrived. You can invite people after that.",
+  shareUnfinished: "Sharing is not finished.",
+  tryAgain: "Try again",
+  ownDevices: "Your own devices open this plan through your sync space.",
+  viaComputer: "Changes from your iPhone, iPad or an older WebBoard reach the others while WebBoard runs on a Mac or Linux computer of yours.",
+  invite: "+ Invite a person",
+  inviteName: "Their name",
+  inviteNameEmpty: "Their name is empty. Type the name of the person you invite.",
+  inviteRole: "They may",
+  mayEdit: "Edit",
+  mayView: "View only",
+  inviteShow: "Show invite code",
+  inviteHint: "Works once, for 7 days, for this plan only. Read it to them or send it. You see here when it was used.",
+  inviteFor: (name: string): string => `Invite code for ${name}`,
+  invitesTitle: "Open invitations",
+  inviteLost: "Code not shown again. Cancel it and invite again if it was lost.",
+  inviteUntil: (when: string): string => `Valid until ${when}`,
+  inviteCancel: "Cancel invitation",
+  inviteCancelOf: (name: string): string => `Cancel the invitation for ${name}`,
+  inviteCanceled: (name: string): string => `Invitation for ${name} canceled`,
+  yes: "Yes",
+  no: "No",
+  roleOf: (name: string): string => `Role of ${name}`,
+  rename: "Rename",
+  renameOf: (name: string): string => `New name of ${name}`,
+  renameSave: "Save name",
+  removePerson: "Remove",
+  removeAsk: (name: string): string => `Remove ${name}? ${name} loses access at once and keeps a read-only copy of the plan as it is now.`,
+  removeYes: (name: string): string => `Remove ${name}`,
+  personRemoved: (name: string): string => `${name} removed`,
+  stop: "Stop sharing",
+  stopAsk: "Everyone else keeps a read-only copy. The plan stays in your plans with everything in it.",
+  stopping: "WebBoard is stopping the sharing.",
+  stopUnfinished: "Stopping is not finished.",
+  stopped: "Sharing stopped. The plan is back under Plans, with everything in it.",
+  erasing: "Sharing has stopped. The server is still erasing its copy.",
+  syncReading: "WebBoard is reading the state of sync on this computer.",
+  roleChanged: (name: string): string => `Role changed. It applies at once for ${name}.`,
+  renamed: (name: string): string => `Renamed to ${name}`,
+  nameEmpty: "The name is empty.",
+  shareTitle: (plan: string): string => `Share · ${plan}`,
+  deviceInvite: (name: string | null): string => (name === null ? "Another device" : `Another device of ${name}`),
+  noName: "Without a name",
+  rolesTitle: "What a role may do",
+  chipFault: "Sharing needs attention",
+  countUnknown: (error: string): string => `The number of people could not be read: ${error}`,
 } as const;
 
 export const ROLE_LABEL: Readonly<Record<ShareRole, string>> = { owner: "Owner", editor: "Editor", viewer: "Viewer" };
+
+export const ROLE_TABLE: readonly { what: string; owner: boolean; editor: boolean; viewer: boolean }[] = [
+  { what: "See the plan", owner: true, editor: true, viewer: true },
+  { what: "Change tasks and dates", owner: true, editor: true, viewer: false },
+  { what: "Add their own second device", owner: true, editor: true, viewer: true },
+  { what: "Invite or remove people", owner: true, editor: false, viewer: false },
+  { what: "Delete the plan for everyone", owner: true, editor: false, viewer: false },
+];
 
 const ENDED_CHIP: Readonly<Record<Exclude<PlanShare["state"], "live">, string>> = {
   removed: "Access ended",
@@ -63,10 +139,16 @@ const ENDED_CHIP: Readonly<Record<Exclude<PlanShare["state"], "live">, string>> 
   unknown: "Not syncing",
 };
 
-export function shareTag(share: PlanShare, owner: string | null): string {
+export function shareTag(share: PlanShare, owner: string | null, people: number | null = null): string {
+  if (share.kind === "owner") return people === null ? "SHARED" : people === 1 ? "1 PERSON" : `${people} PEOPLE`;
   if (share.state !== "live" && share.state !== "unknown") return "ENDED";
   return owner === null ? "SHARED" : `FROM ${owner.toUpperCase()}`;
 }
+
+export const ownShareLabel = (share: PlanShare | undefined, people: number | null): string => {
+  if (share === undefined) return "SHARE…";
+  return people === null ? "SHARED" : `SHARED · ${people}`;
+};
 
 export function shareRole(share: PlanShare): string {
   if (share.state !== "live") return ENDED_CHIP[share.state].toUpperCase();

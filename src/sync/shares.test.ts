@@ -9,7 +9,7 @@ import { actionsOf, argsOf, fail, headsOf, ip, IX, itemNamed, ixAct, NOW, own, r
 import { commandsWith, hold, tauri } from "../test/tauriMock";
 import { PlanDoc } from "../store/doc";
 import { SHARE_TEXT } from "../ui/share/text";
-import { SyncManager } from "./manager";
+import { SyncManager, type OwnRooms } from "./manager";
 import { ShareManager, type ShareSyncState } from "./shares";
 
 vi.mock("@tauri-apps/api/core", () => import("../test/tauriMock"));
@@ -54,6 +54,8 @@ interface World {
   online: boolean;
 }
 
+const NO_SYNC: OwnRooms = { ownRoom: () => null, subscribe: () => () => undefined };
+
 const registries: Registry[] = [];
 const managers: { stop(): void }[] = [];
 
@@ -95,7 +97,7 @@ async function start(w: World, o: { own?: boolean; damaged?: boolean } = {}): Pr
     managers.push(mine);
     await mine.start();
   }
-  const m = new ShareManager(deps);
+  const m = new ShareManager({ ...deps, own: mine ?? NO_SYNC });
   managers.push(m);
   await m.start();
   await settle();
@@ -310,7 +312,7 @@ describe("ShareManager: a guest copy", () => {
     w.list = () => [guest("editor", { state: "ended" })];
     await m.refresh();
     expect(m.waiting(S)).toBe(1);
-    const again = new ShareManager({ factory: f, registry: r, online: () => true, onlineChange: () => () => undefined, now: () => NOW });
+    const again = new ShareManager({ factory: f, registry: r, own: NO_SYNC, online: () => true, onlineChange: () => () => undefined, now: () => NOW });
     managers.push(again);
     await again.start();
     expect(again.waiting(S)).toBe("unknown");
@@ -756,7 +758,7 @@ describe("ShareManager: the owner's plan", () => {
     expect(shared.ydoc).toBe(mine.ydoc);
     await up(mine);
     await up(shared);
-    expect(r.plans().find((l) => l.id === PLAN)?.share).toEqual({ id: S, kind: "owner", role: "owner", state: "live" });
+    expect(r.plans().find((l) => l.id === PLAN)?.share).toEqual({ id: S, kind: "owner", role: "owner", state: "live", stage: "shared" });
     const [a, b] = [mine.sent.length, shared.sent.length];
     remotePlan(shared, "r-1", [own("pn", "Renamed")]);
     await settle();
@@ -768,12 +770,12 @@ describe("ShareManager: the owner's plan", () => {
     expect(r.syncedHeads(PLAN)).toEqual(["r-1"]);
   });
 
-  it("does not ask for a role, and an ended share leaves the plan alone", async () => {
+  it("reads the people once per connection, and an ended share leaves the plan alone", async () => {
     const w = ownWorld([owner()]);
     const { r, f } = await start(w, { own: true });
     const p = prov(f);
     await up(p);
-    expect(commandsWith(0, "share_view", { shareId: S })).toBe(0);
+    expect(commandsWith(0, "share_view", { shareId: S })).toBe(1);
     w.ticket = fail({ code: "share.ended", message: "m" });
     p.closeWith(4410, "");
     await reconnect(p);

@@ -42,6 +42,18 @@ export type SyncState<W = number> =
 type ErrorState = Extract<SyncState, { kind: "error" }>;
 export type Fault = Omit<ErrorState, "kind" | "waiting">;
 
+export interface OwnRoom {
+  host: string;
+  room: string;
+  synced: boolean;
+  message: string | null;
+}
+
+export interface OwnRooms {
+  ownRoom(doc: string): OwnRoom | null;
+  subscribe(cb: () => void): () => void;
+}
+
 export interface SyncManagerDeps {
   factory: ProviderFactory;
   registry: Registry;
@@ -195,7 +207,7 @@ function parseStatus(raw: unknown): { space: SpaceInfo | null; revoked: boolean 
 
 type SyncLink = Link<Fault>;
 
-export class SyncManager {
+export class SyncManager implements OwnRooms {
   private readonly deps: SyncManagerDeps;
   private readonly subscribers = new Set<() => void>();
   private readonly links: Links<Fault>;
@@ -686,6 +698,13 @@ export class SyncManager {
     this.emit();
     if (this.registry.isClosed()) return;
     void this.registry.markGone(link.doc);
+  }
+
+  ownRoom(doc: string): OwnRoom | null {
+    const link = this.links.get(doc);
+    if (this.space === null || link === undefined) return null;
+    const synced = link.synced && !link.stopped && this.global === null && this.deps.online();
+    return { host: this.host, room: this.room(doc), synced, message: link.fault?.message ?? this.global?.message ?? null };
   }
 
   capRefused(doc: string): boolean {

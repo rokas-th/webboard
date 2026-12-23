@@ -650,11 +650,13 @@ const withSubscription = (f) => {
 
 const withUpdate = (f, answers) => ({ ...copyOf(f), ipc: { ...copyOf(f).ipc, ...answers } });
 
-function spaceIndex(plans) {
+function spaceIndex(plans, marks = {}) {
   const log = new Log("ixSpc", START);
   log.act({ lbl: "Name device", w: [own("dn:mac", "Mac"), own("dn:iphone", "iPhone")] });
   plans.forEach((id) => log.act({ lbl: "Add plan", w: [own(`ip:${id}`, { t: false })] }));
-  return log.doc();
+  const doc = log.doc();
+  Object.entries(marks).forEach(([plan, id]) => doc.getMap("shares").set(plan, { id }));
+  return doc;
 }
 
 export const CONVERTED_FILE = "Probe plan 20260901.gantt";
@@ -825,8 +827,8 @@ function syncLocal() {
   return inSpace(withSpacePlan, false, [space.id]);
 }
 
-function inSpace(f, revoked, plans = []) {
-  const docs = { ...f.docs, [SPACE_INDEX]: frame(spaceIndex(plans)) };
+function inSpace(f, revoked, plans = [], marks = {}) {
+  const docs = { ...f.docs, [SPACE_INDEX]: frame(spaceIndex(plans, marks)) };
   return {
     docs,
     platform: f.platform,
@@ -836,7 +838,9 @@ function inSpace(f, revoked, plans = []) {
 
 const SHARE_ID = "s-shareAAAAAA";
 export const SHARE_OWNER = "Mira of the harbour office with a long family name";
+export const SHARE_GUEST = "Dana from the workshop beside the old observatory tower";
 export const SHARE_CODE = "ABCD-EFGH-JKLM";
+export const SHARE_LAPSED = { code: "share.lapsed", message: "The owner's subscription has ended." };
 export const SHARE_KEY_KEPT = { code: "keychain.io", message: "The keychain is locked." };
 
 function sharedPlan({ role, state, own = false, answers = {} }) {
@@ -868,6 +872,33 @@ function sharedPlan({ role, state, own = false, answers = {} }) {
       },
       share_invite: { id: "inviteAAAAA", code: SHARE_CODE, expiresAt: new Date(2026, 10, 9, 10, 0, 0, 0).getTime() },
       ...answers,
+    },
+  };
+}
+
+function ownedPlan() {
+  const f = sharedPlan({ role: "editor", state: "live" });
+  const plan = PLAN_IDS.long;
+  const { [SHARE_ID]: doc, ...rest } = f.docs;
+  const { [SHARE_ID]: name, ...names } = f.ipc.settings_read.names;
+  const joined = inSpace({ ...f, docs: { ...rest, [plan]: doc }, ipc: { ...f.ipc, settings_read: { ...f.ipc.settings_read, names: { ...names, [plan]: name } } } }, false, [plan], { [plan]: SHARE_ID });
+  const expiresAt = new Date(2026, 10, 16, 9, 0, 0, 0).getTime();
+  return {
+    ...joined,
+    ipc: {
+      ...joined.ipc,
+      share_list: [{ server: "https://probe.invalid", shareId: SHARE_ID, plan, memberId: "memberAAAAA", deviceId: "deviceAAAAA", kind: "owner", space: PROBE_SPACE.spaceId, stage: "shared", state: "live" }],
+      share_view: {
+        ...f.ipc.share_view,
+        plan,
+        role: "owner",
+        members: f.ipc.share_view.members.map((m) => (m.id === "memberCCCCC" ? { ...m, name: SHARE_GUEST } : m)),
+        invites: [
+          { id: "inviteBBBBB", kind: "person", role: "viewer", name: SHARE_GUEST, member: null, expiresAt },
+          { id: "inviteCCCCC", kind: "device", role: null, name: null, member: "memberBBBBB", expiresAt },
+        ],
+      },
+      share_invite: { id: "inviteAAAAA", code: SHARE_CODE, expiresAt },
     },
   };
 }
@@ -945,6 +976,8 @@ export function buildFixtures() {
     "sync-local": syncLocal(),
     "share-editor": sharedPlan({ role: "editor", state: "live" }),
     "share-beside-own": sharedPlan({ role: "editor", state: "live", own: true, answers: { share_clear_ended_tokens: { __reject: { ...SHARE_KEY_KEPT } } } }),
+    "share-lapsed": sharedPlan({ role: "editor", state: "live", answers: { share_ticket: { __once: { ...PROBE_TICKET }, __then: { __reject: { ...SHARE_LAPSED } } } } }),
+    "share-owner": ownedPlan(),
     "share-viewer": sharedPlan({ role: "viewer", state: "live" }),
     "share-removed": sharedPlan({ role: "editor", state: "removed" }),
     converted: converted(GANTT_SOURCE),

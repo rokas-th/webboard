@@ -4,6 +4,7 @@ import { usesNativeMenu, type NativeMenuSection } from "../../services/nativeMen
 import type { Registry } from "../../store/registry";
 import type { PlanSession } from "../../store/session";
 import { MENU_LIST, moved, useNativeMenu } from "../common/menu";
+import { SHARE_TEXT } from "../share/text";
 import { exportFlow, importFlow, updateFlow } from "./fileFlows";
 
 const mounted = (b: HTMLButtonElement | null, missing: string): HTMLButtonElement => {
@@ -18,6 +19,7 @@ type Props = {
   onOpenChange(open: boolean): void;
   onOpen(id: PlanId): void;
   onPrint?: () => void;
+  onShare?: () => void;
 };
 
 const PLAN_ROWS: readonly NativeMenuSection[] = [
@@ -86,6 +88,7 @@ function HtmlPlanMenu(p: Props) {
   const exportItem = useRef<HTMLButtonElement>(null);
   const importItem = useRef<HTMLButtonElement>(null);
   const updateItem = useRef<HTMLButtonElement>(null);
+  const shareItem = useRef<HTMLButtonElement>(null);
   const printItem = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLDivElement>(null);
 
@@ -93,6 +96,7 @@ function HtmlPlanMenu(p: Props) {
     mounted(exportItem.current, "PlanMenu opened without its first item"),
     mounted(importItem.current, "PlanMenu opened without its Import item"),
     mounted(updateItem.current, "PlanMenu opened without its Update item"),
+    ...(p.onShare === undefined ? [] : [mounted(shareItem.current, "PlanMenu opened without its Share item")]),
     ...(p.onPrint === undefined ? [] : [mounted(printItem.current, "PlanMenu opened without its Print item")]),
   ];
 
@@ -151,14 +155,15 @@ function HtmlPlanMenu(p: Props) {
     void updateFlow(p.session, p.registry);
   };
 
-  const onPrint = p.onPrint;
-  const printPlan =
-    onPrint === undefined
+  const closing = (run: (() => void) | undefined): (() => void) | null =>
+    run === undefined
       ? null
-      : (): void => {
+      : () => {
           onOpenChange(false);
-          onPrint();
+          run();
         };
+  const printPlan = closing(p.onPrint);
+  const sharePlan = closing(p.onShare);
 
   return (
     <div className="plan-menu" ref={box} onKeyDown={onKey} onBlur={onLeave} onMouseDown={(e) => e.preventDefault()}>
@@ -184,6 +189,11 @@ function HtmlPlanMenu(p: Props) {
           <button type="button" role="menuitem" ref={updateItem} className="choice-row" onClick={updatePlan}>
             Update from file…
           </button>
+          {sharePlan !== null && (
+            <button type="button" role="menuitem" ref={shareItem} className="choice-row" onClick={sharePlan}>
+              {SHARE_TEXT.share}
+            </button>
+          )}
           {printPlan !== null && (
             <button type="button" role="menuitem" ref={printItem} className="choice-row" onClick={printPlan}>
               Print…

@@ -991,7 +991,7 @@ describe("Registry: listing and loading", () => {
     await flush();
     expect(planOf(r, "R")).not.toHaveProperty("share");
     await r.attachSpace("S1");
-    expect(planOf(r, "R").share).toEqual({ id: "s-shareAAAAAA", kind: "owner", role: "owner", state: "live" });
+    expect(planOf(r, "R").share).toEqual({ id: "s-shareAAAAAA", kind: "owner", role: "owner", state: "live", stage: "shared" });
     r.setSpaceReadOnly(true);
     expect(planOf(r, "R")).not.toHaveProperty("share");
   });

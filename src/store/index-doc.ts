@@ -8,7 +8,7 @@ import type { Action, ActionId, DeviceId, Rules, SessionId, UnitKey, Write } fro
 import { notifyEach } from "../services/clock";
 import { LOCAL, PlanDoc } from "./doc";
 import type { PersistedDoc } from "./persist";
-import { SPACE_PREFIX } from "./plan-id";
+import { isShareId, SPACE_PREFIX } from "./plan-id";
 import { readActions } from "./read-actions";
 
 const deepEqual = (a: unknown, b: unknown): boolean => {
@@ -53,6 +53,9 @@ const isGoneValue = (v: unknown): v is { gone: true } =>
 
 const isDeviceName = (v: unknown): boolean => typeof v === "string" && v.trim().length > 0 && normalizeName(v) === v;
 
+const markOf = (v: unknown): string | null =>
+  typeof v === "object" && v !== null && "id" in v && typeof v.id === "string" && isShareId(v.id) ? v.id : null;
+
 const notAPlan = (id: string): boolean => id === "local" || id === "probe" || id.startsWith(SPACE_PREFIX);
 
 function checkIndexWrite(w: Write): void {
@@ -83,6 +86,7 @@ export class IndexDoc {
   private readonly doc: PersistedDoc;
   private readonly planDoc: PlanDoc;
   private readonly actionMap: Y.Map<unknown>;
+  private readonly markMap: Y.Map<unknown>;
   private readonly log = new LogState(indexRules);
   private readonly bad = new Map<ActionId, Bad>();
   private readonly devOf = new Map<ActionId, DeviceId>();
@@ -98,11 +102,15 @@ export class IndexDoc {
     this.actionMap = doc.ydoc.getMap("actions");
     this.ingest([...this.actionMap.keys()]);
     this.actionMap.observe(this.observer);
+    this.markMap = doc.ydoc.getMap("shares");
+    this.markMap.observe(this.onMarks);
   }
 
   static async open(docId: string, dev: DeviceId, persist: (id: string) => Promise<PersistedDoc>): Promise<IndexDoc> {
     return new IndexDoc(docId, dev, await persist(docId));
   }
+
+  private readonly onMarks = (): void => notifyEach(this.subscribers);
 
   private readonly observer = (event: Y.YMapEvent<unknown>): void => {
     const changes = [...event.changes.keys];
@@ -235,14 +243,42 @@ export class IndexDoc {
     this.append(LABEL.name, [{ u: DEVICE + id, v: normal, c: "own" }]);
   }
 
+  shareMarks(): ReadonlyMap<PlanId, string> {
+    return new Map(
+      [...this.markMap.entries()].flatMap(([plan, v]): [PlanId, string][] => {
+        const id = markOf(v);
+        return id === null ? [] : [[plan, id]];
+      }),
+    );
+  }
+
+  markShared(plan: PlanId, shareId: string): void {
+    if (this.closing !== null) throw new Error(`Index ${this.id} is closed`);
+    this.notGone(plan);
+    this.listed(plan);
+    if (!isShareId(shareId)) throw new Error(`${shareId} is not a share id`);
+    if (markOf(this.markMap.get(plan)) === shareId) return;
+    this.doc.ydoc.transact(() => this.markMap.set(plan, { id: shareId }), LOCAL);
+  }
+
+  unmarkShared(plan: PlanId, shareId: string): void {
+    if (this.closing !== null) throw new Error(`Index ${this.id} is closed`);
+    if (markOf(this.markMap.get(plan)) !== shareId) return;
+    this.doc.ydoc.transact(() => this.markMap.delete(plan), LOCAL);
+  }
+
   unreadable(): readonly { id: ActionId; message: string }[] {
     const devices = this.devices();
-    return [...this.bad]
+    const marks = [...this.markMap.entries()]
+      .filter(([, v]) => markOf(v) === null)
+      .map(([plan]) => ({ id: `shares.${plan}`, message: `The plan list holds a sharing entry for plan ${plan} that could not be read. Update WebBoard on this device.` }));
+    const actions = [...this.bad]
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
       .map(([id, b]) => ({
         id,
         message: `A change to the plan list from ${b.dev === null ? "another device" : deviceName(devices, b.dev)} could not be read: ${b.error}. Update WebBoard on this device.`,
       }));
+    return [...actions, ...marks];
   }
 
   subscribe(cb: () => void): () => void {
@@ -255,6 +291,7 @@ export class IndexDoc {
   close(): Promise<void> {
     if (this.closing === null) {
       this.actionMap.unobserve(this.observer);
+      this.markMap.unobserve(this.onMarks);
       this.subscribers.clear();
       this.closing = this.doc.close();
     }
@@ -264,6 +301,7 @@ export class IndexDoc {
   discard(): Promise<void> {
     if (this.closing === null) {
       this.actionMap.unobserve(this.observer);
+      this.markMap.unobserve(this.onMarks);
       this.subscribers.clear();
       this.closing = this.doc.discard();
     }

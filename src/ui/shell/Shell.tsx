@@ -61,6 +61,8 @@ import { SyncActionButtons, syncMessage } from "../sync/SyncPanes";
 import { GuestPeopleDialog } from "../share/GuestPeopleDialog";
 import { JoinShareDialog } from "../share/JoinShareDialog";
 import { ShareBanner } from "../share/ShareBanner";
+import { OwnerShareDialog } from "../share/OwnerShareDialog";
+import { OwnShareButton } from "../share/OwnShareButton";
 import { SHARE_TEXT, shareRole } from "../share/text";
 import { FILES_STAY, PlanFailed, ReloadButton } from "./PlanFailed";
 import { PlanHead } from "./PlanHead";
@@ -442,6 +444,8 @@ function WideBody(p: ShellProps & { listMode: WideMode; tier: ToolbarTier | null
   const listing = sel === null ? undefined : listingOf(sel);
   const failure = sel === null ? undefined : registry.failures().get(sel);
   const guest = shareOffered() && listing !== undefined && isGuestCopy(listing) ? listing.share : undefined;
+  const ownPlan = shareOffered() && listing !== undefined && !isGuestCopy(listing) && !listing.trashed ? listing : undefined;
+  const openPeople = (): void => setUi({ dialog: { t: "share-people" } });
   const indexError = registry.indexError();
   const settingsError = registry.settingsError();
   const readOnly = session?.readOnly ?? false;
@@ -697,10 +701,12 @@ function WideBody(p: ShellProps & { listMode: WideMode; tier: ToolbarTier | null
           onNamed={clearPlanNaming}
           onChoose={(choice) => openChoice(choice)}
           aside={
-            guest !== undefined && (
-              <button type="button" className="button-small share-role-button" onClick={() => setUi({ dialog: { t: "share-people" } })}>
+            guest !== undefined ? (
+              <button type="button" className="button-small share-role-button" onClick={openPeople}>
                 {shareRole(guest)}
               </button>
+            ) : (
+              ownPlan !== undefined && <OwnShareButton share={ownPlan.share} onOpen={openPeople} />
             )
           }
           menu={(open, setOpen) => (
@@ -711,6 +717,7 @@ function WideBody(p: ShellProps & { listMode: WideMode; tier: ToolbarTier | null
               onOpenChange={setOpen}
               onOpen={(id) => openPlan(id)}
               {...(platform === "ios" ? {} : { onPrint: print })}
+              {...(ownPlan === undefined ? {} : { onShare: openPeople })}
             />
           )}
         >
@@ -831,6 +838,7 @@ function WideBody(p: ShellProps & { listMode: WideMode; tier: ToolbarTier | null
     returnFocus(button);
   }, [listMode, listSlotMode, inspectorMode, inspectorButtonShown, itemModal]);
   const attention = listAttention({ open: listOpen, plans, failures: registry.failures(), selected: sel, update: updateState });
+  const hiddenPlans = sheetBase ? { show: () => setSheet("plans") } : listOpen ? null : { show: () => togglePane("list") };
   const sidebarToggle = sheetBase || edges ? null : { open: listOpen, attention, button: sidebarButton, onToggle: () => togglePane("list") };
   const inspectorToggle = sheetBase || edges ? null : { open: inspectorOpen, button: inspectorButton, onToggle: () => togglePane("inspector") };
   const listSide = edges && layout.list.mode === "column" ? "column" : layout.rails.list ? "rail" : null;
@@ -887,6 +895,7 @@ function WideBody(p: ShellProps & { listMode: WideMode; tier: ToolbarTier | null
           tier={p.tier}
           compact={sheetBase ? { button: sidebarButton, onPlans: () => setSheet("plans"), onPlan: () => setSheet("plan") } : null}
           sidebar={sidebarToggle}
+          hiddenPlans={hiddenPlans}
           inspector={inspectorToggle}
           search={search}
         />
@@ -1052,6 +1061,16 @@ function WideBody(p: ShellProps & { listMode: WideMode; tier: ToolbarTier | null
         {ui.dialog !== null && ui.dialog.t === "palette" && <Palette commands={commands(ctx)} onClose={closeDialog} />}
         {ui.dialog !== null && ui.dialog.t === "share-join" && <JoinShareDialog onOpened={openPlan} onClose={closeDialog} />}
         {guest !== undefined && ui.dialog !== null && ui.dialog.t === "share-people" && <GuestPeopleDialog key={guest.id} share={guest} name={listing?.name ?? "Shared plan"} onClose={closeDialog} />}
+        {session !== null && shownView !== null && ownPlan !== undefined && ui.dialog !== null && ui.dialog.t === "share-people" && (
+          <OwnerShareDialog
+            key={ownPlan.id}
+            listing={ownPlan}
+            name={shownView.plan.name}
+            me={me === null ? "" : (shownView.plan.people.persons.get(me)?.n ?? "")}
+            onSync={(pane) => setUi({ dialog: null, settings: "sync", syncPane: pane })}
+            onClose={closeDialog}
+          />
+        )}
         <ConvertedReport />
         <UpdatePreview />
         {purging !== null && <PurgeConfirm registry={registry} id={purging} onClose={() => setPurging((cur) => (cur === purging ? null : cur))} />}

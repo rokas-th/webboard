@@ -11,6 +11,8 @@ import {
   shareView,
   type GuestRole,
   type Membership,
+  type OwnerMembership,
+  type ShareInvite,
   type ShareMember,
   type ShareRole,
   type ShareStage,
@@ -21,13 +23,16 @@ import { isPlanId, isShareId } from "../store/plan-id";
 import { PlanGone, RegistryClosed, type Registry } from "../store/registry";
 import { SHARE_TEXT } from "../ui/share/text";
 import { backOffMs, LATER_MS, Links, rateWait, ticketOf, type Link } from "./link";
-import { graver, outranksOffline, type ErrorCode, type Fault, type SyncState } from "./manager";
+import { graver, outranksOffline, type ErrorCode, type Fault, type OwnRooms, type SyncState } from "./manager";
+import { LIST, OwnShares, type OwnWork } from "./owned";
 import type { ProviderFactory, ProviderStatus } from "./provider";
 import { readBack, unsentIn, type ReadBack } from "./readBack";
+import type { Ended } from "./shareFlow";
 
 export interface ShareManagerDeps {
   factory: ProviderFactory;
   registry: Registry;
+  own: OwnRooms;
   online: () => boolean;
   onlineChange: (cb: () => void) => () => void;
   now: () => number;
@@ -51,12 +56,16 @@ export interface GuestView {
   members: readonly ShareMember[];
 }
 
+export interface OwnerView {
+  role: "owner";
+  members: readonly ShareMember[];
+  invites: readonly ShareInvite[];
+}
+
 const STATES: readonly ShareState[] = ["live", "removed", "device-removed", "ended"];
 const STAGES: readonly ShareStage[] = ["filling", "shared", "ending"];
 const GUEST_ROLES: readonly GuestRole[] = ["editor", "viewer"];
 const ROLES: readonly ShareRole[] = ["owner", ...GUEST_ROLES];
-
-const LIST = "list";
 
 const ENDS: ReadonlyMap<string, Over> = new Map([
   ["share.access_ended", "removed"],
@@ -104,7 +113,9 @@ function parseMembership(raw: unknown, cmd: string): Membership {
   const base = { server: raw.server, shareId: raw.shareId, plan: raw.plan, memberId: raw.memberId, deviceId: raw.deviceId, state };
   if (raw.kind === "guest" && "role" in raw) {
     const role = GUEST_ROLES.find((r) => r === raw.role);
-    if (role !== undefined) return { ...base, kind: "guest", role };
+    const named = "ownerName" in raw ? raw.ownerName : undefined;
+    if (named !== undefined && typeof named !== "string") throw bad(cmd);
+    if (role !== undefined) return { ...base, kind: "guest", role, ...(named === undefined ? {} : { ownerName: named }) };
   }
   if (raw.kind === "owner" && "space" in raw && typeof raw.space === "string" && "stage" in raw) {
     const stage = STAGES.find((s) => s === raw.stage);
@@ -152,6 +163,46 @@ function parseGuestView(raw: unknown): GuestView {
   return { role, members: raw.members };
 }
 
+const isInvite = (raw: unknown): raw is ShareInvite =>
+  typeof raw === "object" &&
+  raw !== null &&
+  "id" in raw &&
+  typeof raw.id === "string" &&
+  "kind" in raw &&
+  (raw.kind === "person" || raw.kind === "device") &&
+  "role" in raw &&
+  (raw.role === null || ROLES.some((r) => r === raw.role)) &&
+  "name" in raw &&
+  (raw.name === null || typeof raw.name === "string") &&
+  "member" in raw &&
+  (raw.member === null || typeof raw.member === "string") &&
+  "expiresAt" in raw &&
+  typeof raw.expiresAt === "number";
+
+function parseOwnerView(raw: unknown): OwnerView {
+  if (
+    typeof raw !== "object" ||
+    raw === null ||
+    !("role" in raw) ||
+    raw.role !== "owner" ||
+    !("members" in raw) ||
+    !Array.isArray(raw.members) ||
+    !raw.members.every(isMember) ||
+    !("invites" in raw) ||
+    !Array.isArray(raw.invites) ||
+    !raw.invites.every(isInvite)
+  ) {
+    throw bad("share_view");
+  }
+  return { role: "owner", members: raw.members, invites: raw.invites };
+}
+
+function parseOwner(raw: unknown, cmd: string): OwnerMembership {
+  const m = parseMembership(raw, cmd);
+  if (m.kind !== "owner") throw bad(cmd);
+  return m;
+}
+
 const roomOf = (m: Membership): string => `${m.shareId}.${m.plan}`;
 
 export class ShareManager {
@@ -164,7 +215,9 @@ export class ShareManager {
   private readonly kept = new Map<string, Unsent>();
   private turns = new Map<string, Promise<void>>();
   private readonly shown = new Map<string, ShareSyncState>();
-  private readonly owners = new Map<string, string>();
+  private readonly counts = new Map<string, number>();
+  private readonly countFaults = new Map<string, string>();
+  private readonly mine: OwnShares;
   private loading = new Set<string>();
   private offs: (() => void)[] = [];
   private shares: readonly Membership[] = [];
@@ -179,6 +232,22 @@ export class ShareManager {
 
   constructor(deps: ShareManagerDeps) {
     this.deps = deps;
+    this.mine = new OwnShares({
+      factory: deps.factory,
+      registry: deps.registry,
+      own: deps.own,
+      online: () => deps.online(),
+      now: () => deps.now(),
+      ready: () => this.running && this.asked && this.unread === null,
+      owned: () => this.shares.filter((s) => s.kind === "owner"),
+      link: (shareId) => this.links.get(shareId),
+      roomOf,
+      parse: parseOwner,
+      inTurn: (keys, work) => this.inTurn(keys, work),
+      put: (m) => this.put(m),
+      remove: (shareId) => this.remove(shareId),
+      changed: () => this.emit(),
+    });
     this.links = new Links<Fault>({
       factory: deps.factory,
       online: () => deps.online(),
@@ -200,6 +269,19 @@ export class ShareManager {
   private emit(): void {
     this.changes += 1;
     notifyEach(this.subscribers);
+    this.mine.tick();
+  }
+
+  private put(m: OwnerMembership): void {
+    const at = this.shares.findIndex((s) => s.shareId === m.shareId);
+    this.take(at === -1 ? [...this.shares, m] : this.shares.map((s, i) => (i === at ? m : s)));
+    this.publish();
+  }
+
+  private remove(shareId: string): void {
+    this.shares = this.shares.filter((s) => s.shareId !== shareId);
+    [this.uncertain, this.measured, this.kept, this.shown, this.counts, this.countFaults].forEach((m) => m.delete(shareId));
+    this.publish();
   }
 
   version(): number {
@@ -218,6 +300,7 @@ export class ShareManager {
     const gen = this.gen;
     this.running = true;
     this.offs.push(this.deps.onlineChange(() => this.emit()));
+    this.offs.push(this.deps.own.subscribe(() => this.mine.tick()));
     this.offs.push(
       this.registry.subscribe(() => {
         if (gen !== this.gen) return;
@@ -303,8 +386,61 @@ export class ShareManager {
       if (e instanceof AppError && this.endOf(e) !== null && gen === this.gen) await this.refresh();
       throw e;
     }
-    if (gen === this.gen && this.learnOwner(shareId, seen)) this.emit();
+    if (gen === this.gen && this.learnOwner(shareId, seen)) this.publish();
     return seen;
+  }
+
+  async ownView(shareId: string): Promise<OwnerView> {
+    const gen = this.gen;
+    let seen: OwnerView;
+    try {
+      seen = parseOwnerView(await shareView(shareId));
+    } catch (e) {
+      if (e instanceof AppError && this.endOf(e) !== null && gen === this.gen) await this.refresh();
+      throw e;
+    }
+    const count = seen.members.filter((m) => !m.removed).length;
+    if (gen !== this.gen || (this.counts.get(shareId) === count && !this.countFaults.has(shareId))) return seen;
+    this.counts.set(shareId, count);
+    this.countFaults.delete(shareId);
+    this.emit();
+    return seen;
+  }
+
+  private async count(shareId: string): Promise<void> {
+    const gen = this.gen;
+    try {
+      await this.ownView(shareId);
+    } catch (e) {
+      if (!(e instanceof AppError)) throw e;
+      if (gen !== this.gen) return;
+      this.countFaults.set(shareId, e.message);
+      this.emit();
+    }
+  }
+
+  people(shareId: string): number | null {
+    return this.counts.get(shareId) ?? null;
+  }
+
+  peopleFault(shareId: string): string | null {
+    return this.countFaults.get(shareId) ?? null;
+  }
+
+  share(plan: string, ownerName: string): Promise<void> {
+    return this.mine.share(plan, ownerName);
+  }
+
+  stopSharing(shareId: string): Promise<Ended | null> {
+    return this.mine.stop(shareId);
+  }
+
+  shareAgain(shareId: string): void {
+    this.mine.again(shareId);
+  }
+
+  work(shareId: string): OwnWork | null {
+    return this.mine.work(shareId);
   }
 
   async leave(shareId: string): Promise<void> {
@@ -326,13 +462,14 @@ export class ShareManager {
 
   private learnOwner(shareId: string, seen: GuestView): boolean {
     const owner = seen.members.find((m) => m.role === "owner");
-    if (owner === undefined || this.owners.get(shareId) === owner.name) return false;
-    this.owners.set(shareId, owner.name);
+    if (owner === undefined || this.ownerName(shareId) === owner.name) return false;
+    this.shares = this.shares.map((s) => (s.shareId === shareId && s.kind === "guest" ? { ...s, ownerName: owner.name } : s));
     return true;
   }
 
   ownerName(shareId: string): string | null {
-    return this.owners.get(shareId) ?? null;
+    const m = this.shares.find((s) => s.shareId === shareId);
+    return m?.kind === "guest" ? (m.ownerName ?? null) : null;
   }
 
   async removeCopy(shareId: string): Promise<void> {
@@ -341,7 +478,7 @@ export class ShareManager {
       await this.inTurn([LIST, shareId], async () => {
         if (this.unread !== null || this.shares.some((s) => s.shareId === shareId)) await shareForget(shareId);
         this.shares = this.shares.filter((s) => s.shareId !== shareId);
-        [this.uncertain, this.measured, this.kept, this.shown, this.owners].forEach((m) => m.delete(shareId));
+        [this.uncertain, this.measured, this.kept, this.shown].forEach((m) => m.delete(shareId));
         this.publish();
         await this.registry.removeGuestCopy(shareId);
       });
@@ -364,6 +501,7 @@ export class ShareManager {
       ...(this.unread === null ? [] : [this.unread.message]),
       ...(this.keyKept === null ? [] : [SHARE_TEXT.keyKept(this.keyKept.message)]),
       ...(this.registry.strayShareCopies().length > 0 ? [SHARE_TEXT.strayInSpace] : []),
+      ...this.mine.faults(),
     ];
   }
 
@@ -587,6 +725,8 @@ export class ShareManager {
         const connection: Connection = { confirmed: false, tries: 0, timer: null, reading: null };
         this.connections.set(link, connection);
         void this.learnRole(link, connection);
+      } else {
+        void this.count(link.doc);
       }
     }
     this.emit();
@@ -699,6 +839,7 @@ export class ShareManager {
   private teardown(): void {
     this.gen += 1;
     this.running = false;
+    this.mine.reset();
     this.offs.splice(0).forEach((off) => off());
     this.links.all().forEach((l) => this.drop(l));
     this.loading = new Set();

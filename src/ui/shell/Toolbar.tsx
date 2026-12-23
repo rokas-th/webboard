@@ -10,7 +10,7 @@ import { MoreMenu } from "./MoreMenu";
 import { paneTitle } from "./paneTitle";
 import type { ToolbarTier } from "./planListMode";
 import { INSPECTOR_ID, PLAN_LIST_ID } from "./Sidebar";
-import { SyncChip } from "./SyncChip";
+import { SyncChip, type HiddenPlans } from "./SyncChip";
 import { useSearchField, useToolbarTight } from "./toolbarFit";
 import { useFullscreen } from "./useFullscreen";
 import { SearchField, type SearchProps } from "../search/SearchField";
@@ -160,6 +160,7 @@ interface ToolbarProps {
   tier: ToolbarTier | null;
   compact: { button: RefObject<HTMLButtonElement | null>; onPlans(): void; onPlan(): void } | null;
   sidebar: SidebarToggle | null;
+  hiddenPlans: HiddenPlans | null;
   inspector: InspectorToggle | null;
   search: SearchProps | null;
 }
@@ -280,7 +281,7 @@ export function Toolbar(p: ToolbarProps) {
             Plans
           </button>
         )}
-        <SyncChip compact={folded} onShare={() => setUi({ dialog: { t: "share-people" } })} />
+        <SyncChip compact={folded} onShare={() => setUi({ dialog: { t: "share-people" } })} hidden={p.hiddenPlans} />
       </div>
       {p.session !== null && <ViewTabs ui={p.ui} setUi={p.setUi} short={folded} />}
       <div className="toolbar-group toolbar-end" data-tauri-drag-region>

@@ -57,8 +57,9 @@ export function Sidebar(p: SidebarProps) {
   const movable = (l: PlanListing): boolean => l.space === null && l.share === undefined && canMove;
   const locked = (l: PlanListing): boolean => isGuestCopy(l) || (l.space !== null && readOnly);
   const sharing = shareOffered();
-  const live = p.plans.filter((l) => !l.trashed && !(sharing && isGuestCopy(l)));
-  const copies = p.plans.filter((l) => sharing && isGuestCopy(l));
+  const shared = (l: PlanListing): boolean => sharing && (isGuestCopy(l) || (l.share !== undefined && !l.trashed));
+  const live = p.plans.filter((l) => !l.trashed && !shared(l));
+  const copies = p.plans.filter(shared);
   const trashed = p.plans.filter((l) => l.trashed);
   const nav = useRef<HTMLElement>(null);
   const leave = useRowHandOver(

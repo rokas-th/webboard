@@ -14,7 +14,7 @@ import { planRules } from "../plan/rules";
 import { region as regionCodec, validateWrite } from "../plan/units";
 import { collected, notifyEach, systemClock, type Clock } from "../services/clock";
 import { HolidayService } from "../services/holidays";
-import { AppError, call, storeDelete, syncPurgePlan, type Membership, type ShareRole, type ShareState } from "../services/ipc";
+import { AppError, call, storeDelete, syncPurgePlan, type Membership, type OwnerMembership, type ShareRole, type ShareStage, type ShareState } from "../services/ipc";
 import { LOCAL, PlanDoc } from "./doc";
 import type { ImportResult } from "./file";
 import { IndexDoc } from "./index-doc";
@@ -46,6 +46,7 @@ export interface PlanShare {
   kind: Membership["kind"];
   role: ShareRole | null;
   state: ShareState | "unknown";
+  stage?: ShareStage;
 }
 
 export interface PlanListing {
@@ -617,8 +618,32 @@ export class Registry {
 
   private ownShare(plan: PlanId): PlanShare | null {
     const space = this.joinedSpace();
-    const m = this.shares.find((s) => s.kind === "owner" && s.plan === plan && s.state === "live" && s.space === space);
-    return m === undefined ? null : { id: m.shareId, kind: "owner", role: "owner", state: "live" };
+    const m = this.shares.find((s): s is OwnerMembership => s.kind === "owner" && s.plan === plan && s.state === "live" && s.space === space);
+    return m === undefined ? null : { id: m.shareId, kind: "owner", role: "owner", state: "live", stage: m.stage };
+  }
+
+  shareMarks(): ReadonlyMap<PlanId, string> {
+    return this.joinedSpace() === null ? new Map() : (this.spaceIndex()?.shareMarks() ?? new Map());
+  }
+
+  private joinedIndex(): IndexDoc {
+    const ix = this.spaceIndex();
+    if (ix === null || this.joinedSpace() === null) throw new Refused(READ_ONLY);
+    return ix;
+  }
+
+  async markShared(plan: PlanId, shareId: string): Promise<void> {
+    this.usable();
+    const ix = this.joinedIndex();
+    ix.markShared(plan, shareId);
+    await this.loadedDoc(ix.id).flush();
+  }
+
+  async unmarkShared(plan: PlanId, shareId: string): Promise<void> {
+    this.usable();
+    const ix = this.joinedIndex();
+    ix.unmarkShared(plan, shareId);
+    await this.loadedDoc(ix.id).flush();
   }
 
   private guestCopies(): readonly string[] {
@@ -896,6 +921,7 @@ export class Registry {
     this.usable();
     if (isShareId(id)) throw new Refused(SHARE_TEXT.notYours);
     if (this.isEarlier(id)) throw new Refused(EARLIER);
+    if (this.ownShare(id) !== null || this.shareMarks().has(id)) throw new Refused(SHARE_TEXT.stopFirst);
     this.planIndex(id).trashPlan(id);
   }
 

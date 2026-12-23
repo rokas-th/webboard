@@ -317,6 +317,7 @@ describe("Shell on testSession(MESA_SEED)", () => {
       ["Export plan…", false],
       ["Import plan…", false],
       ["Update from file…", false],
+      ["Share…", false],
       ["Print…", false],
     ]);
     vi.mocked(exportFlow).mockResolvedValueOnce(undefined);
@@ -365,7 +366,7 @@ describe("Shell on testSession(MESA_SEED)", () => {
     await settle();
     setUiNow({ selected: "t3" });
     fireEvent.click(menuToggle());
-    const [exportItem, importItem, updateItem, printItem] = menuItems();
+    const [exportItem, importItem, updateItem, shareItem, printItem] = menuItems();
     expect(document.activeElement).toBe(exportItem);
     const press = (key: string): boolean => {
       let kept = true;
@@ -378,6 +379,8 @@ describe("Shell on testSession(MESA_SEED)", () => {
     expect(document.activeElement).toBe(importItem);
     expect(press("ArrowDown")).toBe(false);
     expect(document.activeElement).toBe(updateItem);
+    expect(press("ArrowDown")).toBe(false);
+    expect(document.activeElement).toBe(shareItem);
     expect(press("ArrowDown")).toBe(false);
     expect(document.activeElement).toBe(printItem);
     expect(press("ArrowDown")).toBe(false);
