@@ -2,11 +2,13 @@ import AppKit
 import StoreKit
 import StoreKitTest
 import XCTest
+@testable import SuiteStore
 
 private let syncMonth = "org.rokass.webboard.sync.month"
 private let syncYear = "org.rokass.webboard.sync.year"
 private let suiteMonth = "org.rokass.webboard.suite.month"
 private let suiteYear = "org.rokass.webboard.suite.year"
+private let otherMonth = "org.example.other.month"
 private let linkId = "0F5C1D7E-3B2A-4C6D-8E9F-A0B1C2D3E4F5"
 
 private struct Refusal: Decodable, Error {
@@ -70,6 +72,29 @@ private struct Entitled: Decodable {
     let unverified: Int
 }
 
+private struct Status: Decodable {
+    let productId: String
+    let transactionId: UInt64
+    let state: String
+    let expiresAt: Int64?
+    let revokedAt: Int64?
+    let revocationReason: String?
+    let willAutoRenew: Bool
+    let gracePeriodEndsAt: Int64?
+}
+
+private struct Unreadable: Decodable, Equatable {
+    let productId: String
+    let field: String
+    let value: Int
+}
+
+private struct Statuses: Decodable {
+    let statuses: [Status]
+    let unverified: Int
+    let unreadable: [Unreadable]
+}
+
 private struct Restored: Decodable {
     let outcome: String
     let entitled: Entitled?
@@ -77,7 +102,7 @@ private struct Restored: Decodable {
 
 private struct Claims: Decodable {
     let productId: String
-    let appAccountToken: String
+    let appAccountToken: String?
 }
 
 private struct SessionRefused: Error {}
@@ -160,19 +185,45 @@ final class StoreTests: XCTestCase {
         return try await ask([StoreProduct].self) { ss_products(json, $0, $1) }
     }
 
-    private func purchase(_ id: String, token: String = linkId) async throws -> Purchase {
+    private func purchase(_ id: String, token: String? = linkId) async throws -> Purchase {
         let ui = Unmanaged.passUnretained(window!).toOpaque()
         return try await ask(Purchase.self) { ss_purchase(id, token, ui, $0, $1) }
     }
 
-    private func bought(_ id: String) async throws -> Signed {
-        let purchase = try await purchase(id)
+    private func bought(_ id: String, token: String? = linkId) async throws -> Signed {
+        let purchase = try await purchase(id, token: token)
         XCTAssertEqual(purchase.outcome, "purchased")
         return try XCTUnwrap(purchase.transaction)
     }
 
     private func entitlements() async throws -> Entitled {
         try await ask(Entitled.self) { ss_entitlements($0, $1) }
+    }
+
+    private func status(_ ids: [String]) async throws -> Statuses {
+        let json = String(decoding: try JSONEncoder().encode(ids), as: UTF8.self)
+        return try await ask(Statuses.self) { ss_status(json, $0, $1) }
+    }
+
+    private func onlyStatus(_ id: String) async throws -> Status {
+        let answer = try await status([syncMonth, syncYear, suiteMonth, suiteYear])
+        XCTAssertEqual(answer.unverified, 0)
+        XCTAssertEqual(answer.unreadable, [])
+        XCTAssertEqual(answer.statuses.map(\.productId), [id])
+        return try XCTUnwrap(answer.statuses.first)
+    }
+
+    private func claims(_ signed: Signed) throws -> Claims {
+        let parts = signed.jws.split(separator: ".")
+        XCTAssertEqual(parts.count, 3)
+        let payload = try XCTUnwrap(parts.dropFirst().first)
+        let base64 = payload.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        let padded = base64.padding(toLength: (base64.count + 3) / 4 * 4, withPad: "=", startingAt: 0)
+        return try JSONDecoder().decode(Claims.self, from: XCTUnwrap(Data(base64Encoded: padded)))
+    }
+
+    private func now() -> Int64 {
+        Int64(Date().timeIntervalSince1970 * 1000)
     }
 
     private func restore() async throws -> Restored {
@@ -192,14 +243,14 @@ final class StoreTests: XCTestCase {
         return try XCTUnwrap(nil, "the bridge did not refuse")
     }
 
-    private func until(_ what: String, _ holds: () async throws -> Bool) async throws {
-        for _ in 0..<100 {
+    private func until(_ what: String, seconds: Int = 10, _ holds: () async throws -> Bool) async throws {
+        for _ in 0..<seconds * 10 {
             if try await holds() {
                 return
             }
             try await Task.sleep(for: .milliseconds(100))
         }
-        XCTFail("not reached within 10 s: \(what)")
+        XCTFail("not reached within \(seconds) s: \(what)")
     }
 
     func testProductsLoadWithTheFourIds() async throws {
@@ -216,14 +267,166 @@ final class StoreTests: XCTestCase {
     func testAPurchaseIsSignedAndCarriesTheLinkId() async throws {
         let signed = try await bought(syncMonth)
         XCTAssertEqual(signed.productId, syncMonth)
-        let parts = signed.jws.split(separator: ".")
-        XCTAssertEqual(parts.count, 3)
-        let payload = try XCTUnwrap(parts.dropFirst().first)
-        let base64 = payload.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
-        let padded = base64.padding(toLength: (base64.count + 3) / 4 * 4, withPad: "=", startingAt: 0)
-        let claims = try JSONDecoder().decode(Claims.self, from: XCTUnwrap(Data(base64Encoded: padded)))
+        let claims = try claims(signed)
         XCTAssertEqual(claims.productId, syncMonth)
-        XCTAssertEqual(claims.appAccountToken.lowercased(), linkId.lowercased())
+        XCTAssertEqual(claims.appAccountToken?.lowercased(), linkId.lowercased())
+    }
+
+    func testAPurchaseWithoutATokenCarriesNone() async throws {
+        let signed = try await bought(syncMonth, token: nil)
+        let claims = try claims(signed)
+        XCTAssertEqual(claims.productId, syncMonth)
+        XCTAssertNil(claims.appAccountToken)
+    }
+
+    func testATokenThatIsNoUuidIsRefusedAndBuysNothing() async throws {
+        for token in ["", "link-0001"] {
+            let refused = try await refusal { _ = try await purchase(syncMonth, token: token) }
+            XCTAssertEqual(refused.code, "licence.system")
+            XCTAssertEqual(refused.detail, "The account's link id \(token) is not a UUID, so it cannot be the purchase's app account token.")
+        }
+        XCTAssertEqual(session.allTransactions().count, 0)
+    }
+
+    func testStatusIsEmptyBeforeAPurchase() async throws {
+        let answer = try await status([syncMonth, "org.example.absent"])
+        XCTAssertEqual(answer.statuses.count, 0)
+        XCTAssertEqual(answer.unverified, 0)
+    }
+
+    func testStatusAfterAPurchase() async throws {
+        let signed = try await bought(syncMonth, token: nil)
+        let held = try await onlyStatus(syncMonth)
+        XCTAssertEqual(held.transactionId, signed.transactionId)
+        XCTAssertEqual(held.state, "subscribed")
+        XCTAssertTrue(held.willAutoRenew)
+        let days = Double(try XCTUnwrap(held.expiresAt) - now()) / 86_400_000
+        XCTAssertTrue((27...32).contains(days), "\(days) days")
+        XCTAssertNil(held.revokedAt)
+        XCTAssertNil(held.revocationReason)
+        XCTAssertNil(held.gracePeriodEndsAt)
+        let other = try await status([suiteYear])
+        XCTAssertEqual(other.statuses.count, 0)
+    }
+
+    func testAnAskToBuyPurchaseIsUnreadableBesideAValidSubscription() async throws {
+        let valid = try await bought(otherMonth, token: nil)
+        session.askToBuyEnabled = true
+        let purchase = try await purchase(suiteMonth, token: nil)
+        XCTAssertEqual(purchase.outcome, "pending")
+        _ = try await restore()
+        try await assertOnlySuiteMonthIsUnreadable(beside: valid)
+        let asked = try XCTUnwrap(session.allTransactions().first { $0.pendingAskToBuyConfirmation })
+        try session.declineAskToBuyTransaction(identifier: asked.identifier)
+        _ = try await restore()
+        try await assertOnlySuiteMonthIsUnreadable(beside: valid)
+    }
+
+    private func assertOnlySuiteMonthIsUnreadable(beside valid: Signed) async throws {
+        let answer = try await status([suiteMonth, otherMonth])
+        XCTAssertEqual(answer.statuses.map(\.productId), [otherMonth])
+        XCTAssertEqual(answer.statuses.map(\.transactionId), [valid.transactionId])
+        XCTAssertEqual(answer.statuses.map(\.state), ["subscribed"])
+        XCTAssertEqual(answer.unreadable, [Unreadable(productId: suiteMonth, field: "state", value: 0)])
+        XCTAssertEqual(answer.unverified, 0)
+    }
+
+    func testStatusAfterExpiry() async throws {
+        _ = try await bought(syncMonth)
+        try session.expireSubscription(productIdentifier: syncMonth)
+        _ = try await restore()
+        let held = try await onlyStatus(syncMonth)
+        XCTAssertEqual(held.state, "expired")
+        XCTAssertFalse(held.willAutoRenew)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(held.expiresAt), now())
+        XCTAssertNil(held.revokedAt)
+    }
+
+    func testStatusAfterARefund() async throws {
+        let signed = try await bought(syncMonth)
+        let start = now()
+        try session.refundTransaction(identifier: UInt(signed.transactionId))
+        _ = try await restore()
+        let held = try await onlyStatus(syncMonth)
+        XCTAssertEqual(held.transactionId, signed.transactionId)
+        XCTAssertEqual(held.state, "revoked")
+        XCTAssertTrue((start - 2_000...now() + 2_000).contains(try XCTUnwrap(held.revokedAt)))
+        XCTAssertTrue(["developerIssue", "other"].contains(try XCTUnwrap(held.revocationReason)))
+    }
+
+    func testStatusWithAutoRenewOff() async throws {
+        let signed = try await bought(syncMonth)
+        try session.disableAutoRenewForTransaction(identifier: UInt(signed.transactionId))
+        _ = try await restore()
+        let held = try await onlyStatus(syncMonth)
+        XCTAssertEqual(held.state, "subscribed")
+        XCTAssertFalse(held.willAutoRenew)
+        XCTAssertGreaterThan(try XCTUnwrap(held.expiresAt), now())
+    }
+
+    func testStatusInTheGracePeriod() async throws {
+        session.shouldEnterBillingRetryOnRenewal = true
+        session.billingGracePeriodIsEnabled = true
+        session.timeRate = .oneRenewalEveryTenSeconds
+        _ = try await bought(syncMonth)
+        let before = try await onlyStatus(syncMonth)
+        let paid = try XCTUnwrap(before.expiresAt)
+        var held: Status?
+        try await until("the grace period", seconds: 30) {
+            _ = try await restore()
+            held = try await onlyStatus(syncMonth)
+            return held?.state == "inGracePeriod"
+        }
+        let grace = try XCTUnwrap(held)
+        let end = try XCTUnwrap(grace.gracePeriodEndsAt)
+        XCTAssertGreaterThan(end, paid)
+        XCTAssertGreaterThan(end, now())
+        XCTAssertTrue(grace.willAutoRenew)
+        XCTAssertEqual(grace.expiresAt, end)
+    }
+
+    func testStatusInBillingRetryWithoutAGracePeriod() async throws {
+        session.shouldEnterBillingRetryOnRenewal = true
+        session.timeRate = .oneRenewalEveryTenSeconds
+        _ = try await bought(syncMonth)
+        var held: Status?
+        try await until("the billing retry", seconds: 30) {
+            _ = try await restore()
+            held = try await onlyStatus(syncMonth)
+            return held?.state == "inBillingRetry"
+        }
+        XCTAssertNil(try XCTUnwrap(held).gracePeriodEndsAt)
+    }
+
+    func testAnUnverifiedStatusIsCountedAndNotReturned() async throws {
+        _ = try await bought(syncMonth)
+        try await session.setSimulatedError(.verification(.invalidSignature), forAPI: .verification)
+        let answer = try await status([syncMonth])
+        XCTAssertEqual(answer.statuses.count, 0)
+        XCTAssertEqual(answer.unverified, 1)
+    }
+
+    func testAnUnknownStateOrReasonHasNoName() {
+        XCTAssertNil(ssState(.init(rawValue: 99)))
+        XCTAssertNil(ssRevocationReason(.init(rawValue: 98)))
+        XCTAssertEqual(ssRevocationReason(.developerIssue), "developerIssue")
+        XCTAssertEqual(ssRevocationReason(.other), "other")
+        XCTAssertEqual(ssRevocationReason(.upgradedToBundle), "upgradedToBundle")
+    }
+
+    func testOfTwoStatusesForOneProductTheOneThatEntitlesIsKept() {
+        func entry(_ id: UInt64, _ state: SSState, _ end: Int64) -> SSStatus {
+            SSStatus(
+                productId: syncMonth, transactionId: id, state: state, expiresAt: end, revokedAt: nil,
+                revocationReason: nil, willAutoRenew: true, gracePeriodEndsAt: nil
+            )
+        }
+        let own = entry(1, .expired, 900)
+        let shared = entry(2, .subscribed, 500)
+        let longer = entry(3, .subscribed, 700)
+        XCTAssertEqual(ssOnePerProduct([own, shared]).map(\.transactionId), [2])
+        XCTAssertEqual(ssOnePerProduct([shared, own]).map(\.transactionId), [2])
+        XCTAssertEqual(ssOnePerProduct([longer, shared, own]).map(\.transactionId), [3])
     }
 
     func testEntitlementsListAPurchase() async throws {

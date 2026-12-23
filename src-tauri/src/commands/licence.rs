@@ -571,7 +571,7 @@ mod real {
             &product_id,
             &server,
             &device_name,
-            |bridge, id, token| on_main(&window, move |ui| bridge.purchase(&id, &token, ui)),
+            |bridge, id, token| on_main(&window, move |ui| bridge.purchase(&id, Some(&token), ui)),
         )
         .await
     }
@@ -611,7 +611,7 @@ mod tests {
     use std::collections::{BTreeMap, VecDeque};
     use std::ptr::NonNull;
     use std::sync::Mutex;
-    use suite_store::Ui;
+    use suite_store::{Statuses, Ui};
 
     type Log = Arc<Mutex<Vec<String>>>;
 
@@ -846,7 +846,8 @@ mod tests {
             take(&self.products, "products")
         }
 
-        fn purchase(&self, id: &str, account_token: &str, _ui: Ui) -> Pending<Purchase> {
+        fn purchase(&self, id: &str, account_token: Option<&str>, _ui: Ui) -> Pending<Purchase> {
+            let account_token = account_token.expect("WebBoard always names an account");
             note(&self.log, format!("purchase {id} {account_token}"));
             take(&self.bought, "purchase")
         }
@@ -854,6 +855,10 @@ mod tests {
         fn entitlements(&self) -> Pending<Entitled> {
             note(&self.log, "entitlements".into());
             take(&self.entitled, "entitlements")
+        }
+
+        fn status(&self, _ids: &[&str]) -> Pending<Statuses> {
+            panic!("WebBoard does not ask for the subscription state")
         }
 
         fn restore(&self) -> Pending<Restored> {
@@ -892,7 +897,7 @@ mod tests {
             "https://webboard.rokass.org",
             "Mac",
             |bridge: Arc<Fake>, id: String, token: String| async move {
-                Ok(bridge.purchase(&id, &token, ui()))
+                Ok(bridge.purchase(&id, Some(&token), ui()))
             },
         ))
     }

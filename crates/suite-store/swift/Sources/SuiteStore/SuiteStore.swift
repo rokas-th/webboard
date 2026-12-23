@@ -144,6 +144,57 @@ struct SSEntitled: Encodable {
     let unverified: Int
 }
 
+enum SSState: String, Encodable {
+    case subscribed
+    case inGracePeriod
+    case inBillingRetry
+    case expired
+    case revoked
+
+    var rank: Int {
+        switch self {
+        case .subscribed:
+            return 0
+        case .inGracePeriod:
+            return 1
+        case .inBillingRetry:
+            return 2
+        case .expired:
+            return 3
+        case .revoked:
+            return 4
+        }
+    }
+}
+
+struct SSStatus: Encodable {
+    let productId: String
+    let transactionId: UInt64
+    let state: SSState
+    let expiresAt: Int64?
+    let revokedAt: Int64?
+    let revocationReason: String?
+    let willAutoRenew: Bool
+    let gracePeriodEndsAt: Int64?
+}
+
+enum SSField: String, Encodable {
+    case state
+    case revocationReason
+}
+
+struct SSUnreadable: Encodable {
+    let productId: String
+    let field: SSField
+    let value: Int
+}
+
+struct SSStatuses: Encodable {
+    let statuses: [SSStatus]
+    let unverified: Int
+    let unreadable: [SSUnreadable]
+}
+
 struct SSRestored: Encodable {
     let outcome: String
     let entitled: SSEntitled?
@@ -190,14 +241,126 @@ func ssEntitled() async -> SSEntitled {
     return SSEntitled(transactions: transactions, unverified: unverified)
 }
 
+func ssIds(_ ids: UnsafePointer<CChar>) throws -> [String] {
+    do {
+        return try JSONDecoder().decode([String].self, from: Data(String(cString: ids).utf8))
+    } catch {
+        throw SSFailure(code: "licence.system", detail: "The product ids are not a JSON list of text: \(error)")
+    }
+}
+
+func ssMilliseconds(_ date: Date) -> Int64 {
+    Int64((date.timeIntervalSince1970 * 1000).rounded())
+}
+
+func ssState(_ state: Product.SubscriptionInfo.RenewalState) -> SSState? {
+    switch state {
+    case .subscribed:
+        return .subscribed
+    case .inGracePeriod:
+        return .inGracePeriod
+    case .inBillingRetryPeriod:
+        return .inBillingRetry
+    case .expired:
+        return .expired
+    case .revoked:
+        return .revoked
+    default:
+        return nil
+    }
+}
+
+func ssRevocationReason(_ reason: Transaction.RevocationReason) -> String? {
+    switch reason {
+    case .developerIssue:
+        return "developerIssue"
+    case .other:
+        return "other"
+    case .upgradedToBundle:
+        return "upgradedToBundle"
+    default:
+        return nil
+    }
+}
+
+enum SSReading {
+    case readable(SSStatus)
+    case unreadable([SSUnreadable])
+}
+
+func ssSubscription(
+    _ state: Product.SubscriptionInfo.RenewalState,
+    _ transaction: Transaction,
+    _ renewal: Product.SubscriptionInfo.RenewalInfo
+) -> SSReading {
+    let known = ssState(state)
+    let reason = transaction.revocationReason.map { (raw: $0.rawValue, name: ssRevocationReason($0)) }
+    var unreadable: [SSUnreadable] = []
+    if known == nil {
+        unreadable.append(SSUnreadable(productId: transaction.productID, field: .state, value: state.rawValue))
+    }
+    if let reason, reason.name == nil {
+        unreadable.append(SSUnreadable(productId: transaction.productID, field: .revocationReason, value: reason.raw))
+    }
+    guard let known, unreadable.isEmpty else {
+        return .unreadable(unreadable)
+    }
+    return .readable(SSStatus(
+        productId: transaction.productID,
+        transactionId: transaction.id,
+        state: known,
+        expiresAt: transaction.expirationDate.map(ssMilliseconds),
+        revokedAt: transaction.revocationDate.map(ssMilliseconds),
+        revocationReason: reason?.name,
+        willAutoRenew: renewal.willAutoRenew,
+        gracePeriodEndsAt: renewal.gracePeriodExpirationDate.map(ssMilliseconds)
+    ))
+}
+
+func ssOnePerProduct(_ found: [SSStatus]) -> [SSStatus] {
+    Dictionary(grouping: found, by: \.productId).values
+        .compactMap { $0.max { ($1.state.rank, $0.expiresAt ?? 0) < ($0.state.rank, $1.expiresAt ?? 0) } }
+        .sorted { $0.productId < $1.productId }
+}
+
+func ssStatuses(_ wanted: Set<String>) async throws -> SSStatuses {
+    var groups: Set<String> = []
+    for id in wanted {
+        if let group = await Transaction.latest(for: id)?.unsafePayloadValue.subscriptionGroupID {
+            groups.insert(group)
+        }
+    }
+    var found: [SSStatus] = []
+    var unreadable: [SSUnreadable] = []
+    var unverified = 0
+    for group in groups {
+        for status in try await Product.SubscriptionInfo.status(for: group) {
+            guard case .verified(let transaction) = status.transaction, case .verified(let renewal) = status.renewalInfo else {
+                unverified += 1
+                continue
+            }
+            guard wanted.contains(transaction.productID) else {
+                continue
+            }
+            switch ssSubscription(status.state, transaction, renewal) {
+            case .readable(let status):
+                found.append(status)
+            case .unreadable(let fields):
+                unreadable.append(contentsOf: fields)
+            }
+        }
+    }
+    return SSStatuses(statuses: ssOnePerProduct(found), unverified: unverified, unreadable: unreadable)
+}
+
 @_cdecl("ss_products")
 public func ssProducts(_ ids: UnsafePointer<CChar>, _ context: UnsafeMutableRawPointer?, _ callback: SSCallback) {
     let answer = SSAnswer(context: context, callback: callback)
     let wanted: [String]
     do {
-        wanted = try JSONDecoder().decode([String].self, from: Data(String(cString: ids).utf8))
+        wanted = try ssIds(ids)
     } catch {
-        answer.fail(SSFailure(code: "licence.system", detail: "The product ids are not a JSON list of text: \(error)"))
+        answer.fail(error)
         return
     }
     Task {
@@ -293,25 +456,29 @@ func ssOnMain(_ name: String, _ answer: SSAnswer, _ view: UnsafeMutableRawPointe
 @_cdecl("ss_purchase")
 public func ssPurchase(
     _ id: UnsafePointer<CChar>,
-    _ accountToken: UnsafePointer<CChar>,
+    _ accountToken: UnsafePointer<CChar>?,
     _ ui: UnsafeMutableRawPointer,
     _ context: UnsafeMutableRawPointer?,
     _ callback: SSCallback
 ) {
     let answer = SSAnswer(context: context, callback: callback)
     let productId = String(cString: id)
-    let token = String(cString: accountToken)
-    guard let account = UUID(uuidString: token) else {
-        answer.fail(SSFailure(code: "licence.system", detail: "The account's link id \(token) is not a UUID, so it cannot be the purchase's app account token."))
-        return
+    var options: Set<Product.PurchaseOption> = []
+    if let accountToken {
+        let token = String(cString: accountToken)
+        guard let account = UUID(uuidString: token) else {
+            answer.fail(SSFailure(code: "licence.system", detail: "The account's link id \(token) is not a UUID, so it cannot be the purchase's app account token."))
+            return
+        }
+        options.insert(.appAccountToken(account))
     }
-    ssOnMain("ss_purchase", answer, ui) { presenter in
+    ssOnMain("ss_purchase", answer, ui) { [options] presenter in
         guard let product = try await Product.products(for: [productId]).first else {
             throw SSFailure(code: "licence.unavailable", detail: "The App Store does not offer \(productId) in this storefront.")
         }
         let result: Product.PurchaseResult
         do {
-            result = try await presenter.purchase(product, [.appAccountToken(account)])
+            result = try await presenter.purchase(product, options)
         } catch StoreKitError.userCancelled {
             answer.ok(SSPurchase(outcome: "cancelled", transaction: nil))
             return
@@ -334,6 +501,25 @@ public func ssEntitlements(_ context: UnsafeMutableRawPointer?, _ callback: SSCa
     let answer = SSAnswer(context: context, callback: callback)
     Task {
         answer.ok(await ssEntitled())
+    }
+}
+
+@_cdecl("ss_status")
+public func ssStatus(_ ids: UnsafePointer<CChar>, _ context: UnsafeMutableRawPointer?, _ callback: SSCallback) {
+    let answer = SSAnswer(context: context, callback: callback)
+    let wanted: [String]
+    do {
+        wanted = try ssIds(ids)
+    } catch {
+        answer.fail(error)
+        return
+    }
+    Task {
+        do {
+            answer.ok(try await ssStatuses(Set(wanted)))
+        } catch {
+            answer.fail(error)
+        }
     }
 }
 

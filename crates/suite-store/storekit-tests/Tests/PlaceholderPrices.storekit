@@ -94,6 +94,34 @@
           "type": "RecurringSubscription"
         }
       ]
+    },
+    {
+      "id": "21000002",
+      "localizations": [],
+      "name": "Other",
+      "subscriptions": [
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "4.44",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "21000021",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "Other, monthly",
+              "displayName": "Other, monthly",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "org.example.other.month",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "Other, monthly",
+          "subscriptionGroupID": "21000002",
+          "type": "RecurringSubscription"
+        }
+      ]
     }
   ],
   "version": {

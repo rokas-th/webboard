@@ -115,6 +115,60 @@ pub struct Entitled {
     pub unverified: u32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SubscriptionState {
+    Subscribed,
+    InGracePeriod,
+    InBillingRetry,
+    Expired,
+    Revoked,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RevocationReason {
+    DeveloperIssue,
+    Other,
+    UpgradedToBundle,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubscriptionStatus {
+    pub product_id: String,
+    pub transaction_id: u64,
+    pub state: SubscriptionState,
+    pub expires_at: Option<i64>,
+    pub revoked_at: Option<i64>,
+    pub revocation_reason: Option<RevocationReason>,
+    pub will_auto_renew: bool,
+    pub grace_period_ends_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UnreadableField {
+    State,
+    RevocationReason,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Unreadable {
+    pub product_id: String,
+    pub field: UnreadableField,
+    pub value: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Statuses {
+    pub statuses: Vec<SubscriptionStatus>,
+    pub unverified: u32,
+    pub unreadable: Vec<Unreadable>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(tag = "outcome", rename_all = "lowercase")]
 pub enum Restored {
@@ -161,8 +215,9 @@ pub type Sink = Box<dyn Fn(Result<Signed, Error>) + Send + Sync>;
 
 pub trait StoreBridge: Send + Sync + 'static {
     fn products(&self, ids: &[&str]) -> Pending<Vec<StoreProduct>>;
-    fn purchase(&self, id: &str, account_token: &str, ui: Ui) -> Pending<Purchase>;
+    fn purchase(&self, id: &str, account_token: Option<&str>, ui: Ui) -> Pending<Purchase>;
     fn entitlements(&self) -> Pending<Entitled>;
+    fn status(&self, ids: &[&str]) -> Pending<Statuses>;
     fn restore(&self) -> Pending<Restored>;
     fn finish(&self, transaction_id: u64) -> Pending<bool>;
     fn manage(&self, ui: Ui) -> Pending<()>;
@@ -172,7 +227,7 @@ pub trait StoreBridge: Send + Sync + 'static {
 #[cfg(any(target_os = "ios", all(target_os = "macos", feature = "macos")))]
 mod bridge {
     use super::{
-        decode, Entitled, Error, Pending, Purchase, Restored, Signed, Sink, StoreBridge,
+        decode, Entitled, Error, Pending, Purchase, Restored, Signed, Sink, Statuses, StoreBridge,
         StoreProduct, Ui,
     };
     use serde::de::DeserializeOwned;
@@ -195,6 +250,7 @@ mod bridge {
             callback: Callback,
         );
         fn ss_entitlements(context: *mut c_void, callback: Callback);
+        fn ss_status(ids: *const c_char, context: *mut c_void, callback: Callback);
         fn ss_restore(context: *mut c_void, callback: Callback);
         fn ss_finish(transaction_id: u64, context: *mut c_void, callback: Callback);
         fn ss_manage(ui: *mut c_void, context: *mut c_void, callback: Callback);
@@ -230,6 +286,12 @@ mod bridge {
         CString::new(value).map_err(Error::Argument)
     }
 
+    fn list(ids: &[&str]) -> Result<CString, Error> {
+        serde_json::to_string(ids)
+            .map_err(Error::Json)
+            .and_then(|json| text(&json))
+    }
+
     extern "C" fn update(context: *mut c_void, json: *const c_char) {
         let sink = unsafe { &*context.cast::<Sink>() };
         let delivered = unsafe { CStr::from_ptr(json) }
@@ -254,28 +316,35 @@ mod bridge {
 
     impl StoreBridge for AppleStore {
         fn products(&self, ids: &[&str]) -> Pending<Vec<StoreProduct>> {
-            let json = match serde_json::to_string(ids)
-                .map_err(Error::Json)
-                .and_then(|j| text(&j))
-            {
+            let json = match list(ids) {
                 Ok(json) => json,
                 Err(e) => return Pending::ready(Err(e)),
             };
             start(|context, callback| unsafe { ss_products(json.as_ptr(), context, callback) })
         }
 
-        fn purchase(&self, id: &str, account_token: &str, ui: Ui) -> Pending<Purchase> {
-            let (id, token) = match text(id).and_then(|id| Ok((id, text(account_token)?))) {
-                Ok(both) => both,
-                Err(e) => return Pending::ready(Err(e)),
-            };
+        fn purchase(&self, id: &str, account_token: Option<&str>, ui: Ui) -> Pending<Purchase> {
+            let (id, token) =
+                match text(id).and_then(|id| Ok((id, account_token.map(text).transpose()?))) {
+                    Ok(both) => both,
+                    Err(e) => return Pending::ready(Err(e)),
+                };
+            let token = token.as_ref().map_or(std::ptr::null(), |t| t.as_ptr());
             start(|context, callback| unsafe {
-                ss_purchase(id.as_ptr(), token.as_ptr(), ui.as_ptr(), context, callback)
+                ss_purchase(id.as_ptr(), token, ui.as_ptr(), context, callback)
             })
         }
 
         fn entitlements(&self) -> Pending<Entitled> {
             start(|context, callback| unsafe { ss_entitlements(context, callback) })
+        }
+
+        fn status(&self, ids: &[&str]) -> Pending<Statuses> {
+            let json = match list(ids) {
+                Ok(json) => json,
+                Err(e) => return Pending::ready(Err(e)),
+            };
+            start(|context, callback| unsafe { ss_status(json.as_ptr(), context, callback) })
         }
 
         fn restore(&self) -> Pending<Restored> {
@@ -322,53 +391,60 @@ mod bridge {
         fn a_purchase_with_a_nul_byte_is_refused_before_it_reaches_swift() {
             let ui = unsafe { Ui::new(std::ptr::NonNull::dangling()) };
             assert!(matches!(
-                AppleStore
-                    .purchase("a\0b", "00000000-0000-0000-0000-000000000000", ui)
-                    .wait(),
+                AppleStore.purchase("a\0b", None, ui).wait(),
                 Err(Error::Argument(_))
             ));
             assert!(matches!(
-                AppleStore.purchase("org.example.month", "a\0b", ui).wait(),
+                AppleStore
+                    .purchase("org.example.month", Some("a\0b"), ui)
+                    .wait(),
                 Err(Error::Argument(_))
             ));
         }
 
         #[test]
-        fn a_purchase_off_the_main_thread_is_refused_by_swift() {
-            let refused = std::thread::spawn(|| {
-                let ui = unsafe { Ui::new(std::ptr::NonNull::dangling()) };
-                AppleStore
-                    .purchase(
-                        "org.example.month",
-                        "00000000-0000-0000-0000-000000000000",
-                        ui,
-                    )
-                    .wait()
-            })
-            .join()
-            .expect("the purchase thread ran");
-            match refused {
-                Err(Error::Store { code, detail }) => {
-                    assert_eq!(code, "licence.system");
-                    assert!(detail.contains("main thread"), "{detail}");
+        fn a_purchase_off_the_main_thread_is_refused_by_swift_with_or_without_a_token() {
+            for token in [Some("00000000-0000-0000-0000-000000000000"), None] {
+                let refused = std::thread::spawn(move || {
+                    let ui = unsafe { Ui::new(std::ptr::NonNull::dangling()) };
+                    AppleStore.purchase("org.example.month", token, ui).wait()
+                })
+                .join()
+                .expect("the purchase thread ran");
+                match refused {
+                    Err(Error::Store { code, detail }) => {
+                        assert_eq!(code, "licence.system");
+                        assert!(detail.contains("main thread"), "{detail}");
+                    }
+                    other => panic!("a purchase off the main thread was not refused: {other:?}"),
                 }
-                other => panic!("a purchase off the main thread was not refused: {other:?}"),
             }
         }
 
         #[test]
         fn a_link_id_that_is_not_a_uuid_is_refused_by_swift() {
             let ui = unsafe { Ui::new(std::ptr::NonNull::dangling()) };
-            match AppleStore
-                .purchase("org.example.month", "link-0001", ui)
-                .wait()
-            {
-                Err(Error::Store { code, detail }) => {
-                    assert_eq!(code, "licence.system");
-                    assert!(detail.contains("link-0001"), "{detail}");
+            for token in ["link-0001", ""] {
+                match AppleStore
+                    .purchase("org.example.month", Some(token), ui)
+                    .wait()
+                {
+                    Err(Error::Store { code, detail }) => {
+                        assert_eq!(code, "licence.system");
+                        assert_eq!(
+                            detail,
+                            format!("The account's link id {token} is not a UUID, so it cannot be the purchase's app account token.")
+                        );
+                    }
+                    other => panic!("the link id {token:?} was not refused: {other:?}"),
                 }
-                other => panic!("a link id that is no UUID was not refused: {other:?}"),
             }
+        }
+
+        #[test]
+        fn a_status_with_a_nul_byte_in_an_id_reaches_swift_escaped() {
+            let json = list(&["a\0b"]).expect("JSON escapes the NUL byte");
+            assert_eq!(json.to_str(), Ok("[\"a\\u0000b\"]"));
         }
     }
 }
@@ -455,6 +531,121 @@ mod tests {
                 }),
             }]
         );
+    }
+
+    #[test]
+    fn a_status_decodes_with_every_date_and_with_none() {
+        assert_eq!(
+            decode::<Statuses>(
+                r#"{"ok":{"statuses":[{"productId":"org.example.month","transactionId":7,"state":"revoked","expiresAt":1798761600000,"revokedAt":1798000000001,"revocationReason":"developerIssue","willAutoRenew":false,"gracePeriodEndsAt":1799000000000},{"productId":"org.example.year","transactionId":8,"state":"subscribed","willAutoRenew":true}],"unverified":1,"unreadable":[]}}"#
+            )
+            .expect("statuses"),
+            Statuses {
+                statuses: vec![
+                    SubscriptionStatus {
+                        product_id: "org.example.month".to_owned(),
+                        transaction_id: 7,
+                        state: SubscriptionState::Revoked,
+                        expires_at: Some(1_798_761_600_000),
+                        revoked_at: Some(1_798_000_000_001),
+                        revocation_reason: Some(RevocationReason::DeveloperIssue),
+                        will_auto_renew: false,
+                        grace_period_ends_at: Some(1_799_000_000_000),
+                    },
+                    SubscriptionStatus {
+                        product_id: "org.example.year".to_owned(),
+                        transaction_id: 8,
+                        state: SubscriptionState::Subscribed,
+                        expires_at: None,
+                        revoked_at: None,
+                        revocation_reason: None,
+                        will_auto_renew: true,
+                        grace_period_ends_at: None,
+                    },
+                ],
+                unverified: 1,
+                unreadable: vec![],
+            }
+        );
+    }
+
+    #[test]
+    fn each_state_and_revocation_reason_has_its_name() {
+        for (name, state) in [
+            ("subscribed", SubscriptionState::Subscribed),
+            ("inGracePeriod", SubscriptionState::InGracePeriod),
+            ("inBillingRetry", SubscriptionState::InBillingRetry),
+            ("expired", SubscriptionState::Expired),
+            ("revoked", SubscriptionState::Revoked),
+        ] {
+            assert_eq!(
+                decode::<SubscriptionState>(&format!(r#"{{"ok":"{name}"}}"#)).expect(name),
+                state
+            );
+        }
+        for (name, reason) in [
+            ("developerIssue", RevocationReason::DeveloperIssue),
+            ("other", RevocationReason::Other),
+            ("upgradedToBundle", RevocationReason::UpgradedToBundle),
+        ] {
+            assert_eq!(
+                decode::<RevocationReason>(&format!(r#"{{"ok":"{name}"}}"#)).expect(name),
+                reason
+            );
+        }
+    }
+
+    #[test]
+    fn an_unreadable_entry_decodes_beside_a_readable_one() {
+        let answer = decode::<Statuses>(
+            r#"{"ok":{"statuses":[{"productId":"org.example.year","transactionId":8,"state":"subscribed","willAutoRenew":true}],"unverified":0,"unreadable":[{"productId":"org.example.month","field":"state","value":0},{"productId":"org.example.week","field":"revocationReason","value":98}]}}"#,
+        )
+        .expect("statuses");
+        assert_eq!(
+            answer
+                .statuses
+                .iter()
+                .map(|s| (s.product_id.as_str(), s.state))
+                .collect::<Vec<_>>(),
+            [("org.example.year", SubscriptionState::Subscribed)]
+        );
+        assert_eq!(
+            answer.unreadable,
+            [
+                Unreadable {
+                    product_id: "org.example.month".to_owned(),
+                    field: UnreadableField::State,
+                    value: 0,
+                },
+                Unreadable {
+                    product_id: "org.example.week".to_owned(),
+                    field: UnreadableField::RevocationReason,
+                    value: 98,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn an_answer_without_its_unreadable_list_is_refused() {
+        match decode::<Statuses>(r#"{"ok":{"statuses":[],"unverified":0}}"#) {
+            Err(Error::Json(e)) => assert!(e.to_string().contains("unreadable"), "{e}"),
+            other => panic!("the missing list was not refused: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_state_or_reason_name_the_bridge_never_sends_is_an_error_that_names_it() {
+        for (state, reason) in [("paused", "other"), ("revoked", "lost")] {
+            let unknown = if state == "paused" { state } else { reason };
+            let refused = decode::<Statuses>(&format!(
+                r#"{{"ok":{{"statuses":[{{"productId":"org.example.month","transactionId":7,"state":"{state}","revocationReason":"{reason}","willAutoRenew":false}}],"unverified":0,"unreadable":[]}}}}"#
+            ));
+            match refused {
+                Err(Error::Json(e)) => assert!(e.to_string().contains(unknown), "{e}"),
+                other => panic!("{unknown} was not refused: {other:?}"),
+            }
+        }
     }
 
     #[test]
