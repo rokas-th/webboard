@@ -78,9 +78,9 @@ describe("the settings sections", () => {
     expect(filterSections(shownSections(false, true, IPHONE), "launch").map((m) => [m.section.id, ...m.rows.map((r) => r.id)])).toEqual([["general", "tab"]]);
   });
 
-  it("keeps the Updates row without an update store only where the build says it does not update itself", () => {
+  it("has no Updates row without an update store on any platform", () => {
     const hasUpdatesRow = (platform: typeof MAC): boolean => shownSections(false, false, platform).some((s) => s.rows.some((r) => r.id === "updates"));
-    expect([hasUpdatesRow(WINDOWS), hasUpdatesRow(MAC), hasUpdatesRow(MAC_STORE), hasUpdatesRow(LINUX), hasUpdatesRow(IPAD)]).toEqual([true, false, false, false, false]);
+    expect([hasUpdatesRow(WINDOWS), hasUpdatesRow(MAC), hasUpdatesRow(MAC_STORE), hasUpdatesRow(LINUX), hasUpdatesRow(IPAD)]).toEqual([false, false, false, false, false]);
   });
 
   it("finds the Look rows by label on every platform that shows them", () => {

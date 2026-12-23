@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createUpdates, installedButNotSaved, restartFailedLine, type InstallProgress, type UpdateDeps, type UpdateState } from "./updates";
+import { createUpdates, downloadedButNotSaved, installedButNotSaved, installerFailedLine, restartFailedLine, type InstallProgress, type UpdateDeps, type UpdateState } from "./updates";
 
 interface Found {
   version: string;
@@ -57,6 +57,7 @@ function harness(over: Partial<UpdateDeps<Found>> = {}): Harness {
   const deps: UpdateDeps<Found> = {
     check,
     install,
+    installer: null,
     closeRegistry,
     restart,
     report,
@@ -123,6 +124,20 @@ describe("checking", () => {
     u.start();
     await flush();
     expect(u.state()).toEqual({ k: "checkFailed", message });
+    u.stop();
+  });
+
+  it("a release without this platform is unpublished: no failure, not current, and the next check still asks", async () => {
+    const h = harness({ check: vi.fn(async () => "unpublished" as const) });
+    const u = createUpdates(h.deps);
+    u.start();
+    await flush();
+    expect(u.state()).toEqual({ k: "unpublished" });
+    expect(h.report).not.toHaveBeenCalled();
+    await u.install();
+    expect(h.install).not.toHaveBeenCalled();
+    await u.check();
+    expect(h.deps.check).toHaveBeenCalledTimes(2);
     u.stop();
   });
 
@@ -380,6 +395,78 @@ describe("installing", () => {
     await u.install();
     await u.check();
     expect(h.calls).toEqual(["check", "install 0.2.0", "closeRegistry", "restart"]);
+    u.stop();
+  });
+});
+
+describe("installing with an installer that ends the app", () => {
+  const withInstaller = (fail: { download?: unknown; start?: unknown } = {}): Harness => {
+    const h = harness({
+      installer: {
+        download: async (u, onProgress) => {
+          h.calls.push(`download ${u.version}`);
+          if (fail.download !== undefined) throw fail.download;
+          onProgress({ t: "downloading", downloaded: 5, total: 10 });
+          onProgress({ t: "installing" });
+        },
+        start: async (u) => {
+          h.calls.push(`start ${u.version}`);
+          if (fail.start !== undefined) throw fail.start;
+        },
+      },
+    });
+    return h;
+  };
+
+  it("downloads, saves and closes, and only then starts the installer, without a restart of its own", async () => {
+    const h = withInstaller();
+    const u = await available(h);
+    const seen: UpdateState[] = [];
+    u.subscribe(() => seen.push(u.state()));
+    await u.install();
+    expect(h.calls).toEqual(["check", "download 0.2.0", "closeRegistry", "start 0.2.0"]);
+    expect(seen).toEqual([
+      { k: "downloading", version: "0.2.0", percent: null },
+      { k: "downloading", version: "0.2.0", percent: 50 },
+      { k: "installing", version: "0.2.0" },
+    ]);
+    u.stop();
+  });
+
+  it("a failed download closes nothing and can be tried again", async () => {
+    const h = withInstaller({ download: "signature verification failed" });
+    const u = await available(h);
+    await u.install();
+    expect(u.state()).toEqual({ k: "installFailed", version: "0.2.0", message: "signature verification failed" });
+    await u.install();
+    expect(h.calls).toEqual(["check", "download 0.2.0", "download 0.2.0"]);
+    u.stop();
+  });
+
+  it("a failed save never starts the installer and does not claim that the update is installed", async () => {
+    const h = withInstaller();
+    const u = await available(h);
+    h.closeRegistry.mockRejectedValueOnce(new Error("disk full."));
+    await u.install();
+    const line = "WebBoard 0.2.0 is not installed, because WebBoard could not save everything first: disk full. Close the window again to quit, then start WebBoard.";
+    expect(downloadedButNotSaved("0.2.0", "disk full.")).toBe(line);
+    expect(u.state()).toEqual({ k: "closeFailed", version: "0.2.0", line });
+    expect(h.calls).toEqual(["check", "download 0.2.0"]);
+    u.stop();
+  });
+
+  it("an installer that does not start is installerFailed, reported, and nothing runs after it", async () => {
+    const failure = new Error("Access is denied.");
+    const h = withInstaller({ start: failure });
+    const u = await available(h);
+    await u.install();
+    const line = "Everything is saved, but WebBoard could not start the installer of 0.2.0: Access is denied. Quit WebBoard and start it again.";
+    expect(installerFailedLine("0.2.0", "Access is denied.")).toBe(line);
+    expect(u.state()).toEqual({ k: "installerFailed", version: "0.2.0", line });
+    expect(h.report.mock.calls).toEqual([[failure]]);
+    await u.install();
+    await u.check();
+    expect(h.calls).toEqual(["check", "download 0.2.0", "closeRegistry", "start 0.2.0"]);
     u.stop();
   });
 });

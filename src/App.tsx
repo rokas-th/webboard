@@ -49,6 +49,13 @@ export default function App() {
     createUpdates({
       check: updater.check,
       install: (update, onProgress) => update.install(onProgress),
+      installer:
+        readPlatform(window).os === "windows"
+          ? {
+              download: (update, onProgress) => update.download(onProgress),
+              start: (update) => update.startInstaller(),
+            }
+          : null,
       closeRegistry: async () => {
         const target = live.current === null ? null : closable.current;
         if (target === null) throw new Error("WebBoard is not open, so there is nothing to save before restarting.");
@@ -110,7 +117,7 @@ export default function App() {
     if (updates === null) return;
     const off = updates.subscribe(() => {
       const s = updates.state();
-      if (s.k !== "closeFailed" && s.k !== "restartFailed") return;
+      if (s.k !== "closeFailed" && s.k !== "restartFailed" && s.k !== "installerFailed") return;
       live.current = null;
       setStart({ k: "failed", message: s.line, recovery: null });
     });

@@ -581,7 +581,7 @@ const offMac = (ipc) => Object.fromEntries(Object.entries(ipc).filter(([cmd]) =>
 
 const onMacStore = (f) => ({ ...copyOf(f), platform: { os: "macos", idiom: null, updates: "store", glass: "none", sync: "offered" } });
 const onLinux = (f) => ({ ...f, platform: { os: "linux", idiom: null, updates: "self", glass: "none", sync: "offered" }, ipc: { ...offMac(f.ipc), device_info: { deviceId: "linux", platform: "linux" } } });
-const onWindows = (f) => ({ ...f, platform: { os: "windows", idiom: null, updates: "none", glass: "none", sync: "offered" }, ipc: { ...offMac(f.ipc), device_info: { deviceId: "windows", platform: "windows" }, "plugin:window|set_theme": null } });
+const onWindows = (f) => ({ ...f, platform: { os: "windows", idiom: null, updates: "self", glass: "none", sync: "offered" }, ipc: { ...offMac(f.ipc), device_info: { deviceId: "windows", platform: "windows" }, "plugin:window|set_theme": null, "plugin:updater|check": { __reject: UPDATE_NO_ENTRY } } });
 const UIKIT_ANSWERS = {
   appearance_set: { __byArg: "scheme", map: { light: null, dark: null, system: null } },
   haptic: { __byArg: "kind", map: { selection: null, light: null, medium: null, success: null, warning: null, error: null } },
@@ -625,6 +625,7 @@ const SYNC_OFF = { space: null, revoked: false };
 const PROBE_TICKET = { ticket: "tk_probe", expiresAt: new Date(2026, 10, 9, 10, 0, 0, 0).getTime() };
 
 export const UPDATE_VERSION = "1.0.1";
+export const UPDATE_NO_ENTRY = 'None of the fallback platforms `["windows-x86_64-nsis", "windows-x86_64"]` were found in the response `platforms` object';
 export const UPDATE_CHECK_FAILED =
   "error sending request for url (https://webboard.rokass.org/releases/latest.json): client error (Connect): dns error: failed to lookup address information: nodename nor servname provided, or not known";
 const UPDATE_SIZE = 24 * 1024 * 1024;
@@ -1019,7 +1020,7 @@ export function buildFixtures() {
   return { ...answered, ...Object.fromEntries(WITHOUT_UPDATER.map((name) => [name, withoutUpdater(answered[name])])) };
 }
 
-const WITHOUT_UPDATER = ["mesa-store", "mesa-store-no-sync", "empty-store-no-sync", "mesa-windows", "store-offer", "store-subscribed"];
+const WITHOUT_UPDATER = ["mesa-store", "mesa-store-no-sync", "empty-store-no-sync", "store-offer", "store-subscribed"];
 
 const withoutUpdater = (f) => ({
   ...f,

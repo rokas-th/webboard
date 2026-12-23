@@ -1,6 +1,6 @@
 # WebBoard
 
-WebBoard is a project planner for macOS, Linux and iPhone/iPad, with a timeline, a board and a list over the same plan. You lay out tasks, milestones and groups on a working-day calendar, link them, and the app moves dependent work when something slips. It is built for one person, or a small trusted group, who plans on several devices and wants the same plans on all of them, offline included.
+WebBoard is a project planner for macOS, Linux, Windows and iPhone/iPad, with a timeline, a board and a list over the same plan. You lay out tasks, milestones and groups on a working-day calendar, link them, and the app moves dependent work when something slips. It is built for one person, or a small trusted group, who plans on several devices and wants the same plans on all of them, offline included.
 
 ## What works
 
@@ -22,22 +22,23 @@ WebBoard is a project planner for macOS, Linux and iPhone/iPad, with a timeline,
 - Fifteen built-in themes, your own themes from five seed colours with a readability check, and following the system's light or dark mode. Printing of the plan as a table of items (start, end, days, status, dependencies) on macOS and Linux.
 - Desktop and iPad: the plan list, the timeline's outline and the inspector are resizable panes in a wide window (1024 px on desktop, 1180 px on iPad); a narrower iPad shows the plan list and inspector as drawers or sheets.
 - iPhone: its own layout with one view at a time. The Board pages through steps and moves a card through a touch-and-hold menu; the Timeline is read-only (tap to open, pinch to zoom); the List has search and one sort and group menu. Settings is a sheet of pushed pages. There is no command palette on the phone, and no printing on iPhone or iPad.
-- Signed in-app updates for the macOS and Linux builds; the iOS build has no updater, and neither has a macOS build made with the `store` feature.
+- In-app updates for the macOS, Linux and Windows builds, each checked against the updater's signature before it installs; the iOS build has no updater, and neither has a macOS build made with the `store` feature.
 - `npm run gantt:wbx -- <in.gantt> [<out.webboard>] [--name "<plan name>"]` converts a `.gantt` JSON file into a `.webboard` plan file.
 
 ## Not yet
 
-- No Windows build and no browser version; the interface runs only inside the native shell.
+- No browser version; the interface runs only inside the native shell.
+- The Windows installer is built and started on a GitHub runner only (`.github/workflows/windows-installer.yml`, run by hand). It carries no Windows code signature, so Windows warns about an unknown publisher, and no Windows release is published yet.
 - The iPhone's native tab bar for Timeline, Board and List is built and compiles for iOS but has never run on a device; if it cannot be installed, the app says so and shows its own view switch.
 - The sync host `webboard.rokass.org` is hard-coded across the app, the server and the release script, and the app refuses every other host. Self-hosting means changing every occurrence (`git grep webboard.rokass.org`): `HOST` and `OTHER_HOST` in `crates/webboard-core/src/sync.rs`, the message in `src-tauri/src/commands/sync.rs`, the user agent in `crates/webboard-core/src/net.rs`, the CSP and updater endpoint in `src-tauri/tauri.conf.json`, `DEFAULT_SERVER` in `src/ui/sync/SetupPane.tsx`, the route in `server/wrangler.jsonc` and `BASE_URL` in `scripts/release.mjs`; putting your own updater public key in `plugins.updater.pubkey`; updating the tests that pin the host; then rebuilding.
 - One server deployment holds one space. Every device in it sees every plan; there are no per-plan permissions or separate users.
 - Plan data is encrypted in transit only, not end to end.
-- Release builds cover Apple silicon Macs and amd64 Linux (`.deb`) only. The macOS build is ad-hoc signed and not notarised. The iOS build installs for development only; there is no App Store or TestFlight release.
+- Builds cover Apple silicon Macs, amd64 Linux (`.deb`) and x64 Windows (installer) only. The macOS build is ad-hoc signed and not notarised. The iOS build installs for development only; there is no App Store or TestFlight release.
 
 ## Architecture
 
 - `src/`: React and TypeScript interface. Each plan is a Yjs document holding a log of actions; the schedule, conflicts and the keep-which-version choices are derived from that log.
-- `src-tauri/`: Tauri 2 shell for macOS, Linux and iOS. Files, the local store, the app menu and native printing (macOS only; Linux prints from the web view), and the device key (macOS/iOS Keychain, Linux Secret Service); on iOS also native alerts, pull-down menus, haptics, the light/dark appearance and the tab bar.
+- `src-tauri/`: Tauri 2 shell for macOS, Linux, Windows and iOS. Files, the local store, the app menu and native printing (macOS only; Linux and Windows print from the web view), and the device key (macOS/iOS Keychain, Linux Secret Service, Windows Credential Manager); on iOS also native alerts, pull-down menus, haptics, the light/dark appearance and the tab bar.
 - `crates/webboard-core/`: Rust library for the local store, holiday sources with an on-disk cache, and the sync client's HTTP calls.
 - `server/`: Cloudflare Worker. A `Space` Durable Object handles setup, pairing, device tickets and removal over HTTPS; one `Room` Durable Object per plan relays and stores Yjs updates over WebSockets (partyserver). Both use Durable Object SQLite storage.
 

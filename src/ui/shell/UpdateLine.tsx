@@ -23,16 +23,21 @@ interface Line {
   control: { label: string; act: "check" | "install" } | null;
 }
 
+export const UNPUBLISHED = "No update is published for this platform yet";
+
 function lineOf(s: UpdateState): Line | null {
   switch (s.k) {
     case "idle":
     case "closeFailed":
     case "restartFailed":
+    case "installerFailed":
       return null;
     case "checking":
       return { text: "Checking for updates…", tone: "plain", control: null };
     case "current":
       return { text: `Up to date · checked ${clockTime(s.at)}`, tone: "plain", control: null };
+    case "unpublished":
+      return { text: UNPUBLISHED, tone: "plain", control: null };
     case "available":
       return { text: `WebBoard ${s.version} is available`, tone: "amber", control: { label: "Install and restart", act: "install" } };
     case "downloading":
@@ -47,17 +52,6 @@ function lineOf(s: UpdateState): Line | null {
 }
 
 export const installOffered = (s: UpdateState): boolean => lineOf(s)?.control?.act === "install";
-
-export const NO_UPDATES = "This build does not update itself";
-
-export function NoUpdateLine() {
-  return (
-    <div className="update-line">
-      <p className="update-version">{`WebBoard ${version}`}</p>
-      <p className="update-status">{NO_UPDATES}</p>
-    </div>
-  );
-}
 
 export function UpdateLine(p: { updates: Updates }) {
   const state = useUpdateState(p.updates);

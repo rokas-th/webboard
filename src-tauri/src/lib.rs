@@ -200,10 +200,14 @@ pub fn run() {
         .menu(menu::app_menu)
         .on_menu_event(menu::on_menu_event);
 
+    #[cfg(all(
+        any(target_os = "macos", target_os = "linux", target_os = "windows"),
+        not(feature = "store")
+    ))]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+
     #[cfg(all(any(target_os = "macos", target_os = "linux"), not(feature = "store")))]
-    let builder = builder
-        .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_process::init());
+    let builder = builder.plugin(tauri_plugin_process::init());
 
     let glass = platform::glass();
     let stamp = platform::stamp(glass)
@@ -1501,7 +1505,8 @@ mod tests {
         );
     }
 
-    const SELF_UPDATING: &str =
+    const SELF_UPDATING: &str = "#[cfg(all(any(target_os = \"macos\", target_os = \"linux\", target_os = \"windows\"), not(feature = \"store\")))]";
+    const RESTARTING: &str =
         "#[cfg(all(any(target_os = \"macos\", target_os = \"linux\"), not(feature = \"store\")))]";
     const GUARDED: &str = "#[cfg(all(not(debug_assertions), any(target_os = \"macos\", target_os = \"linux\", target_os = \"windows\"), not(feature = \"store\")))]";
 
@@ -1511,6 +1516,14 @@ mod tests {
             .find(".plugin(tauri_plugin_updater::Builder::new().build())")
             .expect("run() does not register the updater plugin");
         attribute_above(body, updater, "the updater's registration")
+    }
+
+    fn restart_registration_attr() -> String {
+        let body = run_body();
+        let process = body
+            .find(".plugin(tauri_plugin_process::init())")
+            .expect("run() does not register the process plugin");
+        attribute_above(body, process, "the process plugin's registration")
     }
 
     fn guard_registration_attr() -> String {
@@ -1526,7 +1539,12 @@ mod tests {
         assert_eq!(
             update_registration_attr(),
             SELF_UPDATING,
-            "the update plugins are not registered under {SELF_UPDATING}"
+            "the updater is not registered under {SELF_UPDATING}"
+        );
+        assert_eq!(
+            restart_registration_attr(),
+            RESTARTING,
+            "the process plugin is not registered under {RESTARTING}"
         );
         assert_eq!(
             guard_registration_attr(),
@@ -1582,6 +1600,7 @@ mod tests {
     fn the_direct_build_registers_the_update_plugins_and_the_guard_under_cfgs_without_the_store_feature(
     ) {
         assert_eq!(update_registration_attr(), SELF_UPDATING);
+        assert_eq!(restart_registration_attr(), RESTARTING);
         assert_eq!(guard_registration_attr(), GUARDED);
     }
 
@@ -1590,6 +1609,7 @@ mod tests {
     fn the_store_build_registers_the_update_plugins_and_the_guard_only_under_cfgs_it_turns_off_and_grants_neither(
     ) {
         assert_eq!(update_registration_attr(), SELF_UPDATING);
+        assert_eq!(restart_registration_attr(), RESTARTING);
         assert_eq!(guard_registration_attr(), GUARDED);
         let granted = plain_permissions(include_str!("../capabilities/store.json"), "store.json");
         ["updater:default", "process:allow-restart"]
@@ -1714,7 +1734,7 @@ mod tests {
     }
 
     #[test]
-    fn the_windows_capability_leaves_out_updater_and_restart() {
+    fn the_windows_capability_is_the_desktop_one_without_the_restart() {
         let default = json_file(
             include_str!("../capabilities/default.json"),
             "capabilities/default.json",
@@ -1723,7 +1743,7 @@ mod tests {
             include_str!("../capabilities/windows.json"),
             "capabilities/windows.json",
         );
-        let removed = ["updater:default", "process:allow-restart"];
+        let removed = ["process:allow-restart"];
         let permissions = default["permissions"]
             .as_array()
             .expect("capabilities/default.json has a permissions array");
@@ -1832,19 +1852,8 @@ mod tests {
     #[cfg(not(feature = "store"))]
     #[test]
     fn the_update_plugins_are_registered_and_permitted_on_the_desktops_only() {
-        let body = run_body();
-        let updater = body
-            .find(".plugin(tauri_plugin_updater::Builder::new().build())")
-            .expect("run() does not register the updater plugin");
-        let process = body
-            .find(".plugin(tauri_plugin_process::init())")
-            .expect("run() does not register the process plugin");
         assert_eq!(update_registration_attr(), SELF_UPDATING);
-        let statement = body[updater..].split_once(';').map_or("", |(head, _)| head);
-        assert!(
-            updater < process && statement.contains(".plugin(tauri_plugin_process::init())"),
-            "the process plugin is not registered in the same {SELF_UPDATING} statement as the updater"
-        );
+        assert_eq!(restart_registration_attr(), RESTARTING);
 
         let caps: serde_json::Value =
             serde_json::from_str(include_str!("../capabilities/default.json"))
@@ -1873,17 +1882,31 @@ mod tests {
                 "target.'cfg(any(target_os = \"macos\", target_os = \"linux\"))'.dependencies]",
                 "target.'cfg(target_os = \"macos\")'.dependencies]",
                 "target.'cfg(target_os = \"linux\")'.dependencies]",
+                "target.'cfg(target_os = \"windows\")'.dependencies]",
             ],
-            "the update plugins are declared outside the macOS and Linux dependency sections"
+            "the update plugins are declared outside the desktop dependency sections"
         );
         let updater_lines: Vec<&str> = MANIFEST
             .lines()
             .filter(|l| l.starts_with("tauri-plugin-updater"))
             .collect();
-        assert_eq!(updater_lines.len(), 2, "tauri-plugin-updater is not declared once for macOS and once for Linux: {updater_lines:?}");
+        assert_eq!(updater_lines.len(), 3, "tauri-plugin-updater is not declared once each for macOS, Linux and Windows: {updater_lines:?}");
         assert!(
             updater_lines.iter().all(|l| l.contains("default-features = false") && !l.contains("\"zip\"")),
-            "tauri-plugin-updater keeps its default features or the zip feature, which neither the macOS tarball nor the Linux .deb uses: {updater_lines:?}"
+            "tauri-plugin-updater keeps its default features or the zip feature, which neither the macOS tarball, the Linux .deb nor the Windows installer uses: {updater_lines:?}"
+        );
+    }
+
+    #[cfg(not(feature = "store"))]
+    #[test]
+    fn a_release_without_this_platform_is_told_in_the_words_the_page_knows() {
+        assert_eq!(
+            tauri_plugin_updater::Error::TargetsNotFound(vec![
+                "windows-x86_64-nsis".to_string(),
+                "windows-x86_64".to_string(),
+            ])
+            .to_string(),
+            "None of the fallback platforms `[\"windows-x86_64-nsis\", \"windows-x86_64\"]` were found in the response `platforms` object"
         );
     }
 

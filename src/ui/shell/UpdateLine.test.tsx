@@ -78,6 +78,7 @@ describe("UpdateLine", () => {
     ["idle", { k: "idle" }, [], []],
     ["checking", { k: "checking" }, ["Checking for updates…"], []],
     ["current", { k: "current", at: AT }, ["Up to date · checked 09:05"], []],
+    ["unpublished", { k: "unpublished" }, ["No update is published for this platform yet"], []],
     ["available", { k: "available", version: "0.2.0" }, ["WebBoard 0.2.0 is available"], ["Install and restart"]],
     ["downloading, size unknown", { k: "downloading", version: "0.2.0", percent: null }, ["Downloading 0.2.0…"], []],
     ["downloading, size known", { k: "downloading", version: "0.2.0", percent: 42 }, ["Downloading 0.2.0… 42%"], []],
@@ -86,6 +87,7 @@ describe("UpdateLine", () => {
     ["installFailed", { k: "installFailed", version: "0.2.0", message: "signature verification failed" }, ["Could not install 0.2.0: signature verification failed"], ["Try again"]],
     ["closeFailed", { k: "closeFailed", version: "0.2.0", line: "WebBoard 0.2.0 is installed, but …" }, [], []],
     ["restartFailed", { k: "restartFailed", version: "0.2.0", line: "WebBoard 0.2.0 is installed and everything is saved, but …" }, [], []],
+    ["installerFailed", { k: "installerFailed", version: "0.2.0", line: "Everything is saved, but …" }, [], []],
   ];
 
   it.each(ROWS)("%s shows the version first, then its text and control", (_name, state, lines, controls) => {

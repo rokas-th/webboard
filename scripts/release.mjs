@@ -14,6 +14,8 @@ const FIRST_INSTALL = "WebBoard_amd64.deb";
 const APP = "WebBoard.app";
 const MAC_DIR = join("target", "release", "bundle", "macos");
 const DEB_DIR = join("target", "release", "bundle", "deb");
+const WINDOWS_DIR = join("target", "release", "bundle", "nsis");
+const WINDOWS = "windows-x86_64";
 const RELEASES = join("server", "public", "releases");
 const CONF = join("src-tauri", "tauri.conf.json");
 const VERSION_TOOL = fileURLToPath(new URL("./version.mjs", import.meta.url));
@@ -192,12 +194,29 @@ async function checkTarball(file) {
   if (doubles.length > 0) fail(`${file} holds the AppleDouble entry ${doubles[0]}: ${fix} (it sets COPYFILE_DISABLE=1 and --no-mac-metadata)`);
 }
 
+/** @param {string} dir @param {(name: string) => boolean} keep @param {string} what */
+async function atMostOneFile(dir, keep, what) {
+  const names = (await exists(dir)) ? (await readdir(dir)).filter(keep) : [];
+  if (names.length > 1) fail(`${dir} holds ${names.length} ${what} files (${names.join(", ")}): remove all but the one to publish`);
+  return names.length === 0 ? null : join(dir, names[0]);
+}
+
 /** @param {string} dir @param {(name: string) => boolean} keep @param {string} what @param {string} fix */
 async function onlyFile(dir, keep, what, fix) {
-  const names = (await exists(dir)) ? (await readdir(dir)).filter(keep) : [];
-  if (names.length === 0) fail(`no ${what} in ${dir}: ${fix}`);
-  if (names.length > 1) fail(`${dir} holds ${names.length} ${what} files (${names.join(", ")}): remove all but the one to publish`);
-  return join(dir, names[0]);
+  return (await atMostOneFile(dir, keep, what)) ?? fail(`no ${what} in ${dir}: ${fix}`);
+}
+
+/** @param {string} root */
+async function windowsInstaller(root) {
+  const dir = join(root, WINDOWS_DIR);
+  const file = await atMostOneFile(dir, (n) => n.endsWith(".exe"), ".exe");
+  if (file === null) {
+    const sig = await atMostOneFile(dir, (n) => n.endsWith(".exe.sig"), ".exe.sig");
+    if (sig !== null) fail(`${sig} has no installer beside it: put the installer it signs into ${dir}, or remove it to publish without Windows`);
+    return null;
+  }
+  if (!file.endsWith("_x64-setup.exe")) fail(`${file} is not the x64 installer (*_x64-setup.exe) of the "Windows installer" workflow`);
+  return file;
 }
 
 /** @param {string} file @param {string} version */
@@ -207,34 +226,41 @@ function versionInName(file, version) {
   if (m[1] !== version) fail(`${file} is version ${m[1]}, not ${version}: build ${version} and take that artifact`);
 }
 
-/** @param {string} file @param {{ id: string, key: import("node:crypto").KeyObject }} pubkey */
+/** @typedef {{ id: string, key: import("node:crypto").KeyObject }} Pubkey */
+
+/** @param {string} file @param {Pubkey} pubkey */
 async function signatureOf(file, pubkey) {
   const sig = `${file}.sig`;
   if (!(await exists(sig))) fail(`${sig} is missing: ${SIGN(file)}`);
   const text = (await readFile(sig, "utf8")).trim();
+  await checkSignature(text, sig, file, pubkey, SIGN(file));
+  return text;
+}
+
+/** @param {string} text @param {string} sig @param {string} file @param {Pubkey} pubkey @param {string} fix */
+async function checkSignature(text, sig, file, pubkey, fix) {
   const lines = minisignLines(text, sig);
   const raw = Buffer.from(lines[1].trim(), "base64");
-  if (raw.length !== 74) fail(`${sig} holds a ${raw.length}-byte signature, not minisign's 74 bytes: ${SIGN(file)}`);
+  if (raw.length !== 74) fail(`${sig} holds a ${raw.length}-byte signature, not minisign's 74 bytes: ${fix}`);
   const id = keyIdOf(raw);
   if (id !== pubkey.id) {
-    fail(`${sig} was signed with key ${id}, but the pubkey in ${CONF} is key ${pubkey.id}: ${SIGN(file)} with the key whose .pub is in ${CONF}`);
+    fail(`${sig} was signed with key ${id}, but the pubkey in ${CONF} is key ${pubkey.id}: ${fix} with the key whose .pub is in ${CONF}`);
   }
   const algorithm = raw.subarray(0, 2).toString("latin1");
   if (algorithm !== "ED") {
-    fail(`${sig} uses the minisign algorithm ${JSON.stringify(algorithm)}; only the prehashed "ED" that tauri signer writes is accepted: ${SIGN(file)}`);
+    fail(`${sig} uses the minisign algorithm ${JSON.stringify(algorithm)}; only the prehashed "ED" that tauri signer writes is accepted: ${fix}`);
   }
   const signature = raw.subarray(10);
   const digest = createHash("blake2b512").update(await readFile(file)).digest();
   if (!verify(null, digest, pubkey.key, signature)) {
-    fail(`${sig} is not a signature of ${file} by the key in ${CONF} (it was made for another file or another build of it): ${SIGN(file)}`);
+    fail(`${sig} is not a signature of ${file} by the key in ${CONF} (it was made for another file or another build of it): ${fix}`);
   }
   const trusted = lines[2] ?? "";
-  if (!trusted.startsWith(TRUSTED) || lines[3] === undefined) fail(`${sig} has no trusted comment and global signature: ${SIGN(file)}`);
+  if (!trusted.startsWith(TRUSTED) || lines[3] === undefined) fail(`${sig} has no trusted comment and global signature: ${fix}`);
   const global = Buffer.from(lines[3].trim(), "base64");
   if (!verify(null, Buffer.concat([signature, Buffer.from(trusted.slice(TRUSTED.length), "utf8")]), pubkey.key, global)) {
-    fail(`${sig}'s trusted comment does not match its global signature, so the .sig was edited after signing: ${SIGN(file)}`);
+    fail(`${sig}'s trusted comment does not match its global signature, so the .sig was edited after signing: ${fix}`);
   }
-  return text;
 }
 
 /** @param {string} file */
@@ -249,13 +275,19 @@ async function manifest(root, version, notes) {
   const pubkey = await pubkeyOf(root);
   const tarball = await onlyFile(join(root, MAC_DIR), (n) => n.endsWith("_aarch64.app.tar.gz"), "macOS update tarball (*_aarch64.app.tar.gz)", "run node scripts/release.mjs tarball after the Mac build");
   const deb = await onlyFile(join(root, DEB_DIR), (n) => n.endsWith(".deb"), ".deb", "build it on a Linux machine with npm run tauri build and copy the .deb into this folder");
+  const windows = await windowsInstaller(root);
   versionInName(tarball, version);
   versionInName(deb, version);
   await underLimit(tarball);
   await underLimit(deb);
+  if (windows !== null) {
+    versionInName(windows, version);
+    await underLimit(windows);
+  }
   await checkTarball(tarball);
   const macSig = await signatureOf(tarball, pubkey);
   const debSig = await signatureOf(deb, pubkey);
+  const windowsSig = windows === null ? null : await signatureOf(windows, pubkey);
 
   const releases = join(root, RELEASES);
   await mkdir(releases, { recursive: true });
@@ -271,6 +303,7 @@ async function manifest(root, version, notes) {
   await mkdir(dir, { recursive: true });
   await copyFile(tarball, join(dir, basename(tarball)));
   await copyFile(deb, join(dir, basename(deb)));
+  if (windows !== null) await copyFile(windows, join(dir, basename(windows)));
   await copyFile(deb, join(releases, `${FIRST_INSTALL}.tmp`));
   await rename(join(releases, `${FIRST_INSTALL}.tmp`), join(releases, FIRST_INSTALL));
   const latest = {
@@ -280,6 +313,7 @@ async function manifest(root, version, notes) {
     platforms: {
       "darwin-aarch64": { signature: macSig, url: `${BASE_URL}/${version}/${basename(tarball)}` },
       "linux-x86_64-deb": { signature: debSig, url: `${BASE_URL}/${version}/${basename(deb)}` },
+      ...(windows === null ? {} : { [WINDOWS]: { signature: windowsSig, url: `${BASE_URL}/${version}/${basename(windows)}` } }),
     },
   };
   await writeFile(join(releases, "latest.json.tmp"), `${JSON.stringify(latest, null, 2)}\n`);
@@ -289,6 +323,7 @@ async function manifest(root, version, notes) {
   process.stdout.write(`release: ${join(releases, "latest.json")} offers ${version}\n`);
   process.stdout.write(`  darwin-aarch64    ${latest.platforms["darwin-aarch64"].url}\n`);
   process.stdout.write(`  linux-x86_64-deb  ${latest.platforms["linux-x86_64-deb"].url}\n`);
+  process.stdout.write(`  ${WINDOWS}    ${windows === null ? `not in this release: no installer in ${join(root, WINDOWS_DIR)}` : latest.platforms[WINDOWS].url}\n`);
   process.stdout.write(`  first install     ${BASE_URL}/${FIRST_INSTALL}\n`);
   process.stdout.write(`  kept ${[version, ...(previous === undefined ? [] : [previous])].join(", ")}${dropped.length === 0 ? "" : `; removed ${dropped.join(", ")}`}\n`);
 }
@@ -331,6 +366,16 @@ function releaseFiles(file, platforms) {
   return ["latest.json", ...files, FIRST_INSTALL];
 }
 
+/** @param {string} root @param {string} releases @param {string} file @param {string} version @param {{ url: string, signature?: unknown }} entry */
+async function checkWindows(root, releases, file, version, entry) {
+  const again = `run node scripts/release.mjs manifest ${version} --notes "<text>" again in this checkout`;
+  const wanted = `${BASE_URL}/${version}/WebBoard_${version}_x64-setup.exe`;
+  if (entry.url !== wanted) fail(`${file} gives platform ${WINDOWS} the url ${entry.url}, not ${wanted}: ${again}`);
+  const what = `the ${WINDOWS} signature in ${file}`;
+  if (typeof entry.signature !== "string" || entry.signature === "") fail(`${what} is missing: ${again}`);
+  await checkSignature(entry.signature, what, join(releases, entry.url.slice(BASE_URL.length + 1)), await pubkeyOf(root), again);
+}
+
 /** @param {string} root @param {string | null} version @param {string} liveUrl */
 async function check(root, version, liveUrl) {
   const releases = join(root, RELEASES);
@@ -345,6 +390,8 @@ async function check(root, version, liveUrl) {
   if (absent.length > 0) {
     fail(`${join(releases, absent[0])} is missing: the release in ${releases} is incomplete; run node scripts/release.mjs manifest ${latest.version} --notes "<text>" again in this checkout`);
   }
+  const windows = latest.platforms[WINDOWS];
+  if (windows !== undefined) await checkWindows(root, releases, file, latest.version, windows);
   if (version !== null) {
     if (latest.version !== version) {
       fail(`${file} offers ${latest.version}, not ${version}, the version being published: run node scripts/release.mjs manifest ${version} --notes "<text>" in this checkout first`);

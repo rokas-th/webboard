@@ -1,7 +1,7 @@
 import * as Y from "yjs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { InvokeArgs } from "@tauri-apps/api/core";
-import { buildFixtures, encodeTuple, LONG_NAMES, orderKey, OUT_OF_RANGE, STEP_GONE, STEP_QA, TABBAR_NO_IMAGE, UNREADABLE_ID, UNREADABLE_LINE, UPDATE_CHECK_FAILED, UPDATE_VERSION } from "../../scripts/layout-fixtures.mjs";
+import { buildFixtures, encodeTuple, LONG_NAMES, orderKey, OUT_OF_RANGE, STEP_GONE, STEP_QA, TABBAR_NO_IMAGE, UNREADABLE_ID, UNREADABLE_LINE, UPDATE_CHECK_FAILED, UPDATE_NO_ENTRY, UPDATE_VERSION } from "../../scripts/layout-fixtures.mjs";
 import { normalizeName } from "../actions/build";
 import { projectDefaults } from "../domain/defaults";
 import { derive } from "../domain/derive";
@@ -316,7 +316,7 @@ describe("layout fixtures", () => {
     expect(Object.entries(FIXTURES).filter(([, f]) => f.ipc["plugin:webview|set_webview_zoom"] !== null).map(([name]) => name)).toEqual([]);
   });
 
-  it("answers the update check in every state with no update, except the update states, which are the mesa plan, and the Windows and Mac store states, which answer no updater call", () => {
+  it("answers the update check in every state with no update, except the update states, which are the mesa plan, Windows, whose platform the release lacks, and the Mac store states, which answer no updater call", () => {
     const UPDATE_STATES = ["update-available", "update-check-failed", "update-downloading"];
     Object.entries(FIXTURES)
       .filter(([name]) => !UPDATE_STATES.includes(name) && !MAC_STORE_STATES.includes(name) && name !== "mesa-windows")
@@ -328,6 +328,7 @@ describe("layout fixtures", () => {
     expect(fixture("update-available").ipc["plugin:updater|check"]).toEqual(found);
     expect(fixture("update-downloading").ipc["plugin:updater|check"]).toEqual(found);
     expect(fixture("update-check-failed").ipc["plugin:updater|check"]).toEqual({ __reject: UPDATE_CHECK_FAILED });
+    expect(fixture("mesa-windows").ipc["plugin:updater|check"]).toEqual({ __reject: UPDATE_NO_ENTRY });
     expect(fixture("update-downloading").ipc["plugin:updater|download_and_install"]).toEqual({
       __channel: "onEvent",
       messages: [
@@ -414,13 +415,12 @@ describe("layout fixtures", () => {
     expect(mac.ipc.device_info).toEqual({ deviceId: "mac", platform: "macos" });
   });
 
-  it("mesa-windows is the mesa plan on a Windows device, which answers the window theme and no updater call", () => {
+  it("mesa-windows is the mesa plan on a Windows device, which answers the window theme and a release without Windows", () => {
     const mac = fixture("mesa");
     const windows = fixture("mesa-windows");
     expect(windows.docs).toEqual(mac.docs);
-    expect(windows.platform).toEqual({ os: "windows", idiom: null, updates: "none", glass: "none", sync: "offered" });
-    const answers = Object.fromEntries(Object.entries(offMac(mac.ipc)).filter(([cmd]) => !cmd.startsWith("plugin:updater|")));
-    expect(windows.ipc).toEqual({ ...answers, device_info: { deviceId: "windows", platform: "windows" }, "plugin:window|set_theme": null });
+    expect(windows.platform).toEqual({ os: "windows", idiom: null, updates: "self", glass: "none", sync: "offered" });
+    expect(windows.ipc).toEqual({ ...offMac(mac.ipc), device_info: { deviceId: "windows", platform: "windows" }, "plugin:window|set_theme": null, "plugin:updater|check": { __reject: UPDATE_NO_ENTRY } });
   });
 
   it("the iOS variants are the mesa plan on an iPhone and an iPad, each with the matching platform global", () => {
@@ -509,9 +509,9 @@ describe("layout fixtures", () => {
     });
   });
 
-  it("every fixture updates itself on macOS and Linux, not at all on Windows and through a store on iOS, except mesa-store and the store states, the mesa plan on a Mac a store updates", () => {
+  it("every fixture updates itself on macOS, Linux and Windows and through a store on iOS, except mesa-store and the store states, the mesa plan on a Mac a store updates", () => {
     Object.entries(FIXTURES).forEach(([name, f]) => {
-      const want = f.platform.os === "windows" ? "none" : f.platform.os === "ios" || MAC_STORE_STATES.includes(name) ? "store" : "self";
+      const want = f.platform.os === "ios" || MAC_STORE_STATES.includes(name) ? "store" : "self";
       expect([name, f.platform.updates]).toEqual([name, want]);
     });
     expect(Object.entries(FIXTURES).filter(([, f]) => f.platform.os === "macos" && f.platform.updates === "store").map(([name]) => name)).toEqual(MAC_STORE_STATES);

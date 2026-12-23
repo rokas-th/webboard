@@ -25,7 +25,7 @@ describe("parsePlatform", () => {
     { os: "macos", idiom: null, updates: "self", glass: "liquid", sync: "offered" },
     { os: "macos", idiom: null, updates: "store", glass: "vibrancy", sync: "offered" },
     { os: "linux", idiom: null, updates: "self", glass: "blur", sync: "offered" },
-    { os: "windows", idiom: null, updates: "none", glass: "none", sync: "offered" },
+    { os: "windows", idiom: null, updates: "self", glass: "none", sync: "offered" },
     { os: "macos", idiom: null, updates: "store", glass: "none", sync: "absent" },
     { os: "ios", idiom: "phone", updates: "store", glass: "none", sync: "absent" },
     { os: "ios", idiom: "pad", updates: "store", glass: "none", sync: "absent" },
@@ -56,20 +56,20 @@ describe("parsePlatform", () => {
     ["a Mac without glass", Object.freeze({ os: "macos", idiom: null, updates: "self" }), "window.__WEBBOARD_PLATFORM__ has no glass"],
     ["linux without glass", Object.freeze({ os: "linux", idiom: null, updates: "self" }), "window.__WEBBOARD_PLATFORM__ has no glass"],
     ["an iPhone without glass", Object.freeze({ os: "ios", idiom: "phone", updates: "store" }), "window.__WEBBOARD_PLATFORM__ has no glass"],
-    ["an unknown updates", Object.freeze({ os: "macos", idiom: null, updates: "never" }), 'window.__WEBBOARD_PLATFORM__.updates is "never", not one of self, store, none'],
-    ["an updates of the wrong type", Object.freeze({ os: "linux", idiom: null, updates: null }), "window.__WEBBOARD_PLATFORM__.updates is null, not one of self, store, none"],
+    ["an unknown updates", Object.freeze({ os: "macos", idiom: null, updates: "never" }), 'window.__WEBBOARD_PLATFORM__.updates is "never", not one of self, store'],
+    ["an updates of the wrong type", Object.freeze({ os: "linux", idiom: null, updates: null }), "window.__WEBBOARD_PLATFORM__.updates is null, not one of self, store"],
     ["ios that updates itself", Object.freeze({ os: "ios", idiom: "phone", updates: "self", glass: "none", sync: "offered" }), 'window.__WEBBOARD_PLATFORM__.updates is "self" on ios, where it must be store'],
     ["linux updated by a store", Object.freeze({ os: "linux", idiom: null, updates: "store", glass: "none", sync: "offered" }), 'window.__WEBBOARD_PLATFORM__.updates is "store" on linux, where it must be self'],
-    ["windows with an idiom", Object.freeze({ os: "windows", idiom: "pad", updates: "none", glass: "none", sync: "offered" }), 'window.__WEBBOARD_PLATFORM__.idiom is "pad" on windows, where it must be null'],
+    ["windows with an idiom", Object.freeze({ os: "windows", idiom: "pad", updates: "self", glass: "none", sync: "offered" }), 'window.__WEBBOARD_PLATFORM__.idiom is "pad" on windows, where it must be null'],
     ["windows without updates", Object.freeze({ os: "windows", idiom: null, glass: "none" }), "window.__WEBBOARD_PLATFORM__ has no updates"],
-    ["windows without glass", Object.freeze({ os: "windows", idiom: null, updates: "none" }), "window.__WEBBOARD_PLATFORM__ has no glass"],
-    ["windows that updates itself", Object.freeze({ os: "windows", idiom: null, updates: "self", glass: "none", sync: "offered" }), 'window.__WEBBOARD_PLATFORM__.updates is "self" on windows, where it must be none'],
-    ["windows updated by a store", Object.freeze({ os: "windows", idiom: null, updates: "store", glass: "none", sync: "offered" }), 'window.__WEBBOARD_PLATFORM__.updates is "store" on windows, where it must be none'],
-    ["windows with the Linux blur", Object.freeze({ os: "windows", idiom: null, updates: "none", glass: "blur", sync: "offered" }), 'window.__WEBBOARD_PLATFORM__.glass is "blur" on windows, where it must be none'],
-    ["windows with a Mac material", Object.freeze({ os: "windows", idiom: null, updates: "none", glass: "liquid", sync: "offered" }), 'window.__WEBBOARD_PLATFORM__.glass is "liquid" on windows, where it must be none'],
-    ["a Mac without updates of any kind", Object.freeze({ os: "macos", idiom: null, updates: "none", glass: "none", sync: "offered" }), 'window.__WEBBOARD_PLATFORM__.updates is "none" on macos, where it must be self or store'],
-    ["linux without updates of any kind", Object.freeze({ os: "linux", idiom: null, updates: "none", glass: "none", sync: "offered" }), 'window.__WEBBOARD_PLATFORM__.updates is "none" on linux, where it must be self'],
-    ["ios without updates of any kind", Object.freeze({ os: "ios", idiom: "pad", updates: "none", glass: "none", sync: "offered" }), 'window.__WEBBOARD_PLATFORM__.updates is "none" on ios, where it must be store'],
+    ["windows without glass", Object.freeze({ os: "windows", idiom: null, updates: "self" }), "window.__WEBBOARD_PLATFORM__ has no glass"],
+    ["windows without updates of any kind", Object.freeze({ os: "windows", idiom: null, updates: "none", glass: "none", sync: "offered" }), 'window.__WEBBOARD_PLATFORM__.updates is "none", not one of self, store'],
+    ["windows updated by a store", Object.freeze({ os: "windows", idiom: null, updates: "store", glass: "none", sync: "offered" }), 'window.__WEBBOARD_PLATFORM__.updates is "store" on windows, where it must be self'],
+    ["windows with the Linux blur", Object.freeze({ os: "windows", idiom: null, updates: "self", glass: "blur", sync: "offered" }), 'window.__WEBBOARD_PLATFORM__.glass is "blur" on windows, where it must be none'],
+    ["windows with a Mac material", Object.freeze({ os: "windows", idiom: null, updates: "self", glass: "liquid", sync: "offered" }), 'window.__WEBBOARD_PLATFORM__.glass is "liquid" on windows, where it must be none'],
+    ["a Mac without updates of any kind", Object.freeze({ os: "macos", idiom: null, updates: "none", glass: "none", sync: "offered" }), 'window.__WEBBOARD_PLATFORM__.updates is "none", not one of self, store'],
+    ["linux without updates of any kind", Object.freeze({ os: "linux", idiom: null, updates: "none", glass: "none", sync: "offered" }), 'window.__WEBBOARD_PLATFORM__.updates is "none", not one of self, store'],
+    ["ios without updates of any kind", Object.freeze({ os: "ios", idiom: "pad", updates: "none", glass: "none", sync: "offered" }), 'window.__WEBBOARD_PLATFORM__.updates is "none", not one of self, store'],
     ["complete but with an extra key", Object.freeze({ os: "macos", idiom: null, updates: "store", store: "mac" }), "window.__WEBBOARD_PLATFORM__ carries an unknown key: store"],
     ["an unknown glass", Object.freeze({ os: "macos", idiom: null, updates: "self", glass: "frost", sync: "offered" }), 'window.__WEBBOARD_PLATFORM__.glass is "frost", not one of liquid, vibrancy, blur, none'],
     ["a glass of the wrong type", Object.freeze({ os: "macos", idiom: null, updates: "self", glass: null }), "window.__WEBBOARD_PLATFORM__.glass is null, not one of liquid, vibrancy, blur, none"],
@@ -81,13 +81,13 @@ describe("parsePlatform", () => {
     ["a Mac without sync", Object.freeze({ os: "macos", idiom: null, updates: "self", glass: "none" }), "window.__WEBBOARD_PLATFORM__ has no sync"],
     ["a store Mac without sync", Object.freeze({ os: "macos", idiom: null, updates: "store", glass: "none" }), "window.__WEBBOARD_PLATFORM__ has no sync"],
     ["linux without sync", Object.freeze({ os: "linux", idiom: null, updates: "self", glass: "none" }), "window.__WEBBOARD_PLATFORM__ has no sync"],
-    ["windows without sync", Object.freeze({ os: "windows", idiom: null, updates: "none", glass: "none" }), "window.__WEBBOARD_PLATFORM__ has no sync"],
+    ["windows without sync", Object.freeze({ os: "windows", idiom: null, updates: "self", glass: "none" }), "window.__WEBBOARD_PLATFORM__ has no sync"],
     ["an iPhone without sync", Object.freeze({ os: "ios", idiom: "phone", updates: "store", glass: "none" }), "window.__WEBBOARD_PLATFORM__ has no sync"],
     ["an unknown sync", Object.freeze({ os: "ios", idiom: "pad", updates: "store", glass: "none", sync: "later" }), 'window.__WEBBOARD_PLATFORM__.sync is "later", not one of offered, absent'],
     ["a sync of the wrong type", Object.freeze({ os: "macos", idiom: null, updates: "store", glass: "none", sync: false }), "window.__WEBBOARD_PLATFORM__.sync is false, not one of offered, absent"],
     ["a direct Mac without the sync it always has", Object.freeze({ os: "macos", idiom: null, updates: "self", glass: "none", sync: "absent" }), 'window.__WEBBOARD_PLATFORM__.sync is "absent" on macos outside a store, where it must be offered'],
     ["linux with sync absent", Object.freeze({ os: "linux", idiom: null, updates: "self", glass: "none", sync: "absent" }), 'window.__WEBBOARD_PLATFORM__.sync is "absent" on linux outside a store, where it must be offered'],
-    ["windows with sync absent", Object.freeze({ os: "windows", idiom: null, updates: "none", glass: "none", sync: "absent" }), 'window.__WEBBOARD_PLATFORM__.sync is "absent" on windows outside a store, where it must be offered'],
+    ["windows with sync absent", Object.freeze({ os: "windows", idiom: null, updates: "self", glass: "none", sync: "absent" }), 'window.__WEBBOARD_PLATFORM__.sync is "absent" on windows outside a store, where it must be offered'],
   ])("refuses a global that is %s and names the fault", (_, raw, message) => {
     expect(() => parsePlatform(raw)).toThrow(message);
   });
@@ -208,7 +208,7 @@ describe("attachedGlass", () => {
   it.each<Platform>([
     { os: "macos", idiom: null, updates: "self", glass: "none", sync: "offered" },
     { os: "linux", idiom: null, updates: "self", glass: "none", sync: "offered" },
-    { os: "windows", idiom: null, updates: "none", glass: "none", sync: "offered" },
+    { os: "windows", idiom: null, updates: "self", glass: "none", sync: "offered" },
     { os: "ios", idiom: "pad", updates: "store", glass: "none", sync: "offered" },
   ])("does not ask the shell on $os without glass", async (p) => {
     const shell = asked("liquid");
@@ -264,7 +264,7 @@ describe("stampPlatform", () => {
   });
 
   it("stamps windows without an idiom", () => {
-    stampPlatform(html, { os: "windows", idiom: null, updates: "none", glass: "none", sync: "offered" });
+    stampPlatform(html, { os: "windows", idiom: null, updates: "self", glass: "none", sync: "offered" });
     expect([html.getAttribute("data-os"), html.hasAttribute("data-idiom")]).toEqual(["windows", false]);
   });
 

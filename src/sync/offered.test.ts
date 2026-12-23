@@ -1,0 +1,25 @@
+import { describe, expect, it } from "vitest";
+import { IPAD, IPHONE, LINUX, LINUX_BLUR, MAC, MAC_GLASS, MAC_STORE, setPlatform, WINDOWS } from "../test/platform";
+import { shareOffered } from "./offered";
+
+describe("shareOffered", () => {
+  it.each([
+    ["the direct Mac build", MAC, true],
+    ["the direct Mac build with glass", MAC_GLASS, true],
+    ["Linux", LINUX, true],
+    ["Linux with blur", LINUX_BLUR, true],
+    ["Windows", WINDOWS, false],
+    ["the Mac App Store", MAC_STORE, false],
+    ["the iPhone", IPHONE, false],
+    ["the iPad", IPAD, false],
+  ] as const)("%s", (_, platform, expected) => {
+    setPlatform(platform);
+    expect(shareOffered()).toBe(expected);
+  });
+
+  it("Windows updates itself like the other direct builds, and that alone does not offer sharing", () => {
+    expect(WINDOWS.updates).toBe("self");
+    setPlatform(WINDOWS);
+    expect(shareOffered()).toBe(false);
+  });
+});

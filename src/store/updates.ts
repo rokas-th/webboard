@@ -6,17 +6,25 @@ export type UpdateState =
   | { k: "idle" }
   | { k: "checking" }
   | { k: "current"; at: number }
+  | { k: "unpublished" }
   | { k: "available"; version: string }
   | { k: "downloading"; version: string; percent: number | null }
   | { k: "installing"; version: string }
   | { k: "checkFailed"; message: string }
   | { k: "installFailed"; version: string; message: string }
   | { k: "closeFailed"; version: string; line: string }
-  | { k: "restartFailed"; version: string; line: string };
+  | { k: "restartFailed"; version: string; line: string }
+  | { k: "installerFailed"; version: string; line: string };
+
+export interface Installer<U> {
+  download(update: U, onProgress: (p: InstallProgress) => void): Promise<void>;
+  start(update: U): Promise<void>;
+}
 
 export interface UpdateDeps<U extends { version: string }> {
-  check(): Promise<U | null>;
+  check(): Promise<U | "unpublished" | null>;
   install(update: U, onProgress: (p: InstallProgress) => void): Promise<void>;
+  installer: Installer<U> | null;
   closeRegistry(): Promise<void>;
   restart(): Promise<void>;
   report(e: unknown): void;
@@ -41,13 +49,19 @@ export const installedButNotSaved = (version: string, message: string): string =
 export const restartFailedLine = (version: string, message: string): string =>
   `WebBoard ${version} is installed and everything is saved, but WebBoard could not restart: ${message} Quit WebBoard and start it again.`;
 
+export const downloadedButNotSaved = (version: string, message: string): string =>
+  `WebBoard ${version} is not installed, because WebBoard could not save everything first: ${message} Close the window again to quit, then start WebBoard.`;
+
+export const installerFailedLine = (version: string, message: string): string =>
+  `Everything is saved, but WebBoard could not start the installer of ${version}: ${message} Quit WebBoard and start it again.`;
+
 export function updateMessage(e: unknown): string {
   if (e instanceof Error) return e.message;
   if (typeof e === "string") return e;
   return String(e);
 }
 
-const BUSY: ReadonlySet<UpdateState["k"]> = new Set(["checking", "downloading", "installing", "closeFailed", "restartFailed"]);
+const BUSY: ReadonlySet<UpdateState["k"]> = new Set(["checking", "downloading", "installing", "closeFailed", "restartFailed", "installerFailed"]);
 
 const KNOWN: ReadonlySet<UpdateState["k"]> = new Set(["available", "installFailed"]);
 
@@ -66,12 +80,17 @@ export function createUpdates<U extends { version: string }>(deps: UpdateDeps<U>
   const check = async (): Promise<void> => {
     if (installing || BUSY.has(state.k)) return;
     set({ k: "checking" });
-    let update: U | null;
+    let update: U | "unpublished" | null;
     try {
       update = await deps.check();
     } catch (e) {
       deps.report(e);
       set({ k: "checkFailed", message: updateMessage(e) });
+      return;
+    }
+    if (update === "unpublished") {
+      found = null;
+      set({ k: "unpublished" });
       return;
     }
     found = update;
@@ -86,11 +105,13 @@ export function createUpdates<U extends { version: string }>(deps: UpdateDeps<U>
     if (installing || update === null || (state.k !== "available" && state.k !== "installFailed")) return;
     installing = true;
     const version = update.version;
+    const { installer } = deps;
+    const onProgress = (p: InstallProgress): void => {
+      set(p.t === "installing" ? { k: "installing", version } : { k: "downloading", version, percent: percentOf(p.downloaded, p.total) });
+    };
     set({ k: "downloading", version, percent: null });
     try {
-      await deps.install(update, (p) => {
-        set(p.t === "installing" ? { k: "installing", version } : { k: "downloading", version, percent: percentOf(p.downloaded, p.total) });
-      });
+      await (installer === null ? deps.install(update, onProgress) : installer.download(update, onProgress));
     } catch (e) {
       installing = false;
       deps.report(e);
@@ -101,7 +122,16 @@ export function createUpdates<U extends { version: string }>(deps: UpdateDeps<U>
       await deps.closeRegistry();
     } catch (e) {
       deps.report(e);
-      set({ k: "closeFailed", version, line: installedButNotSaved(version, updateMessage(e)) });
+      set({ k: "closeFailed", version, line: (installer === null ? installedButNotSaved : downloadedButNotSaved)(version, updateMessage(e)) });
+      return;
+    }
+    if (installer !== null) {
+      try {
+        await installer.start(update);
+      } catch (e) {
+        deps.report(e);
+        set({ k: "installerFailed", version, line: installerFailedLine(version, updateMessage(e)) });
+      }
       return;
     }
     try {

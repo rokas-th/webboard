@@ -393,6 +393,13 @@ describe("updates", () => {
         onProgress({ t: "downloading", downloaded: 0, total: 10 });
         onProgress({ t: "installing" });
       }),
+    download: async (onProgress) => {
+      order.push("download");
+      onProgress({ t: "installing" });
+    },
+    startInstaller: async () => {
+      order.push("startInstaller");
+    },
   });
 
   it("checks once when the shell opens on the desktop and shows the line at the bottom of the sidebar", async () => {
@@ -488,31 +495,67 @@ describe("updates", () => {
     expect(checkUpdate).not.toHaveBeenCalled();
   });
 
-  it("a Windows build makes no update store, never checks, has no update line or command, and its Updates row says it does not update itself", async () => {
+  const onWindows = async (): Promise<void> => {
     await seededStore(["Alpha"]);
     setPlatform(WINDOWS);
     tauri.answers.device_info = () => ({ deviceId: "pc", platform: "windows" });
+  };
+
+  it("a Windows build checks, and says plainly when no update is published for it", async () => {
+    await onWindows();
+    vi.mocked(checkUpdate).mockResolvedValue("unpublished");
+    const log = logged();
     spyOpen();
     render(themed(<App />));
     await settle();
-    expect(toolbar()).not.toBeNull();
-    expect(createUpdates).not.toHaveBeenCalled();
-    expect(checkUpdate).not.toHaveBeenCalled();
-    expect(document.querySelector(".update-line")).toBeNull();
+    expect(createUpdates).toHaveBeenCalledTimes(1);
+    expect(checkUpdate).toHaveBeenCalledTimes(1);
+    expect(document.querySelector("nav.sidebar .update-status")?.textContent).toBe("No update is published for this platform yet");
+    expect(log).not.toHaveBeenCalled();
     fireEvent.keyDown(window, { key: "k", code: "KeyK", ctrlKey: true });
     await settle();
-    const palette = document.querySelector(".palette");
-    expect(palette?.textContent).toContain("About WebBoard");
-    expect(palette?.textContent).not.toContain("Check for updates");
-    expect(palette?.textContent).not.toContain("Install update and restart");
+    expect(document.querySelector(".palette")?.textContent).toContain("Check for updates");
     fireEvent.keyDown(window, { key: "Escape", code: "Escape" });
     await settle();
     fireEvent.keyDown(window, { key: ",", code: "Comma", ctrlKey: true });
     await settle();
     const row = screen.getByRole("dialog", { name: "General" }).querySelector('[data-settings-row="general.updates"]');
-    expect(row?.querySelector(".update-status")?.textContent).toBe("This build does not update itself");
-    expect(row?.querySelectorAll("button")).toHaveLength(0);
-    expect(checkUpdate).not.toHaveBeenCalled();
+    expect(row?.querySelector(".update-status")?.textContent).toBe("No update is published for this platform yet");
+  });
+
+  it("on Windows, where the installer ends the app, everything is saved and closed before it starts", async () => {
+    await onWindows();
+    const order: string[] = [];
+    vi.mocked(checkUpdate).mockResolvedValueOnce(offer(order));
+    const real = Registry.prototype.close;
+    vi.spyOn(Registry.prototype, "close").mockImplementation(async function (this: Registry) {
+      await real.call(this);
+      order.push("registry.closed");
+    });
+    spyOpen();
+    render(themed(<App />));
+    await settle();
+    order.length = 0;
+    fireEvent.click(screen.getByRole("button", { name: "Install and restart" }));
+    await settle();
+    expect(order).toEqual(["download", "registry.closed", "startInstaller"]);
+    expect(restart).not.toHaveBeenCalled();
+  });
+
+  it("on Windows an installer that does not start shows its screen after the close", async () => {
+    await onWindows();
+    const failure = new Error("Access is denied.");
+    vi.mocked(checkUpdate).mockResolvedValueOnce({ ...offer([]), startInstaller: () => Promise.reject(failure) });
+    const log = logged();
+    spyOpen();
+    render(themed(<App />));
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Install and restart" }));
+    await settle();
+    expect(screen.getByText("Everything is saved, but WebBoard could not start the installer of 0.2.0: Access is denied. Quit WebBoard and start it again.").className).toBe("start-bad");
+    expect(log.mock.calls).toEqual([[failure]]);
+    await requestClose();
+    expect(windowState.destroyed).toBe(1);
   });
 
   it("Install and restart installs, then stops sync and closes the registry, then restarts", async () => {

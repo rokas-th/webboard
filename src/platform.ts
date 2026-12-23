@@ -1,6 +1,6 @@
 export type Os = "macos" | "linux" | "windows" | "ios";
 export type Idiom = "phone" | "pad";
-export type Updates = "self" | "store" | "none";
+export type Updates = "self" | "store";
 export type MacGlass = "liquid" | "vibrancy" | "none";
 export type LinuxGlass = "blur" | "none";
 export type Glass = MacGlass | LinuxGlass;
@@ -11,7 +11,7 @@ export type Platform =
   | { os: "macos"; idiom: null; updates: "self"; glass: MacGlass; sync: "offered" }
   | { os: "macos"; idiom: null; updates: "store"; glass: MacGlass; sync: Sync }
   | { os: "linux"; idiom: null; updates: "self"; glass: LinuxGlass; sync: "offered" }
-  | { os: "windows"; idiom: null; updates: "none"; glass: "none"; sync: "offered" }
+  | { os: "windows"; idiom: null; updates: "self"; glass: "none"; sync: "offered" }
   | { os: "ios"; idiom: Idiom; updates: "store"; glass: "none"; sync: Sync };
 
 declare global {
@@ -22,7 +22,7 @@ declare global {
 
 const GLOBAL = "window.__WEBBOARD_PLATFORM__";
 const OSES: readonly Os[] = ["macos", "linux", "windows", "ios"];
-const UPDATES: readonly Updates[] = ["self", "store", "none"];
+const UPDATES: readonly Updates[] = ["self", "store"];
 const MAC_GLASSES: readonly MacGlass[] = ["liquid", "vibrancy", "none"];
 const LINUX_GLASSES: readonly LinuxGlass[] = ["blur", "none"];
 const GLASSES: readonly Glass[] = ["liquid", "vibrancy", "blur", "none"];
@@ -107,7 +107,6 @@ export function parsePlatform(raw: unknown): Platform {
   const updates = updatesOf(raw);
   switch (os) {
     case "macos":
-      if (updates === "none") throw wrongUpdates(updates, os, "self or store");
       return updates === "store"
         ? { os, idiom, updates, glass: glassOn(raw, os, MAC_GLASSES, isMacGlass), sync: syncOf(raw) }
         : { os, idiom, updates, glass: glassOn(raw, os, MAC_GLASSES, isMacGlass), sync: directSync(raw, os) };
@@ -115,7 +114,7 @@ export function parsePlatform(raw: unknown): Platform {
       if (updates !== "self") throw wrongUpdates(updates, os, "self");
       return { os, idiom, updates, glass: glassOn(raw, os, LINUX_GLASSES, isLinuxGlass), sync: directSync(raw, os) };
     case "windows":
-      if (updates !== "none") throw wrongUpdates(updates, os, "none");
+      if (updates !== "self") throw wrongUpdates(updates, os, "self");
       return { os, idiom, updates, glass: glassOn(raw, os, ["none"], isNone), sync: directSync(raw, os) };
   }
 }

@@ -1052,7 +1052,7 @@ function states() {
   add("settings-modal/windows", "mesa-windows", {
     sizes: "smallest",
     dialog: true,
-    actions: [viewExpect("timeline"), key(",", "Comma", 2), ...sectionOn("General"), ...modalFrame(780, 580), expect(`${SETTINGS_SHOWN} [data-settings-row="general.updates"] .update-status`, "This build does not update itself"), count(`${SETTINGS_SHOWN} [data-settings-row="general.updates"] button`, 0)],
+    actions: [viewExpect("timeline"), key(",", "Comma", 2), ...sectionOn("General"), ...modalFrame(780, 580), expect(`${SETTINGS_SHOWN} [data-settings-row="general.updates"] .update-status`, "No update is published for this platform yet"), count(`${SETTINGS_SHOWN} [data-settings-row="general.updates"] button`, 0)],
   });
   add("settings-modal/search", "mesa", {
     sizes: "smallest",

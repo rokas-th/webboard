@@ -19,9 +19,11 @@ const NEXT = `${MAJOR}.${MINOR}.${PATCH + 1}`;
 const PASSWORD = "release-test-password";
 const MAC = join("target", "release", "bundle", "macos");
 const DEB = join("target", "release", "bundle", "deb");
+const NSIS = join("target", "release", "bundle", "nsis");
 const RELEASES = join("server", "public", "releases");
 const TARBALL = `WebBoard_${CURRENT}_aarch64.app.tar.gz`;
 const DEB_NAME = `WebBoard_${CURRENT}_amd64.deb`;
+const SETUP_NAME = `WebBoard_${CURRENT}_x64-setup.exe`;
 const RFC3339_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 
 const VERSION_FILES = [
@@ -149,6 +151,89 @@ test("manifest writes latest.json with exactly two platforms, copies both artifa
   assert.deepEqual(await readFile(join(p.releases, CURRENT, DEB_NAME)), await readFile(p.deb));
   assert.deepEqual(await readFile(join(p.releases, "WebBoard_amd64.deb")), await readFile(p.deb));
   assert.deepEqual((await readdir(p.releases)).sort(), [CURRENT, "WebBoard_amd64.deb", "latest.json"].sort());
+});
+
+async function withInstaller(p, o = {}) {
+  const dir = join(p.root, NSIS);
+  await mkdir(dir, { recursive: true });
+  const setup = join(dir, o.name ?? SETUP_NAME);
+  await writeFile(setup, "MZ windows installer fixture");
+  if (o.key !== null) sign(o.key ?? KEY, setup);
+  return { ...p, setup };
+}
+
+test("manifest without a Windows installer says so and names no Windows platform", async () => {
+  const p = await project();
+  const r = release(p.root, "manifest", CURRENT, "--notes", "n");
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(r.stdout.includes(`windows-x86_64    not in this release: no installer in ${join(p.root, NSIS)}`), r.stdout);
+  assert.deepEqual(Object.keys(JSON.parse(await readFile(join(p.releases, "latest.json"), "utf8")).platforms), ["darwin-aarch64", "linux-x86_64-deb"]);
+});
+
+test("manifest with a signed Windows installer adds windows-x86_64 and copies it, and check accepts the release", async () => {
+  const p = await withInstaller(await project());
+  const r = release(p.root, "manifest", CURRENT, "--notes", "n");
+  assert.equal(r.status, 0, r.stderr);
+  const { platforms } = JSON.parse(await readFile(join(p.releases, "latest.json"), "utf8"));
+  assert.deepEqual(Object.keys(platforms), ["darwin-aarch64", "linux-x86_64-deb", "windows-x86_64"]);
+  assert.deepEqual(platforms["windows-x86_64"], {
+    signature: (await readFile(`${p.setup}.sig`, "utf8")).trim(),
+    url: `https://webboard.rokass.org/releases/${CURRENT}/${SETUP_NAME}`,
+  });
+  assert.deepEqual((await readdir(join(p.releases, CURRENT))).sort(), [DEB_NAME, SETUP_NAME, TARBALL].sort());
+  assert.deepEqual(await readFile(join(p.releases, CURRENT, SETUP_NAME)), await readFile(p.setup));
+  const c = release(p.root, "check", CURRENT);
+  assert.equal(c.status, 0, c.stderr);
+  assert.ok(c.stdout.includes(`  /releases/${CURRENT}/${SETUP_NAME}\n`), c.stdout);
+});
+
+test("manifest refuses a Windows installer that is unsigned, signed with another key, of another version, too large, doubled or not x64", async () => {
+  const refused = async (o, ...parts) => {
+    const p = await withInstaller(await project(), o);
+    failsWith(release(p.root, "manifest", CURRENT, "--notes", "n"), ...parts);
+    assert.equal(await readdir(p.releases).catch((e) => e.code), "ENOENT");
+  };
+  await refused({ key: null }, `${SETUP_NAME}.sig is missing`, "run npx tauri signer sign -f ~/.tauri/webboard.key");
+  await refused({ key: OTHER }, `${SETUP_NAME}.sig was signed with key`);
+  await refused({ name: `WebBoard_${NEXT}_x64-setup.exe` }, `is version ${NEXT}, not ${CURRENT}`);
+  await refused({ name: `WebBoard_${CURRENT}_arm64-setup.exe` }, "is not the x64 installer");
+  const big = await withInstaller(await project());
+  await truncate(big.setup, 25 * 1024 * 1024 + 1);
+  failsWith(release(big.root, "manifest", CURRENT, "--notes", "n"), `${big.setup} is ${25 * 1024 * 1024 + 1} bytes, over the 25 MiB`);
+  const two = await withInstaller(await project());
+  await writeFile(join(two.root, NSIS, "WebBoard_0.0.1_x64-setup.exe"), "old");
+  failsWith(release(two.root, "manifest", CURRENT, "--notes", "n"), "holds 2 .exe files", "remove all but the one to publish");
+});
+
+test("manifest refuses a Windows signature whose installer is missing, rather than leaving Windows out", async () => {
+  const p = await withInstaller(await project());
+  await rm(p.setup);
+  failsWith(release(p.root, "manifest", CURRENT, "--notes", "n"), `${p.setup}.sig has no installer beside it`);
+});
+
+test("check refuses a Windows entry whose installer is missing, changed, unsigned or at another url", async () => {
+  const p = await withInstaller(await project());
+  const r = release(p.root, "manifest", CURRENT, "--notes", "n");
+  assert.equal(r.status, 0, r.stderr);
+  const file = join(p.releases, "latest.json");
+  const copy = join(p.releases, CURRENT, SETUP_NAME);
+  const good = await readFile(file, "utf8");
+  const edited = async (edit) => {
+    const latest = JSON.parse(good);
+    edit(latest.platforms["windows-x86_64"]);
+    await writeFile(file, JSON.stringify(latest));
+  };
+  await edited((w) => delete w.signature);
+  failsWith(release(p.root, "check", CURRENT), `the windows-x86_64 signature in ${file} is missing`);
+  await edited((w) => {
+    w.url = `https://webboard.rokass.org/releases/${CURRENT}/${DEB_NAME}`;
+  });
+  failsWith(release(p.root, "check", CURRENT), "gives platform windows-x86_64 the url", SETUP_NAME);
+  await writeFile(file, good);
+  await writeFile(copy, "MZ another build");
+  failsWith(release(p.root, "check", CURRENT), `the windows-x86_64 signature in ${file} is not a signature of ${copy}`, `node scripts/release.mjs manifest ${CURRENT}`);
+  await rm(copy);
+  failsWith(release(p.root, "check", CURRENT), `${copy} is missing`);
 });
 
 test("manifest keeps the new version and the one before it, and deletes older ones", async () => {

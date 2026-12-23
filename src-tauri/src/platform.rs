@@ -63,14 +63,13 @@ fn updates() -> &'static str {
     "store"
 }
 
-#[cfg(any(all(target_os = "macos", not(feature = "store")), target_os = "linux"))]
+#[cfg(any(
+    all(target_os = "macos", not(feature = "store")),
+    target_os = "linux",
+    target_os = "windows"
+))]
 fn updates() -> &'static str {
     "self"
-}
-
-#[cfg(target_os = "windows")]
-fn updates() -> &'static str {
-    "none"
 }
 
 #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
@@ -91,7 +90,7 @@ fn sync() -> &'static str {
 pub(crate) fn channel() -> &'static str {
     match updates() {
         "store" => "store",
-        "self" | "none" => "direct",
+        "self" => "direct",
         other => unreachable!("the update channel {other} has no sync channel"),
     }
 }
@@ -289,8 +288,8 @@ mod tests {
 
     #[cfg(target_os = "windows")]
     #[test]
-    fn the_windows_build_promises_neither_updates_nor_glass() {
-        assert_eq!(updates(), "none");
+    fn the_windows_build_updates_itself_and_promises_no_glass() {
+        assert_eq!(updates(), "self");
         assert_eq!(glass(), "none");
     }
 
