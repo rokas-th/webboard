@@ -690,7 +690,13 @@ impl ShareClient {
                 SyncError::new("share.limit", message)
             }
             (410, "gone", _) => SyncError::new("share.plan_gone", message),
-            (503, "share_pending", _) => SyncError::new("share.pending", message),
+            (503, "share_pending", _) => SyncError::new(
+                "share.pending",
+                match retry {
+                    Some(_) => rate_limited(Some(message), retry).message,
+                    None => message,
+                },
+            ),
             (500, "internal", Caller::Change(_)) => SyncError::new("share.untold", message),
             (500, "purge_pending", _) => SyncError::new("share.purge_pending", message),
             (400, _, _) => SyncError::new("share.refused", message),
@@ -1468,6 +1474,26 @@ mod tests {
             );
             assert_eq!(f.stored()["shares"], json!([f.guest("editor", "live")]));
             assert_eq!(f.token().as_deref(), Some(TOKEN));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_share_that_is_still_opening_names_the_wait() {
+        for (after, told) in [("60", "1 minute"), ("150", "3 minutes")] {
+            let mut f = Fixture::new().await;
+            f.join_space();
+            f.server
+                .mock("POST", "/v1/shares")
+                .with_status(503)
+                .with_header("Retry-After", after)
+                .with_body(refusal("share_pending").to_string())
+                .create_async()
+                .await;
+            let message = format!("The server's sentence. Try again in {told}.");
+            assert_eq!(
+                f.client().start(&f.own(), PLAN, "Mira", "Mac").await,
+                Err(SyncError::new("share.pending", message))
+            );
         }
     }
 

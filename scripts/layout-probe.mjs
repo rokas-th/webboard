@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { extname, join, normalize } from "node:path";
-import { buildFixtures, CONVERTED_FILE, LONG_NAMES, PLAN_IDS, SHARE_CODE, SHARE_GUEST, SHARE_KEY_KEPT, SHARE_LAPSED, SHARE_OWNER, STEP_QA, UNREADABLE_LINE, UPDATE_CHECK_FAILED, UPDATE_FILE, UPDATE_VERSION } from "./layout-fixtures.mjs";
+import { buildFixtures, CONVERTED_FILE, LONG_NAMES, PLAN_IDS, SHARE_ADOPT_REFUSED, SHARE_CODE, SHARE_END_REFUSED, SHARE_GUEST, SHARE_KEY_KEPT, SHARE_LAPSED, SHARE_OWNER, STEP_QA, UNREADABLE_LINE, UPDATE_CHECK_FAILED, UPDATE_FILE, UPDATE_VERSION } from "./layout-fixtures.mjs";
 
 const DIST = fileURLToPath(new URL("../dist", import.meta.url));
 
@@ -1800,6 +1800,36 @@ function states() {
   ["standard", "narrow", "desk-toolbar"].forEach((sizes) =>
     add(`share/chip-fault/${sizes}`, "share-beside-own", { net: { ws: "sync" }, sizes, panes: { closed: ["list", "inspector"] }, actions: [viewExpect("timeline"), expect(".toolbar button.sync-chip.chip-magenta", "Sharing needs attention"), whole(".toolbar .sync-chip")] }),
   );
+  const manage = `${SHARED} .shared-fault button[aria-label^="Sharing"]`;
+  ["standard", "narrow"].forEach((sizes) => {
+    add(`share/owner-stopping/${sizes}`, "share-owner-stopping", {
+      ...owned,
+      sizes,
+      dialog: true,
+      actions: [viewExpect("timeline"), click(".plan-head .share-role-button"), expect(`${D} p`, "Stopping is not finished."), expect(`${D} p`, SHARE_END_REFUSED.message), expect(`${D} button`, "Try again"), count(`${D} .modal-close`, 1), inWindow(D)],
+    });
+    add(`share/owner-refused/${sizes}`, "share-owner-refused", {
+      ...owned,
+      sizes,
+      dialog: true,
+      actions: [viewExpect("timeline"), click(".plan-head .share-role-button"), expect(`${D} p`, SHARE_ADOPT_REFUSED.message), expect(`${D} button`, "Try again"), count(`${D} .modal-close`, 1), inWindow(D)],
+    });
+    add(`share/owner-stop-behind/${sizes}`, "share-owner", {
+      net: { ws: "silent" },
+      clip: ownerClip,
+      sizes,
+      dialog: true,
+      actions: [
+        viewExpect("timeline"),
+        click(".plan-head .share-role-button"),
+        click(`${D} .share-stop button`, "Stop sharing"),
+        expect(`${D} .sync-confirm p`, "People's latest changes may not have arrived on this computer. Stop anyway?"),
+        count(`${D} .modal-close`, 1),
+        inWindow(D),
+      ],
+    });
+  });
+  add("share/owner-fault-line", "share-owner-refused", { ...owned, sizes: "widest", actions: [viewExpect("timeline"), count(`${SHARED} .entry-bad`, 1), expect(manage, "Sharing…")] });
   add("share/owner-section", "share-owner", { ...owned, sizes: "widest", actions: [viewExpect("timeline"), expect(`${SHARED} .tag-shared`, "3 PEOPLE")] });
   ["standard", "narrow"].forEach((sizes) => {
     add(`share/start/${sizes}`, "sync-space", { net: { ws: "sync" }, sizes, dialog: true, actions: [viewExpect("timeline"), click(".plan-head .share-role-button", "SHARE…"), expect(`${D} p`, "Sharing also moves this plan to your sync space."), expect(`${D} button`, "Share this plan"), count(`${D} .modal-close`, 1), inWindow(D)] });

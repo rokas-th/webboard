@@ -656,6 +656,41 @@ describe("ShareManager: joining, people and leaving", () => {
     expect(tauri.calls.some((c) => c.cmd === "sync_ticket")).toBe(false);
   });
 
+  it("passes on that the list could not be read after a code was accepted", async () => {
+    const w = world([]);
+    const { m } = await start(w);
+    tauri.answers.share_claim = () => {
+      w.list = fail({ code: "share.io", message: "Unreadable." });
+      return guest("viewer");
+    };
+    await expect(m.join(SERVER, "ABCD-EFGH-JKLM", "Mac")).rejects.toMatchObject({ code: "share.io", message: SHARE_TEXT.joinedUnread("Unreadable.") });
+    await expect(m.refresh()).rejects.toMatchObject({ code: "share.io", message: "Unreadable." });
+  });
+
+  it("does not call a plan opened that the list does not hold", async () => {
+    const { m } = await start(world([]));
+    tauri.answers.share_claim = () => guest("viewer");
+    await expect(m.join(SERVER, "ABCD-EFGH-JKLM", "Mac")).rejects.toEqual(new Refused(SHARE_TEXT.joinedUnlisted));
+  });
+
+  it.each([
+    ["given back", () => null, SHARE_TEXT.ownPlan],
+    ["not given back", fail({ code: "share.http", message: "No connection." }), SHARE_TEXT.ownPlanLeft("No connection.")],
+  ])("a code for a plan in the own plan list, without a membership here, is refused and %s", async (_, removed, message) => {
+    const w = world([]);
+    seedIndex(w.sync.mem, "local", [ixAct("l-P", [], [ip(PLAN, false)])]);
+    seedPlan(w.sync.mem, PLAN, "Harbour");
+    const { r, m } = await start(w);
+    const from = tauri.calls.length;
+    tauri.answers.share_claim = () => guest("editor");
+    tauri.answers.share_remove_member = removed;
+    tauri.answers.share_forget = () => null;
+    await expect(m.join(SERVER, "ABCD-EFGH-JKLM", "Mac")).rejects.toMatchObject({ code: "share.own_plan", message });
+    expect(commandsWith(from, "share_remove_member", { shareId: S, member: "memberAAAAA" })).toBe(1);
+    expect(commandsWith(from, "share_forget", { shareId: S })).toBe(1);
+    expect(r.plans().map((l) => l.id)).toEqual([PLAN]);
+  });
+
   it("a refused code changes nothing", async () => {
     const { r, m } = await start(world([]));
     tauri.answers.share_claim = fail({ code: "share.bad_code", message: "The code is wrong, used or expired." });

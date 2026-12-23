@@ -757,6 +757,11 @@ function WideBody(p: ShellProps & { listMode: WideMode; tier: ToolbarTier | null
       onMove={moveToSpace}
       onMoveAll={moveAll}
       onJoinShare={joinShare}
+      onPeople={(id) => {
+        setSheet(null);
+        openPlan(id);
+        openPeople();
+      }}
     />
   );
 
@@ -1061,12 +1066,12 @@ function WideBody(p: ShellProps & { listMode: WideMode; tier: ToolbarTier | null
         {ui.dialog !== null && ui.dialog.t === "palette" && <Palette commands={commands(ctx)} onClose={closeDialog} />}
         {ui.dialog !== null && ui.dialog.t === "share-join" && <JoinShareDialog onOpened={openPlan} onClose={closeDialog} />}
         {guest !== undefined && ui.dialog !== null && ui.dialog.t === "share-people" && <GuestPeopleDialog key={guest.id} share={guest} name={listing?.name ?? "Shared plan"} onClose={closeDialog} />}
-        {session !== null && shownView !== null && ownPlan !== undefined && ui.dialog !== null && ui.dialog.t === "share-people" && (
+        {ownPlan !== undefined && ui.dialog !== null && ui.dialog.t === "share-people" && (
           <OwnerShareDialog
             key={ownPlan.id}
             listing={ownPlan}
-            name={shownView.plan.name}
-            me={me === null ? "" : (shownView.plan.people.persons.get(me)?.n ?? "")}
+            name={shownView?.plan.name ?? ownPlan.name ?? "Shared plan"}
+            me={me === null || shownView === null ? "" : (shownView.plan.people.persons.get(me)?.n ?? "")}
             onSync={(pane) => setUi({ dialog: null, settings: "sync", syncPane: pane })}
             onClose={closeDialog}
           />

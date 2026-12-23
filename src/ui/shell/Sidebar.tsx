@@ -47,6 +47,7 @@ interface SidebarProps {
   onMove(id: PlanId): void;
   onMoveAll(ids: readonly PlanId[]): void;
   onJoinShare(): void;
+  onPeople(id: PlanId): void;
 }
 
 export function Sidebar(p: SidebarProps) {
@@ -98,7 +99,7 @@ export function Sidebar(p: SidebarProps) {
       </ul>
       <LocalLine plans={p.plans} shown={canMove} onMoveAll={p.onMoveAll} />
       <EarlierLine registry={p.registry} />
-      {sharing && <SharedSection registry={p.registry} copies={copies} selected={p.selected} onSelect={p.onSelect} onJoin={p.onJoinShare} />}
+      {sharing && <SharedSection registry={p.registry} copies={copies} selected={p.selected} onSelect={p.onSelect} onPeople={p.onPeople} onJoin={p.onJoinShare} />}
       {trashed.length > 0 && (
         <section aria-label="Trash">
           <div className="group-title">Trash</div>

@@ -841,6 +841,8 @@ export const SHARE_OWNER = "Mira of the harbour office with a long family name";
 export const SHARE_GUEST = "Dana from the workshop beside the old observatory tower";
 export const SHARE_CODE = "ABCD-EFGH-JKLM";
 export const SHARE_LAPSED = { code: "share.lapsed", message: "The owner's subscription has ended." };
+export const SHARE_ADOPT_REFUSED = { code: "share.rejected", message: "The server refused to let this computer in again." };
+export const SHARE_END_REFUSED = { code: "share.rejected", message: "The server refused to end the sharing for now." };
 export const SHARE_KEY_KEPT = { code: "keychain.io", message: "The keychain is locked." };
 
 function sharedPlan({ role, state, own = false, answers = {} }) {
@@ -876,7 +878,7 @@ function sharedPlan({ role, state, own = false, answers = {} }) {
   };
 }
 
-function ownedPlan() {
+function ownedPlan({ stage = "shared", answers = {} } = {}) {
   const f = sharedPlan({ role: "editor", state: "live" });
   const plan = PLAN_IDS.long;
   const { [SHARE_ID]: doc, ...rest } = f.docs;
@@ -887,7 +889,7 @@ function ownedPlan() {
     ...joined,
     ipc: {
       ...joined.ipc,
-      share_list: [{ server: "https://probe.invalid", shareId: SHARE_ID, plan, memberId: "memberAAAAA", deviceId: "deviceAAAAA", kind: "owner", space: PROBE_SPACE.spaceId, stage: "shared", state: "live" }],
+      share_list: [{ server: "https://probe.invalid", shareId: SHARE_ID, plan, memberId: "memberAAAAA", deviceId: "deviceAAAAA", kind: "owner", space: PROBE_SPACE.spaceId, stage, state: "live" }],
       share_view: {
         ...f.ipc.share_view,
         plan,
@@ -899,6 +901,7 @@ function ownedPlan() {
         ],
       },
       share_invite: { id: "inviteAAAAA", code: SHARE_CODE, expiresAt },
+      ...answers,
     },
   };
 }
@@ -978,6 +981,8 @@ export function buildFixtures() {
     "share-beside-own": sharedPlan({ role: "editor", state: "live", own: true, answers: { share_clear_ended_tokens: { __reject: { ...SHARE_KEY_KEPT } } } }),
     "share-lapsed": sharedPlan({ role: "editor", state: "live", answers: { share_ticket: { __once: { ...PROBE_TICKET }, __then: { __reject: { ...SHARE_LAPSED } } } } }),
     "share-owner": ownedPlan(),
+    "share-owner-refused": ownedPlan({ answers: { share_list: [], share_adopt: { __reject: { ...SHARE_ADOPT_REFUSED } } } }),
+    "share-owner-stopping": ownedPlan({ stage: "ending", answers: { share_end: { __reject: { ...SHARE_END_REFUSED } } } }),
     "share-viewer": sharedPlan({ role: "viewer", state: "live" }),
     "share-removed": sharedPlan({ role: "editor", state: "removed" }),
     converted: converted(GANTT_SOURCE),

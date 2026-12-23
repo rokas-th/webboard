@@ -13,6 +13,7 @@ import { connectDoc, type TestClient } from './client';
 const HOST = 'webboard.rokass.org';
 const ORIGIN = 'https://' + HOST;
 const DAY = 86_400_000;
+const POLL = { timeout: 10_000 };
 
 type Json = Record<string, unknown>;
 
@@ -183,21 +184,26 @@ it('shares a plan, lets an editor and a viewer in, changes a role, removes a per
   const benLink = await join(room, await shareTicket(ben), benDoc);
   expect(benDoc.getMap('actions').has('a1')).toBe(true);
   benDoc.getMap('actions').set('b1', { n: 2 });
-  await expect.poll(() => h.local.getMap('actions').has('b1')).toBe(true);
-  await expect.poll(() => roomHolds(h.room, 'b1')).toBe(true);
+  await expect.poll(() => h.local.getMap('actions').has('b1'), POLL).toBe(true);
+  await expect.poll(() => roomHolds(h.room, 'b1'), POLL).toBe(true);
 
   const dana = await invited(owner, 'Dana', 'viewer');
   const danaDoc = new Y.Doc();
   await join(room, await shareTicket(dana), danaDoc);
   danaDoc.getMap('actions').set('d1', { n: 3 });
+  benDoc.getMap('actions').set('b-later', { n: 3 });
+  await expect.poll(() => danaDoc.getMap('actions').has('b-later'), POLL).toBe(true);
   const seen = await reader(room, () => shareTicket(dana))(10_000);
-  expect([seen.getMap('actions').has('d1'), unsentIn(danaDoc, seen)]).toEqual([false, 1]);
+  expect([seen.getMap('actions').has('b-later'), seen.getMap('actions').has('d1'), unsentIn(danaDoc, seen)]).toEqual([true, false, 1]);
 
   await good('PATCH', `/v1/shares/${owner.shareId}/members/${ben.memberId}`, owner.token, { role: 'viewer' });
   expect((await benLink.closed).code).toBe(4409);
   const benAgain = await join(room, await shareTicket(ben), benDoc);
   benDoc.getMap('actions').set('b2', { n: 4 });
-  expect(unsentIn(benDoc, await reader(room, () => shareTicket(ben))(10_000))).toBe(1);
+  h.local.getMap('actions').set('a-later', { n: 4 });
+  await expect.poll(() => benDoc.getMap('actions').has('a-later'), POLL).toBe(true);
+  const without = await reader(room, () => shareTicket(ben))(10_000);
+  expect([without.getMap('actions').has('a-later'), without.getMap('actions').has('b2'), unsentIn(benDoc, without)]).toEqual([true, false, 1]);
 
   await good('DELETE', `/v1/shares/${owner.shareId}/members/${ben.memberId}`, owner.token);
   expect((await benAgain.closed).code).toBe(4403);
@@ -227,7 +233,7 @@ it('shares a plan, lets an editor and a viewer in, changes a role, removes a per
   expect([how, order]).toEqual(['ended', ['read', 'ending', 'end', '4410', 'unmark', 'forget']]);
   expect((await ask('POST', `/v1/shares/${owner.shareId}/ticket`, owner.token)).status).toBe(410);
   h.local.getMap('actions').set('a2', { n: 5 });
-  await expect.poll(() => roomHolds(h.room, 'a2')).toBe(true);
+  await expect.poll(() => roomHolds(h.room, 'a2'), POLL).toBe(true);
   expect(own.errors).toEqual([]);
 });
 

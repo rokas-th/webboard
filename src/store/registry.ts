@@ -22,7 +22,7 @@ import { openPersisted, type PersistedDoc } from "./persist";
 import { isShareId, newPlanId, SPACE_PREFIX } from "./plan-id";
 import { readActions } from "./read-actions";
 import { movePlan } from "../sync/move";
-import { syncOffered } from "../sync/offered";
+import { shareOffered, syncOffered } from "../sync/offered";
 import { SHARE_TEXT } from "../ui/share/text";
 import { PlanSession, READ_ONLY, type SessionDeps } from "./session";
 
@@ -921,7 +921,7 @@ export class Registry {
     this.usable();
     if (isShareId(id)) throw new Refused(SHARE_TEXT.notYours);
     if (this.isEarlier(id)) throw new Refused(EARLIER);
-    if (this.ownShare(id) !== null || this.shareMarks().has(id)) throw new Refused(SHARE_TEXT.stopFirst);
+    if (this.ownShare(id) !== null || this.shareMarks().has(id)) throw new Refused(shareOffered() ? SHARE_TEXT.stopFirst : SHARE_TEXT.stopElsewhere);
     this.planIndex(id).trashPlan(id);
   }
 

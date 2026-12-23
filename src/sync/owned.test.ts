@@ -4,6 +4,7 @@ import { Refused, type Intent } from "../actions/intents";
 import { AppError } from "../services/ipc";
 import { actionsOf, argsOf, IX, own, ixAct, remotePlan, SP } from "../test/syncWorld";
 import { HOME_PLAN, HOME_ROOM, HOME_SHARE, ShareHome, type Run } from "../test/shareHome";
+import { IPAD, IPHONE, MAC_STORE, setPlatform, WINDOWS } from "../test/platform";
 import { tauri } from "../test/tauriMock";
 import { SHARE_TEXT } from "../ui/share/text";
 
@@ -172,6 +173,18 @@ describe("sharing an own plan", () => {
   });
 });
 
+it.each([
+  ["iPhone", IPHONE],
+  ["iPad", IPAD],
+  ["the Mac App Store", MAC_STORE],
+  ["Windows", WINDOWS],
+])("without sharing in the build (%s) the Trash names the computers that can stop it", async (_, platform) => {
+  const { run } = await shared();
+  setPlatform(platform);
+  expect(() => run.r.trashPlan(HOME_PLAN)).toThrow(new Refused(SHARE_TEXT.stopElsewhere));
+  expect(plan(run)?.trashed).toBe(false);
+});
+
 describe("other own computers", () => {
   it("adopt a share they find in the plan list and connect", async () => {
     const home = new ShareHome();
@@ -335,14 +348,278 @@ describe("stopping", () => {
   it("a plan deleted forever elsewhere ends its share here", async () => {
     const { home, run } = await shared();
     home.world.purged.add(HOME_PLAN);
-    home.served = "ended";
     const ix = home.room(IX).ydoc;
     const provider = home.made.find((p) => p.doc === IX && p.ydoc !== ix);
     if (provider === undefined) throw new Error("no index provider");
-    remotePlan(provider, "r-x", [own("ip:" + HOME_PLAN, { t: true, x: true })]);
-    home.hangUp(HOME_ROOM, 4410);
+    remotePlan(provider, "r-x", [own("ip:" + HOME_PLAN, { gone: true })]);
     await settle();
-    expect(home.disk).toEqual([]);
+    expect(run.r.isGone(HOME_PLAN)).toBe(true);
+    expect(calls("share_end")).toBe(1);
+    expect([home.served, home.disk, markOf(run), run.m.faults()]).toEqual(["ended", [], null, []]);
+  });
+});
+
+describe("stopping is always possible", () => {
+  const lapse = async (home: ShareHome): Promise<void> => {
+    home.world.ticket = () => {
+      throw { code: "sync.lapsed", message: "Lapsed." };
+    };
+    [IX, HOME_PLAN].forEach((room) => home.hangUp(room, 4402));
+    await settle();
+  };
+
+  it("with the share link halted it asks first, then reads the own room and stops", async () => {
+    const { home, run } = await shared();
+    const reads = (): number => home.made.filter((p) => p.doc === HOME_PLAN).length;
+    home.hangUp(HOME_ROOM, 4413);
+    await settle();
+    expect(run.m.stopRisks(HOME_SHARE)).toEqual([{ kind: "behind", text: SHARE_TEXT.stopBehind }]);
+    await expect(run.m.stopSharing(HOME_SHARE)).rejects.toEqual(new Refused(SHARE_TEXT.stopBehind));
+    expect([home.disk[0].stage, calls("share_end"), run.m.work(HOME_SHARE)]).toEqual(["shared", 0, null]);
+    const before = reads();
+    expect(await run.m.stopSharing(HOME_SHARE, ["behind"])).toBe("ended");
+    await settle();
+    expect(reads()).toBeGreaterThan(before);
+    expect([home.disk, markOf(run), run.m.faults()]).toEqual([[], null, []]);
+  });
+
+  it("with a lapsed subscription it stops without the read-back and leaves the plan as it is", async () => {
+    const { home, run } = await shared();
+    await lapse(home);
+    (await run.r.session(HOME_PLAN)).apply(create("Only here"));
+    const before = idsOf((await run.r.doc(HOME_PLAN)).ydoc);
+    const risks = run.m.stopRisks(HOME_SHARE);
+    expect(risks[0]).toEqual({ kind: "lapsed", text: SHARE_TEXT.stopLapsed });
+    await expect(run.m.stopSharing(HOME_SHARE)).rejects.toBeInstanceOf(Refused);
+    expect(home.disk[0].stage).toBe("shared");
+    expect(await run.m.stopSharing(HOME_SHARE, risks.map((r) => r.kind))).toBe("ended");
+    await settle();
+    expect([home.disk, plan(run)?.trashed, idsOf((await run.r.doc(HOME_PLAN)).ydoc)]).toEqual([[], false, before]);
+  });
+
+  it("a computer that starts while the subscription is lapsed can stop, too", async () => {
+    const { home } = await shared();
+    runs.splice(0).forEach((run) => run.stop());
+    await settle();
+    await lapse(home);
+    const run = await start(home);
+    const risks = run.m.stopRisks(HOME_SHARE);
+    expect(risks.map((r) => r.kind)).toContain("lapsed");
+    expect(await run.m.stopSharing(HOME_SHARE, risks.map((r) => r.kind))).toBe("ended");
+  });
+
+  it("a missing key is asked for once per start, and again on Try again", async () => {
+    const { home, run } = await shared();
+    const ticket = tauri.answers.share_ticket;
+    const missing: typeof ticket = () => {
+      throw { code: "keychain.missing", message: "No key." };
+    };
+    tauri.answers.share_ticket = missing;
+    const before = calls("share_adopt");
+    home.hangUp(HOME_ROOM, 1006);
+    await settle();
+    expect(calls("share_adopt") - before).toBe(1);
+    expect(run.m.trouble(HOME_PLAN)).toEqual([SHARE_TEXT.ownKeyMissing]);
+    await advance(600_000);
+    expect(calls("share_adopt") - before).toBe(1);
+    const adopt = tauri.answers.share_adopt;
+    tauri.answers.share_adopt = (args, options) => {
+      tauri.answers.share_ticket = ticket;
+      return adopt(args, options);
+    };
+    run.m.tryAgain(HOME_PLAN);
+    await settle();
+    expect(calls("share_adopt") - before).toBe(2);
+    expect([run.m.faults(), run.m.state(HOME_SHARE)]).toEqual([[], { kind: "synced" }]);
+  });
+
+  it("a key that cannot be fetched is said, and asked for again by itself", async () => {
+    const { home, run } = await shared();
+    const { share_ticket: ticket, share_adopt: adopt } = tauri.answers;
+    tauri.answers.share_ticket = () => {
+      throw { code: "keychain.missing", message: "No key." };
+    };
+    tauri.answers.share_adopt = () => {
+      throw { code: "share.rejected", message: "Not now." };
+    };
+    home.hangUp(HOME_ROOM, 1006);
+    await settle();
+    expect(run.m.faults()).toEqual([SHARE_TEXT.ownFault("Harbour", "Not now.")]);
+    tauri.answers.share_ticket = ticket;
+    tauri.answers.share_adopt = adopt;
+    await advance(1000);
+    expect([run.m.faults(), run.m.state(HOME_SHARE)]).toEqual([[], { kind: "synced" }]);
+  });
+
+  it.each([4413, 1007, 1011, 4500])("a link halted by %i is named and connects again on Try again", async (code) => {
+    const { home, run } = await shared();
+    home.hangUp(HOME_ROOM, code);
+    await settle();
+    expect(run.m.trouble(HOME_PLAN)).toHaveLength(1);
+    expect(run.m.faultLines()).toMatchObject([{ opens: HOME_PLAN, retries: HOME_PLAN }]);
+    run.m.tryAgain(HOME_PLAN);
+    await settle();
+    expect([run.m.trouble(HOME_PLAN), run.m.state(HOME_SHARE)]).toEqual([[], { kind: "synced" }]);
+  });
+
+  it("a plan damaged on this computer can be stopped after the server's copy was seen", async () => {
+    const { home } = await shared();
+    runs.splice(0).forEach((run) => run.stop());
+    await settle();
+    home.world.mem.fail("store_load", HOME_PLAN, { code: "store.corrupt", message: "Damaged at record 4." });
+    const run = await start(home);
+    await run.r.session(HOME_PLAN).catch(() => undefined);
+    await settle();
+    const risks = run.m.stopRisks(HOME_SHARE);
+    expect(risks.map((r) => r.kind)).toEqual(["damaged", "behind"]);
+    const held = idsOf(home.room(HOME_PLAN).ydoc);
+    expect(await run.m.stopSharing(HOME_SHARE, risks.map((r) => r.kind))).toBe("ended");
+    await settle();
+    expect([home.disk, markOf(run), idsOf(home.room(HOME_PLAN).ydoc)]).toEqual([[], null, held]);
+  });
+
+  it("a stop left unfinished waits for the internet as unfinished and then goes on by itself", async () => {
+    const { home } = await shared();
+    home.disk = home.disk.map((m) => ({ ...m, stage: "ending" }));
+    runs.splice(0).forEach((run) => run.stop());
+    await settle();
+    home.online = false;
+    const run = await start(home);
+    expect(run.m.work(HOME_SHARE)).toEqual({ doing: "stop", busy: false, error: null });
+    home.online = true;
+    run.m.shareAgain(HOME_SHARE);
+    await settle();
+    expect([home.disk, home.served, markOf(run)]).toEqual([[], "ended", null]);
+  });
+});
+
+describe("a stop is never turned into a share", () => {
+  it("while the plan is still being sent, and after a restart", async () => {
+    const home = new ShareHome();
+    home.deafRooms.add(HOME_ROOM);
+    const first = await start(home);
+    await first.m.share(HOME_PLAN, "Mira");
+    await settle();
+    expect(first.m.work(HOME_SHARE)).toMatchObject({ doing: "share", busy: true });
+    const end = tauri.answers.share_end;
+    tauri.answers.share_end = () => {
+      throw { code: "share.http", message: "No connection." };
+    };
+    await expect(first.m.stopSharing(HOME_SHARE)).rejects.toMatchObject({ code: "share.http" });
+    expect([home.disk[0].stage, first.m.work(HOME_SHARE)]).toEqual(["ending", { doing: "stop", busy: false, error: "No connection." }]);
+    runs.splice(0).forEach((run) => run.stop());
+    await settle();
+    home.deafRooms.clear();
+    tauri.answers.share_end = end;
+    const run = await start(home);
+    await advance(1000);
+    expect([home.disk, home.served, markOf(run), plan(run)?.share]).toEqual([[], "ended", null, undefined]);
+    expect(stagesAsked()).toEqual(["ending"]);
+  });
+
+  it("when the stop could not be written down, either", async () => {
+    const home = new ShareHome();
+    home.closedRooms.add(HOME_ROOM);
+    const run = await start(home);
+    await run.m.share(HOME_PLAN, "Mira");
+    await advance(30_001);
+    const stage = tauri.answers.share_stage;
+    tauri.answers.share_stage = () => {
+      throw { code: "share.io", message: "Not saved." };
+    };
+    await expect(run.m.stopSharing(HOME_SHARE)).rejects.toMatchObject({ code: "share.io" });
+    home.closedRooms.clear();
+    home.hangUp(HOME_ROOM, 1006);
+    await settle();
+    expect(run.m.work(HOME_SHARE)).toMatchObject({ doing: "stop", error: "Not saved." });
+    tauri.answers.share_stage = stage;
+    await advance(5000);
+    expect([home.disk, home.served, markOf(run)]).toEqual([[], "ended", null]);
+  });
+
+  it("a start that waits for its turn can be dropped", async () => {
+    const home = new ShareHome();
+    home.server.opening = true;
+    const run = await start(home);
+    await expect(run.m.share(HOME_PLAN, "Mira")).rejects.toMatchObject({ code: "share.pending", message: SHARE_TEXT.pending });
+    expect(run.m.starting(HOME_PLAN)).toEqual({ text: SHARE_TEXT.pending, busy: false });
+    run.m.cancelStart(HOME_PLAN);
+    home.server.opening = false;
+    await advance(600_000);
+    expect([run.m.starting(HOME_PLAN), calls("share_start"), home.disk]).toEqual([null, 1, []]);
+  });
+});
+
+describe("failures are tried again", () => {
+  it("an adoption the server refuses, with a growing wait of at most five minutes", async () => {
+    const home = new ShareHome();
+    home.served = "live";
+    const adopt = tauri.answers.share_adopt;
+    tauri.answers.share_adopt = () => {
+      throw { code: "share.rejected", message: "Not now." };
+    };
+    const run = await start(home);
+    home.room(IX).ydoc.getMap("shares").set(HOME_PLAN, { id: HOME_SHARE });
+    await settle();
+    const at = [calls("share_adopt")];
+    for (const ms of [1000, 2000, 4000, 8000, 16_000, 32_000, 64_000, 128_000, 256_000, 300_000, 300_000]) {
+      await advance(ms - 1);
+      expect(calls("share_adopt")).toBe(at[at.length - 1]);
+      await advance(1);
+      at.push(calls("share_adopt"));
+    }
+    expect(at).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    tauri.answers.share_adopt = adopt;
+    run.m.tryAgain(HOME_PLAN);
+    await settle();
+    expect([run.m.faults(), plan(run)?.share?.id]).toEqual([[], HOME_SHARE]);
+  });
+
+  it("a computer that was removed asks again later and comes back", async () => {
+    const { home, run } = await shared();
+    const ticket = tauri.answers.share_ticket;
+    tauri.answers.share_ticket = () => {
+      home.disk = home.disk.map((s) => ({ ...s, state: "device-removed" }));
+      throw { code: "share.revoked", message: "Removed." };
+    };
+    home.hangUp(HOME_ROOM, 4403);
+    await settle();
+    expect(run.m.trouble(HOME_PLAN)).toEqual([SHARE_TEXT.ownDeviceRemoved]);
+    tauri.answers.share_ticket = ticket;
+    await advance(300_000);
+    expect([run.m.faults(), run.m.state(HOME_SHARE)]).toEqual([[], { kind: "synced" }]);
+  });
+
+  it("a stop the server refused goes on by itself", async () => {
+    const { home, run } = await shared();
+    const end = tauri.answers.share_end;
+    tauri.answers.share_end = () => {
+      throw { code: "share.rejected", message: "Not now." };
+    };
+    await expect(run.m.stopSharing(HOME_SHARE)).rejects.toBeInstanceOf(AppError);
+    tauri.answers.share_end = end;
+    await advance(5000);
+    expect([home.disk, markOf(run), run.m.faults()]).toEqual([[], null, []]);
+  });
+
+  it("the line about the server's copy goes away once it is erased", async () => {
+    const { run } = await shared();
+    const end = tauri.answers.share_end;
+    tauri.answers.share_end = () => {
+      throw { code: "share.http", message: "No connection." };
+    };
+    await expect(run.m.stopSharing(HOME_SHARE)).rejects.toBeInstanceOf(AppError);
+    tauri.answers.share_end = (args, options) => {
+      end(args, options);
+      throw { code: "share.purge_pending", message: "Pending." };
+    };
+    await advance(5000);
+    const line = SHARE_TEXT.ownFault("Harbour", SHARE_TEXT.erasing);
+    expect([plan(run)?.share, run.m.faults()]).toEqual([undefined, [line]]);
+    await advance(5000);
+    expect(run.m.faults()).toEqual([line]);
+    tauri.answers.share_end = end;
+    await advance(10_000);
     expect(run.m.faults()).toEqual([]);
   });
 });

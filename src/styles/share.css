@@ -11,6 +11,10 @@ div.shared-line {
   padding-top: 8px;
 }
 
+div.shared-fault {
+  padding-top: 0;
+}
+
 p.shared-line {
   font-family: var(--prose);
   font-size: 12px;
@@ -40,6 +44,10 @@ p.shared-line {
 
 .modal p.share-text.bad {
   color: var(--magenta);
+}
+
+.share-trouble {
+  margin-bottom: 14px;
 }
 
 .sync-form > p.share-text {

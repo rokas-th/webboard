@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { normalizeName } from "../../actions/build";
 import { Refused } from "../../actions/intents";
+import { AppError } from "../../services/ipc";
 import type { PlanListing } from "../../store/registry";
 import { docName, useJoined, useShares, useSyncRegistry, useSyncState } from "../../sync/SyncProvider";
 import { inFlight } from "../common/inFlight";
@@ -35,7 +36,11 @@ function StartForm(p: { listing: PlanListing; me: string }) {
   const start = (): void =>
     cmd.run(async () => {
       if (name.trim() === "") throw new Refused(SHARE_TEXT.yourNameEmpty);
-      await shares.share(p.listing.id, normalizeName(name));
+      try {
+        await shares.share(p.listing.id, normalizeName(name));
+      } catch (e) {
+        if (!(e instanceof AppError) || shares.starting(p.listing.id) === null) throw e;
+      }
     });
   return (
     <div className="sync-form">

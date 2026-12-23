@@ -47,6 +47,8 @@ export interface OwnRoom {
   room: string;
   synced: boolean;
   message: string | null;
+  fault: ErrorCode | null;
+  halted: boolean;
 }
 
 export interface OwnRooms {
@@ -702,9 +704,10 @@ export class SyncManager implements OwnRooms {
 
   ownRoom(doc: string): OwnRoom | null {
     const link = this.links.get(doc);
-    if (this.space === null || link === undefined) return null;
-    const synced = link.synced && !link.stopped && this.global === null && this.deps.online();
-    return { host: this.host, room: this.room(doc), synced, message: link.fault?.message ?? this.global?.message ?? null };
+    if (this.space === null) return null;
+    const synced = link !== undefined && link.synced && !link.stopped && this.global === null && this.deps.online();
+    const fault = this.global ?? link?.fault ?? null;
+    return { host: this.host, room: this.room(doc), synced, message: fault?.message ?? null, fault: fault?.code ?? null, halted: this.global === null && link?.stopped === true };
   }
 
   capRefused(doc: string): boolean {

@@ -366,6 +366,119 @@ describe("the owner's People dialog", () => {
   });
 });
 
+describe("stopping when something is wrong", () => {
+  const section = (): HTMLElement => screen.getByRole("region", { name: SHARE_TEXT.section });
+  const people = (): HTMLElement => button(SHARE_TEXT.manageOf("Harbour"), section());
+
+  async function again(home: ShareHome): Promise<Registry> {
+    cleanup();
+    await settle();
+    await Promise.all(registries.splice(0).map((r) => r.close()));
+    return shown(home);
+  }
+
+  it("a halted share offers another try and a stop with its warning", async () => {
+    const { home, d } = await shared();
+    act(() => home.hangUp(HOME_ROOM, 4413));
+    await settle();
+    expect(within(d).getByText(SHARE_TEXT.tooLarge)).toBeTruthy();
+    await click(button(SHARE_TEXT.tryAgain, d));
+    expect(within(d).queryByText(SHARE_TEXT.tooLarge)).toBeNull();
+    act(() => home.hangUp(HOME_ROOM, 4413));
+    await settle();
+    await click(button(SHARE_TEXT.stop, d));
+    expect(within(d).getByText(SHARE_TEXT.stopBehind)).toBeTruthy();
+    expect(button("Cancel", d)).toBeTruthy();
+    await click(button(SHARE_TEXT.stop, d));
+    expect(home.served).toBe("ended");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("a lapsed subscription is said in the question and does not hold the stop back", async () => {
+    const { home, d } = await shared();
+    home.world.ticket = () => {
+      throw { code: "sync.lapsed", message: "Lapsed." };
+    };
+    act(() => home.hangUp(HOME_PLAN, 4402));
+    await settle();
+    await click(button(SHARE_TEXT.stop, d));
+    expect(within(d).getByText(SHARE_TEXT.stopLapsed)).toBeTruthy();
+    await click(button(SHARE_TEXT.stop, d));
+    expect([home.served, home.disk]).toEqual(["ended", []]);
+  });
+
+  it("a plan that cannot be read here opens its dialog from the Shared row and can be stopped", async () => {
+    const { home } = await shared();
+    home.world.mem.fail("store_load", HOME_PLAN, { code: "store.corrupt", message: "Damaged at record 4." });
+    await again(home);
+    expect(document.querySelector(".plan-head")).toBeNull();
+    await click(people());
+    const d = dialog();
+    expect(within(d).getByText("Mira (You)")).toBeTruthy();
+    await click(button(SHARE_TEXT.stop, d));
+    expect(within(d).getByText(SHARE_TEXT.stopDamaged)).toBeTruthy();
+    await click(button(SHARE_TEXT.stop, d));
+    expect([home.served, home.disk]).toEqual(["ended", []]);
+  });
+
+  it("after a restart an unfinished stop is named, with another try", async () => {
+    const { home } = await shared();
+    home.disk = home.disk.map((m) => ({ ...m, stage: "ending" }));
+    home.online = false;
+    const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    await again(home);
+    await click(people());
+    const d = dialog();
+    expect(within(d).getByText(SHARE_TEXT.stopUnfinished)).toBeTruthy();
+    online.mockReturnValue(true);
+    await click(button(SHARE_TEXT.tryAgain, d));
+    expect([home.served, home.disk]).toEqual(["ended", []]);
+  });
+
+  it("a plan still being sent can be stopped", async () => {
+    const home = new ShareHome();
+    home.deafRooms.add(HOME_ROOM);
+    const { d } = await opened(home);
+    type(within(d).getByLabelText(SHARE_TEXT.yourName), "Mira");
+    await click(button(SHARE_TEXT.start, d));
+    await click(button(SHARE_TEXT.stop, d));
+    await click(button(SHARE_TEXT.stop, d));
+    expect([home.served, home.disk]).toEqual(["ended", []]);
+    expect(head().textContent).toBe("SHARE…");
+  });
+
+  it("a start that waits for another computer says so once and can be dropped", async () => {
+    const home = new ShareHome();
+    home.server.opening = true;
+    const { d } = await opened(home);
+    type(within(d).getByLabelText(SHARE_TEXT.yourName), "Mira");
+    await click(button(SHARE_TEXT.start, d));
+    expect(within(d).getAllByText(SHARE_TEXT.pending)).toHaveLength(1);
+    expect(toasts()).toEqual([]);
+    await click(button(SHARE_TEXT.cancelStart, d));
+    expect(within(d).getByLabelText(SHARE_TEXT.yourName)).toBeTruthy();
+    expect(within(d).queryByText(SHARE_TEXT.pending)).toBeNull();
+  });
+
+  it("a fault line leads to a dialog with another try", async () => {
+    const home = new ShareHome();
+    home.served = "live";
+    const adopt = tauri.answers.share_adopt;
+    tauri.answers.share_adopt = () => {
+      throw { code: "share.rejected", message: "Not now." };
+    };
+    await shown(home);
+    act(() => void home.room("ix-" + SPACE.spaceId).ydoc.getMap("shares").set(HOME_PLAN, { id: HOME_SHARE }));
+    await settle();
+    await click(people());
+    const d = dialog();
+    expect(within(d).getByRole("alert").textContent).toContain("Not now.");
+    tauri.answers.share_adopt = adopt;
+    await click(button(SHARE_TEXT.tryAgain, d));
+    expect(within(d).getByText("Mira (You)")).toBeTruthy();
+  });
+});
+
 describe("a sharing fault while the plan list is closed", () => {
   it("is on the sync chip, which opens the list; with the list open it is only there", async () => {
     const home = new ShareHome();

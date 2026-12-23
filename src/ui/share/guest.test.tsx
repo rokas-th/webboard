@@ -246,6 +246,19 @@ describe("Open a shared plan", () => {
     expect(toasts()).toEqual([]);
   });
 
+  it("says that the list could not be read, without a success message", async () => {
+    const w = await shown({ list: () => [], plans: false });
+    const d = await openJoin();
+    tauri.answers.share_claim = () => {
+      w.list = fail({ code: "share.io", message: "Unreadable." });
+      return guest("editor");
+    };
+    type(within(d).getByLabelText(SHARE_TEXT.joinCode), CODE);
+    await click(within(d).getByRole("button", { name: SHARE_TEXT.joinConfirm }));
+    expect(within(dialog(SHARE_TEXT.joinTitle)).getByRole("alert").textContent).toBe(SHARE_TEXT.joinedUnread("Unreadable."));
+    expect(toasts()).toEqual([]);
+  });
+
   it("asks nothing of the server for an empty code", async () => {
     await shown({ list: () => [], plans: false });
     const d = await openJoin();

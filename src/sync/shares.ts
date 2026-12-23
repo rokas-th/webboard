@@ -1,4 +1,5 @@
 import type * as Y from "yjs";
+import { Refused } from "../actions/intents";
 import { notifyEach } from "../services/clock";
 import {
   AppError,
@@ -24,7 +25,7 @@ import { PlanGone, RegistryClosed, type Registry } from "../store/registry";
 import { SHARE_TEXT } from "../ui/share/text";
 import { backOffMs, LATER_MS, Links, rateWait, ticketOf, type Link } from "./link";
 import { graver, outranksOffline, type ErrorCode, type Fault, type OwnRooms, type SyncState } from "./manager";
-import { LIST, OwnShares, type OwnWork } from "./owned";
+import { LIST, OwnShares, type OwnStart, type OwnWork, type ShareFault, type StopRisk, type StopRiskKind } from "./owned";
 import type { ProviderFactory, ProviderStatus } from "./provider";
 import { readBack, unsentIn, type ReadBack } from "./readBack";
 import type { Ended } from "./shareFlow";
@@ -241,6 +242,7 @@ export class ShareManager {
       ready: () => this.running && this.asked && this.unread === null,
       owned: () => this.shares.filter((s) => s.kind === "owner"),
       link: (shareId) => this.links.get(shareId),
+      relink: (shareId) => this.retry(shareId),
       roomOf,
       parse: parseOwner,
       inTurn: (keys, work) => this.inTurn(keys, work),
@@ -300,7 +302,7 @@ export class ShareManager {
     const gen = this.gen;
     this.running = true;
     this.offs.push(this.deps.onlineChange(() => this.emit()));
-    this.offs.push(this.deps.own.subscribe(() => this.mine.tick()));
+    this.offs.push(this.deps.own.subscribe(() => this.emit()));
     this.offs.push(
       this.registry.subscribe(() => {
         if (gen !== this.gen) return;
@@ -308,7 +310,7 @@ export class ShareManager {
         this.emit();
       }),
     );
-    await this.refresh();
+    await this.readList();
   }
 
   stop(): void {
@@ -317,29 +319,35 @@ export class ShareManager {
   }
 
   async refresh(): Promise<void> {
+    const failed = await this.readList();
+    if (failed !== null) throw failed;
+  }
+
+  private async readList(): Promise<AppError | null> {
     if (!this.running) throw new Error("The share manager is not running");
     const gen = this.gen;
-    await this.inTurn([LIST, ...this.shares.map((s) => s.shareId)], async () => {
-      if (gen !== this.gen) return;
+    return this.inTurn([LIST, ...this.shares.map((s) => s.shareId)], async () => {
+      if (gen !== this.gen) return null;
       let shares: readonly Membership[];
       try {
         shares = parseShares(await shareList());
       } catch (e) {
         if (!(e instanceof AppError)) throw e;
-        if (gen !== this.gen) return;
+        if (gen !== this.gen) return e;
         this.unread = e;
         this.asked = true;
         this.readListLater();
         this.emit();
-        return;
+        return e;
       }
-      if (gen !== this.gen || this.registry.isClosed()) return;
+      if (gen !== this.gen || this.registry.isClosed()) return null;
       this.unread = null;
       this.asked = true;
       this.listRead();
       this.take(shares);
       this.publish();
       await this.clearKeys(gen);
+      return null;
     });
   }
 
@@ -347,7 +355,7 @@ export class ShareManager {
     if (this.listTimer !== null) clearTimeout(this.listTimer);
     this.listTimer = setTimeout(() => {
       this.listTimer = null;
-      void this.refresh();
+      void this.readList();
     }, backOffMs(this.listTries));
     this.listTries += 1;
   }
@@ -373,8 +381,31 @@ export class ShareManager {
 
   async join(server: string, code: string, deviceName: string): Promise<string> {
     const m = parseMembership(await shareClaim(server, code, deviceName), "share_claim");
-    await this.refresh();
+    if (this.registry.plans().some((p) => p.id === m.plan)) return this.giveBack(m);
+    try {
+      await this.refresh();
+    } catch (e) {
+      if (!(e instanceof AppError)) throw e;
+      throw new AppError(e.code, SHARE_TEXT.joinedUnread(e.message), e);
+    }
+    if (!this.registry.plans().some((p) => p.id === m.shareId)) throw new Refused(SHARE_TEXT.joinedUnlisted);
     return m.shareId;
+  }
+
+  private async giveBack(m: Membership): Promise<never> {
+    const left = await this.inTurn([LIST, m.shareId], async () => {
+      let failed: AppError | null = null;
+      try {
+        await shareRemoveMember(m.shareId, m.memberId);
+      } catch (e) {
+        if (!(e instanceof AppError)) throw e;
+        failed = e;
+      }
+      await shareForget(m.shareId);
+      return failed;
+    });
+    if (this.shares.some((s) => s.shareId === m.shareId)) await this.readList();
+    throw new AppError("share.own_plan", left === null ? SHARE_TEXT.ownPlan : SHARE_TEXT.ownPlanLeft(left.message), left);
   }
 
   async view(shareId: string): Promise<GuestView> {
@@ -383,7 +414,7 @@ export class ShareManager {
     try {
       seen = parseGuestView(await shareView(shareId));
     } catch (e) {
-      if (e instanceof AppError && this.endOf(e) !== null && gen === this.gen) await this.refresh();
+      if (e instanceof AppError && this.endOf(e) !== null && gen === this.gen) await this.readList();
       throw e;
     }
     if (gen === this.gen && this.learnOwner(shareId, seen)) this.publish();
@@ -396,7 +427,7 @@ export class ShareManager {
     try {
       seen = parseOwnerView(await shareView(shareId));
     } catch (e) {
-      if (e instanceof AppError && this.endOf(e) !== null && gen === this.gen) await this.refresh();
+      if (e instanceof AppError && this.endOf(e) !== null && gen === this.gen) await this.readList();
       throw e;
     }
     const count = seen.members.filter((m) => !m.removed).length;
@@ -431,8 +462,28 @@ export class ShareManager {
     return this.mine.share(plan, ownerName);
   }
 
-  stopSharing(shareId: string): Promise<Ended | null> {
-    return this.mine.stop(shareId);
+  stopSharing(shareId: string, accepted: readonly StopRiskKind[] = []): Promise<Ended> {
+    return this.mine.stop(shareId, accepted);
+  }
+
+  stopRisks(shareId: string): readonly StopRisk[] {
+    return this.mine.stopRisks(shareId);
+  }
+
+  starting(plan: string): OwnStart | null {
+    return this.mine.starting(plan);
+  }
+
+  cancelStart(plan: string): void {
+    this.mine.cancelStart(plan);
+  }
+
+  trouble(plan: string): readonly string[] {
+    return this.mine.trouble(plan);
+  }
+
+  tryAgain(plan: string): void {
+    this.mine.retry(plan);
   }
 
   shareAgain(shareId: string): void {
@@ -483,7 +534,7 @@ export class ShareManager {
         await this.registry.removeGuestCopy(shareId);
       });
     } catch (e) {
-      if (gen === this.gen && this.running) void this.refresh();
+      if (gen === this.gen && this.running) void this.readList();
       throw e;
     }
   }
@@ -497,12 +548,16 @@ export class ShareManager {
   }
 
   faults(): readonly string[] {
-    return [
+    return this.faultLines().map((f) => f.text);
+  }
+
+  faultLines(): readonly ShareFault[] {
+    const general = [
       ...(this.unread === null ? [] : [this.unread.message]),
       ...(this.keyKept === null ? [] : [SHARE_TEXT.keyKept(this.keyKept.message)]),
       ...(this.registry.strayShareCopies().length > 0 ? [SHARE_TEXT.strayInSpace] : []),
-      ...this.mine.faults(),
     ];
+    return [...general.map((text) => ({ text, opens: null, retries: null })), ...this.mine.faults()];
   }
 
   waiting(shareId: string): Unsent {
@@ -654,7 +709,7 @@ export class ShareManager {
     const wait = fault.code === "lapsed" ? LATER_MS : fault.code === "limited" ? rateWait(e.message) : null;
     if (wait === null && fault.code !== "unreachable") {
       this.stopLink(link, fault);
-      if (fault.code === "keychain") void this.refresh();
+      if (fault.code === "keychain") void this.readList();
       return;
     }
     link.fault = graver(link.fault, fault);

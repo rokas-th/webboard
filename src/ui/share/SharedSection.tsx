@@ -1,5 +1,6 @@
+import { Fragment } from "react";
 import type { PlanId } from "../../domain/model";
-import type { PlanListing, Registry } from "../../store/registry";
+import { isGuestCopy, type PlanListing, type Registry } from "../../store/registry";
 import { useLiveShares } from "../../sync/SyncProvider";
 import { EntryFailure } from "../shell/EntryFailure";
 import { SHARE_TEXT, shareTag } from "./text";
@@ -17,17 +18,39 @@ function ShareTag(p: { listing: PlanListing }) {
   );
 }
 
-export function SharedSection(p: { registry: Registry; copies: readonly PlanListing[]; selected: PlanId | null; onSelect(id: PlanId): void; onJoin(): void }) {
+function ManageButton(p: { id: PlanId; name: string | null; onPeople(id: PlanId): void }) {
+  return (
+    <button type="button" className="button-small" aria-label={SHARE_TEXT.manageOf(p.name)} onClick={() => p.onPeople(p.id)}>
+      {SHARE_TEXT.manage}
+    </button>
+  );
+}
+
+function AgainButton(p: { plan: PlanId }) {
   const shares = useLiveShares();
-  const faults = shares.faults();
+  return (
+    <button type="button" className="button-small" onClick={() => shares.tryAgain(p.plan)}>
+      {SHARE_TEXT.tryAgain}
+    </button>
+  );
+}
+
+export function SharedSection(p: { registry: Registry; copies: readonly PlanListing[]; selected: PlanId | null; onSelect(id: PlanId): void; onPeople(id: PlanId): void; onJoin(): void }) {
+  const shares = useLiveShares();
+  const faults = shares.faultLines();
+  const offered = new Set(faults.map((f) => f.opens));
+  const nameOf = (id: PlanId): string | null => p.registry.plans().find((l) => l.id === id)?.name ?? null;
   const nothing = p.copies.length === 0 && shares.listError() === null && !shares.asking();
   return (
     <section aria-label={SHARE_TEXT.section}>
       <div className="group-title">{SHARE_TEXT.section}</div>
       {faults.map((f) => (
-        <p key={f} className="entry-bad shared-line">
-          {f}
-        </p>
+        <Fragment key={f.text}>
+          <p className="entry-bad shared-line">{f.text}</p>
+          {(f.opens !== null || f.retries !== null) && (
+            <div className="shared-line shared-fault">{f.opens !== null ? <ManageButton id={f.opens} name={nameOf(f.opens)} onPeople={p.onPeople} /> : f.retries !== null && <AgainButton plan={f.retries} />}</div>
+          )}
+        </Fragment>
       ))}
       {nothing && <p className="shared-line dim">{SHARE_TEXT.none}</p>}
       {p.copies.length > 0 && (
@@ -39,6 +62,11 @@ export function SharedSection(p: { registry: Registry; copies: readonly PlanList
                 <ShareTag listing={l} />
               </button>
               <EntryFailure registry={p.registry} listing={l} selected={p.selected} />
+              {!isGuestCopy(l) && !offered.has(l.id) && (
+                <div className={p.registry.failures().has(l.id) ? "entry-actions" : "entry-actions entry-more"}>
+                  <ManageButton id={l.id} name={l.name} onPeople={p.onPeople} />
+                </div>
+              )}
             </li>
           ))}
         </ul>

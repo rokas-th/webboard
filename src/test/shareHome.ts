@@ -13,6 +13,8 @@ export const HOME_PLAN = "planAAAAAAA";
 export const HOME_SHARE = "s-shareAAAAAA";
 export const HOME_ROOM = `${HOME_SHARE}.${HOME_PLAN}`;
 
+export const NEXT_SHARE = "s-shareBBBBBB";
+
 const never = new Promise<never>(() => undefined);
 
 type Room = { ydoc: Y.Doc; providers: Set<RoomProvider> };
@@ -86,15 +88,24 @@ export interface Run {
   stop(): void;
 }
 
-export class ShareHome {
-  readonly world: SyncWorld;
+export class ShareServer {
   readonly rooms = new Map<string, Room>();
+  readonly seeds = new Map<string, Uint8Array>();
+  shareId = HOME_SHARE;
+  served: "none" | "live" | "ended" = "none";
+  erased = false;
+  opening = false;
+  openingMs = 0;
+}
+
+export class ShareHome {
+  readonly server: ShareServer;
+  readonly world: SyncWorld;
   readonly closedRooms = new Set<string>();
   readonly deafRooms = new Set<string>();
   readonly made: RoomProvider[] = [];
   readonly log: string[] = [];
   disk: OwnerMembership[] = [];
-  served: "none" | "live" | "ended" = "none";
   members: ShareMember[] = [{ id: "memberAAAAA", name: "Mira", role: "owner", devices: [{ id: "deviceAAAAA", name: "Mac", lastSeenAt: 0 }], removed: false }];
   invites: ShareInvite[] = [];
   online = true;
@@ -102,21 +113,40 @@ export class ShareHome {
   crashed = false;
   joined = true;
 
-  constructor(o: { local?: boolean; answers?: Record<string, Answer> } = {}) {
+  get served(): ShareServer["served"] {
+    return this.server.served;
+  }
+
+  set served(to: ShareServer["served"]) {
+    this.server.served = to;
+  }
+
+  get rooms(): Map<string, Room> {
+    return this.server.rooms;
+  }
+
+  constructor(o: { local?: boolean; answers?: Record<string, Answer>; server?: ShareServer } = {}) {
+    this.server = o.server ?? new ShareServer();
     this.world = syncWorld({ answers: { ...this.shareAnswers(), ...o.answers } });
     this.world.status = () => ({ space: this.joined ? SPACE : null, revoked: false });
     seedIndex(this.world.mem, "local", [ixAct("l-n", [], [own("dn:dev-A", "Mac")], "dev-A", "Name device"), ...(o.local === true ? [ixAct("l-P", ["l-n"], [ip(HOME_PLAN, false)])] : [])]);
-    seedIndex(this.world.mem, IX, o.local === true ? [ixAct("s-n", [], [own("dn:dev-A", "Mac")], "dev-A", "Name device")] : [ixAct("s-P", [], [ip(HOME_PLAN, false)])]);
-    seedPlan(this.world.mem, HOME_PLAN, "Harbour", { items: ["A", "B"] });
+    this.seed(IX, () => seedIndex(null, IX, o.local === true ? [ixAct("s-n", [], [own("dn:dev-A", "Mac")], "dev-A", "Name device")] : [ixAct("s-P", [], [ip(HOME_PLAN, false)])]));
+    this.seed(HOME_PLAN, () => seedPlan(null, HOME_PLAN, "Harbour", { items: ["A", "B"] }));
     this.guard();
+  }
+
+  private seed(doc: string, make: () => Y.Doc): void {
+    const seed = this.server.seeds.get(doc) ?? Y.encodeStateAsUpdate(make());
+    this.server.seeds.set(doc, seed);
+    this.world.mem.seed(doc, seed);
   }
 
   private fail(code: string, message: string): never {
     throw { code, message };
   }
 
-  private membership(stage: OwnerMembership["stage"]): OwnerMembership {
-    return { server: SPACE.server, shareId: HOME_SHARE, plan: HOME_PLAN, memberId: "memberAAAAA", deviceId: "deviceAAAAA", kind: "owner", space: SP, stage, state: "live" };
+  private membership(stage: OwnerMembership["stage"], shareId = this.server.shareId): OwnerMembership {
+    return { server: SPACE.server, shareId, plan: HOME_PLAN, memberId: "memberAAAAA", deviceId: "deviceAAAAA", kind: "owner", space: SP, stage, state: "live" };
   }
 
   private keep(m: OwnerMembership): OwnerMembership {
@@ -124,36 +154,57 @@ export class ShareHome {
     return m;
   }
 
+  private over(): never {
+    return this.fail("share.ended", "This plan is not shared any more.");
+  }
+
   private shareAnswers(): Record<string, Answer> {
+    const idOf = (args: Parameters<Answer>[0]): string => String(argsOf({ args }).shareId);
+    const live = (id: string): boolean => this.served === "live" && id === this.server.shareId;
     return {
       share_list: () => this.disk,
       share_start: () => {
-        if (this.served === "ended") return this.fail("share.pending", "Pending.");
-        this.served = "live";
-        const held = this.disk.find((s) => s.shareId === HOME_SHARE);
-        return this.keep(held ?? this.membership("filling"));
+        const { server } = this;
+        if (server.opening || (server.served === "ended" && !server.erased)) return this.fail("share.pending", "Pending. Try again in 1 minute.");
+        if (server.served === "ended") {
+          server.shareId = NEXT_SHARE;
+          server.erased = false;
+        }
+        server.served = "live";
+        if (server.openingMs === 0) return this.keep(this.membership("filling"));
+        server.opening = true;
+        return new Promise((resolve) =>
+          setTimeout(() => {
+            server.opening = false;
+            resolve(this.keep(this.membership("filling")));
+          }, server.openingMs),
+        );
       },
-      share_adopt: () => {
-        if (this.served !== "live") return this.fail("share.ended", "This plan is not shared any more.");
-        return this.keep(this.membership("shared"));
+      share_adopt: (args) => {
+        const id = idOf(args);
+        if (!live(id)) return this.over();
+        return this.keep(this.membership(this.disk.find((s) => s.shareId === id)?.stage ?? "shared"));
       },
       share_stage: (args) => {
         const { stage } = argsOf({ args });
         if (stage !== "filling" && stage !== "shared" && stage !== "ending") throw new Error(`share_stage got ${String(stage)}`);
-        this.keep({ ...this.membership(stage), stage });
+        this.keep({ ...this.membership(stage, idOf(args)), stage });
         return null;
       },
-      share_ticket: () => {
-        if (this.served !== "live") {
-          this.disk = this.disk.map((s) => ({ ...s, state: "ended" }));
-          return this.fail("share.ended", "This plan is not shared any more.");
+      share_ticket: (args) => {
+        const id = idOf(args);
+        if (!live(id)) {
+          this.disk = this.disk.map((s) => (s.shareId === id ? { ...s, state: "ended" } : s));
+          return this.over();
         }
         return { ticket: "tk_share", expiresAt: 0 };
       },
-      share_view: () => (this.served === "live" ? { plan: HOME_PLAN, role: "owner", members: this.members, invites: this.invites } : this.fail("share.ended", "This plan is not shared any more.")),
-      share_end: () => {
+      share_view: (args) => (live(idOf(args)) ? { plan: HOME_PLAN, role: "owner", members: this.members, invites: this.invites } : this.over()),
+      share_end: (args) => {
+        const id = idOf(args);
+        if (id !== this.server.shareId) return null;
         this.served = "ended";
-        this.hangUp(HOME_ROOM, 4410);
+        this.hangUp(`${id}.${HOME_PLAN}`, 4410);
         return null;
       },
       share_forget: (args) => {
