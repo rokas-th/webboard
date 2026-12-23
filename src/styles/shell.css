@@ -1277,6 +1277,69 @@ html[data-tabbar="bar"] .toasts {
   margin-left: auto;
 }
 
+.toast-offer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  max-width: 640px;
+  padding: 6px 6px 6px 16px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel-2);
+  box-shadow: 0 16px 40px rgba(var(--shadow-rgb), 0.5);
+  pointer-events: auto;
+}
+
+.toast-offer .toast {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 3px 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  overflow-wrap: anywhere;
+}
+
+.toast-offer .toast-actions {
+  align-items: center;
+}
+
+.toast-x {
+  display: grid;
+  place-items: center;
+  flex: none;
+  box-sizing: border-box;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: var(--dim);
+}
+
+.toast-x svg {
+  width: 12px;
+  height: 12px;
+}
+
+@media (hover: hover) {
+  .toast-x:hover {
+    color: var(--text);
+    background: rgba(var(--text-rgb), 0.08);
+  }
+}
+
+html[data-os="ios"] .toast-offer .button-small {
+  min-height: 44px;
+}
+
+html[data-os="ios"] .toast-x {
+  width: 44px;
+  height: 44px;
+}
+
 .toast.ok {
   border-color: var(--cyan-dim);
 }

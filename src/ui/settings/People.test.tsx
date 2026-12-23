@@ -871,6 +871,7 @@ describe("People in the phone Settings sheet", () => {
     query: "",
     searchAsk: 0,
     columnsAsk: 0,
+    rowAsk: null,
   };
 
   it("lists the people in the list form on the People page it opens on, with Edit in the bar", async () => {

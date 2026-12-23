@@ -16,8 +16,11 @@ import {
 import { flushSync } from "react-dom";
 import { askNative, usesNativeAlert } from "../../services/alert";
 import { AppError } from "../../services/ipc";
+import { CloseGlyph } from "./CloseGlyph";
 import { detailsOf } from "./errorText";
 import { toast } from "./Toast";
+
+export { CloseGlyph };
 
 export type CloseReason = "x" | "scrim" | "swipe" | "escape";
 
@@ -35,15 +38,6 @@ export const ASK_WAIT_MS = 1000;
 export type CloseClass = "sheet-close" | "modal-close" | "drawer-close" | "popover-close" | "palette-close" | "inspector-close";
 
 export const CLOSE_CONTROLS = ".sheet-close, .modal-close, .drawer-close, .popover-close, .palette-close, .inspector-close";
-
-export function CloseGlyph() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor">
-      <line x1="3.5" y1="3.5" x2="12.5" y2="12.5" strokeWidth="1.6" strokeLinecap="round" />
-      <line x1="12.5" y1="3.5" x2="3.5" y2="12.5" strokeWidth="1.6" strokeLinecap="round" />
-    </svg>
-  );
-}
 
 export function CloseButton(p: { className: CloseClass; onPress(): void }) {
   return (

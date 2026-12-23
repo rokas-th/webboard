@@ -1,6 +1,6 @@
 import { formerText } from "../../actions/copy";
 import { meId, type MeState } from "../../domain/me";
-import type { Item, ItemId, PersonId, StepColour } from "../../domain/model";
+import type { Item, ItemId, PersonId, StepColour, StepId } from "../../domain/model";
 import { derivedStatus } from "../status";
 import { heldOf } from "../people/assign";
 import { stepOf, columnById, type RowContext, type SortValue } from "./columns";
@@ -10,8 +10,17 @@ import { UNASSIGNED } from "../people/text";
 import { NO_STEP } from "./text";
 import type { Matcher } from "../search/match";
 
+export type SectionOf =
+  | { k: "all" }
+  | { k: "group"; group: ItemId | null }
+  | { k: "step"; step: StepId | null }
+  | { k: "person"; person: PersonId }
+  | { k: "former"; person: PersonId }
+  | { k: "unassigned" };
+
 export interface ListSection {
   key: string;
+  of: SectionOf;
   title: string;
   swatch: StepColour | null;
   group: ItemId | null;
@@ -121,6 +130,16 @@ export function sortRows(ctx: RowContext, sort: readonly SortKey[], rows: readon
   return keyed.sort(compare).map((k) => k.id);
 }
 
+const boardOrder = (ctx: RowContext, rows: readonly ItemId[]): ItemId[] => {
+  const rank = new Map(ctx.board.columns.flatMap((c) => c.items).map((i, n): [ItemId, number] => [i.id, n]));
+  const placed = rows.flatMap((id) => {
+    const n = rank.get(id);
+    return n === undefined ? [] : [{ id, n }];
+  });
+  const rest = rows.filter((id) => !rank.has(id));
+  return [...placed.sort((a, b) => a.n - b.n).map((p) => p.id), ...sortRows(ctx, [], rest)];
+};
+
 export function sortClick(prefs: ListPrefs, id: ColumnId, shift: boolean): ListPrefs {
   if (shift) {
     const at = prefs.sort.find((s) => s.id === id);
@@ -140,6 +159,7 @@ export function toggleChip(prefs: ListPrefs, chip: Chip): ListPrefs {
 
 interface Bucket {
   key: string;
+  of: SectionOf;
   title: string;
   swatch: StepColour | null;
   group: ItemId | null;
@@ -149,12 +169,19 @@ interface Bucket {
 const outlineBuckets = (ctx: RowContext): Bucket[] =>
   listGroups(ctx.view).map((s) => {
     const members = new Set(s.items);
-    return { key: s.group === null ? "outline:none" : `outline:${s.group}`, title: s.name, swatch: null, group: s.group, test: (id: ItemId) => members.has(id) };
+    return { key: s.group === null ? "outline:none" : `outline:${s.group}`, of: { k: "group", group: s.group }, title: s.name, swatch: null, group: s.group, test: (id: ItemId) => members.has(id) };
   });
 
 const stepBuckets = (ctx: RowContext): Bucket[] => [
-  { key: "step:none", title: NO_STEP, swatch: null, group: null, test: (id: ItemId) => stepOf(ctx, id) === null },
-  ...ctx.board.steps.map((s) => ({ key: `step:${s.id}`, title: s.name, swatch: s.colour, group: null, test: (id: ItemId) => stepOf(ctx, id)?.id === s.id })),
+  { key: "step:none", of: { k: "step", step: null }, title: NO_STEP, swatch: null, group: null, test: (id: ItemId) => stepOf(ctx, id) === null },
+  ...ctx.board.steps.map((s) => ({
+    key: `step:${s.id}`,
+    of: { k: "step" as const, step: s.id },
+    title: s.name,
+    swatch: s.colour,
+    group: null,
+    test: (id: ItemId) => stepOf(ctx, id)?.id === s.id,
+  })),
 ];
 
 const personBuckets = (ctx: RowContext, rows: readonly ItemId[]): Bucket[] => {
@@ -172,9 +199,17 @@ const personBuckets = (ctx: RowContext, rows: readonly ItemId[]): Bucket[] => {
     ),
   ];
   return [
-    ...ctx.view.people.people.map((p) => ({ key: `person:${p.id}`, title: p.name, swatch: p.colour, group: null, test: (id: ItemId) => firstLive(id) === p.id })),
+    ...ctx.view.people.people.map((p) => ({
+      key: `person:${p.id}`,
+      of: { k: "person" as const, person: p.id },
+      title: p.name,
+      swatch: p.colour,
+      group: null,
+      test: (id: ItemId) => firstLive(id) === p.id,
+    })),
     ...formers.map(([fid, name]) => ({
       key: `former:${fid}`,
+      of: { k: "former" as const, person: fid },
       title: formerText(name),
       swatch: null,
       group: null,
@@ -183,7 +218,7 @@ const personBuckets = (ctx: RowContext, rows: readonly ItemId[]): Bucket[] => {
         return f !== null && f.kind === "former" && f.id === fid;
       },
     })),
-    { key: "unassigned", title: UNASSIGNED, swatch: null, group: null, test: (id: ItemId) => (ctx.view.people.assignees.get(id) ?? []).length === 0 },
+    { key: "unassigned", of: { k: "unassigned" }, title: UNASSIGNED, swatch: null, group: null, test: (id: ItemId) => (ctx.view.people.assignees.get(id) ?? []).length === 0 },
   ];
 };
 
@@ -191,7 +226,7 @@ const bucketsOf = (ctx: RowContext, prefs: ListPrefs, rows: readonly ItemId[]): 
   if (prefs.group === "outline") return outlineBuckets(ctx);
   if (prefs.group === "step") return stepBuckets(ctx);
   if (prefs.group === "assignee") return personBuckets(ctx, rows);
-  return [{ key: "all", title: "", swatch: null, group: null, test: () => true }];
+  return [{ key: "all", of: { k: "all" }, title: "", swatch: null, group: null, test: () => true }];
 };
 
 export function listModel(ctx: RowContext, prefs: ListPrefs, match: Matcher | null): ListModel {
@@ -199,9 +234,9 @@ export function listModel(ctx: RowContext, prefs: ListPrefs, match: Matcher | nu
   const chipped = all.filter((id) => passesChips(ctx, prefs.chips, id));
   const rows = chipped.filter((id) => inScope(ctx, prefs.scope, id));
   const found = match === null ? rows : rows.filter(match);
-  const sorted = sortRows(ctx, prefs.sort, found);
+  const sorted = prefs.group === "step" && prefs.sort.length === 0 ? boardOrder(ctx, found) : sortRows(ctx, prefs.sort, found);
   const sections = bucketsOf(ctx, prefs, sorted)
-    .map((b) => ({ key: b.key, title: b.title, swatch: b.swatch, group: b.group, rows: sorted.filter((id) => b.test(id)) }))
+    .map((b) => ({ key: b.key, of: b.of, title: b.title, swatch: b.swatch, group: b.group, rows: sorted.filter((id) => b.test(id)) }))
     .filter((s) => s.rows.length > 0);
   const placed = sections.flatMap((s) => s.rows);
   if (placed.length !== sorted.length) throw new Error(`listModel: ${sorted.length} rows but ${placed.length} placed by ${prefs.group}`);

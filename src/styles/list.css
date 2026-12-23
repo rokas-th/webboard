@@ -615,6 +615,149 @@ table.list tr.list-pad td {
   color: var(--dim);
 }
 
+.row-grip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--dim);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.row-grip svg {
+  display: block;
+  width: 8px;
+  height: 14px;
+}
+
+@media (hover: hover) {
+  .row-grip:hover {
+    color: var(--cyan);
+    background: rgba(var(--cyan-rgb), 0.08);
+  }
+}
+
+html.row-dragging,
+html.row-dragging * {
+  cursor: grabbing !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+
+table.list tr.row-lifted td > * {
+  opacity: 0.4;
+}
+
+.row-line {
+  position: absolute;
+  left: 0;
+  z-index: 1;
+  height: 2px;
+  background: var(--cyan);
+  box-shadow: 0 0 calc(8px * var(--glow)) calc(1px - 1px * var(--glow)) rgba(var(--cyan-rgb), 0.7);
+  pointer-events: none;
+}
+
+table.list tr.grp.lit td {
+  color: var(--cyan);
+  background: rgba(var(--cyan-rgb), 0.12);
+  box-shadow: inset 0 0 0 1px var(--cyan);
+}
+
+.row-label {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 200;
+  box-sizing: border-box;
+  max-width: min(320px, calc(100vw - 24px));
+  padding: 6px 10px;
+  overflow: hidden;
+  border: 1px solid var(--cyan);
+  border-radius: 6px;
+  background: var(--panel-2);
+  box-shadow: 0 8px 24px rgba(var(--shadow-rgb), 0.5);
+  font-family: var(--prose);
+  font-size: 12.5px;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.sorted-note {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0 24px 8px;
+  padding: 6px 6px 6px 12px;
+  border: 1px solid var(--amber);
+  border-radius: 6px;
+  background: var(--panel-2);
+  font-family: var(--prose);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.sorted-note-text {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.sorted-note-arrange {
+  flex: none;
+}
+
+.sorted-note-x {
+  display: grid;
+  place-items: center;
+  flex: none;
+  margin-left: auto;
+  box-sizing: border-box;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: var(--dim);
+}
+
+.sorted-note-x svg {
+  width: 12px;
+  height: 12px;
+}
+
+@media (hover: hover) {
+  .sorted-note-x:hover {
+    color: var(--text);
+    background: rgba(var(--text-rgb), 0.08);
+  }
+}
+
+table.list tr[data-flash="land"] td {
+  background: linear-gradient(rgba(var(--cyan-rgb), 0.18), rgba(var(--cyan-rgb), 0.18)), var(--void);
+}
+
+table.list tr[data-flash="back"] td {
+  background: linear-gradient(rgba(var(--amber-rgb), 0.18), rgba(var(--amber-rgb), 0.18)), var(--void);
+}
+
 @media (pointer: coarse) {
   .list-body {
     margin-right: 22px;
@@ -624,6 +767,25 @@ table.list tr.list-pad td {
 html[data-os="ios"] table.list th {
   height: 44px;
   padding-right: 22px;
+}
+
+html[data-os="ios"] table.list.rows-move th:first-child,
+html[data-os="ios"] table.list.rows-move tr[data-lrow] td.item {
+  padding-left: 44px;
+}
+
+html[data-os="ios"] .row-grip {
+  width: 44px;
+  touch-action: pan-x pan-y;
+}
+
+html[data-os="ios"] .sorted-note-arrange {
+  min-height: 44px;
+}
+
+html[data-os="ios"] .sorted-note-x {
+  width: 44px;
+  height: 44px;
 }
 
 html[data-os="ios"] table.list th:not(:first-child) {

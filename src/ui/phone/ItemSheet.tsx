@@ -5,7 +5,7 @@ import { usePlanView, type PlanSession } from "../../store/session";
 import { Sheet, type SheetDetent } from "../common/Sheet";
 import { detentText, ItemDetail } from "../detail/ItemDetail";
 import { isControl, isTyping } from "../palette/keymap";
-import { useReadOnly } from "./readOnly";
+import { useReadOnly } from "../common/readOnly";
 
 const other = (d: SheetDetent): SheetDetent => (d === "medium" ? "large" : "medium");
 

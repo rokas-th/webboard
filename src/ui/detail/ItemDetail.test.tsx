@@ -8,7 +8,7 @@ import { SHARE_TEXT } from "../share/text";
 import { fs, testSession, type SeedItem, type TestSession, type TestSessionOpts } from "../../test/session";
 import { themed } from "../../test/theme";
 import { clearToasts, Toasts } from "../common/Toast";
-import { useReadOnly } from "../phone/readOnly";
+import { useReadOnly } from "../common/readOnly";
 import { OpenChoice } from "../run";
 import { UiContext, type UiState } from "../state";
 import { DetailContext, useDetail, type DetailApi } from "./DetailContext";
@@ -47,6 +47,7 @@ const UI: UiState = {
   query: "",
   searchAsk: 0,
   columnsAsk: 0,
+  rowAsk: null,
 };
 
 const SEED: readonly SeedItem[] = [

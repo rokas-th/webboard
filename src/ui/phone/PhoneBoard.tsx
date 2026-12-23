@@ -43,8 +43,8 @@ import { planMatcher } from "../search/match";
 import { useUiValue } from "../state";
 import { isClick } from "../timeline/gesture";
 import { boardPages, keptPage, pageAt, pageOfItem, type BoardPage } from "./boardPages";
-import { PAGE_DWELL_MS, pageSide, scrollBy, scrollSpeed, type Side } from "./dragEdge";
-import { useReadOnly } from "./readOnly";
+import { PAGE_DWELL_MS, pageSide, scrollBy, scrollSpeed, type Side } from "../common/dragEdge";
+import { useReadOnly } from "../common/readOnly";
 
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 

@@ -37,6 +37,7 @@ const UI: UiState = {
   query: "",
   searchAsk: 0,
   columnsAsk: 0,
+  rowAsk: null,
 };
 
 const SEED: readonly SeedItem[] = [
@@ -99,6 +100,7 @@ describe("duplicateRow (product-7)", () => {
       action: { id: "x", dev: "d", ses: "s", at: 0, par: [], lbl: "x", w: [] },
       newNotes,
       toast: "x.",
+      sentences: [],
       preview: { itemsChanged: 0, endsChanged: 0, movedLater: 0, stopped: [], conflictsAfter: 0, kept: [] },
     });
     expect(duplicatedItem(built(["c1", "c2"]))).toBe("c1");

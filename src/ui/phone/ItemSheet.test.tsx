@@ -70,6 +70,7 @@ const UI: UiState = {
   query: "",
   searchAsk: 0,
   columnsAsk: 0,
+  rowAsk: null,
 };
 
 const made = async (seed: readonly SeedItem[]): Promise<TestSession> => {

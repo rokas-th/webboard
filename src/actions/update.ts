@@ -340,11 +340,13 @@ export function buildUpdate(ctx: Ctx, set: ChangeSet, hasNote: (item: ItemId) =>
     });
     throw new AppError("update.loop", `The update from ${set.fileName} would make a loop of links: ${text.join("; ")}`);
   }
+  const sentences = replacedLine(set.replaced.length);
   return {
     action,
     newNotes: [...set.notes.map(([item]) => item), ...set.replaced.map((r) => r.item)].filter((item) => !hasNote(item)),
     noteTexts: [...set.notes.filter(([item, text]) => text !== "" || hasNote(item)), ...set.replaced.map((r): readonly [ItemId, string] => [r.item, r.file])],
-    toast: toastOf(lbl, replacedLine(set.replaced.length)),
+    toast: toastOf(lbl, sentences),
+    sentences,
     preview: previewOf(ctx, after, { push: null, recal: null }, [], next),
   };
 }

@@ -258,6 +258,21 @@ describe("the Cyberdeck look", () => {
     expect(decls('html[data-os="ios"] .col-head .col-rename')).toEqual(expect.objectContaining({ "-webkit-user-select": "text", "user-select": "text" }));
   });
 
+  it("gives the List's row handle no browser pan but on iOS, where a swipe from it scrolls until it is held, and 44 pt of width there", () => {
+    const decls = (sel: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 0).map((r) => r.decls));
+    expect(decls(".row-grip")).toEqual(expect.objectContaining({ "touch-action": "none", "-webkit-touch-callout": "none", "-webkit-user-select": "none", "user-select": "none" }));
+    expect(decls('html[data-os="ios"] .row-grip')).toEqual({ width: "44px", "touch-action": "pan-x pan-y" });
+    expect(decls(".prows > li > .row-grip").width).toBe("44px");
+    expect(decls(".phone-list.rows-move .prow:not(.ghost-row)")["padding-left"]).toBe("44px");
+    ['html[data-os="ios"] .sorted-note-x', 'html[data-os="ios"] .toast-x'].forEach((sel) => expect([sel, decls(sel).width, decls(sel).height]).toEqual([sel, "44px", "44px"]));
+    ['html[data-os="ios"] .sorted-note-arrange', 'html[data-os="ios"] .toast-offer .button-small'].forEach((sel) => expect([sel, decls(sel)["min-height"]]).toEqual([sel, "44px"]));
+  });
+
+  it("moves nothing on screen for a dragged row but its label and the line", () => {
+    const moving = sheet.rules.filter((r) => /row-line|row-label|row-lifted|data-flash|sorted-note|data-insert|\.lit/.test(r.selector) && Object.keys(r.decls).some((k) => k === "transition" || k.startsWith("animation") || k === "transform"));
+    expect(moving.map((r) => r.selector)).toEqual([]);
+  });
+
   it("stacks a Board popover above its scrim: a positioned popover with the float's z-index", () => {
     const decls = (sel: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 0).map((r) => r.decls));
     const scrim = decls(".popover-scrim");
@@ -335,6 +350,9 @@ describe("the Cyberdeck look", () => {
       ".th-edge": "table.list th",
       ".th-edge::after": ".th-edge",
       ".th-drop": ".list-wrap",
+      ".row-grip": "table.list td.item",
+      ".row-line": ".list-wrap",
+      ".prows > li[data-insert]::after": ".prows > li",
       ".search-field .search-glass": ".search-field",
       ".search-field .search-count": ".search-field",
       ".list-edge": ".app-body",

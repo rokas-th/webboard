@@ -54,7 +54,7 @@ const copied = async (): Promise<string[]> => {
 };
 
 describe("list prefs", () => {
-  it("keys a plan's record by its id and defaults to six columns, Plan order, Open, no chips, the outline", () => {
+  it("keys a plan's record by its id and defaults to six columns, By hand, Open, no chips, the outline", () => {
     expect(listKey(PLAN)).toBe("webboard.list.planMesa001");
     expect(DEFAULT_LIST_PREFS).toEqual({
       v: 2,

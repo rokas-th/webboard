@@ -24,7 +24,7 @@ import {
   MILESTONE,
   NO_STEP,
   NOT_IN_A_GROUP,
-  PLAN_ORDER,
+  BY_HAND,
   PULL_CARET,
   REMOVED_GROUP,
   REMOVED_STEP,
@@ -276,12 +276,12 @@ export function ListBar(p: { ctx: RowContext; prefs: ListPrefs; model: ListModel
       )}
       <div className="list-status">
         {sortKeys.length === 0 ? (
-          <span className="sort-summary plan-order">{PLAN_ORDER}</span>
+          <span className="sort-summary plan-order">{BY_HAND}</span>
         ) : (
           <span className="sort-summary">
             {sortedText(sortKeys)}
             <button type="button" className="link-button" onClick={() => p.onPrefs({ ...prefs, sort: [] })}>
-              {PLAN_ORDER}
+              {BY_HAND}
             </button>
           </span>
         )}

@@ -203,7 +203,8 @@ const resolved = (ctx: Ctx, choice: Choice, pick: Pick, opts: ResolveOptions): R
   const lbl = labelOf(ctx, choice, sideOf(choice, pick.side), w, after, preview);
   const moved = d.push?.moves.size ?? 0;
   const action: Action = { ...draft, lbl };
-  return { built: { action, newNotes: [], toast: toastOf(lbl, moved === 0 ? [] : [`${items(moved)} moved.`]), preview }, after, fork };
+  const sentences = moved === 0 ? [] : [`${items(moved)} moved.`];
+  return { built: { action, newNotes: [], toast: toastOf(lbl, sentences), sentences, preview }, after, fork };
 };
 
 export function buildResolve(ctx: Ctx, choice: Choice, pick: Pick, opts: ResolveOptions): Built {

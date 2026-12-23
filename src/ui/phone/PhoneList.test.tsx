@@ -4,14 +4,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { peopleOf } from "../../domain/people";
 import { stepsOf } from "../../domain/steps";
 import type { PlanSession } from "../../store/session";
-import { testSession, fs, type SeedItem, type TestSession } from "../../test/session";
+import { IPHONE, MAC, setPlatform } from "../../test/platform";
+import { TEST_PLAN, testSession, fs, type SeedItem, type TestSession } from "../../test/session";
+import { OpenChoice } from "../run";
 import { UiContext, useUi } from "../state";
+import { clearToasts, Toasts } from "../common/Toast";
+import { DEFAULT_LIST_PREFS, listKey } from "../list/prefs";
+import { LONG_PRESS_MS } from "../timeline/touch";
 import { PhoneList } from "./PhoneList";
 import { deviced } from "../../test/theme";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
 
 const sessions: PlanSession[] = [];
+
+const noChoice = (choice: string): void => {
+  throw new Error(`opened the choice ${choice}`);
+};
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -34,7 +43,9 @@ function Phone(p: { session: PlanSession; onOpen: (item: string) => void }) {
   const value = useMemo(() => ({ ui, setUi }), [ui, setUi]);
   return deviced(
     <UiContext.Provider value={value}>
-      <PhoneList session={p.session} onOpen={p.onOpen} />
+      <OpenChoice.Provider value={noChoice}>
+        <PhoneList session={p.session} onOpen={p.onOpen} />
+      </OpenChoice.Provider>
     </UiContext.Provider>
   );
 }
@@ -289,7 +300,9 @@ describe("PhoneList", () => {
       const value = useMemo(() => ({ ui: { ...ui, selected: "Ship" }, setUi }), [ui, setUi]);
       return (
         <UiContext.Provider value={value}>
-          <PhoneList session={p.session} onOpen={vi.fn()} />
+          <OpenChoice.Provider value={noChoice}>
+            <PhoneList session={p.session} onOpen={vi.fn()} />
+          </OpenChoice.Provider>
         </UiContext.Provider>
       );
     }
@@ -308,7 +321,7 @@ describe("PhoneList", () => {
     expect(one(".list-status .list-count").textContent).toBe("4 items");
   });
 
-  it("Sort and group: sorts by Plan order or a shown column, flips the primary, and groups", async () => {
+  it("Sort and group: sorts by By hand or a shown column, flips the primary, and groups", async () => {
     const t = await made(SPRINT, { clashes: CLASH });
     render(<Phone session={t.session} onOpen={vi.fn()} />);
     const sort = screen.getByRole("button", { name: "Sort and group" });
@@ -319,7 +332,7 @@ describe("PhoneList", () => {
       [
         "Sort by",
         [
-          ["Plan order", "true"],
+          ["By hand", "true"],
           ["Name", "false"],
           ["Step", "false"],
           ["Assignees", "false"],
@@ -344,7 +357,7 @@ describe("PhoneList", () => {
       ["Sprint 4 › QA", ["Test"]],
       ["Not in a group", ["Notes"]],
     ]);
-    expect(one(".list-status .sort-summary").textContent).toBe("Sorted by Name ↑Plan order");
+    expect(one(".list-status .sort-summary").textContent).toBe("Sorted by Name ↑By hand");
     const again = openSort();
     expect(menuGroups(again)[0][1].filter(([, c]) => c === "true")).toEqual([["Name ↑", "true"]]);
     choose(again, "Sort by", "Name ↑");
@@ -352,7 +365,7 @@ describe("PhoneList", () => {
     expect(menuGroups(openSort())[0][1].filter(([, c]) => c === "true")).toEqual([["Name ↓", "true"]]);
     choose(screen.getByRole("menu", { name: "Sort and group" }), "Group by", "None");
     expect([all(".psec-title"), all(".prow-name").map((n) => n.textContent)]).toEqual([[], ["Test", "Ship", "Review", "Notes"]]);
-    choose(openSort(), "Sort by", "Plan order");
+    choose(openSort(), "Sort by", "By hand");
     expect(all(".prow-name").map((n) => n.textContent)).toEqual(["Review", "Ship", "Test", "Notes"]);
   });
 
@@ -372,5 +385,167 @@ describe("PhoneList", () => {
       t.session.apply({ t: "move", items: ["Ship"], days: -20 });
     });
     expect(sections()[0]).toEqual(["Sprint 4", ["Review", "Ship"]]);
+  });
+});
+
+describe("dragging a row on the phone", () => {
+  const TOP = 100;
+  const HEIGHT = 600;
+  const HEAD_H = 32;
+  const ROW_H = 56;
+
+  const SITE: readonly SeedItem[] = [
+    { id: "S", name: "Site", kind: "group" },
+    { id: "a", name: "Survey", parent: "S", start: "2026-11-10" },
+    { id: "b", name: "Road", parent: "S", start: "2026-11-11" },
+    { id: "D", name: "Dome", kind: "group" },
+    { id: "d", name: "Shell", parent: "D", start: "2026-11-13" },
+  ];
+
+  let scrolled = 0;
+
+  beforeEach(() => {
+    scrolled = 0;
+    setPlatform(IPHONE);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains("phone-main")) return new DOMRect(0, TOP, 390, HEIGHT);
+      const parts = all("[data-psec-head], [data-lrow]");
+      const at = parts.indexOf(this);
+      if (at < 0) return new DOMRect(0, 0, 0, 0);
+      const h = (e: HTMLElement): number => (e.dataset.lrow === undefined ? HEAD_H : ROW_H);
+      return new DOMRect(16, TOP - scrolled + parts.slice(0, at).reduce((sum, e) => sum + h(e), 0), 358, h(this));
+    });
+  });
+
+  afterEach(() => {
+    clearToasts();
+    vi.restoreAllMocks();
+    setPlatform(MAC);
+  });
+
+  const wait = async (ms: number): Promise<void> => {
+    await act(async () => {
+      await new Promise<void>((r) => setTimeout(r, ms));
+    });
+  };
+
+  const item = (id: string): HTMLElement => one(`[data-lrow="${id}"]`);
+  const upper = (id: string): number => item(id).getBoundingClientRect().top + 5;
+  const lower = (id: string): number => item(id).getBoundingClientRect().bottom - 5;
+  const lines = (): (string | undefined)[][] => all("[data-insert]").map((e) => [e.dataset.lrow, e.dataset.insert]);
+
+  const fire = (type: "pointerDown" | "pointerMove" | "pointerUp", el: Element | Window, y: number, pointerId = 1): void => {
+    act(() => {
+      fireEvent[type](el, { clientX: 30, clientY: y, button: 0, pointerId, pointerType: "touch" });
+    });
+  };
+
+  const hold = async (id: string): Promise<void> => {
+    fire("pointerDown", one(".row-grip", item(id)), upper(id));
+    await wait(LONG_PRESS_MS + 30);
+  };
+
+  const shown = (t: TestSession, onOpen = vi.fn()): void => {
+    render(
+      <>
+        <main className="phone-main">
+          <Phone session={t.session} onOpen={onOpen} />
+        </main>
+        <Toasts />
+      </>,
+    );
+  };
+
+  it("holds, moves and drops inside a section and across, with the line and the lit header", async () => {
+    const t = await made(SITE);
+    const onOpen = vi.fn();
+    shown(t, onOpen);
+    await hold("a");
+    fire("pointerMove", window, lower("b"));
+    expect([lines(), one(".row-label").textContent, all(".row-lifted").length]).toEqual([[["b", "after"]], "Survey", 1]);
+    fire("pointerUp", window, lower("b"));
+    expect([sections()[0], lines(), all(".row-label")]).toEqual([["Site", ["Road", "Survey"]], [], []]);
+    await hold("a");
+    fire("pointerMove", window, one('[data-psec-head="outline:D"]').getBoundingClientRect().top + 5);
+    expect([lines(), all(".lit").map((e) => e.dataset.psecHead)]).toEqual([[], ["outline:D"]]);
+    fire("pointerUp", window, one('[data-psec-head="outline:D"]').getBoundingClientRect().top + 5);
+    expect(sections()).toEqual([
+      ["Site", ["Road"]],
+      ["Dome", ["Shell", "Survey"]],
+    ]);
+    expect(all(".toast-offer .toast").map((e) => e.textContent)).toEqual(["Moved “Survey”.", "“Survey” is now in group Dome."]);
+    expect(document.activeElement).toBe(one(".prow", item("a")));
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it("opens a row on a tap, and moves nothing when the finger moves before the hold or a second one comes", async () => {
+    const t = await made(SITE);
+    const onOpen = vi.fn();
+    shown(t, onOpen);
+    fireEvent.click(one(".prow", item("a")));
+    expect(onOpen.mock.calls).toEqual([["a"]]);
+    fire("pointerDown", one(".row-grip", item("a")), upper("a"));
+    fire("pointerMove", window, lower("b"));
+    await wait(LONG_PRESS_MS + 30);
+    fire("pointerUp", window, lower("b"));
+    await hold("a");
+    fire("pointerMove", window, lower("b"));
+    fire("pointerDown", document.body, 400, 2);
+    expect([lines(), all(".row-label")]).toEqual([[], []]);
+    fire("pointerUp", window, lower("b"));
+    expect(sections()[0]).toEqual(["Site", ["Survey", "Road"]]);
+  });
+
+  it("scrolls the page near its edge and stops at the end", async () => {
+    const t = await made(SITE);
+    shown(t);
+    Object.defineProperty(one(".phone-main"), "scrollTop", { configurable: true, get: () => scrolled, set: (v: number) => (scrolled = Math.max(0, Math.min(40, v))) });
+    await hold("a");
+    fire("pointerMove", window, TOP + HEIGHT - 2);
+    await wait(300);
+    expect([scrolled, lines()]).toEqual([40, [["d", "after"]]]);
+    fire("pointerUp", window, TOP + HEIGHT - 2);
+    expect(sections()[1]).toEqual(["Dome", ["Shell", "Survey"]]);
+  });
+
+  it("refuses a place in a sorted List with the line, its button and its close control", async () => {
+    window.localStorage.setItem(listKey(TEST_PLAN), JSON.stringify({ ...DEFAULT_LIST_PREFS, sort: [{ id: "name", dir: "asc" }] }));
+    const t = await made(SITE);
+    shown(t);
+    const refuse = async (): Promise<void> => {
+      await hold("a");
+      fire("pointerMove", window, upper("b"));
+      fire("pointerUp", window, upper("b"));
+    };
+    await refuse();
+    expect(one(".sorted-note-text").textContent).toBe("The list is sorted by Name, so rows keep that order. To place rows yourself, switch the order to By hand.");
+    fireEvent.click(one(".sorted-note-x"));
+    expect(all(".sorted-note")).toEqual([]);
+    await refuse();
+    fireEvent.click(screen.getByRole("button", { name: "Arrange by hand" }));
+    expect([all(".sorted-note"), sections()[0]]).toEqual([[], ["Site", ["Survey", "Road"]]]);
+  });
+
+  it("shows no handle on a read-only plan", async () => {
+    const t = await made(SITE);
+    vi.spyOn(t.session, "readOnly", "get").mockReturnValue(true);
+    shown(t);
+    expect([all(".row-grip"), all(".phone-list.rows-move")]).toEqual([[], []]);
+  });
+
+  it("moves the focused row with Alt and an arrow, and it keeps the focus in its new section", async () => {
+    const t = await made(SITE);
+    shown(t);
+    act(() => one(".prow", item("b")).focus());
+    act(() => {
+      fireEvent.keyDown(one(".prow", item("b")), { key: "ArrowDown", altKey: true });
+    });
+    expect([sections(), document.activeElement]).toEqual([
+      [
+        ["Site", ["Survey"]],
+        ["Dome", ["Road", "Shell"]],
+      ],
+      one(".prow", item("b")),
+    ]);
   });
 });

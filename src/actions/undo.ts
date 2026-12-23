@@ -151,7 +151,8 @@ const built = (ctx: Ctx, w: readonly Write[], lbl: string, meta: NonNullable<Act
   const after = projectPlan(ctx.view.plan.id, fork);
   const flipped = fork.order().filter((id) => delta.activity.has(id));
   const kept = keptLines(ctx, fork, after, flipped);
-  return { action, newNotes: [], toast: toastOf(lbl, kept.map((k) => k + ".")), preview: previewOf(ctx, after, { push: null, recal: null }, kept) };
+  const sentences = kept.map((k) => k + ".");
+  return { action, newNotes: [], toast: toastOf(lbl, sentences), sentences, preview: previewOf(ctx, after, { push: null, recal: null }, kept) };
 };
 
 const baseOf = (log: LogState, a: Action): Action => {

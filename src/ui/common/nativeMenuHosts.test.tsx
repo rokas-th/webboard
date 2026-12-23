@@ -14,6 +14,7 @@ import { listModel } from "../list/model";
 import { DEFAULT_LIST_PREFS, type ListPrefs } from "../list/prefs";
 import { PhoneList } from "../phone/PhoneList";
 import { MoreMenu } from "../shell/MoreMenu";
+import { OpenChoice } from "../run";
 import { UiContext, useUi } from "../state";
 import { PlanMenu } from "../shell/PlanMenu";
 import { NewItemMenu } from "./NewItemMenu";
@@ -589,12 +590,14 @@ describe("the iPhone List's Sort and group", () => {
     const value = useMemo(() => ({ ui, setUi }), [ui, setUi]);
     return deviced(
       <UiContext.Provider value={value}>
-        <PhoneList session={p.session} onOpen={() => undefined} />
+        <OpenChoice.Provider value={() => undefined}>
+          <PhoneList session={p.session} onOpen={() => undefined} />
+        </OpenChoice.Provider>
       </UiContext.Provider>
     );
   }
 
-  it("sends Sort by and Group by as one native pull-down, Plan order and the grouping ticked, and sorts by the chosen column", async () => {
+  it("sends Sort by and Group by as one native pull-down, By hand and the grouping ticked, and sorts by the chosen column", async () => {
     setPlatform(IPHONE);
     const { session } = await planned();
     render(<Phone session={session} />);
@@ -605,7 +608,7 @@ describe("the iPhone List's Sort and group", () => {
       [
         "Sort by",
         [
-          ["order", "Plan order", true],
+          ["order", "By hand", true],
           ["sort:name", "Name", false],
           ["sort:step", "Step", false],
           ["sort:assignees", "Assignees", false],
@@ -626,7 +629,7 @@ describe("the iPhone List's Sort and group", () => {
     ]);
     choose("sort:start");
     await settle();
-    expect(document.querySelector(".list-status .sort-summary")?.textContent).toBe("Sorted by Start ↑Plan order");
+    expect(document.querySelector(".list-status .sort-summary")?.textContent).toBe("Sorted by Start ↑By hand");
     fireEvent.click(button("Sort and group"));
     await settle();
     expect(rowsOf(lastAsk())[0][1].filter(([, , checked]) => checked)).toEqual([["sort:start", "Start ↑", true]]);

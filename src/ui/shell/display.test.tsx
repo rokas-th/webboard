@@ -52,6 +52,7 @@ const BASE: UiState = {
   query: "",
   searchAsk: 0,
   columnsAsk: 0,
+  rowAsk: null,
 };
 
 const seen: { ui: UiState } = { ui: BASE };

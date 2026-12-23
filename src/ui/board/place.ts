@@ -24,6 +24,20 @@ export function movesOf(view: PlanView, layout: BoardLayout, item: ItemId): Card
   };
 }
 
+export interface Landed {
+  same: boolean;
+  below: ItemId | null;
+}
+
+export function landedAt(view: PlanView, projection: BoardProjection, column: readonly ItemId[], shown: readonly ItemId[], item: ItemId, to: StepId, before: ItemId | null): Landed {
+  const { at, top } = landingIn(view.derived, projection, item, to, before);
+  const order = column.filter((id) => id !== item);
+  const rest = shown.filter((id) => id !== item);
+  const below = rest.find((id) => order.indexOf(id) >= top + at) ?? null;
+  const own = shown.indexOf(item);
+  return { same: own >= 0 && (rest[own] ?? null) === below, below };
+}
+
 export function slotAt(view: PlanView, projection: BoardProjection, layout: BoardLayout, root: HTMLElement, item: ItemId, to: StepId, y: number): Slot {
   const c = openColumns(layout).find((x) => x.step.id === to);
   if (c === undefined || c.items.every((i) => i.id === item)) return { k: "column" };
@@ -36,12 +50,17 @@ export function slotAt(view: PlanView, projection: BoardProjection, layout: Boar
   };
   const rest = c.shown.map((i) => i.id).filter((id) => id !== item);
   const before = rest.find((id) => y < middleOf(id)) ?? null;
-  const { at, top } = landingIn(view.derived, projection, item, to, before);
-  const order = c.items.map((i) => i.id).filter((id) => id !== item);
-  const below = rest.find((id) => order.indexOf(id) >= top + at);
-  const own = c.shown.findIndex((i) => i.id === item);
-  if (own >= 0 && rest[own] === below) return { k: "same" };
+  const { same, below } = landedAt(
+    view,
+    projection,
+    c.items.map((i) => i.id),
+    c.shown.map((i) => i.id),
+    item,
+    to,
+    before,
+  );
+  if (same) return { k: "same" };
   const last = rest[rest.length - 1];
-  const line: Mark | null = below !== undefined ? { card: below, side: "before" } : last === undefined ? null : { card: last, side: "after" };
+  const line: Mark | null = below !== null ? { card: below, side: "before" } : last === undefined ? null : { card: last, side: "after" };
   return { k: "spot", spot: { step: to, before }, mark: line };
 }

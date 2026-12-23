@@ -188,7 +188,7 @@ const chips = (): (string | null | undefined)[][] => all(".chip-row .filter-chip
 const THOUSAND: SeedItem[] = Array.from({ length: 1000 }, (_, i) => ({ id: `i${i}`, name: `Task ${i}` }));
 
 describe("List", () => {
-  it("has the columns Name Step Assignees Start End Status, sorted by Plan order", async () => {
+  it("has the columns Name Step Assignees Start End Status, sorted by By hand", async () => {
     const t = await made(STATUS_SEED);
     await list(t);
     const ths = all("thead th");
@@ -202,7 +202,7 @@ describe("List", () => {
     expect(uiNow().selected).toBeNull();
   });
 
-  it("sorts by a clicked header, reverses on a second click and returns to Plan order on a third, with aria-sort on that header only", async () => {
+  it("sorts by a clicked header, reverses on a second click and returns to By hand on a third, with aria-sort on that header only", async () => {
     const t = await made(STATUS_SEED);
     await list(t);
     sortBy("start");
@@ -716,18 +716,18 @@ describe("List", () => {
     expect(described("status")).toBe("descending");
   });
 
-  it("states the sort and returns to Plan order from its link", async () => {
+  it("states the sort and returns to By hand from its link", async () => {
     const t = await made(STATUS_SEED);
     await list(t);
-    expect([one(".sort-summary").textContent, all(".list-status .link-button")]).toEqual(["Plan order", []]);
+    expect([one(".sort-summary").textContent, all(".list-status .link-button")]).toEqual(["By hand", []]);
     sortBy("start");
     sortBy("name", true);
     sortBy("name", true);
-    expect(one(".sort-summary").textContent).toBe("Sorted by Start ↑, then Name ↓Plan order");
+    expect(one(".sort-summary").textContent).toBe("Sorted by Start ↑, then Name ↓By hand");
     act(() => {
-      fireEvent.click(screen.getByRole("button", { name: "Plan order" }));
+      fireEvent.click(screen.getByRole("button", { name: "By hand" }));
     });
-    expect([one(".sort-summary").textContent, sorted(), JSON.parse(window.localStorage.getItem(listKey(TEST_PLAN)) ?? "null").sort]).toEqual(["Plan order", [], []]);
+    expect([one(".sort-summary").textContent, sorted(), JSON.parse(window.localStorage.getItem(listKey(TEST_PLAN)) ?? "null").sort]).toEqual(["By hand", [], []]);
   });
 
   it("says when a scope holds nothing", async () => {

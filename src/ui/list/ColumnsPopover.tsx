@@ -5,6 +5,7 @@ import { Popover } from "../common/Popover";
 import { dropIndex, hideColumn, moveColumn, resetColumns, showColumn } from "./columnOps";
 import { COLUMNS, columnById } from "./columns";
 import type { ColumnId, ListPrefs } from "./prefs";
+import { GripDots } from "./RowGrip";
 import { COLUMNS_TITLE, handleTitle, moveLabel, PINNED, RESET_COLUMNS } from "./text";
 
 const POP_GAP = 6;
@@ -45,19 +46,6 @@ const placeBelow = (anchor: HTMLElement): Place => {
 
 const rowClass = (shown: boolean, dragging: boolean, mark: "above" | "below" | null): string =>
   ["cols-row", shown ? "" : "off", dragging ? "dragging" : "", mark === null ? "" : `drop-${mark}`].filter((c) => c !== "").join(" ");
-
-function Grip() {
-  return (
-    <svg viewBox="0 0 10 16" aria-hidden="true" fill="currentColor">
-      <circle cx="3" cy="4" r="1.2" />
-      <circle cx="7" cy="4" r="1.2" />
-      <circle cx="3" cy="8" r="1.2" />
-      <circle cx="7" cy="8" r="1.2" />
-      <circle cx="3" cy="12" r="1.2" />
-      <circle cx="7" cy="12" r="1.2" />
-    </svg>
-  );
-}
 
 export function ColumnsPopover(p: { prefs: ListPrefs; anchor: HTMLElement; onPrefs(next: ListPrefs): void; onClose(): void }) {
   const list = useRef<HTMLUListElement>(null);
@@ -198,7 +186,7 @@ export function ColumnsPopover(p: { prefs: ListPrefs; anchor: HTMLElement; onPre
             onPointerCancel={onCancel}
             onKeyDown={(e) => onKey(e, id)}
           >
-            <Grip />
+            <GripDots />
           </button>
         )}
         <label className="cols-check">

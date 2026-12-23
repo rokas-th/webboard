@@ -33,12 +33,16 @@ import { ListBar } from "./ListBar";
 import { listModel, planOrder, sortClick, type ListSection } from "./model";
 import { MAX_WIDTH, useListPrefs, writeListPrefs, type ColumnId, type ListPrefs } from "./prefs";
 import { COLUMN_MENU, COLUMNS_TITLE, nothingText, resizeLabel, SORT_DOWN, SORT_TITLE, SORT_UP, sortDirText, sortRankText } from "./text";
+import type { RowSpot } from "./rowDrop";
+import { nearBox } from "./useRowDrag";
+import { useRowMoves } from "./useRowMoves";
 import { listWindow, rowPx } from "./window";
 import { searchMatcher } from "../search/match";
 
 type Entry = { kind: "group"; section: ListSection; count: number } | { kind: "row"; id: ItemId };
 
 interface Port {
+  head: number;
   top: number;
   height: number;
   width: number;
@@ -135,6 +139,7 @@ const px = (v: string, what: string): number => {
 };
 
 const leavesOf = (n: Node): Node[] => {
+  if (n instanceof Element && n.classList.contains("row-grip")) return [];
   if (n.nodeType === Node.TEXT_NODE) return n.textContent === "" ? [] : [n];
   if (n instanceof Element && n.textContent === "") return [n];
   return [...n.childNodes].flatMap(leavesOf);
@@ -157,6 +162,23 @@ const padX = (cell: Element): number => {
   const s = getComputedStyle(cell);
   return px(s.paddingLeft, "a List cell's padding-left") + px(s.paddingRight, "a List cell's padding-right");
 };
+
+const portOf = (el: HTMLElement): Port => {
+  const thead = el.querySelector<HTMLElement>("table.list > thead");
+  if (thead === null) throw new Error("List: no header");
+  return { head: thead.offsetHeight, top: el.scrollTop, height: el.clientHeight, width: el.clientWidth };
+};
+
+const scrollToEntry = (el: HTMLElement, headH: number, at: number, rowH: number): boolean => {
+  const top = at * rowH;
+  const bottom = headH + (at + 1) * rowH;
+  if (top < el.scrollTop) el.scrollTop = top;
+  else if (bottom > el.scrollTop + el.clientHeight) el.scrollTop = bottom - el.clientHeight;
+  else return false;
+  return true;
+};
+
+const clamp = (n: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, n));
 
 function ColumnsGlyph() {
   return (
@@ -262,7 +284,7 @@ export function List(p: { session: PlanSession }) {
   const wrap = useRef<HTMLDivElement>(null);
   const head = useRef<HTMLTableSectionElement>(null);
   const scrolledFor = useRef<ItemId | null>(null);
-  const [port, setPort] = useState<Port>({ top: 0, height: 0, width: 0 });
+  const [port, setPort] = useState<Port>({ head: 0, top: 0, height: 0, width: 0 });
   const [drop, setDrop] = useState<Drop | null>(null);
   const [live, setLive] = useState<Live | null>(null);
   const [lifted, setLifted] = useState<ColumnId | null>(null);
@@ -302,7 +324,7 @@ export function List(p: { session: PlanSession }) {
   useLayoutEffect(() => {
     const el = wrap.current;
     if (el === null) throw new Error("List: no scroller");
-    const measure = (): void => setPort({ top: el.scrollTop, height: el.clientHeight, width: el.clientWidth });
+    const measure = (): void => setPort(portOf(el));
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
@@ -317,13 +339,7 @@ export function List(p: { session: PlanSession }) {
     if (el === null) throw new Error("List: no scroller");
     const thead = head.current;
     if (thead === null) throw new Error("List: no header");
-    const headH = thead.offsetHeight;
-    const top = selectedAt * rowH;
-    const bottom = headH + (selectedAt + 1) * rowH;
-    if (top < el.scrollTop) el.scrollTop = top;
-    else if (bottom > el.scrollTop + el.clientHeight) el.scrollTop = bottom - el.clientHeight;
-    else return;
-    setPort({ top: el.scrollTop, height: el.clientHeight, width: el.clientWidth });
+    if (scrollToEntry(el, thead.offsetHeight, selectedAt, rowH)) setPort(portOf(el));
   }, [ui.selected, selectedAt, rowH]);
 
   useLayoutEffect(() => {
@@ -386,6 +402,65 @@ export function List(p: { session: PlanSession }) {
 
   const onSort = (id: ColumnId, shift: boolean): void => {
     setPrefs(sortClick(prefs, id, shift));
+  };
+
+  const scroller = (): HTMLDivElement => {
+    const el = wrap.current;
+    if (el === null) throw new Error("List: no scroller");
+    return el;
+  };
+
+  const headHeight = (): number => {
+    const thead = head.current;
+    if (thead === null) throw new Error("List: no header");
+    return thead.offsetHeight;
+  };
+
+  const spotAt = (x: number, y: number): RowSpot | null => {
+    const el = scroller();
+    const r = el.getBoundingClientRect();
+    if (entries.length === 0 || !nearBox(r, x, y)) return null;
+    const top = r.top + headHeight();
+    const rows = (clamp(y, top, r.bottom) - top + el.scrollTop) / rowH;
+    const at = Math.min(Math.floor(rows), entries.length - 1);
+    const e = entries[at];
+    return e.kind === "group" ? { k: "head", section: e.section.key } : { k: "row", item: e.id, after: rows - at >= 0.5 };
+  };
+
+  const settle = (item: ItemId, focus: boolean, scroll: boolean): boolean => {
+    const at = entries.findIndex((e) => e.kind === "row" && e.id === item);
+    if (at < 0) return true;
+    const el = scroller();
+    if (scroll && scrollToEntry(el, headHeight(), at, rowH)) {
+      setPort(portOf(el));
+      return false;
+    }
+    const tr = [...el.querySelectorAll<HTMLTableRowElement>("tr[data-lrow]")].find((n) => n.dataset.lrow === item);
+    if (focus && tr !== undefined) tr.focus({ preventScroll: true });
+    return true;
+  };
+
+  const moves = useRowMoves({
+    session,
+    ctx,
+    prefs,
+    model,
+    onPrefs: setPrefs,
+    scroller,
+    bounds: () => {
+      const r = scroller().getBoundingClientRect();
+      return { top: r.top + headHeight(), bottom: r.bottom };
+    },
+    hit: spotAt,
+    settle,
+  });
+
+  const lineTop = (): number | null => {
+    const line = moves.aim === null ? null : moves.aim.line;
+    if (line === null) return null;
+    const at = entries.findIndex((e) => e.kind === "row" && e.id === line.row);
+    if (at < 0) throw new Error(`List: the line stands at row ${line.row}, which is not shown`);
+    return port.head + (at + (line.side === "after" ? 1 : 0)) * rowH - 1;
   };
 
   const headCells = (): HTMLTableCellElement[] => {
@@ -675,14 +750,15 @@ export function List(p: { session: PlanSession }) {
   };
 
   const onKey = (e: ReactKeyboardEvent<HTMLTableRowElement>, id: ItemId): void => {
-    if (e.target !== e.currentTarget || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || (e.key !== "Enter" && e.key !== " ")) return;
+    if (e.target !== e.currentTarget || moves.onKey(e, id)) return;
+    if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || (e.key !== "Enter" && e.key !== " ")) return;
     e.preventDefault();
     if (e.key === "Enter") detail.rename(id);
     else detail.promote(id);
   };
 
   const groupRow = (s: ListSection, count: number) => (
-    <tr key={`grp:${s.key}`} className="grp" data-group-row={s.key}>
+    <tr key={`grp:${s.key}`} className={moves.aim !== null && moves.aim.lit === s.key ? "grp lit" : "grp"} data-group-row={s.key}>
       <td colSpan={cols.length}>
         {s.swatch !== null && <span className="swatch" style={{ "--step": `var(--s-${s.swatch})` }} />}
         <span className="grp-name">{s.title}</span>
@@ -693,12 +769,13 @@ export function List(p: { session: PlanSession }) {
 
   const row = (id: ItemId) => {
     const ghost = ctx.ghosts.has(id);
-    const classes = [ghost ? "ghost-row" : "", ui.selected === id ? "selected" : ""].filter((c) => c !== "").join(" ");
+    const classes = [ghost ? "ghost-row" : "", ui.selected === id ? "selected" : "", moves.lifted === id ? "row-lifted" : ""].filter((c) => c !== "").join(" ");
     return (
       <tr
         key={id}
         className={classes === "" ? undefined : classes}
         data-lrow={id}
+        data-flash={moves.flashOf(id)}
         tabIndex={0}
         onPointerDown={(e) => onDown(e, id)}
         onPointerUp={(e) => onUp(e, id)}
@@ -711,6 +788,7 @@ export function List(p: { session: PlanSession }) {
           const empty = spec.value(ctx, id) === "";
           return (
             <td key={spec.id} className={cellClass(spec, empty)}>
+              {spec.id === "name" && moves.grip(id)}
               {empty ? null : spec.render(ctx, id, q)}
             </td>
           );
@@ -727,6 +805,7 @@ export function List(p: { session: PlanSession }) {
     );
 
   const tableStyle: CSSProperties = { width };
+  const line = lineTop();
 
   const mine = mineLine(prefs.scope, ctx.me);
   const empty = mine !== null ? null : listed === 0 ? EMPTY_PLAN : model.order.length === 0 ? nothingText(prefs.scope, prefs.chips.length > 0, q) : null;
@@ -734,9 +813,10 @@ export function List(p: { session: PlanSession }) {
   return (
     <>
       <ListBar ctx={ctx} prefs={prefs} model={model} searching={q !== ""} tools onPrefs={setPrefs} />
+      {moves.note}
       <div className="list-body">
-        <div className="list-wrap" ref={wrap} onScroll={(e) => setPort({ top: e.currentTarget.scrollTop, height: e.currentTarget.clientHeight, width: e.currentTarget.clientWidth })}>
-          <table className="list" style={tableStyle}>
+        <div className="list-wrap" ref={wrap} onScroll={(e) => setPort(portOf(e.currentTarget))}>
+          <table className={moves.movable ? "list rows-move" : "list"} style={tableStyle}>
             <colgroup>
               {cols.map(({ spec, w }) => (
                 <col key={spec.id} style={{ width: w }} />
@@ -750,6 +830,7 @@ export function List(p: { session: PlanSession }) {
             </tbody>
           </table>
           {drop !== null && <div className="th-drop" style={{ left: drop.left, top: drop.top }} />}
+          {line !== null && <div className="row-line" style={{ top: line, width }} />}
           {mine !== null && <MineNote line={mine} className="note" />}
           {empty !== null && <p className="note">{empty}</p>}
         </div>
@@ -774,6 +855,7 @@ export function List(p: { session: PlanSession }) {
         </div>
       </div>
       {colsAt !== null && <ColumnsPopover prefs={prefs} anchor={colsAt} onPrefs={setPrefs} onClose={() => setColsAt(null)} />}
+      {moves.label}
       {menu.node}
     </>
   );

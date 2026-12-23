@@ -59,6 +59,7 @@ const UI: UiState = {
   query: "",
   searchAsk: 0,
   columnsAsk: 0,
+  rowAsk: null,
 };
 
 const SMALL: readonly SeedItem[] = [
@@ -743,6 +744,23 @@ describe("order and groups", () => {
     const pc = harness(t, { selected: "b" });
     expect(find({ ...pc.ctx, command: false }, "move-up").keys).toBe("Alt ↑");
     expect(find({ ...pc.ctx, command: false, ui: { ...pc.ctx.ui, selected: "a" } }, "move-down").keys).toBe("Alt ↓");
+  });
+
+  it("asks the List to move a task in the List view, both ways, and keeps the plan's place for a group, another view and a read-only plan", async () => {
+    const t = await made(SMALL);
+    const inList = (selected: string, over: Partial<CommandCtx> = {}): ReturnType<typeof harness> => {
+      const h = harness(t, { selected });
+      return { ...h, ctx: { ...h.ctx, ui: { ...h.ctx.ui, view: "list" }, ...over } };
+    };
+    const apply = vi.spyOn(t.session, "apply");
+    const a = inList("a");
+    find(a.ctx, "move-up").run();
+    find(a.ctx, "move-down").run();
+    expect([a.setUi.mock.calls, created(apply)]).toEqual([[[{ rowAsk: { item: "a", by: -1 } }], [{ rowAsk: { item: "a", by: 1 } }]], []]);
+    const g = inList("g1");
+    find(g.ctx, "move-down").run();
+    expect([g.setUi.mock.calls, created(apply)]).toEqual([[], [{ t: "place", item: "g1", parent: null, after: "one" }]]);
+    expect(ids(inList("a", { readOnly: true }).ctx).filter((x) => x === "move-up")).toEqual([]);
   });
 
   it("collapses every group and expands them all again", async () => {

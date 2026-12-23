@@ -1,3 +1,4 @@
+import { q } from "../../actions/copy";
 import type { ChipField, GroupBy, ScopeId, SortDir } from "./prefs";
 
 export const LIST_PREFS_UNREADABLE = "Saved List settings for this plan could not be read; they were reset.";
@@ -78,7 +79,29 @@ export const FILTER = "Filter";
 
 export const GROUP_BY = "Group by";
 
-export const PLAN_ORDER = "Plan order";
+export const BY_HAND = "By hand";
+
+export const ARRANGE_BY_HAND = "Arrange by hand";
+
+export const CLOSE = "Close";
+
+export const sortedRefusal = (columns: readonly string[]): string =>
+  `The list is sorted by ${columns.join(", then ")}, so rows keep that order. To place rows yourself, switch the order to ${BY_HAND}.`;
+
+export const movedSay = (name: string): string => `Moved ${q(name)}`;
+
+export const inGroupSay = (name: string, group: string | null): string => (group === null ? `${q(name)} is no longer in a group` : `${q(name)} is now in group ${group}`);
+
+export const inStepSay = (name: string, step: string): string => `${q(name)} is now in step ${step}`;
+
+export const assignedSay = (name: string, person: string, under: string | null): string =>
+  `${q(name)} is now assigned to ${person}${under === null ? "" : `. ${under} stays, and the List shows it under ${under}`}`;
+
+export const unassignedSay = (name: string): string => `${q(name)} is now unassigned`;
+
+export const intoText = (name: string, group: string): string => `${name} → ${group}`;
+
+export const notShownText = (name: string): string => `${q(name)} is not shown in this List, so it cannot be moved here.`;
 
 export const CLEAR_ALL = "Clear all";
 

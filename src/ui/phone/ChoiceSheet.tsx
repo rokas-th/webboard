@@ -14,7 +14,7 @@ import { sideContent, type SideContent } from "../choices/side";
 import { useDateStyle, useDevice } from "../DeviceProvider";
 import { Sheet } from "../common/Sheet";
 import { useExec } from "../run";
-import { useReadOnly } from "./readOnly";
+import { useReadOnly } from "../common/readOnly";
 
 const othersThan = (side: string, picks: Picks): Picks => {
   const rest = [...picks].filter(([, key]) => key !== side);

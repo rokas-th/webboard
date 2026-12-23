@@ -77,6 +77,7 @@ export interface Built {
   noteCopies?: readonly NoteCopy[];
   noteTexts?: readonly (readonly [ItemId, string])[];
   toast: string;
+  sentences: readonly string[];
   preview: Preview;
 }
 

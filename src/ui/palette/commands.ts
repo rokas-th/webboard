@@ -186,10 +186,13 @@ function editCommands(ctx: CommandCtx, session: PlanSession, run: (i: Intent) =>
       run: () => resize(session, run, sel, n),
     }),
   );
+  const inList = ctx.ui.view === "list" && it.kind !== "group" && !ctx.readOnly;
   const order = ORDER.flatMap(([by, id, label, arrow]): Command[] => {
+    const keys = `${ctx.command ? "⌥" : "Alt "}${arrow}`;
+    if (inList) return [{ id: `move-${id}`, group: "Edit", label, keys, run: () => ctx.setUi({ rowAsk: { item: sel, by } }) }];
     const step = placeStep(session.view().plan, it, by);
     if (step === null) return [];
-    return [{ id: `move-${id}`, group: "Edit", label, keys: `${ctx.command ? "⌥" : "Alt "}${arrow}`, run: () => void run(step) }];
+    return [{ id: `move-${id}`, group: "Edit", label, keys, run: () => void run(step) }];
   });
   const copy = ctx.readOnly ? [] : [duplicate];
   if (it.kind === "group") return [...opening, ...nudges, ...order, ...copy, trash];

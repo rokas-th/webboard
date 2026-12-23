@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { clearToasts, COPY_DETAILS, DETAILS_COPIED, DISMISS, TOAST_MS, toast, Toasts } from "./Toast";
+import { clearToasts, CLOSE_TOAST, COPY_DETAILS, DETAILS_COPIED, DISMISS, TOAST_ACTION_MS, TOAST_MS, toast, Toasts, toastWithAction, withdrawToastActions } from "./Toast";
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -101,5 +101,62 @@ describe("Toasts", () => {
     expect(shown[1]).toMatch(/^Could not copy the details: .+\. Select the text and copy it by hand\.$/);
     expect(log.mock.calls.length).toBe(1);
     expect(log.mock.calls[0][0]).toBeInstanceOf(TypeError);
+  });
+
+  it("offers an action and a close control, runs the action once and drops the toast before it", () => {
+    render(<Toasts />);
+    const gone = vi.fn();
+    const run = vi.fn(() => expect(gone).toHaveBeenCalledTimes(1));
+    act(() => {
+      toastWithAction("Moved", { label: "Undo", run }, gone);
+    });
+    expect([screen.getByRole("status").textContent, screen.getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)]).toEqual(["Moved", ["Undo", CLOSE_TOAST]]);
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect([texts(), run.mock.calls.length]).toEqual([[], 1]);
+    act(() => {
+      vi.advanceTimersByTime(TOAST_ACTION_MS);
+    });
+    expect(gone).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes an offer without running it, and lets it go by itself after TOAST_ACTION_MS", () => {
+    render(<Toasts />);
+    const run = vi.fn();
+    const gone = vi.fn();
+    act(() => {
+      toastWithAction("First", { label: "Undo", run }, gone);
+    });
+    fireEvent.click(screen.getByRole("button", { name: CLOSE_TOAST }));
+    expect([texts(), gone.mock.calls.length]).toEqual([[], 1]);
+    act(() => {
+      toastWithAction("Second", { label: "Undo", run }, gone);
+    });
+    act(() => {
+      vi.advanceTimersByTime(TOAST_ACTION_MS - 1);
+    });
+    expect(texts()).toEqual(["Second"]);
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect([texts(), gone.mock.calls.length, run.mock.calls.length]).toEqual([[], 2, 0]);
+  });
+
+  it("withdraws the action and keeps the text and the close control", () => {
+    render(<Toasts />);
+    const box: { withdraw: () => void } = { withdraw: () => undefined };
+    act(() => {
+      box.withdraw = toastWithAction("First", { label: "Undo", run: vi.fn() }, vi.fn());
+      toastWithAction("Second", { label: "Undo", run: vi.fn() }, vi.fn());
+    });
+    act(() => box.withdraw());
+    expect([texts(), screen.getAllByRole("button", { name: "Undo" }).length, screen.getAllByRole("button", { name: CLOSE_TOAST }).length]).toEqual([["First", "Second"], 1, 2]);
+    act(() => withdrawToastActions());
+    expect([texts(), screen.queryAllByRole("button", { name: "Undo" })]).toEqual([["First", "Second"], []]);
+  });
+
+  it("gives a plain toast no button", () => {
+    render(<Toasts />);
+    act(() => toast("Moved"));
+    expect(screen.queryAllByRole("button")).toEqual([]);
   });
 });

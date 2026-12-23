@@ -19,6 +19,11 @@ export type DialogState =
   | { t: "share-join" }
   | { t: "share-people" };
 
+export interface RowAsk {
+  item: ItemId;
+  by: 1 | -1;
+}
+
 export interface UiState {
   plan: PlanId | null;
   view: ViewKind;
@@ -40,6 +45,7 @@ export interface UiState {
   query: string;
   searchAsk: number;
   columnsAsk: number;
+  rowAsk: RowAsk | null;
 }
 
 export const PLACE_KEY = "webboard.place";
@@ -75,6 +81,7 @@ const DEFAULTS: UiState = {
   query: "",
   searchAsk: 0,
   columnsAsk: 0,
+  rowAsk: null,
 };
 
 type Place = Pick<UiState, "plan" | "view" | "zoom" | "collapsed" | "sidebarOpen" | "sidebarWidth">;

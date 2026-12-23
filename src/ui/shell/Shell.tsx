@@ -15,7 +15,7 @@ import { Sheet } from "../common/Sheet";
 import { detailsOf } from "../common/errorText";
 import { inFlight } from "../common/inFlight";
 import { takeHapticFault } from "../../services/haptics";
-import { toast, Toasts, toastWithoutHaptic } from "../common/Toast";
+import { toast, Toasts, toastWithoutHaptic, withdrawToastActions } from "../common/Toast";
 import { revealPatch } from "../choices/HeadCounts";
 import { commands, type CommandCtx } from "../palette/commands";
 import { isControl, isTyping, keyToCommand } from "../palette/keymap";
@@ -456,6 +456,7 @@ function WideBody(p: ShellProps & { listMode: WideMode; tier: ToolbarTier | null
     void startPrint(platform, setPrinting);
   };
 
+  useEffect(() => withdrawToastActions, [session]);
   const runner = useMemo(() => (session === null ? null : runWith(session, openChoice)), [session, openChoice]);
 
   const reveal = (target: ItemId | "today"): void => {

@@ -1,4 +1,4 @@
-import { useId, useMemo, type MouseEvent as ReactMouseEvent } from "react";
+import { useId, useMemo, useRef, type MouseEvent as ReactMouseEvent } from "react";
 import type { ItemId } from "../../domain/model";
 import { useNotes, usePlanView, type PlanSession } from "../../store/session";
 import type { PickSection } from "../common/ContextMenu";
@@ -7,8 +7,11 @@ import { columnById, rowContext, type RowContext } from "../list/columns";
 import { statusLabel, type StatusLabel } from "../list/groups";
 import { groupOfRow, groupSection, ListBar } from "../list/ListBar";
 import { listModel, planOrder, sortClick, type ListSection } from "../list/model";
+import type { RowSpot } from "../list/rowDrop";
+import { nearBox } from "../list/useRowDrag";
+import { useRowMoves } from "../list/useRowMoves";
 import { useListPrefs, writeListPrefs, type ColumnId, type ListPrefs } from "../list/prefs";
-import { META_SEP, NO_DATES, nothingText, PLAN_ORDER, SORT_AND_GROUP, SORT_ASC, SORT_BY, SORT_DESC, spanText } from "../list/text";
+import { META_SEP, NO_DATES, nothingText, BY_HAND, SORT_AND_GROUP, SORT_ASC, SORT_BY, SORT_DESC, spanText } from "../list/text";
 import { assigneeName } from "../people/assign";
 import { moreText, UNASSIGNED } from "../people/text";
 import { Highlight } from "../search/Highlight";
@@ -48,7 +51,7 @@ const sortSection = (prefs: ListPrefs): PickSection => {
   return {
     title: SORT_BY,
     rows: [
-      { id: PLAN_ROW, title: PLAN_ORDER, checked: primary === undefined, checkable: true },
+      { id: PLAN_ROW, title: BY_HAND, checked: primary === undefined, checkable: true },
       ...prefs.cols.map((c) => {
         const title = columnById(c.id).title;
         const on = primary !== undefined && primary.id === c.id;
@@ -85,6 +88,7 @@ export function PhoneList(p: { session: PlanSession; onOpen: (item: ItemId) => v
   const notesSeen = useNotes(p.session, q !== "");
   const menu = usePickMenu(SORT_AND_GROUP);
   const base = useId();
+  const root = useRef<HTMLDivElement>(null);
   const session = p.session;
   const style = useDateStyle();
   const me = useMe(plan);
@@ -98,6 +102,52 @@ export function PhoneList(p: { session: PlanSession; onOpen: (item: ItemId) => v
     writeListPrefs(window.localStorage, plan, next);
   };
 
+  const rootEl = (): HTMLDivElement => {
+    const el = root.current;
+    if (el === null) throw new Error("PhoneList: the list is not rendered");
+    return el;
+  };
+
+  const scroller = (): HTMLElement => {
+    const el = rootEl().closest<HTMLElement>(".phone-main");
+    if (el === null) throw new Error("PhoneList: rendered outside the phone's scroller");
+    return el;
+  };
+
+  const spotAt = (x: number, y: number): RowSpot | null => {
+    if (!nearBox(scroller().getBoundingClientRect(), x, y)) return null;
+    const parts = [...rootEl().querySelectorAll<HTMLElement>("[data-psec-head], [data-lrow]")].map((el) => ({ el, r: el.getBoundingClientRect() }));
+    const away = (r: DOMRect): number => Math.max(r.top - y, y - r.bottom, 0);
+    const [first, ...rest] = parts;
+    if (first === undefined) return null;
+    const { el, r } = rest.reduce((best, part) => (away(part.r) < away(best.r) || (away(part.r) === 0 && y >= part.r.top) ? part : best), first);
+    const section = el.dataset.psecHead;
+    if (section !== undefined) return { k: "head", section };
+    const item = el.dataset.lrow;
+    if (item === undefined) throw new Error("PhoneList: a row without its item");
+    return { k: "row", item, after: y >= (r.top + r.bottom) / 2 };
+  };
+
+  const moves = useRowMoves({
+    session,
+    ctx,
+    prefs,
+    model,
+    onPrefs: setPrefs,
+    scroller,
+    bounds: () => scroller().getBoundingClientRect(),
+    hit: spotAt,
+    settle: (item, focus, scroll) => {
+      const li = [...rootEl().querySelectorAll<HTMLElement>("[data-lrow]")].find((n) => n.dataset.lrow === item);
+      if (li === undefined) return true;
+      if (scroll) li.scrollIntoView({ block: "nearest" });
+      const button = li.querySelector<HTMLButtonElement>(".prow");
+      if (button === null) throw new Error(`PhoneList: row ${item} has no button`);
+      if (focus) button.focus({ preventScroll: true });
+      return true;
+    },
+  });
+
   const openSort = (e: ReactMouseEvent<HTMLButtonElement>): void => {
     const anchor = e.currentTarget;
     menu.open("sort", anchor, pointBelow(anchor), [sortSection(prefs), groupSection(prefs)], (row) =>
@@ -105,18 +155,21 @@ export function PhoneList(p: { session: PlanSession; onOpen: (item: ItemId) => v
     );
   };
 
+  const line = moves.aim === null ? null : moves.aim.line;
+
   const row = (id: ItemId) => {
     const item = ctx.view.plan.items.get(id);
     if (item === undefined) throw new Error(`PhoneList: no item ${id}`);
     const ghost = ctx.ghosts.has(id);
-    const classes = ["prow", ghost ? "ghost-row" : "", dayoff.has(id) ? "dayoff" : "", ui.selected === id ? "selected" : ""].filter((c) => c !== "").join(" ");
+    const classes = ["prow", ghost ? "ghost-row" : "", dayoff.has(id) ? "dayoff" : "", ui.selected === id ? "selected" : "", moves.lifted === id ? "row-lifted" : ""].filter((c) => c !== "").join(" ");
     const label = statusLabel(ctx.view, id);
     const alarm = ghost ? undefined : ALARMS[label];
     const nameId = `${base}-name-${id}`;
     const metaId = `${base}-meta-${id}`;
     return (
-      <li key={id}>
-        <button type="button" className={classes} aria-labelledby={nameId} aria-describedby={metaId} onClick={() => p.onOpen(id)}>
+      <li key={id} data-lrow={id} data-insert={line !== null && line.row === id ? line.side : undefined} data-flash={moves.flashOf(id)}>
+        {moves.grip(id)}
+        <button type="button" className={classes} aria-labelledby={nameId} aria-describedby={metaId} onClick={() => p.onOpen(id)} onKeyDown={(e) => moves.onKey(e, id)}>
           <span id={nameId} className="prow-name">
             {item.kind === "milestone" ? "◆ " : null}
             <Highlight text={item.name} q={q} />
@@ -138,15 +191,16 @@ export function PhoneList(p: { session: PlanSession; onOpen: (item: ItemId) => v
   const heading = (s: ListSection) => {
     if (s.title === "") return null;
     const group = s.group;
+    const classes = moves.aim !== null && moves.aim.lit === s.key ? "psec-title lit" : "psec-title";
     if (group !== null) {
       return (
-        <button type="button" className="psec-title" onClick={() => p.onOpen(group)}>
+        <button type="button" className={classes} data-psec-head={s.key} onClick={() => p.onOpen(group)}>
           {s.title}
         </button>
       );
     }
     return (
-      <h2 className="psec-title">
+      <h2 className={classes} data-psec-head={s.key}>
         {s.swatch !== null && <span className="swatch" style={{ "--step": `var(--s-${s.swatch})` }} />}
         {s.title}
       </h2>
@@ -157,7 +211,7 @@ export function PhoneList(p: { session: PlanSession; onOpen: (item: ItemId) => v
   const empty = mine !== null ? null : listed === 0 ? PHONE_EMPTY_PLAN : model.order.length === 0 ? nothingText(prefs.scope, prefs.chips.length > 0, q) : null;
 
   return (
-    <div className="phone-list">
+    <div className={moves.movable ? "phone-list rows-move" : "phone-list"} ref={root}>
       <div className="plist-top">
         <SearchBox
           query={ui.query}
@@ -183,6 +237,7 @@ export function PhoneList(p: { session: PlanSession; onOpen: (item: ItemId) => v
         </button>
       </div>
       <ListBar ctx={ctx} prefs={prefs} model={model} searching={q !== ""} tools={false} onPrefs={setPrefs} />
+      {moves.note}
       {mine !== null && <MineNote line={mine} className="dim" />}
       {empty !== null && <p className="dim">{empty}</p>}
       {model.sections.map((s) => (
@@ -191,6 +246,7 @@ export function PhoneList(p: { session: PlanSession; onOpen: (item: ItemId) => v
           <ul className="prows">{s.rows.map(row)}</ul>
         </section>
       ))}
+      {moves.label}
       {menu.node}
     </div>
   );

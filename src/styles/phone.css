@@ -149,6 +149,63 @@ html[data-tabbar] .app.phone {
   border-radius: 0;
 }
 
+.prows > li {
+  position: relative;
+}
+
+.phone-list.rows-move .prow:not(.ghost-row) {
+  padding-left: 44px;
+}
+
+.prows > li > .row-grip {
+  z-index: 1;
+  width: 44px;
+}
+
+.prow.row-lifted {
+  opacity: 0.4;
+}
+
+.prows > li[data-insert]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  height: 2px;
+  background: var(--cyan);
+  pointer-events: none;
+}
+
+.prows > li[data-insert="before"]::after {
+  top: 0;
+}
+
+.prows > li[data-insert="after"]::after {
+  bottom: 0;
+}
+
+.prows > li[data-flash="land"] .prow {
+  background: rgba(var(--cyan-rgb), 0.18);
+}
+
+.prows > li[data-flash="back"] .prow {
+  background: rgba(var(--amber-rgb), 0.18);
+}
+
+.psec-title.lit {
+  color: var(--cyan);
+  background: rgba(var(--cyan-rgb), 0.12);
+  box-shadow: inset 0 0 0 1px var(--cyan);
+}
+
+.phone-list .sorted-note {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  margin: 8px 16px;
+}
+
 .prow-name,
 .prow-meta {
   display: block;

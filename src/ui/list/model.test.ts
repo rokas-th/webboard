@@ -38,7 +38,7 @@ const ctxOf = async (seed: readonly SeedItem[] = SEED): Promise<RowContext> => {
 const prefs = (over: Partial<ListPrefs>): ListPrefs => ({ ...DEFAULT_LIST_PREFS, ...over });
 
 describe("sortClick", () => {
-  it("sorts by a column, reverses on a second click and returns to Plan order on a third", () => {
+  it("sorts by a column, reverses on a second click and returns to By hand on a third", () => {
     const one = sortClick(DEFAULT_LIST_PREFS, "start", false);
     const two = sortClick(one, "start", false);
     const three = sortClick(two, "start", false);
@@ -70,7 +70,7 @@ describe("sortClick", () => {
 });
 
 describe("sortRows", () => {
-  it("puts nulls last in both directions and breaks ties by Plan order", async () => {
+  it("puts nulls last in both directions and breaks ties by By hand", async () => {
     const ctx = await ctxOf();
     const rows = ["c", "a", "b", "d", "e"];
     expect(sortRows(ctx, [{ id: "start", dir: "asc" }], rows)).toEqual(["d", "b", "e", "c", "a"]);
@@ -453,6 +453,7 @@ describe("grouping", () => {
     const keys = m.sections.map((s) => s.key);
     expect(m.sections[0]).toEqual({
       key: "step:none",
+      of: { k: "step", step: null },
       title: "No step",
       swatch: null,
       group: null,
@@ -504,5 +505,22 @@ describe("grouping", () => {
     );
     expect(m.sections.find((s) => s.key === "unassigned")?.rows).toEqual(["u", "x", "c"]);
     expect(m.sections[0].key).toBe(`person:${ids.MO}`);
+  });
+
+  it("grouped by step without a sort shows the Board's columns, ranks included, and a sort key still wins", async () => {
+    const { ctx, session } = await crewOf();
+    const before = ctx.board.columns.find((c) => c.items.length > 1);
+    if (before === undefined || before.step === null) throw new Error("no column holds two cards");
+    const step = before.step.id;
+    const ids = before.items.map((i) => i.id);
+    act(() => {
+      session.apply({ t: "placeCard", item: ids[ids.length - 1], step, before: ids[0] });
+    });
+    const after = rowContext(session.view(), (id) => session.note(id).toString(), null, LOG_STYLE);
+    const shown = (sort: ListPrefs["sort"]): ItemId[] => [...(listModel(after, prefs({ scope: "all", group: "step", sort }), null).sections.find((s) => s.key === `step:${step}`)?.rows ?? [])];
+    expect(shown([])).toEqual([ids[ids.length - 1], ...ids.slice(0, -1)]);
+    expect(shown([])).toEqual(after.board.columns.find((c) => c.step?.id === step)?.items.map((i) => i.id));
+    expect(shown([{ id: "name", dir: "asc" }])).toEqual(sortRows(after, [{ id: "name", dir: "asc" }], ids));
+    expect(shown([{ id: "name", dir: "desc" }])).toEqual(sortRows(after, [{ id: "name", dir: "desc" }], ids));
   });
 });

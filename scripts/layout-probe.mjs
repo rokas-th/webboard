@@ -178,6 +178,9 @@ const context = (selector, text) => ({ context: text === undefined ? [selector] 
 const contrastMore = () => ({ contrastMore: true });
 const dragAim = (card, onto) => ({ dragAim: [card, onto] });
 const cardHold = (card, onto) => ({ cardHold: [card, onto] });
+const rowDrag = (item, onto, by) => ({ rowDrag: [`[data-lrow="${item}"]`, onto, by] });
+const rowsStill = () => ({ rowsStill: true });
+const centreOnEdge = (line, row) => ({ centreOnEdge: [line, row] });
 const cardsStill = () => ({ cardsStill: true });
 const swipe = (selector, dx, dy) => ({ swipe: [selector, dx, dy] });
 const doubleClick = (selector, text, dx) => ({ doubleClick: [selector, text ?? null, dx ?? 0] });
@@ -497,7 +500,7 @@ function states() {
     place: listPlace,
     sizes: "ipad-11-portrait",
     list: listPrefs({ cols: LIST_HEADS.filter(([id]) => id !== "step" && id !== "assignees").map(([id]) => ({ id, w: ALL_COLUMNS.find(([c]) => c === id)[1] })), sort: [{ id: "start", dir: "asc" }], chips: [{ f: "kind", v: "task" }] }),
-    actions: [...scopeBar, expect(".chip-row .filter-chip .chip-text", "Kind is Task"), expect(".list-status .link-button", "Plan order"), hitChrome("listBar")],
+    actions: [...scopeBar, expect(".chip-row .filter-chip .chip-text", "Kind is Task"), expect(".list-status .link-button", "By hand"), hitChrome("listBar")],
   });
   const ME_MIRA = deviceWith({ me: { planMesa001: "mira" } });
   const mineBar = [
@@ -756,6 +759,79 @@ function states() {
   });
   add("list/columns-popover", "mesa", { place: listPlace, sizes: "standard", dialog: true, actions: columnsPopover });
   add("list/columns-popover/ipad", "mesa-ios-pad", { place: listPlace, sizes: "ipad-11-portrait", dialog: true, actions: [...columnsPopover, hitChrome("columnsPop")] });
+  const ROW = (id) => `[data-lrow="${id}"]`;
+  const rowDragged = (by) => [
+    viewExpect("list"),
+    expect(`${ROW("t2")} .row-grip`),
+    count(".row-line", 0),
+    rowDrag("m1", ROW("t2"), by),
+    count(".row-line", 1),
+    height(".row-line", 2, 2),
+    centreOnEdge(".row-line", ROW("t2")),
+    count("tr.row-lifted", 1),
+    count("tr.grp.lit", 0),
+    expect(".row-label"),
+    inWindow(".row-label"),
+    rowsStill(),
+    count(".row-line", 1),
+  ];
+  const rowLit = (by) => [
+    viewExpect("list"),
+    rowDrag("t10", 'tr.grp[data-group-row="step:next"]', by),
+    count(".row-line", 0),
+    rowsStill(),
+    count("tr.grp.lit", 1),
+  ];
+  const refused = (by) => [
+    viewExpect("list"),
+    count(".sorted-note", 0),
+    rowDrag("m1", ROW("t2"), by),
+    count(".row-line", 0),
+    release(),
+    expect(".sorted-note .sorted-note-text", "The list is sorted by Start, so rows keep that order. To place rows yourself, switch the order to By hand."),
+    expect(".sorted-note .sorted-note-arrange", "Arrange by hand"),
+    shown(".sorted-note .sorted-note-x", 1),
+    inWindow(".sorted-note"),
+  ];
+  const NOTE_BUTTONS = { hit44: [".sorted-note button"] };
+  const byStart = listPrefs({ scope: "all", sort: [{ id: "start", dir: "asc" }] });
+  const byHand = listPrefs({ scope: "all" });
+  add("list/row-drag/mac", "mesa", { place: listPlace, sizes: "standard", list: byHand, actions: rowDragged("mouse") });
+  add("list/row-drag/ipad", "mesa-ios-pad", { place: listPlace, sizes: "ipad-11-portrait", list: byHand, actions: [...rowDragged("touch"), widths(".row-grip", 44, 44)] });
+  add("list/row-drag/section/mac", "mesa", { place: listPlace, sizes: "standard", list: listPrefs({ scope: "all", group: "step" }), actions: rowLit("mouse") });
+  add("list/row-drag/moved/mac", "mesa", {
+    place: listPlace,
+    sizes: "standard",
+    list: byHand,
+    actions: [viewExpect("list"), rowDrag("m1", ROW("t2"), "mouse"), release(), count(".row-line", 0), expect(".toast-offer .toast", "Moved “Dome set”."), expect(".toast-offer .button-small", "Undo"), shown(".toast-offer .toast-x", 1), inWindow(".toast-offer")],
+  });
+  add("list/sorted-refusal/mac", "mesa", { place: listPlace, sizes: "smallest", list: byStart, actions: refused("mouse") });
+  add("list/sorted-refusal/ipad", "mesa-ios-pad", { place: listPlace, sizes: "ipad-11-portrait", list: byStart, actions: [...refused("touch"), NOTE_BUTTONS] });
+  add("phone-list/row-drag", "mesa-ios-phone", {
+    place: listPlace,
+    sizes: "phone",
+    list: byHand,
+    actions: [
+      { hit44: [".phone-list .psec:first-of-type .row-grip"] },
+      count("[data-insert]", 0),
+      rowDrag("m1", ROW("t2"), "touch"),
+      count(`${ROW("t2")}[data-insert="before"]`, 1),
+      count("[data-insert]", 1),
+      style(ROW("t2"), "height", "2px", "::after"),
+      style(ROW("t2"), "position", "absolute", "::after"),
+      count(".row-lifted", 1),
+      inWindow(".row-label"),
+      rowsStill(),
+      count("[data-insert]", 1),
+    ],
+  });
+  add("phone-list/row-moved", "mesa-ios-phone", {
+    place: listPlace,
+    sizes: "phone",
+    list: byHand,
+    actions: [rowDrag("m1", ROW("t2"), "touch"), release(), count("[data-insert]", 0), expect(".toast-offer .button-small", "Undo"), inWindow(".toast-offer"), { hit44: [".toast-offer button"] }],
+  });
+  add("phone-list/sorted-refusal", "mesa-ios-phone", { place: listPlace, sizes: "phone", list: byStart, actions: [...refused("touch").slice(1), NOTE_BUTTONS] });
   add("print/scale", "scale-print", {
     sizes: "standard",
     shotMedia: "print",
@@ -5510,6 +5586,50 @@ window.__probeAct = function (a) {
       lifted();
     });
   }
+  function rowRects() {
+    return Array.prototype.slice.call(document.querySelectorAll("[data-lrow]")).map(function (el) {
+      var r = el.getBoundingClientRect();
+      return [el.getAttribute("data-lrow"), r.left, r.top, r.width, r.height].join(" ");
+    });
+  }
+  if (a.rowDrag !== undefined) {
+    var gripAt = document.querySelector(a.rowDrag[0] + " .row-grip");
+    var rowOnto = document.querySelector(a.rowDrag[1]);
+    if (gripAt === null || rowOnto === null) return { fail: "no " + (gripAt === null ? a.rowDrag[0] + " .row-grip" : a.rowDrag[1]) + " to drag" };
+    var gripRect = gripAt.getBoundingClientRect();
+    var ontoRow = rowOnto.getBoundingClientRect();
+    var gripX = (gripRect.left + gripRect.right) / 2;
+    var gripY = (gripRect.top + gripRect.bottom) / 2;
+    var gripFront = document.elementFromPoint(gripX, gripY);
+    if (gripFront === null || !gripAt.contains(gripFront)) return { fail: "the handle of " + a.rowDrag[0] + " is covered at " + Math.round(gripX) + "," + Math.round(gripY) };
+    window.__probeRows = rowRects();
+    return { rowDrag: { from: [gripX, gripY], to: [gripX, ontoRow.top + ontoRow.height / 4], by: a.rowDrag[2] } };
+  }
+  if (a.rowLifted !== undefined) {
+    var ROW_HOLD_MS = 3000;
+    var rowFrom = performance.now();
+    return new Promise(function (resolve) {
+      function rowUp() {
+        if (document.querySelector(".row-lifted") !== null) resolve({ ok: true });
+        else if (performance.now() - rowFrom > ROW_HOLD_MS) resolve({ fail: "no row lifted within " + ROW_HOLD_MS + " ms" });
+        else requestAnimationFrame(rowUp);
+      }
+      rowUp();
+    });
+  }
+  if (a.rowsStill !== undefined) {
+    if (window.__probeRows === undefined) return { fail: "rowsStill: no rowDrag came before" };
+    var movedRows = rowRects().filter(function (now, n) { return now !== window.__probeRows[n]; });
+    return movedRows.length === 0 ? { ok: true } : { fail: movedRows.length + " rows moved while a row is dragged: " + movedRows.slice(0, 4).join(" | ") };
+  }
+  if (a.centreOnEdge !== undefined) {
+    var edgeLine = document.querySelector(a.centreOnEdge[0]);
+    var edgeRow = document.querySelector(a.centreOnEdge[1]);
+    if (edgeLine === null || edgeRow === null) return { fail: "no " + (edgeLine === null ? a.centreOnEdge[0] : a.centreOnEdge[1]) + " to compare" };
+    var edgeRect = edgeLine.getBoundingClientRect();
+    var edgeOff = (edgeRect.top + edgeRect.bottom) / 2 - edgeRow.getBoundingClientRect().top;
+    return Math.abs(edgeOff) <= 0.5 ? { ok: true } : { fail: a.centreOnEdge[0] + " has its centre " + Math.round(edgeOff * 10) / 10 + " px from the top edge of " + a.centreOnEdge[1] };
+  }
   if (a.cardsStill !== undefined) {
     if (window.__probeCards === undefined) return { fail: "cardsStill: no dragAim or cardHold came before" };
     var movedCards = cardRects().filter(function (now, n) { return now !== window.__probeCards[n]; });
@@ -6493,6 +6613,28 @@ async function mouseHold(cdp, sessionId, [x, y, dx]) {
   return [x + dx, y];
 }
 
+async function rowDragged(cdp, sessionId, { from, to, by }) {
+  if (by !== "mouse" && by !== "touch") throw new Error(`rowDrag: no pointer ${JSON.stringify(by)}`);
+  const at = (f) => ({ x: from[0] + (to[0] - from[0]) * f, y: from[1] + (to[1] - from[1]) * f });
+  const steps = [0.25, 0.5, 0.75, 1];
+  if (by === "mouse") {
+    await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...at(0) }, sessionId);
+    await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", ...at(0), button: "left", buttons: 1, clickCount: 1 }, sessionId);
+    for (const f of steps) await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...at(f), button: "left", buttons: 1 }, sessionId);
+    return evaluate(cdp, sessionId, `window.__probeAct({ rowLifted: true })`, true);
+  }
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ ...at(0), id: 1 }] }, sessionId);
+  const lifted = await evaluate(cdp, sessionId, `window.__probeAct({ rowLifted: true })`, true);
+  if (lifted.fail !== undefined) return lifted;
+  for (const f of steps) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ ...at(f), id: 1 }] }, sessionId);
+  return lifted;
+}
+
+async function letGo(cdp, sessionId, held) {
+  if (held.touch) await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }, sessionId);
+  else await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: held.at[0], y: held.at[1], button: "left", buttons: 0, clickCount: 1 }, sessionId);
+}
+
 async function runState(cdp, sessionId, origin, state, errors, traffic) {
   errors.length = 0;
   traffic.current = freshTraffic();
@@ -6502,6 +6644,8 @@ async function runState(cdp, sessionId, origin, state, errors, traffic) {
     if (traffic.current.crash !== null) throw traffic.current.crash;
   };
   await cdp.send("Emulation.setEmulatedMedia", { media: "", features: [] }, sessionId);
+  if (traffic.held !== null) await letGo(cdp, sessionId, traffic.held);
+  traffic.held = null;
   const nav = await cdp.send("Page.navigate", { url: `${origin}/?state=${encodeURIComponent(state.name)}` }, sessionId);
   checked();
   if (typeof nav.errorText === "string" && nav.errorText !== "") return unreached(`navigation to ${state.name} failed: ${nav.errorText}`);
@@ -6510,14 +6654,13 @@ async function runState(cdp, sessionId, origin, state, errors, traffic) {
   checked();
   if (first !== null) return unreached(first);
   await evaluate(cdp, sessionId, ACT);
-  let held = null;
   for (const action of state.actions) {
     if (action.key !== undefined) {
       await press(cdp, sessionId, action.key);
     } else if (action.release !== undefined) {
-      if (held === null) return unreached("release: no mouse button is held");
-      await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: held[0], y: held[1], button: "left", buttons: 0, clickCount: 1 }, sessionId);
-      held = null;
+      if (traffic.held === null) return unreached("release: no pointer is held");
+      await letGo(cdp, sessionId, traffic.held);
+      traffic.held = null;
     } else if (action.media !== undefined) {
       await cdp.send("Emulation.setEmulatedMedia", { media: action.media }, sessionId);
     } else if (action.contrastMore !== undefined) {
@@ -6531,7 +6674,12 @@ async function runState(cdp, sessionId, origin, state, errors, traffic) {
       if (got.doubleClick !== undefined) await mouseDouble(cdp, sessionId, got.doubleClick);
       if (got.nativeDouble !== undefined) await nativeDouble(cdp, sessionId, got.nativeDouble);
       if (got.doubleTap !== undefined) await touchDouble(cdp, sessionId, got.doubleTap);
-      if (got.hold !== undefined) held = await mouseHold(cdp, sessionId, got.hold);
+      if (got.hold !== undefined) traffic.held = { at: await mouseHold(cdp, sessionId, got.hold), touch: false };
+      if (got.rowDrag !== undefined) {
+        traffic.held = { at: got.rowDrag.to, touch: got.rowDrag.by === "touch" };
+        const lifted = await rowDragged(cdp, sessionId, got.rowDrag);
+        if (lifted.fail !== undefined) return unreached(`${describeAction(action)}: ${lifted.fail}`);
+      }
     }
     const after = unsettled(await settle(cdp, sessionId));
     checked();
@@ -6833,7 +6981,7 @@ async function main() {
   };
   const bin = await findShell();
   const profile = await mkdtemp(join(tmpdir(), "webboard-layout-probe-"));
-  const traffic = { current: freshTraffic() };
+  const traffic = { current: freshTraffic(), held: null };
   const server = await onFailure(() => serve(indexHtml, traffic), () => rm(profile, { recursive: true, force: true }));
   const origin = `http://127.0.0.1:${server.address().port}`;
   const closeServer = () => {

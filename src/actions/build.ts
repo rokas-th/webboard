@@ -714,11 +714,13 @@ export function buildAction(ctx: Ctx, intent: Intent): Built {
   const lbl = draft.label(d, preview);
   const action: Action = { id: newId(), dev: ctx.dev, ses: ctx.ses, at: ctx.now, par: [...ctx.log.heads], lbl, w: d.writes };
   const settled = settleText(ctx, d.writes);
+  const sentences = settled === null ? draft.sentences : [...draft.sentences, settled];
   return {
     action,
     newNotes: draft.newNotes,
     ...(draft.noteCopies === undefined ? {} : { noteCopies: draft.noteCopies }),
-    toast: toastOf(lbl, settled === null ? draft.sentences : [...draft.sentences, settled]),
+    toast: toastOf(lbl, sentences),
+    sentences,
     preview,
   };
 }

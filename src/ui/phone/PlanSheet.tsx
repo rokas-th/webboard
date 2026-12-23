@@ -22,7 +22,7 @@ import { exportFlow } from "../shell/fileFlows";
 import type { PlanFiles } from "../shell/selection";
 import { useUiValue } from "../state";
 import { ImportButton, SettingsRow } from "./PlansSheet";
-import { useReadOnly } from "./readOnly";
+import { useReadOnly } from "../common/readOnly";
 
 export function CalendarSheet(p: { session: PlanSession; registry: Registry; clock: Clock; review?: CalendarReview; onClose(): void }) {
   return (

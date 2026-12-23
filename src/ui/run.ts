@@ -1,25 +1,28 @@
 import { createContext, useContext, useMemo } from "react";
+import { toastOf } from "../actions/copy";
 import { HeldRefused, Refused, type Built, type Intent } from "../actions/intents";
 import { OfferRefused } from "../actions/undo";
 import type { PlanSession } from "../store/session";
 import { requestUndo } from "./choices/undo";
-import { toast } from "./common/Toast";
+import { toast, toastWithAction } from "./common/Toast";
 
 export type OpenChoiceFn = (choice: string, side?: string) => void;
 
 export const OpenChoice = createContext<OpenChoiceFn | null>(null);
 
 export interface Run {
-  run(i: Intent): Built | null;
+  run(i: Intent, say?: string): Built | null;
   undo(): Built | null;
   redo(): Built | null;
 }
 
-type Exec = (write: () => Built | null) => Built | null;
+export const UNDO = "Undo";
+
+type Exec = (write: () => Built | null, done?: (built: Built) => void) => Built | null;
 
 const execWith =
   (session: PlanSession, open: OpenChoiceFn): Exec =>
-  (write) => {
+  (write, done) => {
     const reason = session.readOnlyReason;
     if (reason !== null) {
       toast(reason, "bad");
@@ -43,7 +46,8 @@ const execWith =
       }
       throw e;
     }
-    if (built !== null) toast(built.toast);
+    if (built !== null && done === undefined) toast(built.toast);
+    if (built !== null) done?.(built);
     return built;
   };
 
@@ -58,11 +62,20 @@ export function useExec(session: PlanSession): Exec {
   return useMemo(() => execWith(session, open), [session, open]);
 }
 
+const offerUndo = (session: PlanSession, built: Built, say: string, undo: () => void): void => {
+  let stop: () => void = () => undefined;
+  const withdraw = toastWithAction(toastOf(say, built.sentences), { label: UNDO, run: undo }, () => stop());
+  stop = session.subscribe(() => {
+    if (session.nextUndo() !== built.action.id) withdraw();
+  });
+};
+
 export function runWith(session: PlanSession, open: OpenChoiceFn): Run {
   const exec = execWith(session, open);
+  const undo = (): Built | null => exec(() => requestUndo(session, (o) => open(o.choice, o.side)));
   return {
-    run: (i: Intent) => exec(() => session.apply(i)),
-    undo: () => exec(() => requestUndo(session, (o) => open(o.choice, o.side))),
+    run: (i, say) => exec(() => session.apply(i), say === undefined ? undefined : (built) => offerUndo(session, built, say, undo)),
+    undo,
     redo: () => exec(() => session.redo()),
   };
 }

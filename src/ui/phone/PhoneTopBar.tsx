@@ -12,7 +12,7 @@ import type { PlanFiles } from "../shell/selection";
 import { SyncChip } from "../shell/SyncChip";
 import { useUiValue } from "../state";
 import { PlanSheet } from "./PlanSheet";
-import { useReadOnly } from "./readOnly";
+import { useReadOnly } from "../common/readOnly";
 
 function PlanTools(p: { session: PlanSession; files: PlanFiles; today(): IsoDate; onChoose(choice: string): void; onCreated(id: ItemId): void }) {
   const view = usePlanView(p.session);

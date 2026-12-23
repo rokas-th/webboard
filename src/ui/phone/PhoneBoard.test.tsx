@@ -18,7 +18,7 @@ import { STALE_CONFIRM } from "../common/NativeConfirm";
 import { clearToasts, Toasts } from "../common/Toast";
 import { OpenChoice } from "../run";
 import { UiContext, type UiState } from "../state";
-import { PAGE_DWELL_MS } from "./dragEdge";
+import { PAGE_DWELL_MS } from "../common/dragEdge";
 import { PhoneBoard } from "./PhoneBoard";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
@@ -66,6 +66,7 @@ const UI: UiState = {
   query: "",
   searchAsk: 0,
   columnsAsk: 0,
+  rowAsk: null,
 };
 
 interface Live {

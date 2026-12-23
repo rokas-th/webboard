@@ -56,6 +56,7 @@ const UI: UiState = {
   query: "",
   searchAsk: 0,
   columnsAsk: 0,
+  rowAsk: null,
 };
 
 const SEED: readonly SeedItem[] = [
