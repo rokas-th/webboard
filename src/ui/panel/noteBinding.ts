@@ -9,12 +9,16 @@ export interface NoteBinding {
   dispose(): void;
 }
 
+const splitsPair = (text: string, at: number): boolean => /^[\uD800-\uDBFF][\uDC00-\uDFFF]$/.test(text.slice(Math.max(0, at - 1), at + 1));
+
 function diff(before: string, after: string): { at: number; remove: number; insert: string } {
   const most = Math.min(before.length, after.length);
   let head = 0;
   while (head < most && before[head] === after[head]) head++;
+  if (splitsPair(before, head) || splitsPair(after, head)) head--;
   let tail = 0;
   while (tail < most - head && before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail++;
+  if (splitsPair(before, before.length - tail) || splitsPair(after, after.length - tail)) tail--;
   return { at: head, remove: before.length - head - tail, insert: after.slice(head, after.length - tail) };
 }
 

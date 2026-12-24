@@ -62,6 +62,43 @@ describe("bindTextarea", () => {
     expect([reported.map((e) => (e instanceof Refused ? e.message : String(e))), writes.mock.calls.length, local.toString(), el.value]).toEqual([[reason], 0, "abc", "abc"]);
   });
 
+  it.each([
+    ["typing an emoji before another", "😀", "😁😀"],
+    ["typing an emoji after another", "😀", "😀😁"],
+    ["deleting the first of two emoji", "😀😁", "😁"],
+    ["deleting the second of two emoji", "😀😁", "😀"],
+    ["replacing an emoji", "a😀b", "a😁b"],
+    ["replacing an emoji that shares the second half", "a😀b", "a🨀b"],
+    ["repeating an emoji", "😀😀", "😀😀😀"],
+    ["changing a skin tone", "👍🏻", "👍🏿"],
+    ["replacing an emoji with a letter", "😀", "x"],
+  ])("keeps emoji whole when %s", (_what, before, after) => {
+    const { el, local, remote, binding } = pair(before);
+    type(el, after, after.length);
+    expect([local.toString(), remote.toString()]).toEqual([after, after]);
+    binding.undo();
+    expect([local.toString(), remote.toString(), el.value]).toEqual([before, before, before]);
+  });
+
+  it("stores what the field shows for every pair of short texts", () => {
+    const parts = ["", "a", "😀", "😁", "🨀", "👍🏻"];
+    const texts = parts.flatMap((x) => parts.flatMap((y) => parts.map((z) => x + y + z)));
+    const wrong = texts.flatMap((before) =>
+      parts.flatMap((x) => parts.map((y) => x + y)).flatMap((after) => {
+        const doc = new Y.Doc();
+        const text = doc.getText("note");
+        text.insert(0, before);
+        const el = document.createElement("textarea");
+        const binding = bindTextarea(el, text, () => null);
+        el.value = after;
+        el.dispatchEvent(new Event("input"));
+        binding.dispose();
+        return text.toString() === after ? [] : [[before, after, text.toString()]];
+      }),
+    );
+    expect(wrong).toEqual([]);
+  });
+
   it("writes one insert for a typed character", () => {
     const { el, local } = pair("abc");
     const deltas: unknown[] = [];
