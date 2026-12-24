@@ -5,7 +5,7 @@ import { mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ACT, Cdp, devtoolsUrl, evaluate, findShell, logFaults, stopChild, unexpectedAlerts } from "./layout-probe.mjs";
+import { ACT, Cdp, devtoolsUrl, evaluate, findShell, logFaults, partOf, stopChild, unexpectedAlerts } from "./layout-probe.mjs";
 
 const page = {};
 
@@ -260,6 +260,19 @@ test("fontMin fails a field under the size and names it", async () => {
 test("fontMin fails when no field is visible to read", async () => {
   const body = '<input aria-label="Hidden" style="display: none"><textarea style="visibility: hidden"></textarea>';
   assert.equal((await fontMin(body, FIELDS, 16)).fail, "no visible input, select, textarea to read a font size from");
+});
+
+test("the parts of a run hold every state once", () => {
+  const all = Array.from({ length: 11 }, (_, i) => i);
+  assert.deepEqual(partOf(all, null), all);
+  [1, 2, 4, 11].forEach((n) => {
+    const parts = Array.from({ length: n }, (_, i) => partOf(all, `${i + 1}/${n}`));
+    assert.deepEqual(parts.flat().sort((a, b) => a - b), all);
+  });
+});
+
+test("a part that is not k of n is refused", () => {
+  ["0/4", "5/4", "1", "1/0", "a/b", "1/4/2", "-1/4", ""].forEach((part) => assert.throws(() => partOf([1], part), /is not k\/n with k from 1 to n/));
 });
 
 test("the probe runs when started through a symlink to it", async () => {

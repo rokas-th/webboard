@@ -7190,6 +7190,13 @@ async function measureAll(cdp, origin, picked, oneSize, verbose, shotDir, traffi
   return rows;
 }
 
+export function partOf(list, part) {
+  if (part === null) return list;
+  const [, k, n] = /^([1-9]\d*)\/([1-9]\d*)$/.exec(part) ?? [];
+  if (k === undefined || Number(k) > Number(n)) throw new NotMeasured(`--part ${part} is not k/n with k from 1 to n`);
+  return list.filter((_, i) => i % Number(n) === Number(k) - 1);
+}
+
 async function main() {
   const argv = process.argv.slice(2);
   const flag = (name) => {
@@ -7200,6 +7207,7 @@ async function main() {
     return v;
   };
   const only = flag("--only");
+  const part = flag("--part");
   const jsonOut = flag("--json");
   const shotDir = flag("--shot");
   const oneSize = flag("--viewport");
@@ -7209,8 +7217,10 @@ async function main() {
 
   const template = await readFile(join(DIST, "index.html"), "utf8");
   if (!template.includes("<head>")) throw new Error("layout-probe: dist/index.html has no <head> to put the shim in");
-  const picked = states().filter((s) => only === null || s.name.includes(only));
-  if (picked.length === 0) throw new NotMeasured(`--only ${only} matched no state`);
+  const matching = states().filter((s) => only === null || s.name.includes(only));
+  if (matching.length === 0) throw new NotMeasured(`--only ${only} matched no state`);
+  const picked = partOf(matching, part);
+  if (picked.length === 0) throw new NotMeasured(`--part ${part} holds none of the ${matching.length} states`);
   const homeless = picked.filter((s) => !VIEWPORTS.some((v) => sizesOf(s).includes(nameOf(v))));
   if (homeless.length > 0) {
     homeless.forEach((s) => process.stdout.write(`layout-probe: FAILED, state ${s.name} has no viewport: its sizes "${s.sizes}" name ${sizesOf(s).join(", ")}, none of them a probe viewport\n`));
