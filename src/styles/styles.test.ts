@@ -138,7 +138,7 @@ function parse(css: string): Sheet {
 
 const SHEETS: Record<string, string> = import.meta.glob("./*.css", { query: "?raw", import: "default", eager: true });
 
-const SCALE = new Map([...SHEETS["./tokens.css"].matchAll(/(--(?:fs|ls|r|t|e|z)-[a-z0-9-]+)\s*:\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
+const SCALE = new Map([...SHEETS["./tokens.css"].matchAll(/(--(?:(?:fs|ls|r|pad|t|e|z)-[a-z0-9-]+|bar-h|tap))\s*:\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
 
 function scaleValue(name: string): string {
   const value = SCALE.get(name);
@@ -149,7 +149,7 @@ function scaleValue(name: string): string {
 function unscaled(value: string): string {
   return value
     .replace(/calc\(var\((--r-[a-z0-9-]+)\) - 1px\)/g, (_, name: string) => `${parseFloat(scaleValue(name)) - 1}px`)
-    .replace(/var\((--(?:fs|ls|r|t|e|z)-[a-z0-9-]+)\)/g, (_, name: string) => scaleValue(name));
+    .replace(/var\((--(?:(?:fs|ls|r|pad|t|e|z)-[a-z0-9-]+|bar-h|tap))\)/g, (_, name: string) => scaleValue(name));
 }
 
 const RAW = Object.values(SHEETS).join("\n");
@@ -583,7 +583,7 @@ describe("the Cyberdeck look", () => {
       decls(".settings-detail-control .workflow-swatch")["height"],
       decls(".settings-detail-control .workflow-name")["min-height"],
       decls(".settings-detail-control .workflow-limit")["font-size"],
-    ]).toEqual(["12px", "var(--display)", "9.5px", "var(--dim)", "1px solid var(--line)", "var(--amber)", "var(--amber)", "44px", "44px", "44px", "16px"]);
+    ]).toEqual(["12px", "var(--display)", "10px", "var(--dim)", "1px solid var(--line)", "var(--amber)", "var(--amber)", "44px", "44px", "44px", "16px"]);
   });
 
   it("lines the summary rows with 1 px --line, 44 pt on iOS", () => {
@@ -676,7 +676,7 @@ describe("the Cyberdeck look", () => {
     expect(sheet.rules.filter((r) => r.decls["padding"]?.includes("96px") === true || r.decls["padding-left"] === "96px").map((r) => r.selector)).toEqual([".toolbar.toolbar-mac"]);
   });
 
-  it("drops the traffic-light inset to Linux's 24 px in macOS full screen, easing over 250 ms only when motion is welcome", () => {
+  it("drops the traffic-light inset to Linux's 24 px in macOS full screen, easing over 240 ms only when motion is welcome", () => {
     const plain = (sel: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 0).map((r) => r.decls));
     const wide = (sel: string): Decls =>
       Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 1 && r.conditions[0] === "@media not all and (max-width: 1240px)").map((r) => r.decls));
@@ -684,7 +684,7 @@ describe("the Cyberdeck look", () => {
     expect(wide(".toolbar.toolbar-mac")["padding-left"]).toBe("24px");
     expect(wide(".toolbar-mac.toolbar-fullscreen .toolbar-start")["padding-left"]).toBe("0");
     const eased = sheet.rules.filter((r) => r.selector.includes("toolbar-mac") && r.decls["transition"] !== undefined).map((r) => [r.selector, r.decls["transition"], r.conditions]);
-    const ease = "padding-left 250ms cubic-bezier(0.2, 0.7, 0.2, 1)";
+    const ease = "padding-left 240ms cubic-bezier(0.2, 0.8, 0.2, 1)";
     expect(eased).toEqual([
       [".toolbar.toolbar-mac", ease, ["@media (prefers-reduced-motion: no-preference)"]],
       [".toolbar-mac .toolbar-start", ease, ["@media (prefers-reduced-motion: no-preference)"]],

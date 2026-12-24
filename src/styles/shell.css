@@ -15,7 +15,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 52px;
+  height: var(--bar-h);
   flex-shrink: 0;
   padding: 0 24px;
   border-bottom: 1px solid var(--line);
@@ -87,7 +87,7 @@
 }
 
 .seg button {
-  padding: 4px 13px;
+  padding: 4px 12px;
   border: 1px solid transparent;
   border-radius: var(--r-control);
   color: var(--dim);
@@ -171,14 +171,14 @@
 @media (prefers-reduced-motion: no-preference) {
   .toolbar.toolbar-mac,
   .toolbar-mac .toolbar-start {
-    transition: padding-left 250ms cubic-bezier(0.2, 0.7, 0.2, 1);
+    transition: padding-left var(--t-sheet);
   }
 }
 
 .seg-zoom .zoom-step {
   min-width: 28px;
   padding: 4px 6px;
-  font: 15px/1 var(--prose);
+  font: var(--fs-title)/1 var(--prose);
   letter-spacing: 0;
 }
 
@@ -189,17 +189,17 @@
   min-width: 86px;
   padding: 0 8px;
   font: 600 var(--fs-caption-l) var(--display);
-  letter-spacing: 0.12em;
+  letter-spacing: var(--ls-label);
   text-transform: uppercase;
   color: var(--heading);
 }
 
 .seg-zoom .zoom-fit {
-  padding: 4px 10px;
+  padding: var(--pad-button-s);
 }
 
 .toolbar .kbd-button {
-  letter-spacing: 0.06em;
+  letter-spacing: var(--ls-name);
   text-transform: none;
 }
 
@@ -208,7 +208,7 @@
   color: var(--dim);
   border: 1px solid var(--line);
   border-radius: var(--r-tag);
-  padding: 2px 9px;
+  padding: var(--pad-chip);
   white-space: nowrap;
 }
 
@@ -219,7 +219,7 @@
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  padding: 4px 0 18px;
+  padding: 4px 0 20px;
   user-select: none;
   -webkit-user-select: none;
 }
@@ -268,7 +268,7 @@
   [data-pane-divider]::before,
   [data-pane-divider="inspector"]::before {
     left: -22px;
-    width: 44px;
+    width: var(--tap);
     background-position: 22px 0;
   }
 }
@@ -335,7 +335,7 @@ html.outline-dragging * {
   flex-direction: column;
   gap: 4px;
   border-left: 2px solid transparent;
-  padding: 5px var(--rail) 7px calc(var(--rail) - 2px);
+  padding: 6px var(--rail) 6px calc(var(--rail) - 2px);
 }
 
 @media (hover: hover) {
@@ -464,7 +464,7 @@ html.outline-dragging * {
   align-items: flex-start;
   gap: 4px;
   min-width: 0;
-  padding: 18px var(--rail) 0;
+  padding: 20px var(--rail) 0;
   font-family: var(--mono);
   font-size: var(--fs-caption-l);
   line-height: 1.4;
@@ -602,7 +602,7 @@ html.outline-dragging * {
   font-family: var(--display);
   font-size: var(--fs-head);
   font-weight: 600;
-  letter-spacing: 0.04em;
+  letter-spacing: var(--ls-name);
   color: var(--heading);
   margin: 0 0 6px;
   overflow: hidden;
@@ -657,7 +657,7 @@ html.outline-dragging * {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 2px 9px;
+  padding: var(--pad-chip);
   border-radius: var(--r-tag);
   font-size: var(--fs-caption-l);
   border: 1px solid var(--line);
@@ -681,7 +681,7 @@ button.chip {
   font-weight: 400;
   letter-spacing: 0;
   text-transform: none;
-  padding: 2px 9px;
+  padding: var(--pad-chip);
   border-radius: var(--r-tag);
 }
 
@@ -780,7 +780,7 @@ html[data-os="ios"] .popover > .popover-close {
   color: var(--text);
   border: none;
   border-radius: 0;
-  padding: 7px 12px;
+  padding: var(--pad-menu-row);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -847,7 +847,7 @@ html[data-os="ios"] .popover > .popover-close {
 .legend i {
   display: inline-block;
   vertical-align: -1px;
-  margin-right: 5px;
+  margin-right: 6px;
 }
 
 .legend .lb {
@@ -914,7 +914,7 @@ html[data-os="ios"] .popover > .popover-close {
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: var(--r-dialog);
-  padding: 20px 22px 22px;
+  padding: var(--pad-modal);
   box-shadow: var(--e-modal);
 }
 
@@ -1100,8 +1100,8 @@ html[data-os="ios"] .drawer-close,
 html[data-os="ios"] .inspector-close,
 html[data-os="ios"] .popover-close,
 html[data-os="ios"] .palette-close {
-  width: 44px;
-  height: 44px;
+  width: var(--tap);
+  height: var(--tap);
 }
 
 html[data-os="ios"] .sheet-close::after,
@@ -1177,7 +1177,7 @@ html[data-os="ios"] .modal-head {
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: var(--r-dialog);
-  padding: 18px 20px 20px;
+  padding: 20px;
   box-shadow: var(--e-modal);
 }
 
@@ -1186,7 +1186,7 @@ html[data-os="ios"] .modal-head {
   font-family: var(--display);
   font-size: var(--fs-base);
   font-weight: 600;
-  letter-spacing: 0.12em;
+  letter-spacing: var(--ls-label);
   text-transform: uppercase;
   color: var(--heading);
 }
@@ -1227,7 +1227,7 @@ html[data-tabbar="bar"] .toasts {
 
 .toast {
   max-width: 640px;
-  padding: 9px 16px;
+  padding: var(--pad-toast);
   border: 1px solid var(--line);
   border-radius: var(--r-control);
   background: var(--panel-2);
@@ -1247,7 +1247,7 @@ html[data-tabbar="bar"] .toasts {
   align-items: flex-start;
   gap: 8px 12px;
   max-width: 640px;
-  padding: 9px 10px 9px 16px;
+  padding: 10px 10px 10px 16px;
   border: 1px solid var(--magenta);
   border-radius: var(--r-control);
   background: var(--panel-2);
@@ -1294,7 +1294,7 @@ html[data-tabbar="bar"] .toasts {
 .toast-offer .toast {
   flex: 0 1 auto;
   min-width: 0;
-  padding: 3px 0;
+  padding: 4px 0;
   border: none;
   background: transparent;
   box-shadow: none;
@@ -1332,12 +1332,12 @@ html[data-tabbar="bar"] .toasts {
 }
 
 html[data-os="ios"] .toast-offer .button-small {
-  min-height: 44px;
+  min-height: var(--tap);
 }
 
 html[data-os="ios"] .toast-x {
-  width: 44px;
-  height: 44px;
+  width: var(--tap);
+  height: var(--tap);
 }
 
 .toast.ok {
@@ -1435,7 +1435,7 @@ html[data-os="ios"] .toast-x {
 html[data-form="compact"] .toolbar {
   flex-wrap: wrap;
   height: auto;
-  min-height: 52px;
+  min-height: var(--bar-h);
   row-gap: 6px;
   padding-top: 8px;
   padding-bottom: 8px;
@@ -1453,7 +1453,7 @@ html[data-os="ios"][data-form="compact"] .brand {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 7px 9px;
+  padding: 7px 10px;
 }
 
 .toolbar .icon-button svg {
@@ -1542,12 +1542,12 @@ html[data-os="ios"][data-form="compact"] .brand {
 }
 
 html[data-os="ios"] .search-input {
-  min-height: 44px;
+  min-height: var(--tap);
 }
 
 html[data-os="ios"] .toolbar .icon-button[data-tb="search"],
 html[data-os="ios"] .toolbar .icon-button[data-tb="display"] {
-  min-width: 44px;
+  min-width: var(--tap);
 }
 
 .toolbar .sidebar-toggle {
@@ -1570,7 +1570,7 @@ html[data-os="ios"] .seg-zoom {
 }
 
 html[data-os="ios"] .seg-zoom button {
-  min-width: 44px;
+  min-width: var(--tap);
 }
 
 html[data-os="ios"] .seg-zoom .zoom-level {
@@ -1581,7 +1581,7 @@ html[data-os="ios"][data-idiom="pad"] .toolbar .glyph-button {
   min-width: 40px;
   padding: 6px 8px;
   font-family: var(--prose);
-  font-size: 15px;
+  font-size: var(--fs-touch);
   line-height: 1;
   letter-spacing: 0;
 }
@@ -1895,5 +1895,5 @@ html[data-os="ios"] .drawer-head {
 }
 
 html[data-os="ios"] .entry {
-  gap: 17px;
+  gap: 20px;
 }

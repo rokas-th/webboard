@@ -8,7 +8,7 @@
   align-items: center;
   gap: 10px;
   margin: 0 0 8px;
-  padding: 7px 10px;
+  padding: 8px 10px;
   border: 1px solid rgba(var(--amber-rgb), 0.45);
   border-radius: var(--r-control);
   background: var(--active);
@@ -170,7 +170,7 @@
 .sheet .choice-col .moves-title {
   font-family: var(--display);
   font-size: var(--fs-label);
-  letter-spacing: 0.08em;
+  letter-spacing: var(--ls-tag);
   text-transform: uppercase;
   color: var(--dim);
 }
@@ -220,7 +220,7 @@
 }
 
 .csheet .pick-rows {
-  margin-bottom: 18px;
+  margin-bottom: 20px;
 }
 
 .csheet > .button-primary {

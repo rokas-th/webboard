@@ -83,8 +83,8 @@
 html[data-os="ios"] .detail-prev,
 html[data-os="ios"] .detail-next,
 html[data-os="ios"] .detail-expand {
-  width: 44px;
-  height: 44px;
+  width: var(--tap);
+  height: var(--tap);
 }
 
 html[data-os="ios"] .detail-head {
@@ -125,7 +125,7 @@ html[data-os="ios"] .detail-expand svg {
 .plan-summary .summary-name {
   margin: 0 0 4px;
   font-family: var(--display);
-  font-size: 15px;
+  font-size: var(--fs-title);
   font-weight: 600;
   color: var(--heading);
   overflow: hidden;
@@ -163,7 +163,7 @@ html[data-os="ios"] .detail-expand svg {
 .summary-rows {
   display: flex;
   flex-direction: column;
-  margin-top: 22px;
+  margin-top: 24px;
   border-top: 1px solid var(--line);
 }
 
@@ -211,7 +211,7 @@ html[data-os="ios"] .detail-expand svg {
 }
 
 html[data-os="ios"] .summary-row {
-  min-height: 44px;
+  min-height: var(--tap);
 }
 
 .summary-page-head {
@@ -225,7 +225,7 @@ html[data-os="ios"] .summary-row {
 }
 
 html[data-os="ios"] .summary-back {
-  min-height: 44px;
+  min-height: var(--tap);
 }
 
 .modal.modal-item {

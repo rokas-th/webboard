@@ -70,7 +70,7 @@ html[data-os="ios"] .tl-frame {
 
 @media (pointer: coarse) {
   .outline-strip::before {
-    width: 44px;
+    width: var(--tap);
   }
 }
 
@@ -107,7 +107,7 @@ html[data-os="ios"] .tl-frame {
   align-self: stretch;
   flex: none;
   width: 44px;
-  margin: 0 0 -7px auto;
+  margin: 0 0 -6px auto;
   padding: 0;
   border: none;
   border-radius: 0;
@@ -146,7 +146,7 @@ html[data-os="ios"] .tl-frame {
 
 .tl-empty {
   margin: 0;
-  padding: 18px 24px;
+  padding: 20px 24px;
   font-family: var(--prose);
   font-size: var(--fs-body);
   color: var(--dim);
@@ -177,7 +177,7 @@ html[data-os="ios"] .tl-frame {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  padding: 0 0 7px;
+  padding: 0 0 6px;
   font-family: var(--display);
   font-size: var(--fs-caption);
   font-weight: 600;
@@ -452,10 +452,10 @@ html[data-os="ios"] .tl-frame {
   font-family: var(--display);
   font-size: var(--fs-micro);
   font-weight: 600;
-  letter-spacing: 0.16em;
+  letter-spacing: var(--ls-label);
   color: var(--void);
   background: var(--amber);
-  border-radius: 3px;
+  border-radius: var(--r-mark);
   box-sizing: border-box;
   padding: 1px 0;
   text-align: center;
@@ -510,7 +510,7 @@ html[data-os="ios"] .tl-frame {
   position: absolute;
   height: 18px;
   border: 1px solid var(--cyan-dim);
-  border-radius: 3px;
+  border-radius: var(--r-mark);
   background: rgba(var(--cyan-rgb), 0.1);
   cursor: grab;
   z-index: 3;
@@ -812,7 +812,7 @@ html[data-os="ios"] .tl-frame {
   height: 18px;
   padding: 0 6px;
   border: 1px dashed var(--cyan);
-  border-radius: 3px;
+  border-radius: var(--r-mark);
   background: rgba(var(--cyan-rgb), 0.08);
   z-index: 3;
   pointer-events: none;
@@ -826,7 +826,7 @@ html[data-os="ios"] .tl-frame {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 10px;
+  padding: var(--pad-button-s);
   border: 1px dashed var(--line);
   border-radius: var(--r-tag);
   font-size: var(--fs-small);
@@ -860,7 +860,7 @@ html[data-os="ios"] .tl-frame {
   position: fixed;
   z-index: var(--z-drag);
   pointer-events: none;
-  padding: 3px 10px;
+  padding: 4px 10px;
   border: 1px solid var(--cyan);
   border-radius: var(--r-tag);
   background: var(--panel);

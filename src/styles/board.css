@@ -33,7 +33,7 @@
   display: flex;
   align-items: stretch;
   gap: 16px;
-  padding: 14px 24px 18px;
+  padding: 14px 24px 20px;
   overflow-x: auto;
   overflow-y: hidden;
 }
@@ -250,8 +250,8 @@
 }
 
 html[data-os="ios"] .col-btn {
-  width: 44px;
-  height: 44px;
+  width: var(--tap);
+  height: var(--tap);
 }
 
 html[data-os="ios"] .col-head > .col-btn + .col-btn {
@@ -259,12 +259,12 @@ html[data-os="ios"] .col-head > .col-btn + .col-btn {
 }
 
 html[data-os="ios"] .col-strip {
-  flex-basis: 44px;
-  width: 44px;
+  flex-basis: var(--tap);
+  width: var(--tap);
 }
 
 html[data-os="ios"] .move-all {
-  min-height: 44px;
+  min-height: var(--tap);
 }
 
 html[data-os="ios"] .card:not(.card-draft),
@@ -322,7 +322,7 @@ html[data-os="ios"] .col-head .col-rename {
   left: 0;
   right: 0;
   height: 2px;
-  border-radius: 1px;
+  border-radius: var(--r-mark);
   background: var(--step);
   pointer-events: none;
 }
@@ -442,10 +442,10 @@ html[data-os="ios"] .col-head .col-rename {
 .col-rename {
   flex: 1;
   min-width: 0;
-  padding: 3px 7px;
+  padding: 4px 8px;
   font-family: var(--display);
   font-size: var(--fs-body);
-  letter-spacing: 0.08em;
+  letter-spacing: var(--ls-tag);
 }
 
 .card.card-draft {
@@ -491,7 +491,7 @@ html[data-os="ios"] .col-head .col-rename {
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 6px 12px;
+  padding: var(--pad-menu-row);
   border: none;
   border-radius: 0;
   font-family: var(--mono);
@@ -631,16 +631,16 @@ html[data-os="ios"] .col-head .col-rename {
 }
 
 html[data-os="ios"] .step-pick-row {
-  min-height: 44px;
+  min-height: var(--tap);
 }
 
 html[data-os="ios"] .colour-grid {
-  grid-template-columns: repeat(4, 44px);
+  grid-template-columns: repeat(4, var(--tap));
 }
 
 html[data-os="ios"] .colour-swatch {
-  width: 44px;
-  height: 44px;
+  width: var(--tap);
+  height: var(--tap);
 }
 
 html[data-os="ios"] .colour-pop {

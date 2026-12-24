@@ -9,7 +9,7 @@ button.sync-chip {
   font-weight: 400;
   letter-spacing: 0;
   text-transform: none;
-  padding: 2px 9px;
+  padding: var(--pad-chip);
   border-radius: var(--r-tag);
   white-space: nowrap;
   max-width: 320px;
@@ -81,7 +81,7 @@ button.sync-chip {
 
 .sync-tabs button {
   border-color: transparent;
-  padding: 5px 10px;
+  padding: 6px 10px;
 }
 
 .sync-tabs button.active {
@@ -101,7 +101,7 @@ button.sync-chip {
   gap: 4px;
   font-family: var(--display);
   font-size: var(--fs-caption-l);
-  letter-spacing: 0.12em;
+  letter-spacing: var(--ls-label);
   text-transform: uppercase;
   color: var(--dim);
 }
@@ -113,7 +113,7 @@ button.sync-chip {
   border: 1px solid var(--line);
   color: var(--text);
   border-radius: var(--r-control);
-  padding: 6px 9px;
+  padding: var(--pad-input);
   font-family: var(--mono);
   font-size: var(--fs-body-l);
   letter-spacing: 0;
@@ -140,7 +140,7 @@ button.sync-chip {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 7px 0;
+  padding: 8px 0;
   border-bottom: 1px solid var(--line);
   min-width: 0;
 }
@@ -171,7 +171,7 @@ button.sync-chip {
 }
 
 .sync-remove.danger {
-  padding: 3px 9px;
+  padding: var(--pad-button-s);
   font-size: var(--fs-caption);
   color: var(--magenta);
   border-color: var(--line);
@@ -249,7 +249,7 @@ button.sync-chip.chip-compact {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 44px;
+  min-height: var(--tap);
 }
 
 .sync-row-label {
@@ -274,7 +274,7 @@ button.sync-chip.chip-compact {
 }
 
 .plans-sync .choice-row {
-  min-height: 44px;
+  min-height: var(--tap);
   padding: 12px 20px;
 }
 
@@ -292,7 +292,7 @@ button.sync-chip.chip-compact {
 }
 
 html[data-os="ios"] .sync-tabs {
-  row-gap: 18px;
+  row-gap: 20px;
 }
 
 .sync-store {
@@ -328,7 +328,7 @@ html[data-os="ios"] .sync-tabs {
 
 .sync-benefits {
   margin: 0;
-  padding-inline-start: 18px;
+  padding-inline-start: 20px;
   font-family: var(--prose);
   font-size: var(--fs-body-l);
   line-height: 1.6;
@@ -346,7 +346,7 @@ html[data-os="ios"] .sync-tabs {
   align-items: center;
   justify-content: space-between;
   gap: 4px 12px;
-  min-height: 44px;
+  min-height: var(--tap);
   text-align: start;
 }
 
@@ -366,14 +366,14 @@ html[data-os="ios"] .sync-tabs {
 }
 
 .sync-legal .out-link {
-  min-height: 44px;
+  min-height: var(--tap);
 }
 
 html[data-os="ios"] .sync-store input {
-  min-height: 44px;
+  min-height: var(--tap);
 }
 
 html[data-os="ios"] .sync-store button {
-  min-width: 44px;
-  min-height: 44px;
+  min-width: var(--tap);
+  min-height: var(--tap);
 }

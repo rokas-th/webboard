@@ -154,12 +154,12 @@ html[data-tabbar] .app.phone {
 }
 
 .phone-list.rows-move .prow:not(.ghost-row) {
-  padding-left: 44px;
+  padding-left: var(--tap);
 }
 
 .prows > li > .row-grip {
   z-index: 1;
-  width: 44px;
+  width: var(--tap);
 }
 
 .prow.row-lifted {
@@ -222,7 +222,7 @@ html[data-tabbar] .app.phone {
 }
 
 html[data-os="ios"] .prow-name {
-  font-size: 17px;
+  font-size: var(--fs-touch);
 }
 
 .prow.selected {
@@ -245,12 +245,12 @@ html[data-os="ios"] .prow-name {
 }
 
 html[data-os="ios"] .plist-top .icon-button {
-  width: 44px;
-  height: 44px;
+  width: var(--tap);
+  height: var(--tap);
 }
 
 html[data-os="ios"] button.psec-title {
-  min-height: 44px;
+  min-height: var(--tap);
 }
 
 .prow.dayoff {
@@ -285,7 +285,7 @@ html[data-form="phone"] .sheet[data-detent="large"] {
   font-family: var(--display);
   font-size: var(--fs-base);
   font-weight: 600;
-  letter-spacing: 0.06em;
+  letter-spacing: var(--ls-name);
   color: var(--heading);
 }
 
@@ -320,7 +320,7 @@ html[data-form="phone"] .sheet[data-detent="large"] {
   min-width: 36px;
   padding: 6px 8px;
   font-family: var(--prose);
-  font-size: 15px;
+  font-size: var(--fs-touch);
   line-height: 1;
   letter-spacing: 0;
 }
@@ -337,7 +337,7 @@ html[data-form="phone"] .tl-row .days {
 }
 
 .phone .empty-actions button {
-  min-height: 44px;
+  min-height: var(--tap);
 }
 
 .phone .empty-state > .entry-bad,
@@ -378,7 +378,7 @@ html[data-form="phone"] .tl-row .days {
 }
 
 .reload-sheet {
-  padding: 18px 20px 24px;
+  padding: 20px 20px 24px;
 }
 
 .reload-sheet p {
@@ -493,7 +493,7 @@ html[data-form="phone"] .tl-row .days {
 }
 
 .status-choices .choice-row {
-  min-height: 44px;
+  min-height: var(--tap);
   padding: 12px 20px;
   border-bottom: 1px solid var(--line);
 }
@@ -504,11 +504,11 @@ html[data-form="phone"] .tl-row .days {
 
 .calendar-sheet,
 .revert-sheet {
-  padding: 18px 20px 24px;
+  padding: 20px 20px 24px;
 }
 
 .plans-settings-row {
-  min-height: 44px;
+  min-height: var(--tap);
   margin-top: 12px;
   border-top: 1px solid var(--line);
 }
@@ -570,10 +570,10 @@ html[data-os="ios"] .plans-new {
   align-items: center;
   gap: 6px;
   box-sizing: border-box;
-  height: 44px;
+  height: var(--tap);
   padding: 0 14px;
   border: 1px solid var(--line);
-  border-radius: 22px;
+  border-radius: var(--r-capsule);
   background: transparent;
   color: var(--dim);
   font-family: var(--display);
@@ -677,16 +677,16 @@ html[data-os="ios"] .plans-new {
 
 .page-show {
   align-self: flex-start;
-  min-height: 44px;
-  padding: 0 18px;
+  min-height: var(--tap);
+  padding: 0 16px;
 }
 
 .board-page .card {
-  min-height: 44px;
+  min-height: var(--tap);
 }
 
 .board-page .card-name {
-  font-size: 15px;
+  font-size: var(--fs-touch);
 }
 
 .board-page .card-meta {

@@ -1,5 +1,5 @@
 .panel {
-  padding: 18px 20px 28px;
+  padding: var(--pad-panel);
   min-width: 0;
 }
 
@@ -10,7 +10,7 @@
   letter-spacing: var(--ls-eyebrow);
   text-transform: uppercase;
   color: var(--amber);
-  margin: 22px 0 10px;
+  margin: 24px 0 10px;
 }
 
 .panel h2:first-child {
@@ -19,9 +19,9 @@
 
 .panel .kind {
   font-family: var(--display);
-  font-size: 9.5px;
+  font-size: var(--fs-caption);
   font-weight: 600;
-  letter-spacing: 0.16em;
+  letter-spacing: var(--ls-label);
   color: var(--dim);
   border: 1px solid var(--line);
   border-radius: var(--r-tag);
@@ -32,7 +32,7 @@
   display: block;
   width: calc(100% + 6px);
   font-family: var(--display);
-  font-size: 15px;
+  font-size: var(--fs-title);
   font-weight: 600;
   letter-spacing: var(--ls-name);
   color: var(--heading);
@@ -150,7 +150,7 @@
   justify-content: center;
   gap: 2px;
   min-width: 0;
-  min-height: 44px;
+  min-height: var(--tap);
   padding: 8px 12px;
   border: none;
   border-radius: calc(var(--r-group) - 1px) 0 0 calc(var(--r-group) - 1px);
@@ -199,7 +199,7 @@
 
 .link-remove {
   flex: none;
-  width: 44px;
+  width: var(--tap);
   border-inline-start: 1px solid var(--line);
   border-radius: 0 calc(var(--r-group) - 1px) calc(var(--r-group) - 1px) 0;
 }
@@ -340,8 +340,8 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
-  min-height: 44px;
-  padding: 6px 12px;
+  min-height: var(--tap);
+  padding: var(--pad-menu-row);
   border-bottom: 1px solid rgba(var(--line-rgb), 0.6);
   font-family: var(--prose);
   font-size: var(--fs-base);
@@ -552,11 +552,11 @@ html[data-os="ios"] .link-add,
 html[data-os="ios"] .link-wait .step,
 html[data-os="ios"] .link-wait .num-input,
 html[data-os="ios"] .link-picker input {
-  min-height: 44px;
+  min-height: var(--tap);
 }
 
 html[data-os="ios"] .link-wait .step {
-  min-width: 44px;
+  min-width: var(--tap);
 }
 
 .x {
@@ -590,7 +590,7 @@ html[data-os="ios"] .link-wait .step {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 5px 0;
+  padding: 6px 0;
   border-bottom: 1px solid rgba(var(--line-rgb), 0.6);
   font-size: var(--fs-body);
 }
@@ -654,7 +654,7 @@ html[data-os="ios"] .link-wait .step {
 
 .panel .baseline-name {
   min-width: 0;
-  padding: 3px 6px;
+  padding: 4px 6px;
   font-size: var(--fs-body);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -706,5 +706,5 @@ html[data-os="ios"] .link-wait .step {
 }
 
 html[data-os="ios"] .panel .actions {
-  row-gap: 22px;
+  row-gap: 24px;
 }

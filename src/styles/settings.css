@@ -119,7 +119,7 @@ html[data-os="ios"] .modal.modal-settings {
 
 html[data-os="ios"] .settings-nav-item,
 html[data-os="ios"] .settings-nav-row {
-  min-height: 44px;
+  min-height: var(--tap);
 }
 
 html[data-os="ios"] .settings-side {
@@ -155,7 +155,7 @@ html[data-os="ios"] .settings-nav {
   display: flex;
   align-items: center;
   gap: 16px;
-  min-height: 44px;
+  min-height: var(--tap);
   padding: 8px 0;
   border-bottom: 1px solid var(--line);
 }
@@ -220,7 +220,7 @@ html[data-os="ios"] .settings-nav {
 }
 
 html[data-os="ios"] .settings-export .actions button {
-  min-height: 44px;
+  min-height: var(--tap);
 }
 
 .files-row .settings-control {
@@ -232,7 +232,7 @@ html[data-os="ios"] .settings-export .actions button {
 }
 
 html[data-os="ios"] .files-row button {
-  min-height: 44px;
+  min-height: var(--tap);
 }
 
 .settings-status {
@@ -287,7 +287,7 @@ html[data-os="ios"] .files-row button {
 
 .settings-control .baseline-name {
   min-width: 0;
-  padding: 3px 6px;
+  padding: 4px 6px;
   font-size: var(--fs-body);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -426,7 +426,7 @@ html[data-os="ios"] .settings-row .settings-control button::before {
 .settings-chev {
   flex: none;
   font-family: var(--prose);
-  font-size: 18px;
+  font-size: var(--fs-head);
   line-height: 1;
   color: var(--dim);
 }
@@ -436,8 +436,8 @@ html[data-os="ios"] .settings-row .settings-control button::before {
 }
 
 .sheet-edit {
-  min-width: 44px;
-  min-height: 44px;
+  min-width: var(--tap);
+  min-height: var(--tap);
   padding: 0 4px;
   border: none;
   background: none;
@@ -556,7 +556,7 @@ html[data-os="ios"] .settings-row .settings-control button::before {
   border: 1px solid var(--line);
   border-radius: var(--r-tag);
   font-family: var(--display);
-  font-size: 9.5px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   letter-spacing: var(--ls-label);
   text-transform: uppercase;
@@ -568,8 +568,8 @@ html[data-os="ios"] .settings-row .settings-control button::before {
   display: grid;
   flex: none;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: var(--tap);
+  height: var(--tap);
   padding: 0;
   border: none;
   background: none;
@@ -592,7 +592,7 @@ html[data-os="ios"] .settings-row .settings-control button::before {
   content: "";
   width: 10px;
   height: 2px;
-  border-radius: 1px;
+  border-radius: var(--r-mark);
   background: var(--heading);
 }
 
@@ -644,7 +644,7 @@ html[data-os="ios"] .settings-row .settings-control button::before {
 
 .ios-draft .people-draft-name {
   flex: 1;
-  min-height: 44px;
+  min-height: var(--tap);
   margin-right: 14px;
   font-family: var(--prose);
   font-size: var(--fs-touch);
@@ -716,7 +716,7 @@ html[data-os="ios"] .settings-row .settings-control button::before {
 .settings-detail-control .people-initials {
   flex: 1;
   min-width: 0;
-  min-height: 44px;
+  min-height: var(--tap);
   font-family: var(--prose);
   font-size: var(--fs-touch);
   text-align: right;
@@ -729,8 +729,8 @@ html[data-os="ios"] .settings-row .settings-control button::before {
 .settings-detail-control .people-avatar {
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: var(--tap);
+  height: var(--tap);
   padding: 0;
   border: none;
   background: none;
@@ -740,7 +740,7 @@ html[data-os="ios"] .settings-row .settings-control button::before {
 .settings-detail-control .workflow-limit {
   flex: 1;
   min-width: 0;
-  min-height: 44px;
+  min-height: var(--tap);
   font-family: var(--prose);
   font-size: var(--fs-touch);
   text-align: right;
@@ -752,8 +752,8 @@ html[data-os="ios"] .settings-row .settings-control button::before {
 }
 
 .settings-detail-control .workflow-swatch {
-  width: 44px;
-  height: 44px;
+  width: var(--tap);
+  height: var(--tap);
   background: none;
 }
 
@@ -785,8 +785,8 @@ html[data-os="ios"] .settings-row .settings-control button::before {
   display: grid;
   place-items: center;
   flex: none;
-  width: 44px;
-  height: 44px;
+  width: var(--tap);
+  height: var(--tap);
   padding: 0;
   border: none;
   background: none;
@@ -844,7 +844,7 @@ html[data-os="ios"] .settings-row .settings-control button::before {
   .settings-calendar .seg-days button {
     flex: 1 1 0;
     padding-inline: 0;
-    letter-spacing: 0.04em;
+    letter-spacing: var(--ls-name);
   }
 }
 
@@ -856,7 +856,7 @@ html[data-os="ios"] .settings-row .settings-control button::before {
 }
 
 .review-sheet {
-  padding: 18px 20px 24px;
+  padding: 20px 20px 24px;
 }
 
 .workflow-control {
@@ -897,7 +897,7 @@ html[data-os="ios"] .settings-row .settings-control button::before {
   padding: 4px 0;
   border-bottom: 1px solid var(--line);
   font-family: var(--display);
-  font-size: 9.5px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   letter-spacing: var(--ls-label);
   text-transform: uppercase;
@@ -924,7 +924,7 @@ html[data-os="ios"] .settings-row .settings-control button::before {
 
 html[data-os="ios"] .workflow-head,
 html[data-os="ios"] .workflow-row {
-  grid-template-columns: 44px 44px minmax(0, 1fr) 60px 64px 76px 76px;
+  grid-template-columns: var(--tap) var(--tap) minmax(0, 1fr) 60px 64px 76px 76px;
   gap: 6px;
 }
 
@@ -1011,7 +1011,7 @@ html[data-os="ios"] .workflow-row {
 
 .workflow-delete {
   flex: none;
-  padding: 4px 10px;
+  padding: var(--pad-button-s);
   font-size: var(--fs-caption);
 }
 
@@ -1020,7 +1020,7 @@ html[data-os="ios"] .workflow-row {
   align-items: center;
   gap: 10px;
   min-height: 36px;
-  padding: 4px 7px;
+  padding: 4px 8px;
   border: 0;
   font-family: var(--prose);
   font-size: var(--fs-body-l);
@@ -1038,14 +1038,14 @@ html[data-os="ios"] .workflow-row {
 html[data-os="ios"] .workflow-grip,
 html[data-os="ios"] .workflow-swatch,
 html[data-os="ios"] .workflow-completes {
-  width: 44px;
-  height: 44px;
+  width: var(--tap);
+  height: var(--tap);
 }
 
 html[data-os="ios"] .workflow-delete,
 html[data-os="ios"] .workflow-none,
 html[data-os="ios"] .workflow-add {
-  min-height: 44px;
+  min-height: var(--tap);
 }
 
 html[data-os="ios"] .workflow-limit {
@@ -1094,7 +1094,7 @@ html[data-os="ios"] .workflow-limit {
   padding: 4px 0;
   border-bottom: 1px solid var(--line);
   font-family: var(--display);
-  font-size: 9.5px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   letter-spacing: var(--ls-label);
   text-transform: uppercase;
@@ -1158,7 +1158,7 @@ html[data-os="ios"] .workflow-limit {
 
 .people-remove {
   flex: none;
-  padding: 4px 10px;
+  padding: var(--pad-button-s);
   font-size: var(--fs-caption);
 }
 
@@ -1173,7 +1173,7 @@ html[data-os="ios"] .workflow-limit {
 
 html[data-os="ios"] .people-head,
 html[data-os="ios"] .people-row {
-  grid-template-columns: 44px 44px minmax(0, 1fr) 64px 60px 84px;
+  grid-template-columns: var(--tap) var(--tap) minmax(0, 1fr) 64px 60px 84px;
   gap: 6px;
 }
 
@@ -1181,17 +1181,17 @@ html[data-os="ios"] .people-grip,
 html[data-os="ios"] .people-avatar,
 html[data-os="ios"] .people-grip-gap,
 html[data-os="ios"] .people-avatar-gap {
-  width: 44px;
-  height: 44px;
+  width: var(--tap);
+  height: var(--tap);
 }
 
 html[data-os="ios"] .people-remove,
 html[data-os="ios"] .people-add {
-  min-height: 44px;
+  min-height: var(--tap);
 }
 
 html[data-os="ios"] .people-remove {
-  min-width: 44px;
+  min-width: var(--tap);
 }
 
 .defaults-line {
@@ -1276,7 +1276,7 @@ html[data-os="ios"] .people-remove {
 .settings-pick {
   max-width: 100%;
   min-height: 28px;
-  padding: 4px 10px;
+  padding: var(--pad-button-s);
   overflow: hidden;
   font-family: var(--prose);
   font-size: var(--fs-body-l);
@@ -1347,13 +1347,13 @@ html[data-os="ios"] .people-remove {
 }
 
 html[data-os="ios"] .switch {
-  min-width: 44px;
-  min-height: 44px;
+  min-width: var(--tap);
+  min-height: var(--tap);
 }
 
 html[data-os="ios"] .step-btn {
-  width: 44px;
-  height: 44px;
+  width: var(--tap);
+  height: var(--tap);
 }
 
 html[data-os="ios"] .defaults-dur,
@@ -1362,5 +1362,5 @@ html[data-os="ios"] .settings-pick,
 html[data-os="ios"] .settings-device-name,
 html[data-os="ios"] .defaults-seg button,
 html[data-os="ios"] .general-seg button {
-  min-height: 44px;
+  min-height: var(--tap);
 }

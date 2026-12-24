@@ -42,14 +42,14 @@
 .scope {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   flex: none;
   box-sizing: border-box;
   min-height: 28px;
   padding: 0 8px;
   border-color: transparent;
   font-size: var(--fs-caption);
-  letter-spacing: 0.08em;
+  letter-spacing: var(--ls-tag);
   white-space: nowrap;
 }
 
@@ -448,7 +448,7 @@ table.list th[aria-sort] {
   align-items: center;
   gap: 1px;
   margin-left: 4px;
-  font-size: 8px;
+  font-size: var(--fs-micro);
   color: var(--cyan);
   vertical-align: middle;
 }
@@ -566,7 +566,7 @@ table.list tr.list-pad td {
   font-family: var(--display);
   font-size: var(--fs-caption-l);
   font-weight: 600;
-  letter-spacing: 0.12em;
+  letter-spacing: var(--ls-label);
   text-transform: uppercase;
   color: var(--step);
   vertical-align: middle;
@@ -765,27 +765,27 @@ table.list tr[data-flash="back"] td {
 }
 
 html[data-os="ios"] table.list th {
-  height: 44px;
+  height: var(--tap);
   padding-right: 22px;
 }
 
 html[data-os="ios"] table.list.rows-move th:first-child,
 html[data-os="ios"] table.list.rows-move tr[data-lrow] td.item {
-  padding-left: 44px;
+  padding-left: var(--tap);
 }
 
 html[data-os="ios"] .row-grip {
-  width: 44px;
+  width: var(--tap);
   touch-action: pan-x pan-y;
 }
 
 html[data-os="ios"] .sorted-note-arrange {
-  min-height: 44px;
+  min-height: var(--tap);
 }
 
 html[data-os="ios"] .sorted-note-x {
-  width: 44px;
-  height: 44px;
+  width: var(--tap);
+  height: var(--tap);
 }
 
 html[data-os="ios"] table.list th:not(:first-child) {
@@ -805,26 +805,26 @@ html[data-os="ios"] .cols-gutter {
 }
 
 html[data-os="ios"] .cols-head {
-  height: 44px;
+  height: var(--tap);
 }
 
 html[data-os="ios"] .cols-head .cols-btn {
-  width: 44px;
-  height: 44px;
+  width: var(--tap);
+  height: var(--tap);
 }
 
 html[data-os="ios"] .cols-row {
-  min-height: 44px;
+  min-height: var(--tap);
 }
 
 html[data-os="ios"] .cols-handle,
 html[data-os="ios"] .cols-handle-gap {
-  width: 44px;
-  height: 44px;
+  width: var(--tap);
+  height: var(--tap);
 }
 
 html[data-os="ios"] .cols-check {
-  min-height: 44px;
+  min-height: var(--tap);
 }
 
 html[data-os="ios"] .cols-check input {
@@ -833,12 +833,12 @@ html[data-os="ios"] .cols-check input {
 }
 
 html[data-os="ios"] .cols-head-title {
-  min-height: 44px;
+  min-height: var(--tap);
 }
 
 html[data-os="ios"] .th-sort {
-  min-width: 44px;
-  min-height: 44px;
+  min-width: var(--tap);
+  min-height: var(--tap);
 }
 
 html[data-os="ios"] .th-in .th-sort {
@@ -847,7 +847,7 @@ html[data-os="ios"] .th-in .th-sort {
 
 html[data-os="ios"] .th-edge {
   right: -22px;
-  width: 44px;
+  width: var(--tap);
 }
 
 html[data-os="ios"] .th-edge::after {
@@ -867,25 +867,25 @@ html[data-os="ios"] table.list th:last-child .th-edge::after {
 }
 
 html[data-os="ios"] .th-drop {
-  height: 44px;
+  height: var(--tap);
 }
 
 html[data-os="ios"] .scope {
-  min-width: 44px;
-  min-height: 44px;
+  min-width: var(--tap);
+  min-height: var(--tap);
 }
 
 html[data-os="ios"] .tool-btn {
-  height: 44px;
+  height: var(--tap);
 }
 
 html[data-os="ios"] .link-button {
-  min-height: 44px;
+  min-height: var(--tap);
 }
 
 html[data-os="ios"] .filter-chip {
-  min-height: 44px;
-  border-radius: 22px;
+  min-height: var(--tap);
+  border-radius: var(--r-capsule);
 }
 
 html[data-os="ios"] .filter-chip .chip-x {

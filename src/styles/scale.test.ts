@@ -11,139 +11,45 @@ interface Declaration {
 
 interface Exception extends Declaration {
   count: number;
+  reason: string;
 }
 
 type Verdict = "ok" | "off" | "literal";
 
 const PINNED: readonly Exception[] = [
-  { file: "base.css", property: "font-size", value: "max(16px, 1em) !important", count: 1 },
-  { file: "detail.css", property: "font-size", value: "15px", count: 1 },
-  { file: "list.css", property: "font-size", value: "8px", count: 1 },
-  { file: "palette.css", property: "font-size", value: "9.5px", count: 1 },
-  { file: "panel.css", property: "font-size", value: "9.5px", count: 1 },
-  { file: "panel.css", property: "font-size", value: "15px", count: 1 },
-  { file: "people.css", property: "font-size", value: "8.5px", count: 1 },
-  { file: "phone.css", property: "font-size", value: "17px", count: 1 },
-  { file: "phone.css", property: "font-size", value: "15px", count: 2 },
-  { file: "print.css", property: "font-size", value: "8pt", count: 1 },
-  { file: "print.css", property: "font-size", value: "15pt", count: 1 },
-  { file: "print.css", property: "font-size", value: "10pt", count: 1 },
-  { file: "print.css", property: "font-size", value: "7pt", count: 1 },
-  { file: "settings.css", property: "font-size", value: "18px", count: 1 },
-  { file: "settings.css", property: "font-size", value: "9.5px", count: 3 },
-  { file: "settings.css", property: "font-size", value: "28px", count: 1 },
-  { file: "shell.css", property: "font-size", value: "15px", count: 1 },
-  { file: "shell.css", property: "font-size", value: "0", count: 1 },
-  { file: "shell.css", property: "font", value: "15px/1 var(--prose)", count: 1 },
-  { file: "board.css", property: "letter-spacing", value: "0.08em", count: 1 },
-  { file: "choices.css", property: "letter-spacing", value: "0.08em", count: 1 },
-  { file: "list.css", property: "letter-spacing", value: "0.08em", count: 1 },
-  { file: "list.css", property: "letter-spacing", value: "0.12em", count: 1 },
-  { file: "palette.css", property: "letter-spacing", value: "0.16em", count: 1 },
-  { file: "panel.css", property: "letter-spacing", value: "0.16em", count: 1 },
-  { file: "people.css", property: "letter-spacing", value: "0.04em", count: 1 },
-  { file: "phone.css", property: "letter-spacing", value: "0.06em", count: 1 },
-  { file: "settings.css", property: "letter-spacing", value: "0.04em", count: 1 },
-  { file: "share.css", property: "letter-spacing", value: "0.12em", count: 2 },
-  { file: "shell.css", property: "letter-spacing", value: "0.12em", count: 2 },
-  { file: "shell.css", property: "letter-spacing", value: "0.06em", count: 1 },
-  { file: "shell.css", property: "letter-spacing", value: "0.04em", count: 1 },
-  { file: "sync.css", property: "letter-spacing", value: "0.12em", count: 1 },
-  { file: "theme.css", property: "letter-spacing", value: "normal", count: 1 },
-  { file: "theme.css", property: "letter-spacing", value: "0.08em", count: 1 },
-  { file: "timeline.css", property: "letter-spacing", value: "0.16em", count: 1 },
-  { file: "base.css", property: "border-radius", value: "5px", count: 1 },
-  { file: "board.css", property: "border-radius", value: "7px 7px 0 0 / 6px 6px 0 0", count: 1 },
-  { file: "board.css", property: "border-radius", value: "1px", count: 1 },
-  { file: "list.css", property: "border-radius", value: "22px", count: 1 },
-  { file: "people.css", property: "border-radius", value: "14px", count: 2 },
-  { file: "people.css", property: "border-radius", value: "22px", count: 1 },
-  { file: "phone.css", property: "border-radius", value: "22px", count: 1 },
-  { file: "settings.css", property: "border-radius", value: "1px", count: 1 },
-  { file: "sheet.css", property: "border-radius", value: "3px", count: 1 },
-  { file: "shell.css", property: "border-radius", value: "0 5px 5px 0", count: 1 },
-  { file: "shell.css", property: "border-radius", value: "5px 0 0 5px", count: 1 },
-  { file: "timeline.css", property: "border-radius", value: "3px", count: 3 },
-  { file: "shell.css", property: "transition", value: "padding-left 250ms cubic-bezier(0.2, 0.7, 0.2, 1)", count: 1 },
-  { file: "list.css", property: "z-index", value: "3", count: 1 },
-  { file: "phone.css", property: "z-index", value: "3", count: 1 },
-  { file: "shell.css", property: "z-index", value: "19", count: 1 },
-  { file: "shell.css", property: "z-index", value: "31", count: 2 },
-  { file: "shell.css", property: "z-index", value: "11", count: 2 },
-  { file: "timeline.css", property: "z-index", value: "21", count: 1 },
-  { file: "timeline.css", property: "z-index", value: "6", count: 1 },
-  { file: "timeline.css", property: "z-index", value: "7", count: 1 },
-  { file: "timeline.css", property: "z-index", value: "4", count: 2 },
-  { file: "timeline.css", property: "z-index", value: "3", count: 4 },
-  { file: "board.css", property: "padding", value: "14px 24px 18px", count: 1 },
-  { file: "board.css", property: "padding", value: "3px 7px", count: 1 },
-  { file: "choices.css", property: "padding", value: "7px 10px", count: 1 },
-  { file: "choices.css", property: "margin-bottom", value: "18px", count: 1 },
-  { file: "detail.css", property: "margin-inline-start", value: "clamp(-6px, calc((257px - 100%) * 999), 0px)", count: 1 },
-  { file: "detail.css", property: "margin-inline-start", value: "clamp(-6px, calc((313px - 100%) * 999), 0px)", count: 1 },
-  { file: "detail.css", property: "margin-top", value: "22px", count: 1 },
-  { file: "detail.css", property: "margin-inline", value: "-22px", count: 1 },
-  { file: "list.css", property: "gap", value: "5px", count: 1 },
-  { file: "list.css", property: "margin-right", value: "22px", count: 1 },
-  { file: "list.css", property: "padding-right", value: "22px", count: 1 },
-  { file: "list.css", property: "padding-left", value: "44px", count: 1 },
-  { file: "list.css", property: "padding-left", value: "22px", count: 1 },
-  { file: "list.css", property: "padding-right", value: "44px", count: 1 },
-  { file: "palette.css", property: "padding", value: "0 5px", count: 1 },
-  { file: "palette.css", property: "margin-block-start", value: "7px", count: 1 },
-  { file: "palette.css", property: "margin-inline-end", value: "7px", count: 1 },
-  { file: "panel.css", property: "margin", value: "22px 0 10px", count: 1 },
-  { file: "panel.css", property: "padding", value: "5px 0", count: 1 },
-  { file: "panel.css", property: "padding", value: "3px 6px", count: 1 },
-  { file: "panel.css", property: "row-gap", value: "22px", count: 1 },
-  { file: "phone.css", property: "padding-left", value: "44px", count: 1 },
-  { file: "phone.css", property: "padding", value: "18px 20px 24px", count: 2 },
-  { file: "phone.css", property: "padding", value: "0 18px", count: 1 },
-  { file: "print.css", property: "margin", value: "12mm", count: 1 },
-  { file: "print.css", property: "margin", value: "0 0 1mm", count: 1 },
-  { file: "print.css", property: "margin", value: "0 0 4mm", count: 1 },
-  { file: "print.css", property: "padding", value: "1mm 1.5mm", count: 1 },
-  { file: "print.css", property: "padding-left", value: "0.8mm", count: 1 },
-  { file: "settings.css", property: "padding", value: "3px 6px", count: 1 },
-  { file: "settings.css", property: "padding", value: "8px 16px 32px", count: 1 },
-  { file: "settings.css", property: "padding", value: "18px 20px 24px", count: 1 },
-  { file: "settings.css", property: "padding", value: "4px 7px", count: 1 },
-  { file: "share.css", property: "padding", value: "5px 8px 5px 0", count: 1 },
-  { file: "sheet.css", property: "margin-left", value: "-18px", count: 1 },
-  { file: "shell.css", property: "padding-left", value: "96px", count: 1 },
-  { file: "shell.css", property: "padding", value: "4px 13px", count: 1 },
-  { file: "shell.css", property: "padding-left", value: "72px", count: 1 },
-  { file: "shell.css", property: "padding", value: "4px 0 18px", count: 1 },
-  { file: "shell.css", property: "padding", value: "5px var(--rail) 7px calc(var(--rail) - 2px)", count: 1 },
-  { file: "shell.css", property: "padding", value: "18px var(--rail) 0", count: 1 },
-  { file: "shell.css", property: "padding", value: "7px 12px", count: 1 },
-  { file: "shell.css", property: "margin-right", value: "5px", count: 1 },
-  { file: "shell.css", property: "padding", value: "18px 20px 20px", count: 1 },
-  { file: "shell.css", property: "padding", value: "9px 10px 9px 16px", count: 1 },
-  { file: "shell.css", property: "padding", value: "3px 0", count: 1 },
-  { file: "shell.css", property: "padding", value: "7px 10px", count: 2 },
-  { file: "shell.css", property: "padding", value: "7px 9px", count: 1 },
-  { file: "shell.css", property: "padding-right", value: "72px", count: 1 },
-  { file: "shell.css", property: "margin-left", value: "7px", count: 1 },
-  { file: "shell.css", property: "margin-top", value: "-22px", count: 1 },
-  { file: "shell.css", property: "margin-top", value: "-18px", count: 1 },
-  { file: "shell.css", property: "gap", value: "17px", count: 1 },
-  { file: "sync.css", property: "padding", value: "5px 10px", count: 1 },
-  { file: "sync.css", property: "padding", value: "7px 0", count: 1 },
-  { file: "sync.css", property: "padding", value: "3px 9px", count: 1 },
-  { file: "sync.css", property: "row-gap", value: "18px", count: 1 },
-  { file: "sync.css", property: "padding-inline-start", value: "18px", count: 1 },
-  { file: "theme.css", property: "gap", value: "22px", count: 1 },
-  { file: "theme.css", property: "gap", value: "5px", count: 2 },
-  { file: "theme.css", property: "gap", value: "3px", count: 1 },
-  { file: "theme.css", property: "padding", value: "7px 9px 8px", count: 1 },
-  { file: "theme.css", property: "padding", value: "3px 5px", count: 2 },
-  { file: "timeline.css", property: "margin", value: "0 0 -7px auto", count: 1 },
-  { file: "timeline.css", property: "padding", value: "18px 24px", count: 1 },
-  { file: "timeline.css", property: "padding", value: "0 0 7px", count: 1 },
-  { file: "timeline.css", property: "margin-top", value: "-4.5px", count: 1 },
-  { file: "timeline.css", property: "margin-left", value: "-7px", count: 1 },
-  { file: "timeline.css", property: "padding", value: "3px 10px", count: 1 },
+  { file: "base.css", property: "font-size", value: "max(16px, 1em) !important", count: 1, reason: "zoom-guard" },
+  { file: "print.css", property: "font-size", value: "8pt", count: 1, reason: "print" },
+  { file: "print.css", property: "font-size", value: "15pt", count: 1, reason: "print" },
+  { file: "print.css", property: "font-size", value: "10pt", count: 1, reason: "print" },
+  { file: "print.css", property: "font-size", value: "7pt", count: 1, reason: "print" },
+  { file: "settings.css", property: "font-size", value: "28px", count: 1, reason: "back-chevron" },
+  { file: "shell.css", property: "font-size", value: "0", count: 1, reason: "icon-only" },
+  { file: "board.css", property: "border-radius", value: "7px 7px 0 0 / 6px 6px 0 0", count: 1, reason: "inner-corner" },
+  { file: "shell.css", property: "border-radius", value: "0 5px 5px 0", count: 1, reason: "edge-tab" },
+  { file: "shell.css", property: "border-radius", value: "5px 0 0 5px", count: 1, reason: "edge-tab" },
+  { file: "detail.css", property: "margin-inline-start", value: "clamp(-6px, calc((257px - 100%) * 999), 0px)", count: 1, reason: "wrap-switch" },
+  { file: "detail.css", property: "margin-inline-start", value: "clamp(-6px, calc((313px - 100%) * 999), 0px)", count: 1, reason: "wrap-switch" },
+  { file: "detail.css", property: "margin-inline", value: "-22px", count: 1, reason: "cancels-modal-padding" },
+  { file: "list.css", property: "margin-right", value: "22px", count: 1, reason: "half-tap" },
+  { file: "list.css", property: "padding-right", value: "22px", count: 1, reason: "half-tap" },
+  { file: "list.css", property: "padding-left", value: "22px", count: 1, reason: "half-tap" },
+  { file: "list.css", property: "padding-right", value: "44px", count: 1, reason: "two-half-taps" },
+  { file: "print.css", property: "margin", value: "12mm", count: 1, reason: "print" },
+  { file: "print.css", property: "margin", value: "0 0 1mm", count: 1, reason: "print" },
+  { file: "print.css", property: "margin", value: "0 0 4mm", count: 1, reason: "print" },
+  { file: "print.css", property: "padding", value: "1mm 1.5mm", count: 1, reason: "print" },
+  { file: "print.css", property: "padding-left", value: "0.8mm", count: 1, reason: "print" },
+  { file: "sheet.css", property: "margin-left", value: "-18px", count: 1, reason: "half-width" },
+  { file: "shell.css", property: "padding-left", value: "96px", count: 1, reason: "window-buttons" },
+  { file: "shell.css", property: "padding-left", value: "72px", count: 1, reason: "window-buttons" },
+  { file: "shell.css", property: "padding", value: "6px var(--rail) 6px calc(var(--rail) - 2px)", count: 1, reason: "rail-less-border" },
+  { file: "shell.css", property: "padding", value: "7px 10px", count: 3, reason: "button-height" },
+  { file: "shell.css", property: "padding-right", value: "72px", count: 1, reason: "counter-width" },
+  { file: "shell.css", property: "margin-left", value: "7px", count: 1, reason: "hit-gap" },
+  { file: "shell.css", property: "margin-top", value: "-22px", count: 1, reason: "half-height" },
+  { file: "shell.css", property: "margin-top", value: "-18px", count: 1, reason: "half-height" },
+  { file: "timeline.css", property: "margin-top", value: "-4.5px", count: 1, reason: "half-height" },
+  { file: "timeline.css", property: "margin-left", value: "-7px", count: 1, reason: "half-width" },
 ];
 
 const stripComments = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, "");
@@ -208,7 +114,16 @@ const TIMES = family("t");
 const SHADOWS = family("e");
 const LAYERS = family("z");
 
+const LAYOUT_STEPS = new Set(["32px", "40px", "48px"]);
+
 const LOCAL_LAYERS = new Set(["auto", "-1", "0", "1", "2"]);
+
+const LOCAL_STACKING: Readonly<Record<string, readonly string[]>> = {
+  "list.css": ["3"],
+  "phone.css": ["3"],
+  "shell.css": ["11", "19", "31"],
+  "timeline.css": ["3", "4", "6", "7", "21"],
+};
 
 const worst = (verdicts: readonly Verdict[]): Verdict => (verdicts.includes("off") ? "off" : verdicts.includes("literal") ? "literal" : "ok");
 
@@ -223,7 +138,7 @@ function font(value: string): Verdict {
   return found === undefined ? "off" : size(found);
 }
 
-const tracking = (value: string): Verdict => (value === "0" || value === "inherit" ? "ok" : against(TRACKING, value));
+const tracking = (value: string): Verdict => (value === "0" || value === "inherit" || value === "normal" ? "ok" : against(TRACKING, value));
 
 const radius = (value: string): Verdict =>
   worst(
@@ -245,11 +160,11 @@ const timing = (value: string): Verdict =>
 
 const shadow = (value: string): Verdict => (splitTop(value, /,/).some((layer) => SHADOWS.values.has(normal(layer))) ? "literal" : "ok");
 
-const layer = (value: string): Verdict => (LOCAL_LAYERS.has(value) ? "ok" : against(LAYERS, value));
+const layer = (value: string, file: string): Verdict => (LOCAL_LAYERS.has(value) || LOCAL_STACKING[file]?.includes(value) === true ? "ok" : against(LAYERS, value));
 
 const onScale = (length: string): boolean => {
   const positive = normal(length).replace(/^-/, "");
-  return positive === "0" || positive === "0px" || positive === "1px" || SPACES.values.has(positive);
+  return positive === "0" || positive === "0px" || positive === "1px" || SPACES.values.has(positive) || LAYOUT_STEPS.has(positive);
 };
 
 const space = (part: string): boolean => {
@@ -260,7 +175,7 @@ const space = (part: string): boolean => {
 
 const spacing = (value: string): Verdict => (PADS.values.has(normal(value)) || splitTop(value, /\s/).every(space) ? "ok" : "off");
 
-const RULES: readonly (readonly [RegExp, (value: string) => Verdict])[] = [
+const RULES: readonly (readonly [RegExp, (value: string, file: string) => Verdict])[] = [
   [/^font-size$/, size],
   [/^font$/, font],
   [/^letter-spacing$/, tracking],
@@ -272,9 +187,9 @@ const RULES: readonly (readonly [RegExp, (value: string) => Verdict])[] = [
   [/^((row|column)-)?gap$|^(margin|padding)(-[a-z]+)*$/, spacing],
 ];
 
-const judge = (d: Declaration): Verdict => RULES.find(([property]) => property.test(d.property))?.[1](d.value) ?? "ok";
+const judge = (d: Declaration): Verdict => RULES.find(([property]) => property.test(d.property))?.[1](d.value, d.file) ?? "ok";
 
-const judgeOne = (css: string): Verdict[] => declarationsOf("x.css", `a { ${css} }`).map(judge);
+const judgeOne = (css: string, file = "x.css"): Verdict[] => declarationsOf(file, `a { ${css} }`).map(judge);
 
 const ALL = Object.entries(SHEETS).flatMap(([file, css]) => declarationsOf(file.replace("./", ""), css));
 
@@ -303,7 +218,10 @@ describe("the design scale", () => {
     ["letter-spacing: 0.12em", "off"],
     ["letter-spacing: .1em", "literal"],
     ["letter-spacing: 0", "ok"],
+    ["letter-spacing: normal", "ok"],
     ["border-radius: 5px", "off"],
+    ["border-radius: 999px", "literal"],
+    ["border-radius: var(--r-capsule)", "ok"],
     ["border-top-left-radius: 50%", "literal"],
     ["border-radius: 0 6px 6px 0", "literal"],
     ["border-radius: calc(var(--r-control) - 1px) 0 0 var(--r-control)", "ok"],
@@ -321,16 +239,25 @@ describe("the design scale", () => {
     ["z-index: 41", "off"],
     ["z-index: 40", "literal"],
     ["z-index: 2", "ok"],
+    ["z-index: 3", "off"],
     ["gap: 5px", "off"],
     ["margin: 0 -7px", "off"],
     ["margin: -6px auto 0 1px", "ok"],
     ["padding: 7px 16px", "ok"],
+    ["padding: 8px 16px 32px", "ok"],
+    ["margin-top: 36px", "off"],
     ["padding: 7px 14px", "off"],
     ["padding-top: calc(20px + env(safe-area-inset-top))", "ok"],
     ["padding-top: calc(21px + env(safe-area-inset-top))", "off"],
     ["padding-inline: var(--sp-12) 10%", "ok"],
   ] as const)("judges %s as %s", (css, verdict) => {
     expect(judgeOne(css)).toEqual([verdict]);
+  });
+
+  it("allows the local stacking values only in the sheets that name them, and names no value a sheet does not write", () => {
+    expect([judgeOne("z-index: 7", "timeline.css"), judgeOne("z-index: 7", "shell.css"), judgeOne("z-index: 5", "timeline.css")]).toEqual([["ok"], ["off"], ["off"]]);
+    const written = new Set(ALL.filter((d) => d.property === "z-index").map((d) => `${d.file} ${d.value}`));
+    expect(Object.entries(LOCAL_STACKING).flatMap(([file, values]) => values.map((v) => `${file} ${v}`)).filter((key) => !written.has(key))).toEqual([]);
   });
 
   it("writes no literal where a token holds the value", () => {

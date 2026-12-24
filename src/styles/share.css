@@ -156,7 +156,7 @@ p.shared-line {
   margin: 0 0 4px;
   font-family: var(--display);
   font-size: var(--fs-caption-l);
-  letter-spacing: 0.12em;
+  letter-spacing: var(--ls-label);
   text-transform: uppercase;
   color: var(--dim);
 }
@@ -177,14 +177,14 @@ p.shared-line {
   text-align: left;
   font-family: var(--display);
   font-size: var(--fs-caption-l);
-  letter-spacing: 0.12em;
+  letter-spacing: var(--ls-label);
   text-transform: uppercase;
   color: var(--dim);
 }
 
 .share-roles th,
 .share-roles td {
-  padding: 5px 8px 5px 0;
+  padding: 6px 8px 6px 0;
   border-bottom: 1px solid var(--line);
   font-weight: 400;
   text-align: left;
