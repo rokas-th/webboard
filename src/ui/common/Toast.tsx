@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { haptic } from "../../services/haptics";
+import { haptic } from "../../design/host";
 import { CloseGlyph } from "./CloseGlyph";
 
 export type Tone = "ok" | "bad";
@@ -53,7 +53,7 @@ export function toastWithoutHaptic(text: string, tone?: Tone, details?: string):
 
 export function toast(text: string, tone?: Tone, details?: string): void {
   toastWithoutHaptic(text, tone, details);
-  if (tone === "bad") haptic("error");
+  if (tone === "bad") haptic?.("error");
 }
 
 const withdraw = (id: number): void => {

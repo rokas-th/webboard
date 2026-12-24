@@ -1,11 +1,12 @@
+import { appId, appName } from "../design/host";
 import { isHex } from "./colour";
 import { derive, schemeOf, type Scheme, type Seeds } from "./derive";
 import { passes } from "./checks";
 import { DEFAULT_DARK, DEFAULT_ID, DEFAULT_LIGHT, PRESETS, type Theme } from "./presets";
 
-export const THEME_KEY = "webboard.theme";
-export const THEME_BACKUP_KEY = "webboard.theme.unreadable";
-export const THEME_UNREADABLE = "Theme settings were unreadable, so WebBoard uses Cyberdeck.";
+export const THEME_KEY = `${appId}.theme`;
+export const THEME_BACKUP_KEY = `${appId}.theme.unreadable`;
+export const THEME_UNREADABLE = `Theme settings were unreadable, so ${appName} uses Cyberdeck.`;
 export const MAX_MINE = 24;
 export const NAME_MAX = 40;
 

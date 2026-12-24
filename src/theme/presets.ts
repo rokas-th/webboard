@@ -1,7 +1,7 @@
 import { isHex } from "./colour";
 import { derive, type Seeds, type Tokens } from "./derive";
 
-export type Group = "webboard" | "colorfetcher" | "mine";
+export type Group = "app" | "colorfetcher" | "mine";
 
 export interface Theme {
   id: string;
@@ -24,7 +24,7 @@ export const PRESETS: readonly Theme[] = [
     id: "cyberdeck",
     name: "Cyberdeck",
     note: "Default",
-    group: "webboard",
+    group: "app",
     seeds: seeds("#0A0A14 #C8D3E0 #24E0FF #FFB000 #FF3B6B"),
     exact: {
       panel: "#10101E",
@@ -41,12 +41,12 @@ export const PRESETS: readonly Theme[] = [
       scrim: "rgba(4, 4, 10, 0.72)",
     },
   },
-  { id: "phosphor", name: "Phosphor", note: "Green terminal", group: "webboard", seeds: seeds("#060C09 #B9D6C3 #3DFF8F #E4E75C #FF6A4D") },
-  { id: "blueprint", name: "Blueprint", note: "Navy, sky accent", group: "webboard", seeds: seeds("#0B1630 #C9D6EA #7CC4FF #FFD166 #FF6B88") },
-  { id: "tungsten", name: "Tungsten", note: "Warm, little blue", group: "webboard", seeds: seeds("#110D0B #DDD0C5 #F2A65A #7FD6C8 #FF4F6E") },
-  { id: "graphite", name: "Graphite", note: "Quiet, almost grey", group: "webboard", seeds: seeds("#141517 #CED2D7 #9FB7CF #E2B44A #F25C5C") },
-  { id: "daylight", name: "Daylight", note: "Cyberdeck in light", group: "webboard", seeds: seeds("#E9EDF3 #1B2332 #006D86 #915600 #BC1646") },
-  { id: "paper", name: "Paper", note: "White, high contrast", group: "webboard", seeds: seeds("#FFFFFF #111418 #1F5FD1 #A35400 #CC1F3D") },
+  { id: "phosphor", name: "Phosphor", note: "Green terminal", group: "app", seeds: seeds("#060C09 #B9D6C3 #3DFF8F #E4E75C #FF6A4D") },
+  { id: "blueprint", name: "Blueprint", note: "Navy, sky accent", group: "app", seeds: seeds("#0B1630 #C9D6EA #7CC4FF #FFD166 #FF6B88") },
+  { id: "tungsten", name: "Tungsten", note: "Warm, little blue", group: "app", seeds: seeds("#110D0B #DDD0C5 #F2A65A #7FD6C8 #FF4F6E") },
+  { id: "graphite", name: "Graphite", note: "Quiet, almost grey", group: "app", seeds: seeds("#141517 #CED2D7 #9FB7CF #E2B44A #F25C5C") },
+  { id: "daylight", name: "Daylight", note: "Cyberdeck in light", group: "app", seeds: seeds("#E9EDF3 #1B2332 #006D86 #915600 #BC1646") },
+  { id: "paper", name: "Paper", note: "White, high contrast", group: "app", seeds: seeds("#FFFFFF #111418 #1F5FD1 #A35400 #CC1F3D") },
   { id: "fetcher-dark", name: "ColorFetcher", note: "The site's own colours", group: "colorfetcher", seeds: seeds("#161513 #FAF6F0 #3DD1A8 #FFB13D #FF4A77") },
   { id: "fetcher-light", name: "ColorFetcher", note: "The site's own colours", group: "colorfetcher", seeds: seeds("#FAF6F0 #1A1A1A #005FEB #985B00 #CC0034") },
   { id: "sunset-dark", name: "Sunset", note: "From the sample image", group: "colorfetcher", seeds: seeds("#292214 #FFEABA #FEC759 #BACFFF #FF96A6") },

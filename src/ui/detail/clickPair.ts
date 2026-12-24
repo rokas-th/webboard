@@ -1,4 +1,4 @@
-import type { ItemId } from "../../domain/model";
+import type { ItemId } from "../../design/host";
 
 export const PAIR_MS = 400;
 export const PAIR_PX = 6;

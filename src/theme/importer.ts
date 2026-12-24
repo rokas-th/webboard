@@ -1,3 +1,4 @@
+import { appName } from "../design/host";
 import { checks, fix, type CheckId } from "./checks";
 import { hslToHex, hueGap, isRedish, luminance, mix, rgbToHex, rgbToHsl, type Hex } from "./colour";
 import { derive, type Scheme, type Seeds } from "./derive";
@@ -135,7 +136,7 @@ export const assignRoles = (colours: readonly Hex[], scheme: Scheme): Assigned =
   const seeds = fixAll(raw);
   const notes = [
     ...groundNote,
-    ...(red === undefined ? ["No red in the palette, so danger keeps WebBoard's own."] : []),
+    ...(red === undefined ? [`No red in the palette, so danger keeps ${appName}'s own.`] : []),
     ...(second === undefined ? ["The palette has no second hue, so the highlight is the accent's opposite."] : []),
     ...ADJUSTABLE.filter((role) => seeds[role] !== raw[role]).map(
       (role) => `Adjusted ${role} from ${raw[role]} to ${seeds[role]} to keep it readable and distinct.`,

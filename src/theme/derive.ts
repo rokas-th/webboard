@@ -1,4 +1,4 @@
-import { contrast, luminance, mix, rgba, type Hex } from "./colour";
+import { contrast, hexToRgb, luminance, mix, rgba, rgbToHex, type Hex } from "./colour";
 
 export interface Seeds {
   ground: Hex;
@@ -30,6 +30,8 @@ export interface Tokens {
   "s-coral": Hex;
   "s-sky": Hex;
   "s-orchid": Hex;
+  "phosphor-bg": Hex;
+  "amber-lift": Hex;
   hover: string;
   active: string;
   scrim: string;
@@ -109,6 +111,12 @@ export const schemeOf = (ground: Hex): Scheme => (luminance(ground) < 0.2 ? "dar
 export const onAccentOf = (accent: Hex, ground: Hex): Hex =>
   [ground, "#FFFFFF", "#000000"].reduce((best, c) => (contrast(c, accent) > contrast(best, accent) ? c : best));
 
+const PHOSPHOR_SHIFT: readonly number[] = [2, 0, -16];
+
+const LIFT: readonly number[] = [0, 25, 77];
+
+const shifted = (h: Hex, by: readonly number[], sign: number): Hex => rgbToHex(hexToRgb(h).map((v, i) => v + sign * by[i]));
+
 export const derive = (s: Seeds): Tokens => {
   const dark = schemeOf(s.ground) === "dark";
   const panel2 = dark ? mix(s.ground, s.text, 0.08) : mix(s.ground, s.text, 0.05);
@@ -136,6 +144,8 @@ export const derive = (s: Seeds): Tokens => {
     "s-coral": slot(SLOT_BASES["s-coral"]),
     "s-sky": slot(SLOT_BASES["s-sky"]),
     "s-orchid": slot(SLOT_BASES["s-orchid"]),
+    "phosphor-bg": shifted(s.ground, PHOSPHOR_SHIFT, 1),
+    "amber-lift": shifted(s.highlight, LIFT, dark ? 1 : -1),
     hover: rgba(s.accent, dark ? 0.06 : 0.08),
     active: rgba(s.highlight, dark ? 0.08 : 0.12),
     scrim: dark ? rgba(mix(s.ground, "#000000", 0.6), 0.72) : rgba(s.text, 0.35),

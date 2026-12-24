@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, type MouseEvent, type RefObject } from "react";
+import { INSPECTOR_ID, PLAN_LIST_ID } from "../../design/host";
 import type { PlanSession } from "../../store/session";
 import { pointBelow, usePickMenu } from "../common/pickMenu";
 import { useRun } from "../run";
@@ -9,7 +10,6 @@ import { DISPLAY_OPTIONS, useDisplayMenu, type DisplayMenu } from "./display";
 import { MoreMenu } from "./MoreMenu";
 import { paneTitle } from "./paneTitle";
 import type { ToolbarTier } from "./planListMode";
-import { INSPECTOR_ID, PLAN_LIST_ID } from "./Sidebar";
 import { SyncChip, type HiddenPlans } from "./SyncChip";
 import { useSearchField, useToolbarTight } from "./toolbarFit";
 import { useFullscreen } from "./useFullscreen";

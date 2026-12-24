@@ -1,7 +1,6 @@
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow, type Color } from "@tauri-apps/api/window";
-import { readGlass, type Glass } from "../platform";
-import type { Look } from "../ui/device";
+import { readGlass, type Glass, type Look } from "../design/host";
 import { glassAlphaFor } from "./checks";
 import { channels, type Hex } from "./colour";
 import { glassTokens, HEX_TOKENS, type Material, type Scheme, type Tokens } from "./derive";

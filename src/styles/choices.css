@@ -159,7 +159,7 @@
 .choice-moves summary {
   cursor: pointer;
   font-size: var(--fs-small);
-  color: var(--cyan-dim);
+  color: var(--cyan);
 }
 
 .moves-group {
@@ -211,7 +211,7 @@
 }
 
 .sheet .choice-col button.choice-summary .dim {
-  color: var(--cyan-dim);
+  color: var(--dim);
 }
 
 .sheet .choice-col .moves-line {

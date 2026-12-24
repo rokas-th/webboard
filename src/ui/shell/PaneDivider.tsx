@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
-import { haptic } from "../../services/haptics";
+import { haptic } from "../../design/host";
 import { SNAP, paneWidthForKey } from "./paneLayout";
 import type { PaneKey, PaneState } from "./panes";
 
@@ -150,7 +150,7 @@ export function PaneDivider(p: PaneDividerProps) {
     if (snapped !== d.snapped) {
       d.snapped = snapped;
       setSnap(snapped);
-      if (snapped) haptic("light");
+      if (snapped) haptic?.("light");
     }
     if (snapped) {
       handleOf().setAttribute("aria-valuenow", String(p.min));
@@ -170,6 +170,7 @@ export function PaneDivider(p: PaneDividerProps) {
       return;
     }
     if (d.width !== d.startWidth) {
+      restore(d);
       p.onCommit({ open: true, w: d.width });
       return;
     }

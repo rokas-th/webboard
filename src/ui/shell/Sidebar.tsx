@@ -1,4 +1,5 @@
 import { useRef } from "react";
+import { PLAN_LIST_ID } from "../../design/host";
 import type { PlanId } from "../../domain/model";
 import { isGuestCopy, type PlanListing, type Registry } from "../../store/registry";
 import { useSyncState } from "../../sync/SyncProvider";
@@ -11,10 +12,6 @@ import { EntryTag, LocalLine } from "./LocalLine";
 import { canMoveToSpace } from "./moving";
 import { useRowHandOver } from "./rowHandOver";
 import { UpdateLine, useUpdates } from "./UpdateLine";
-
-export const PLAN_LIST_ID = "plan-list";
-
-export const INSPECTOR_ID = "inspector";
 
 export function NewPlanButton(p: { creating: boolean; onNew(): void }) {
   return (

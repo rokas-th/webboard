@@ -1,9 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { readGlass, type Os } from "../platform";
-import { setNativeScheme, usesNativeScheme } from "../services/appearance";
-import { AppError } from "../services/ipc";
-import { detailsOf, messageOf } from "../ui/common/errorText";
-import { toast } from "../ui/common/Toast";
+import { AppError, appName, detailsOf, messageOf, readGlass, setNativeScheme, toast, usesNativeScheme, type Os } from "../design/host";
 import { applyTokens, paintNative } from "./apply";
 import { derive, type Scheme, type Seeds } from "./derive";
 import { DEFAULT_ID, tokensOf, type Theme } from "./presets";
@@ -27,7 +23,7 @@ import {
 
 export const DISCARDED = "Unsaved colours discarded.";
 
-export const SYSTEM_KEPT = " WebBoard keeps the last known system appearance until the theme changes again.";
+export const SYSTEM_KEPT = ` ${appName} keeps the last known system appearance until the theme changes again.`;
 
 export interface Draft {
   seeds: Seeds;

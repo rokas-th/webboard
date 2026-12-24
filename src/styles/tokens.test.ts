@@ -106,6 +106,10 @@ it("declares the eleven Cyberdeck tokens with their values", () => {
   expect(EXPECTED.map(([name]) => [name, declared.get(name)])).toEqual(EXPECTED);
 });
 
+it("declares the two shifted colours with Cyberdeck's values", () => {
+  expect([token("--phosphor-bg"), token("--amber-lift")]).toEqual(["#0C0A04", "#FFC94D"]);
+});
+
 it("keeps --dim at 4.5:1 or more on void, panel and panel-2", () => {
   expect(contrast("#FFFFFF", "#000000")).toBeCloseTo(21, 5);
   expect(contrast("#5A6B85", "#0A0A14")).toBeLessThan(4.5);

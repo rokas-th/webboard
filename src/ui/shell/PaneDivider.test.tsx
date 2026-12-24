@@ -106,6 +106,32 @@ describe("PaneDivider", () => {
     expect(onCommit.mock.calls).toEqual([[{ open: true, w: 240 }]]);
   });
 
+  it("puts the host's width back before a commit that throws", () => {
+    const { onCommit, handle, host } = mount();
+    host.style.setProperty("--sidebar-w", "260px");
+    const seen: (string | null)[] = [];
+    const failure = new Error("the write was refused");
+    onCommit.mockImplementation(() => {
+      seen.push(host.style.getPropertyValue("--sidebar-w"), handle.getAttribute("aria-valuenow"));
+      throw failure;
+    });
+    const thrown: unknown[] = [];
+    const onError = (e: ErrorEvent): void => {
+      e.preventDefault();
+      thrown.push(e.error);
+    };
+    window.addEventListener("error", onError);
+    press(handle, 500);
+    move(handle, 540);
+    expect(host.style.getPropertyValue("--sidebar-w")).toBe("300px");
+    lift(handle, 540);
+    window.removeEventListener("error", onError);
+    expect(thrown).toEqual([failure]);
+    expect(onCommit.mock.calls).toEqual([[{ open: true, w: 300 }]]);
+    expect(seen).toEqual(["260px", String(START)]);
+    expect([host.style.getPropertyValue("--sidebar-w"), handle.getAttribute("aria-valuenow")]).toEqual(["260px", String(START)]);
+  });
+
   it("haptic once per entry, iOS only", async () => {
     setPlatform(IPAD);
     const pad = mount();

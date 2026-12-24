@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react";
+import { appName } from "../../design/host";
 import { passes } from "../../theme/checks";
 import type { Hex } from "../../theme/colour";
 import { schemeOf, type Tokens } from "../../theme/derive";
@@ -27,7 +28,7 @@ export const paint = (t: Tokens): CSSProperties => ({
 export const swatch = (c: Hex): CSSProperties => ({ "--c-swatch": c });
 
 const GROUPS: readonly { group: Group; title: string }[] = [
-  { group: "webboard", title: "WebBoard" },
+  { group: "app", title: appName },
   { group: "colorfetcher", title: "From colorfetcher.com" },
   { group: "mine", title: "Yours" },
 ];

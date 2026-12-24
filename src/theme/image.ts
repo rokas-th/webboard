@@ -1,3 +1,4 @@
+import { appName } from "../design/host";
 import type { Hex } from "./colour";
 import { medianCut, pixelsOf } from "./importer";
 
@@ -18,7 +19,7 @@ export class ImageReadError extends Error {
 const decode = (file: File): Promise<ImageBitmap> =>
   createImageBitmap(file).catch((e: unknown) => {
     console.error(e);
-    throw new ImageReadError(`${file.name} is not an image WebBoard can read.`, e);
+    throw new ImageReadError(`${file.name} is not an image ${appName} can read.`, e);
   });
 
 export const readImageColours = async (file: File): Promise<readonly Hex[]> => {
@@ -30,7 +31,7 @@ export const readImageColours = async (file: File): Promise<readonly Hex[]> => {
   const ctx = canvas.getContext("2d");
   if (ctx === null) {
     bitmap.close();
-    throw new ImageReadError("This webview cannot draw images, so WebBoard cannot read colours from them.");
+    throw new ImageReadError(`This webview cannot draw images, so ${appName} cannot read colours from them.`);
   }
   ctx.drawImage(bitmap, 0, 0, IMAGE_WIDTH, height);
   bitmap.close();

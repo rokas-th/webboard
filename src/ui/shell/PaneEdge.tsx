@@ -1,6 +1,6 @@
 import type { MouseEvent, RefObject } from "react";
+import { INSPECTOR_ID, listPaneName, PLAN_LIST_ID } from "../../design/host";
 import { paneTitle } from "./paneTitle";
-import { INSPECTOR_ID, PLAN_LIST_ID } from "./Sidebar";
 
 export interface PaneEdgeProps {
   side: "list" | "inspector";
@@ -37,7 +37,7 @@ export function PaneEdge(p: PaneEdgeProps) {
         type="button"
         className="pane-edge"
         data-pane-edge={p.side}
-        aria-label={list ? "Plan list" : "Inspector"}
+        aria-label={list ? listPaneName : "Inspector"}
         aria-expanded={p.open}
         aria-controls={list ? PLAN_LIST_ID : INSPECTOR_ID}
         title={paneTitle(p.side, p.open, p.command, p.attention)}

@@ -40,6 +40,8 @@
   --s-sky: #5CA8FF;
   --s-slate: var(--dim);
   --s-orchid: #E68BF0;
+  --phosphor-bg: #0C0A04;
+  --amber-lift: #FFC94D;
   --step: var(--s-slate);
   --person: var(--s-slate);
   --display: "Chakra Petch", -apple-system, BlinkMacSystemFont, sans-serif;

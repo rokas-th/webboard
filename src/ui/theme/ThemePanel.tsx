@@ -1,11 +1,11 @@
 import { useId, useState, useSyncExternalStore } from "react";
+import { toast } from "../../design/host";
 import { passes } from "../../theme/checks";
 import { derive, schemeOf, type Scheme, type Seeds } from "../../theme/derive";
 import { DEFAULT_DARK, DEFAULT_LIGHT, tokensOf } from "../../theme/presets";
 import { allThemes, DEFAULT_STORE, themeById, ThemeSaveError } from "../../theme/store";
 import { DISCARDED, useTheme } from "../../theme/ThemeContext";
 import { Switch } from "../common/Switch";
-import { toast } from "../common/Toast";
 import { ThemeCards } from "./ThemeCards";
 import { Customize, ImportColours, Notes, Readability } from "./ThemeEditor";
 

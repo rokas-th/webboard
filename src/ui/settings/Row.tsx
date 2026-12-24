@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { SettingsSection } from "../state";
+import type { SettingsSection } from "../../design/host";
 
 export const rowKey = (section: SettingsSection, row: string): string => `${section}.${row}`;
 

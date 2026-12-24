@@ -62,10 +62,10 @@ describe("presets", () => {
 
   it("groups 7 webboard and 8 colorfetcher themes", () => {
     const count = (g: Group): number => PRESETS.filter((p) => p.group === g).length;
-    expect(count("webboard")).toBe(7);
+    expect(count("app")).toBe(7);
     expect(count("colorfetcher")).toBe(8);
     expect(count("mine")).toBe(0);
-    expect(PRESETS.slice(0, 7).every((p) => p.group === "webboard")).toBe(true);
+    expect(PRESETS.slice(0, 7).every((p) => p.group === "app")).toBe(true);
   });
 
   it("carries the notes", () => {
@@ -100,6 +100,8 @@ describe("presets", () => {
       "s-coral": "#FF7D5C",
       "s-sky": "#5CA8FF",
       "s-orchid": "#E68BF0",
+      "phosphor-bg": "#0C0A04",
+      "amber-lift": "#FFC94D",
       hover: "rgba(36, 224, 255, 0.06)",
       active: "rgba(255, 176, 0, 0.08)",
       scrim: "rgba(4, 4, 10, 0.72)",

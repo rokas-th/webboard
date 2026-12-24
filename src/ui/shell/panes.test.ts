@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IPAD, IPHONE, LINUX, MAC, WINDOWS } from "../../test/platform";
 import { clearToasts, COPY_DETAILS, Toasts } from "../common/Toast";
+import { listPaneSeed } from "../../design/host";
 import { PLACE_KEY } from "../state";
 import { PANES_KEY, PANES_UNREADABLE, paneDevice, parsePanes, readPanes, seedPanes, usePanes, type PaneDevice, type PaneSet, type PanesRecord } from "./panes";
 
@@ -81,14 +82,18 @@ describe("seedPanes", () => {
   });
 
   it("takes every device's list from a readable place", () => {
-    const seeded = seedPanes(JSON.stringify({ plan: "p1", view: "board", zoom: "M", collapsed: [], sidebarOpen: false, sidebarWidth: 344 }));
+    window.localStorage.setItem(PLACE_KEY, JSON.stringify({ plan: "p1", view: "board", zoom: "M", collapsed: [], sidebarOpen: false, sidebarWidth: 344 }));
+    const seeded = seedPanes(listPaneSeed());
     expect([seeded.desk.list, seeded.padLandscape.list, seeded.padPortrait.list]).toEqual(Array.from({ length: 3 }, () => ({ open: false, w: 344 })));
     expect([seeded.desk.outline, seeded.desk.inspector]).toEqual([DEFAULT_SET.outline, DEFAULT_SET.inspector]);
   });
 
-  it("ignores an unreadable place", () => {
-    expect(seedPanes("{not json")).toEqual(seedPanes(null));
-    expect(seedPanes(JSON.stringify({ sidebarWidth: -4 }))).toEqual(seedPanes(null));
+  it("ignores a missing or unreadable place", () => {
+    expect(listPaneSeed()).toBeNull();
+    window.localStorage.setItem(PLACE_KEY, "{not json");
+    expect(listPaneSeed()).toBeNull();
+    window.localStorage.setItem(PLACE_KEY, JSON.stringify({ sidebarWidth: -4 }));
+    expect(listPaneSeed()).toBeNull();
   });
 });
 
@@ -112,12 +117,12 @@ describe("usePanes", () => {
     window.localStorage.setItem(PLACE_KEY, place);
     const first = renderHook(() => usePanes("padPortrait"));
     expect(first.result.current.panes.list).toEqual({ open: false, w: 330 });
-    expect(stored()).toEqual(seedPanes(place));
+    expect(stored()).toEqual(seedPanes({ open: false, w: 330 }));
     first.unmount();
     window.localStorage.setItem(PLACE_KEY, JSON.stringify({ plan: null, view: "timeline", zoom: "W", collapsed: [], sidebarOpen: true, sidebarWidth: 250 }));
     const second = renderHook(() => usePanes("desk"));
     expect(second.result.current.panes.list).toEqual({ open: false, w: 330 });
-    expect(stored()).toEqual(seedPanes(place));
+    expect(stored()).toEqual(seedPanes({ open: false, w: 330 }));
     expect(window.localStorage.getItem(PLACE_KEY)).toBe(JSON.stringify({ plan: null, view: "timeline", zoom: "W", collapsed: [], sidebarOpen: true, sidebarWidth: 250 }));
   });
 

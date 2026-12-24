@@ -80,12 +80,13 @@ import { PurgeConfirm } from "./PurgeConfirm";
 import { ReloadConfirm } from "./ReloadConfirm";
 import { moveAllToSpace } from "./moving";
 import { messageOf, restorePlan, usePlanFiles, usePlanSelection } from "./selection";
-import { ExampleButton, INSPECTOR_ID, NewPlanButton, PLAN_LIST_ID, Sidebar } from "./Sidebar";
+import { ExampleButton, NewPlanButton, Sidebar } from "./Sidebar";
 import { listAttention } from "./sidebarAttention";
 import { SyncStart } from "./SyncStart";
 import { Toolbar } from "./Toolbar";
 import { Tray } from "./Tray";
 import { useUpdates, useUpdateState } from "./UpdateLine";
+import { INSPECTOR_ID, PLAN_LIST_ID } from "../../design/host";
 import { useNativeBackground, useNativeScheme, useTheme } from "../../theme/ThemeContext";
 
 export interface ShellProps {

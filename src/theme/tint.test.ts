@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { STEP_COLOURS, type StepColour } from "../domain/model";
+import { STEP_COLOURS, type StepColour } from "../design/host";
 import { contrast, mix, type Hex } from "./colour";
 import { COLUMN_TINT, HEAD_TINT, type Tokens } from "./derive";
 import { PRESETS, tokensOf } from "./presets";

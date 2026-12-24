@@ -1,7 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import type { Platform } from "../../platform";
-import { toast } from "../common/Toast";
-import { parsePlace, PLACE_KEY } from "../state";
+import { listPaneSeed, PANES_KEY, toast, type Platform } from "../../design/host";
 
 export type PaneKey = "list" | "outline" | "inspector";
 
@@ -21,7 +19,7 @@ export interface PanesRecord {
   padPortrait: PaneSet;
 }
 
-export const PANES_KEY = "webboard.panes";
+export { PANES_KEY };
 export const PANES_UNREADABLE = "Saved pane sizes could not be read; they were reset.";
 
 const PANE_KEYS: readonly PaneKey[] = ["list", "outline", "inspector"];
@@ -93,10 +91,8 @@ export function parsePanes(raw: string): PanesRecord | null {
 
 const DEFAULT_STATE: PaneState = { open: true, w: null };
 
-export function seedPanes(placeRaw: string | null): PanesRecord {
-  const place = placeRaw === null ? null : parsePlace(placeRaw, "timeline");
-  const list: PaneState = place === null ? DEFAULT_STATE : { open: place.sidebarOpen, w: place.sidebarWidth };
-  const set: PaneSet = { list, outline: DEFAULT_STATE, inspector: DEFAULT_STATE };
+export function seedPanes(list: PaneState | null): PanesRecord {
+  const set: PaneSet = { list: list ?? DEFAULT_STATE, outline: DEFAULT_STATE, inspector: DEFAULT_STATE };
   return { v: 1, desk: set, padLandscape: set, padPortrait: set };
 }
 
@@ -118,7 +114,7 @@ interface Loaded {
 
 function loadPanes(): Loaded {
   const raw = window.localStorage.getItem(PANES_KEY);
-  if (raw === null) return { record: seedPanes(window.localStorage.getItem(PLACE_KEY)), write: true, unreadable: null };
+  if (raw === null) return { record: seedPanes(listPaneSeed()), write: true, unreadable: null };
   const read = readPanes(raw);
   if (read.ok) return { record: read.value, write: false, unreadable: null };
   return { record: seedPanes(null), write: true, unreadable: `${read.reason}. The record was: ${raw}` };

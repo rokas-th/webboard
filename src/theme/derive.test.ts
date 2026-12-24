@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { STEP_COLOURS, type StepColour } from "../domain/model";
+import { STEP_COLOURS, type StepColour } from "../design/host";
 import { contrast, isHex, luminance, mix, rgba, type Hex } from "./colour";
 import { ALPHA_OF, BLUR_ALPHA, derive, GLASS_ALPHA, glassTokens, HEX_TOKENS, schemeOf, SLOT_BASES, SLOT_RATIO, slotOf, type Seeds, type Tokens } from "./derive";
 import { PRESETS, tokensOf } from "./presets";
@@ -68,6 +68,16 @@ describe("derive", () => {
   it("chooses the label colour with the most contrast", () => {
     expect(derive(seedsOf("paper"))["on-accent"]).toBe("#FFFFFF");
     expect(derive(seedsOf("cyberdeck"))["on-accent"]).toBe("#000000");
+  });
+
+  it.each([
+    ["cyberdeck", "dark", "#0C0A04", "#FFC94D"],
+    ["phosphor", "dark", "#080C00", "#E4FFA9"],
+    ["daylight", "light", "#EBEDE3", "#913D00"],
+    ["paper", "light", "#FFFFEF", "#A33B00"],
+  ] as const)("shifts the phosphor ground and lifts the highlight away from the ground: %s", (id, scheme, phosphor, lift) => {
+    const t = derive(seedsOf(id));
+    expect([t.scheme, t["phosphor-bg"], t["amber-lift"]]).toEqual([scheme, phosphor, lift]);
   });
 
   it("lists the 14 hex tokens and they are all hex", () => {

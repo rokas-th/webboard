@@ -1,4 +1,3 @@
-import type { PlanListMode } from "./planListMode";
 import type { PaneKey, PaneSet, PaneState } from "./panes";
 import { clampToMax, sidebarMax } from "./sidebarWidth";
 
@@ -24,7 +23,7 @@ const DIVIDER = 1;
 const STEP = 16;
 const SHIFT_STEP = 64;
 
-export type PaneBase = Exclude<PlanListMode, "phone">;
+export type PaneBase = "column" | "overlay" | "sheet";
 
 export type PaneSlot = { mode: "column" | "overlay"; w: number } | { mode: "closed" | "sheet"; w: null };
 
