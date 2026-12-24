@@ -41,9 +41,10 @@ parts:
     source: .
     build-snaps:
       - node/24/stable
-      - rustup/latest/stable
     build-packages:
       - build-essential
+      - ca-certificates
+      - curl
       - file
       - libayatana-appindicator3-dev
       - libdbus-1-dev
@@ -56,7 +57,10 @@ parts:
     override-build: |
       set -euo pipefail
       npm ci
+      curl --proto '=https' --tlsv1.2 --fail --silent --show-error https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+      export PATH="$HOME/.cargo/bin:$PATH"
       rustup toolchain install
+      cargo --version
       npx tauri build --ci --bundles deb --features packaged --config src-tauri/tauri.packaged.conf.json
       debs=(target/release/bundle/deb/*.deb)
       [[ ${#debs[@]} -eq 1 && -f ${debs[0]} ]] || { echo "expected one deb, found: ${debs[*]}" >&2; exit 1; }
