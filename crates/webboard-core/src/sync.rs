@@ -162,6 +162,8 @@ pub enum Product {
     Webboard,
     Webhub,
     Websync,
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -171,6 +173,8 @@ pub enum Provider {
     Paddle,
     Manual,
     Owner,
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -179,6 +183,8 @@ pub enum ProductState {
     Active,
     Grace,
     Ending,
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -188,6 +194,8 @@ pub enum SourceState {
     Grace,
     Lapsed,
     Revoked,
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -3539,6 +3547,33 @@ mod tests {
         assert_eq!(serde_json::to_value(&got).expect("json"), body);
     }
 
+    #[test]
+    fn values_a_later_server_adds_are_read_as_unknown() {
+        let got: Entitlement = serde_json::from_value(json!({
+            "products": {
+                "webboard": {"state": "paused", "until": null, "renews": false, "via": "google"},
+                "webnotes": {"state": "active", "until": null, "renews": true, "via": "apple"}
+            },
+            "sources": [{"provider": "google", "plan": "webboard.yearly", "state": "on-hold", "until": null, "renews": true}],
+            "devices": 1,
+            "deviceLimit": 10
+        }))
+        .expect("an entitlement with later values");
+        assert_eq!(
+            got.products.get(&Product::Webboard),
+            Some(&ProductAccess {
+                state: ProductState::Unknown,
+                until: None,
+                renews: false,
+                via: Provider::Unknown
+            })
+        );
+        assert_eq!(got.products.get(&Product::Unknown).map(|a| a.via), Some(Provider::Apple));
+        assert_eq!(got.sources[0].provider, Provider::Unknown);
+        assert_eq!(got.sources[0].state, SourceState::Unknown);
+        assert_eq!(got.sources[0].plan, "webboard.yearly");
+    }
+
     #[tokio::test]
     async fn the_first_space_reads_its_owner_entitlement() {
         let mut f = Fixture::new().await;
@@ -3565,7 +3600,7 @@ mod tests {
         let cases = [
             (
                 200,
-                json!({ "products": { "webpad": { "state": "active", "until": null, "renews": false, "via": "apple" } }, "sources": [], "devices": 1, "deviceLimit": 10 }),
+                json!({ "products": { "webboard": { "state": "active", "until": "soon", "renews": false, "via": "apple" } }, "sources": [], "devices": 1, "deviceLimit": 10 }),
                 "sync.http",
             ),
             (

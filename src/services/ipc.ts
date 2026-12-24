@@ -71,11 +71,11 @@ export interface SpaceInfo {
   syncOff?: true;
 }
 
-export type Product = "webboard" | "webhub" | "websync";
-export type PurchaseProvider = "apple" | "paddle" | "manual" | "owner";
+export type Product = "webboard" | "webhub" | "websync" | "unknown";
+export type PurchaseProvider = "apple" | "paddle" | "manual" | "owner" | "unknown";
 
 export interface ProductAccess {
-  state: "active" | "grace" | "ending";
+  state: "active" | "grace" | "ending" | "unknown";
   until: number | null;
   renews: boolean;
   via: PurchaseProvider;
@@ -84,7 +84,7 @@ export interface ProductAccess {
 export interface PurchaseSource {
   provider: PurchaseProvider;
   plan: string;
-  state: "active" | "grace" | "lapsed" | "revoked";
+  state: "active" | "grace" | "lapsed" | "revoked" | "unknown";
   until: number | null;
   renews: boolean;
 }
