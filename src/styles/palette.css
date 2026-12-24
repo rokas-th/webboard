@@ -1,10 +1,10 @@
 .kbd {
   font-family: var(--mono);
-  font-size: 10px;
+  font-size: var(--fs-caption);
   letter-spacing: 0;
   color: var(--dim);
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: var(--r-tag);
   padding: 0 5px;
 }
 
@@ -13,7 +13,7 @@
   max-width: 100%;
   background: var(--panel);
   border: 1px solid var(--cyan-dim);
-  border-radius: 10px;
+  border-radius: var(--r-dialog);
   box-shadow: 0 0 calc(24px * var(--glow)) calc(1px - 1px * var(--glow)) rgba(var(--cyan-rgb), 0.15), 0 24px 64px rgba(var(--shadow-rgb), 0.6);
   overflow: hidden;
 }
@@ -41,7 +41,7 @@ html[data-os="ios"] .palette-field .palette-close {
   border-radius: 0;
   background: transparent;
   padding: 14px 16px;
-  font-size: 14px;
+  font-size: var(--fs-title);
 }
 
 .palette input:focus {
@@ -59,7 +59,7 @@ html[data-os="ios"] .palette-field .palette-close {
   align-items: center;
   gap: 10px;
   padding: 8px 16px;
-  font-size: 12.5px;
+  font-size: var(--fs-body-l);
   cursor: pointer;
 }
 
@@ -93,5 +93,5 @@ html[data-os="ios"] .palette-field .palette-close {
 .palette-empty {
   padding: 14px 16px;
   color: var(--dim);
-  font-size: 12px;
+  font-size: var(--fs-body);
 }

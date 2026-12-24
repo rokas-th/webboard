@@ -13,7 +13,7 @@
   min-width: 0;
   padding: 2px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--r-group);
   background: rgba(var(--panel-rgb), 0.5);
   overflow-x: auto;
   overscroll-behavior-x: contain;
@@ -48,14 +48,14 @@
   min-height: 28px;
   padding: 0 8px;
   border-color: transparent;
-  font-size: 10px;
+  font-size: var(--fs-caption);
   letter-spacing: 0.08em;
   white-space: nowrap;
 }
 
 .scope-n {
   font-family: var(--mono);
-  font-size: 10px;
+  font-size: var(--fs-caption);
   font-weight: 400;
   letter-spacing: 0;
   color: var(--dim);
@@ -89,9 +89,9 @@
   min-height: 24px;
   padding: 0 1px 0 10px;
   border: 1px solid var(--cyan-dim);
-  border-radius: 12px;
+  border-radius: var(--r-sheet);
   font-family: var(--prose);
-  font-size: 11.5px;
+  font-size: var(--fs-small);
   color: var(--cyan);
 }
 
@@ -110,7 +110,7 @@
   padding: 0;
   border: 0;
   font-family: var(--prose);
-  font-size: 11.5px;
+  font-size: var(--fs-small);
   font-weight: 400;
   letter-spacing: 0;
   text-transform: none;
@@ -135,7 +135,7 @@
   min-height: 34px;
   padding: 6px 24px;
   font-family: var(--prose);
-  font-size: 11.5px;
+  font-size: var(--fs-small);
   color: var(--dim);
 }
 
@@ -153,7 +153,7 @@
   flex: none;
   margin-left: auto;
   font-family: var(--mono);
-  font-size: 10.5px;
+  font-size: var(--fs-caption-l);
 }
 
 .list-tools {
@@ -170,7 +170,7 @@
   box-sizing: border-box;
   height: 28px;
   padding: 0 10px;
-  font-size: 10px;
+  font-size: var(--fs-caption);
   white-space: nowrap;
 }
 
@@ -191,9 +191,9 @@
   min-width: 16px;
   height: 16px;
   padding: 0 4px;
-  border-radius: 8px;
+  border-radius: var(--r-group);
   font-family: var(--mono);
-  font-size: 10px;
+  font-size: var(--fs-caption);
   font-weight: 400;
   letter-spacing: 0;
   color: var(--on-accent);
@@ -242,7 +242,7 @@
   height: 28px;
   padding: 0;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--r-tag);
   background: none;
   color: var(--dim);
   cursor: pointer;
@@ -268,14 +268,14 @@
 table.list mark {
   color: inherit;
   background: rgba(var(--cyan-rgb), 0.25);
-  border-radius: 2px;
+  border-radius: var(--r-mark);
 }
 
 table.list {
   table-layout: fixed;
   border-collapse: separate;
   border-spacing: 0;
-  font-size: 12.5px;
+  font-size: var(--fs-body-l);
   font-variant-numeric: tabular-nums;
 }
 
@@ -296,9 +296,9 @@ table.list th {
   padding: 0 10px;
   background: var(--void);
   font-family: var(--display);
-  font-size: 10px;
+  font-size: var(--fs-caption);
   font-weight: 600;
-  letter-spacing: 0.14em;
+  letter-spacing: var(--ls-label);
   text-transform: uppercase;
   color: var(--dim);
   box-shadow: inset 0 -1px var(--line);
@@ -395,7 +395,7 @@ html.col-resizing * {
 
 .th-drop {
   position: absolute;
-  z-index: 20;
+  z-index: var(--z-float);
   width: 2px;
   height: 34px;
   background: var(--cyan);
@@ -455,7 +455,7 @@ table.list th[aria-sort] {
 
 .sort-rank {
   font-family: var(--mono);
-  font-size: 9px;
+  font-size: var(--fs-micro);
   letter-spacing: 0;
 }
 
@@ -501,7 +501,7 @@ table.list td.nil::before {
 
 table.list tbody tr[data-lrow] {
   cursor: pointer;
-  transition: background 0.12s ease-out;
+  transition: background var(--t-fast);
 }
 
 @media (hover: hover) {
@@ -524,9 +524,9 @@ table.list tr.ghost-row td.item {
 
 table.list tr.grp td {
   font-family: var(--display);
-  font-size: 11px;
+  font-size: var(--fs-label);
   font-weight: 600;
-  letter-spacing: 0.14em;
+  letter-spacing: var(--ls-label);
   text-transform: uppercase;
   color: var(--amber);
   border-bottom: 1px solid var(--line);
@@ -546,7 +546,7 @@ table.list tr.grp .swatch {
 .grp-count {
   margin-left: 8px;
   font-family: var(--mono);
-  font-size: 10px;
+  font-size: var(--fs-caption);
   font-weight: 400;
   letter-spacing: 0;
   color: var(--dim);
@@ -564,7 +564,7 @@ table.list tr.list-pad td {
   gap: 8px;
   max-width: 100%;
   font-family: var(--display);
-  font-size: 10.5px;
+  font-size: var(--fs-caption-l);
   font-weight: 600;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -610,7 +610,7 @@ table.list tr.list-pad td {
 .list-wrap .note {
   margin: 12px 24px 0;
   font-family: var(--prose);
-  font-size: 11.5px;
+  font-size: var(--fs-small);
   line-height: 1.5;
   color: var(--dim);
 }
@@ -626,7 +626,7 @@ table.list tr.list-pad td {
   width: 22px;
   padding: 0;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--r-tag);
   background: none;
   color: var(--dim);
   cursor: grab;
@@ -680,17 +680,17 @@ table.list tr.grp.lit td {
   position: fixed;
   top: 0;
   left: 0;
-  z-index: 200;
+  z-index: var(--z-drag);
   box-sizing: border-box;
   max-width: min(320px, calc(100vw - 24px));
   padding: 6px 10px;
   overflow: hidden;
   border: 1px solid var(--cyan);
-  border-radius: 6px;
+  border-radius: var(--r-control);
   background: var(--panel-2);
   box-shadow: 0 8px 24px rgba(var(--shadow-rgb), 0.5);
   font-family: var(--prose);
-  font-size: 12.5px;
+  font-size: var(--fs-body-l);
   color: var(--text);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -706,10 +706,10 @@ table.list tr.grp.lit td {
   margin: 0 24px 8px;
   padding: 6px 6px 6px 12px;
   border: 1px solid var(--amber);
-  border-radius: 6px;
+  border-radius: var(--r-control);
   background: var(--panel-2);
   font-family: var(--prose);
-  font-size: 12px;
+  font-size: var(--fs-body);
   line-height: 1.5;
   color: var(--text);
 }
@@ -733,7 +733,7 @@ table.list tr.grp.lit td {
   height: 28px;
   padding: 0;
   border: none;
-  border-radius: 50%;
+  border-radius: var(--r-round);
   background: none;
   color: var(--dim);
 }
@@ -894,7 +894,7 @@ html[data-os="ios"] .filter-chip .chip-x {
 
 .cols-pop-host {
   position: fixed;
-  z-index: 40;
+  z-index: var(--z-menu);
   width: 260px;
 }
 
@@ -912,9 +912,9 @@ html[data-os="ios"] .filter-chip .chip-x {
   flex: none;
   margin: 0 0 6px 6px;
   font-family: var(--display);
-  font-size: 11px;
+  font-size: var(--fs-label);
   font-weight: 600;
-  letter-spacing: 0.14em;
+  letter-spacing: var(--ls-label);
   text-transform: uppercase;
   color: var(--text);
 }
@@ -960,7 +960,7 @@ html[data-os="ios"] .filter-chip .chip-x {
 .cols-handle {
   padding: 0;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--r-tag);
   background: none;
   color: var(--dim);
   cursor: grab;
@@ -986,7 +986,7 @@ html[data-os="ios"] .filter-chip .chip-x {
   flex: 1 1 0;
   min-width: 0;
   font-family: var(--prose);
-  font-size: 12.5px;
+  font-size: var(--fs-body-l);
   color: var(--text);
   cursor: pointer;
 }
@@ -1012,7 +1012,7 @@ html[data-os="ios"] .filter-chip .chip-x {
   flex: none;
   margin-right: 8px;
   font-family: var(--mono);
-  font-size: 10px;
+  font-size: var(--fs-caption);
   color: var(--dim);
 }
 

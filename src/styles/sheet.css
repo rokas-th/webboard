@@ -14,9 +14,9 @@
   background: var(--panel);
   border: 1px solid var(--line);
   border-bottom: none;
-  border-radius: 12px 12px 0 0;
+  border-radius: var(--r-sheet) var(--r-sheet) 0 0;
   padding-bottom: env(safe-area-inset-bottom);
-  box-shadow: 0 -16px 48px rgba(var(--shadow-rgb), 0.55);
+  box-shadow: var(--e-sheet);
 }
 
 .sheet-head {
@@ -74,9 +74,9 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--display);
-  font-size: 14px;
+  font-size: var(--fs-title);
   font-weight: 600;
-  letter-spacing: 0.14em;
+  letter-spacing: var(--ls-label);
   text-transform: uppercase;
   color: var(--heading);
 }
@@ -103,7 +103,7 @@ html[data-os="ios"][data-idiom="pad"][data-width="regular"] .overlay.sheet-overl
 
 html[data-os="ios"][data-idiom="pad"][data-width="regular"] .sheet {
   border-bottom: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--r-sheet);
   padding-bottom: 0;
 }
 

@@ -79,7 +79,7 @@ html[data-tabbar] .app.phone {
 .phone-list > p.dim {
   margin: 12px 20px;
   font-family: var(--prose);
-  font-size: 12.5px;
+  font-size: var(--fs-body-l);
 }
 
 .psec {
@@ -100,9 +100,9 @@ html[data-tabbar] .app.phone {
   white-space: nowrap;
   text-align: left;
   font-family: var(--display);
-  font-size: 11px;
+  font-size: var(--fs-label);
   font-weight: 600;
-  letter-spacing: 0.14em;
+  letter-spacing: var(--ls-label);
   text-transform: uppercase;
   color: var(--amber);
   background: none;
@@ -119,7 +119,7 @@ html[data-tabbar] .app.phone {
   margin: 0;
   padding: 0;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--r-dialog);
   background: var(--panel);
   overflow: hidden;
 }
@@ -217,7 +217,7 @@ html[data-tabbar] .app.phone {
 
 .prow-name {
   font-family: var(--prose);
-  font-size: 16px;
+  font-size: var(--fs-touch);
   color: var(--heading);
 }
 
@@ -232,7 +232,7 @@ html[data-os="ios"] .prow-name {
 
 .prow-meta {
   font-family: var(--prose);
-  font-size: 12.5px;
+  font-size: var(--fs-body-l);
   color: var(--dim);
 }
 
@@ -283,7 +283,7 @@ html[data-form="phone"] .sheet[data-detent="large"] {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--display);
-  font-size: 13px;
+  font-size: var(--fs-base);
   font-weight: 600;
   letter-spacing: 0.06em;
   color: var(--heading);
@@ -342,7 +342,7 @@ html[data-form="phone"] .tl-row .days {
 
 .phone .empty-state > .entry-bad,
 .plans-new > .entry-bad {
-  font-size: 12px;
+  font-size: var(--fs-body);
 }
 
 .plans-new {
@@ -363,7 +363,7 @@ html[data-form="phone"] .tl-row .days {
 }
 
 .plans-sheet .failed-message {
-  font-size: 10.5px;
+  font-size: var(--fs-caption-l);
   line-height: 1.3;
   text-align: left;
 }
@@ -384,7 +384,7 @@ html[data-form="phone"] .tl-row .days {
 .reload-sheet p {
   margin: 0 0 16px;
   font-family: var(--prose);
-  font-size: 12.5px;
+  font-size: var(--fs-body-l);
 }
 
 .phone-more {
@@ -406,7 +406,7 @@ html[data-form="phone"] .tl-row .days {
   padding: 8px 12px;
   text-align: left;
   font-family: var(--prose);
-  font-size: 12px;
+  font-size: var(--fs-body);
   font-weight: 400;
   letter-spacing: 0;
   text-transform: none;
@@ -472,7 +472,7 @@ html[data-form="phone"] .tl-row .days {
   padding: 12px 20px;
   border-bottom: 1px solid var(--line);
   font-family: var(--prose);
-  font-size: 12.5px;
+  font-size: var(--fs-body-l);
 }
 
 .status-detail {
@@ -487,7 +487,7 @@ html[data-form="phone"] .tl-row .days {
 
 .status-line .line-button {
   text-align: left;
-  font-size: 12.5px;
+  font-size: var(--fs-body-l);
   background: none;
   border-radius: 0;
 }
@@ -544,7 +544,7 @@ html[data-os="ios"] .plans-new {
 .phone-board > .note {
   margin: 10px 14px 0;
   font-family: var(--prose);
-  font-size: 11.5px;
+  font-size: var(--fs-small);
   line-height: 1.5;
   color: var(--dim);
 }
@@ -577,7 +577,7 @@ html[data-os="ios"] .plans-new {
   background: transparent;
   color: var(--dim);
   font-family: var(--display);
-  font-size: 12px;
+  font-size: var(--fs-body);
 }
 
 .step-tab[aria-selected="true"] {
@@ -649,9 +649,9 @@ html[data-os="ios"] .plans-new {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--display);
-  font-size: 12px;
+  font-size: var(--fs-body);
   font-weight: 600;
-  letter-spacing: 0.18em;
+  letter-spacing: var(--ls-eyebrow);
   color: var(--step);
 }
 
@@ -670,7 +670,7 @@ html[data-os="ios"] .plans-new {
 .page-hidden {
   margin: 0;
   font-family: var(--prose);
-  font-size: 11.5px;
+  font-size: var(--fs-small);
   line-height: 1.5;
   color: var(--dim);
 }
@@ -690,5 +690,5 @@ html[data-os="ios"] .plans-new {
 }
 
 .board-page .card-meta {
-  font-size: 11.5px;
+  font-size: var(--fs-small);
 }

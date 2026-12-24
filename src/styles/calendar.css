@@ -8,9 +8,9 @@
 
 .cal-grid > label {
   font-family: var(--display);
-  font-size: 10px;
+  font-size: var(--fs-caption);
   font-weight: 600;
-  letter-spacing: 0.14em;
+  letter-spacing: var(--ls-label);
   text-transform: uppercase;
   color: var(--dim);
   padding-top: 6px;
@@ -38,7 +38,7 @@ html[data-form="compact"] .cal-grid > label {
 
 .region-now {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fs-body);
   color: var(--text);
 }
 
@@ -55,9 +55,9 @@ html[data-form="compact"] .cal-grid > label {
   max-height: 140px;
   overflow-y: auto;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--r-control);
   background: var(--void);
-  font-size: 12px;
+  font-size: var(--fs-body);
 }
 
 .ics-events label {
@@ -81,7 +81,7 @@ html[data-form="compact"] .cal-grid > label {
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 12px;
+  font-size: var(--fs-body);
 }
 
 .closure-row .when,
@@ -107,7 +107,7 @@ html[data-form="compact"] .cal-grid > label {
 
 .modal .note {
   font-family: var(--prose);
-  font-size: 11.5px;
+  font-size: var(--fs-small);
   line-height: 1.5;
   color: var(--dim);
 }
@@ -138,9 +138,9 @@ html[data-form="compact"] .cal-grid > label {
   margin: 0 0 12px;
   padding: 8px 10px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--r-control);
   background: var(--void);
-  font-size: 12px;
+  font-size: var(--fs-body);
   font-variant-numeric: tabular-nums;
 }
 
@@ -219,7 +219,7 @@ html[data-form="compact"] .cal-grid > label {
 
 .line-button {
   font-family: var(--prose);
-  font-size: 11.5px;
+  font-size: var(--fs-small);
   font-weight: 400;
   letter-spacing: 0;
   text-transform: none;

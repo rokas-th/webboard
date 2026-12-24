@@ -17,7 +17,7 @@ div.shared-fault {
 
 p.shared-line {
   font-family: var(--prose);
-  font-size: 12px;
+  font-size: var(--fs-body);
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -38,7 +38,7 @@ p.shared-line {
 .modal p.share-text {
   margin: 0 0 10px;
   font-family: var(--prose);
-  font-size: 12.5px;
+  font-size: var(--fs-body-l);
   line-height: 1.5;
 }
 
@@ -87,7 +87,7 @@ p.shared-line {
 .avatar.share-avatar {
   width: 26px;
   height: 26px;
-  font-size: 10px;
+  font-size: var(--fs-caption);
 }
 
 .share-who {
@@ -110,7 +110,7 @@ p.shared-line {
 }
 
 .share-devices {
-  font-size: 11px;
+  font-size: var(--fs-label);
 }
 
 .share-role {
@@ -155,7 +155,7 @@ p.shared-line {
 .share-invites h4 {
   margin: 0 0 4px;
   font-family: var(--display);
-  font-size: 10.5px;
+  font-size: var(--fs-caption-l);
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--dim);
@@ -169,14 +169,14 @@ p.shared-line {
   width: 100%;
   margin: 0 0 12px;
   border-collapse: collapse;
-  font-size: 12px;
+  font-size: var(--fs-body);
 }
 
 .share-roles caption {
   padding: 0 0 6px;
   text-align: left;
   font-family: var(--display);
-  font-size: 10.5px;
+  font-size: var(--fs-caption-l);
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--dim);

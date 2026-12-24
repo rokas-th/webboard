@@ -82,7 +82,7 @@ function declarations(body: string): Decls {
   let buf = "";
   const flush = () => {
     const at = buf.indexOf(":");
-    if (at > 0) decls[buf.slice(0, at).trim()] = buf.slice(at + 1).trim();
+    if (at > 0) decls[buf.slice(0, at).trim()] = unscaled(buf.slice(at + 1).trim());
     buf = "";
   };
   for (const ch of body) {
@@ -137,6 +137,20 @@ function parse(css: string): Sheet {
 }
 
 const SHEETS: Record<string, string> = import.meta.glob("./*.css", { query: "?raw", import: "default", eager: true });
+
+const SCALE = new Map([...SHEETS["./tokens.css"].matchAll(/(--(?:fs|ls|r|t|e|z)-[a-z0-9-]+)\s*:\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
+
+function scaleValue(name: string): string {
+  const value = SCALE.get(name);
+  if (value === undefined) throw new Error(`tokens.css declares no ${name}`);
+  return value;
+}
+
+function unscaled(value: string): string {
+  return value
+    .replace(/calc\(var\((--r-[a-z0-9-]+)\) - 1px\)/g, (_, name: string) => `${parseFloat(scaleValue(name)) - 1}px`)
+    .replace(/var\((--(?:fs|ls|r|t|e|z)-[a-z0-9-]+)\)/g, (_, name: string) => scaleValue(name));
+}
 
 const RAW = Object.values(SHEETS).join("\n");
 

@@ -30,7 +30,7 @@ body {
 body {
   color: var(--text);
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: var(--fs-base);
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
 }
@@ -47,17 +47,17 @@ body {
 
 button {
   font-family: var(--display);
-  font-size: 11px;
+  font-size: var(--fs-label);
   font-weight: 600;
-  letter-spacing: 0.14em;
+  letter-spacing: var(--ls-label);
   text-transform: uppercase;
   color: var(--dim);
   background: transparent;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--r-control);
   padding: 7px 16px;
   cursor: pointer;
-  transition: color 0.12s ease-out, border-color 0.12s ease-out, background 0.12s ease-out, box-shadow 0.12s ease-out;
+  transition: color var(--t-fast), border-color var(--t-fast), background var(--t-fast), box-shadow var(--t-fast);
 }
 
 @media (hover: hover) {
@@ -127,7 +127,7 @@ textarea:focus-visible,
 
 .button-small {
   padding: 4px 10px;
-  font-size: 10px;
+  font-size: var(--fs-caption);
 }
 
 input[type="text"],
@@ -139,11 +139,11 @@ textarea {
   background: var(--void);
   border: 1px solid var(--line);
   color: var(--text);
-  border-radius: 6px;
+  border-radius: var(--r-control);
   padding: 6px 9px;
   font-family: var(--mono);
-  font-size: 12px;
-  transition: border-color 0.12s ease-out, box-shadow 0.12s ease-out;
+  font-size: var(--fs-body);
+  transition: border-color var(--t-fast), box-shadow var(--t-fast);
   min-width: 0;
 }
 
@@ -171,7 +171,7 @@ textarea {
   min-height: 64px;
   width: 100%;
   font-family: var(--prose);
-  font-size: 12.5px;
+  font-size: var(--fs-body-l);
   line-height: 1.5;
 }
 

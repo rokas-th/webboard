@@ -77,9 +77,9 @@ html[data-os="ios"] .modal.modal-settings {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--display);
-  font-size: 10px;
+  font-size: var(--fs-caption);
   font-weight: 600;
-  letter-spacing: 0.18em;
+  letter-spacing: var(--ls-eyebrow);
   text-transform: uppercase;
   color: var(--amber);
 }
@@ -92,11 +92,11 @@ html[data-os="ios"] .modal.modal-settings {
   min-height: 30px;
   padding: 4px 8px;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--r-control);
   background: transparent;
   text-align: start;
   font-family: var(--prose);
-  font-size: 12.5px;
+  font-size: var(--fs-body-l);
   font-weight: 400;
   letter-spacing: 0;
   text-transform: none;
@@ -113,7 +113,7 @@ html[data-os="ios"] .modal.modal-settings {
 .settings-nav-row {
   min-height: 26px;
   padding-inline-start: 20px;
-  font-size: 12px;
+  font-size: var(--fs-body);
   color: var(--dim);
 }
 
@@ -134,7 +134,7 @@ html[data-os="ios"] .settings-nav {
 .settings-empty {
   margin: 6px 8px;
   font-family: var(--prose);
-  font-size: 12px;
+  font-size: var(--fs-body);
   color: var(--dim);
 }
 
@@ -164,7 +164,7 @@ html[data-os="ios"] .settings-nav {
   flex: 1 1 auto;
   min-width: 0;
   font-family: var(--prose);
-  font-size: 13px;
+  font-size: var(--fs-base);
   color: var(--text);
 }
 
@@ -180,7 +180,7 @@ html[data-os="ios"] .settings-nav {
 
 .settings-value {
   font-family: var(--prose);
-  font-size: 12.5px;
+  font-size: var(--fs-body-l);
   color: var(--text);
   overflow-wrap: anywhere;
 }
@@ -192,7 +192,7 @@ html[data-os="ios"] .settings-nav {
 .settings-control .update-line {
   margin-top: 0;
   padding: 0;
-  font-size: 12px;
+  font-size: var(--fs-body);
 }
 
 .settings-about {
@@ -239,7 +239,7 @@ html[data-os="ios"] .files-row button {
   margin: 0;
   max-width: 100%;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--fs-body);
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -288,7 +288,7 @@ html[data-os="ios"] .files-row button {
 .settings-control .baseline-name {
   min-width: 0;
   padding: 3px 6px;
-  font-size: 12px;
+  font-size: var(--fs-body);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -324,7 +324,7 @@ html[data-os="ios"] .settings-row .settings-control button::before {
 .settings-line {
   margin: 0;
   font-family: var(--prose);
-  font-size: 12px;
+  font-size: var(--fs-body);
   line-height: 1.5;
   color: var(--dim);
 }
@@ -374,9 +374,9 @@ html[data-os="ios"] .settings-row .settings-control button::before {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--display);
-  font-size: 10.5px;
+  font-size: var(--fs-caption-l);
   font-weight: 600;
-  letter-spacing: 0.14em;
+  letter-spacing: var(--ls-label);
   text-transform: uppercase;
   color: var(--dim);
 }
@@ -387,7 +387,7 @@ html[data-os="ios"] .settings-row .settings-control button::before {
   overflow: hidden;
   padding: 0 0 0 14px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--r-sheet);
   background: var(--panel);
 }
 
@@ -404,7 +404,7 @@ html[data-os="ios"] .settings-row .settings-control button::before {
   background: none;
   text-align: left;
   font-family: var(--prose);
-  font-size: 16px;
+  font-size: var(--fs-touch);
   font-weight: 400;
   letter-spacing: 0;
   text-transform: none;
@@ -442,7 +442,7 @@ html[data-os="ios"] .settings-row .settings-control button::before {
   border: none;
   background: none;
   font-family: var(--prose);
-  font-size: 16px;
+  font-size: var(--fs-touch);
   font-weight: 400;
   letter-spacing: 0;
   text-transform: none;
@@ -475,7 +475,7 @@ html[data-os="ios"] .settings-row .settings-control button::before {
   overflow: hidden;
   padding: 0 0 0 14px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--r-sheet);
   background: var(--panel);
   list-style: none;
 }
@@ -514,7 +514,7 @@ html[data-os="ios"] .settings-row .settings-control button::before {
   background: none;
   text-align: left;
   font-family: var(--prose);
-  font-size: 16px;
+  font-size: var(--fs-touch);
   font-weight: 400;
   letter-spacing: 0;
   text-transform: none;
@@ -537,7 +537,7 @@ html[data-os="ios"] .settings-row .settings-control button::before {
 .ios-row-count {
   flex: none;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--fs-body);
   color: var(--dim);
 }
 
@@ -554,11 +554,11 @@ html[data-os="ios"] .settings-row .settings-control button::before {
   flex: none;
   padding: 1px 6px;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: var(--r-tag);
   font-family: var(--display);
   font-size: 9.5px;
   font-weight: 600;
-  letter-spacing: 0.14em;
+  letter-spacing: var(--ls-label);
   text-transform: uppercase;
   color: var(--dim);
 }
@@ -584,7 +584,7 @@ html[data-os="ios"] .settings-row .settings-control button::before {
   place-items: center;
   width: 22px;
   height: 22px;
-  border-radius: 50%;
+  border-radius: var(--r-round);
   background: var(--magenta);
 }
 
@@ -615,7 +615,7 @@ html[data-os="ios"] .settings-row .settings-control button::before {
   background: none;
   text-align: left;
   font-family: var(--prose);
-  font-size: 16px;
+  font-size: var(--fs-touch);
   font-weight: 400;
   letter-spacing: 0;
   text-transform: none;
@@ -628,10 +628,10 @@ html[data-os="ios"] .settings-row .settings-control button::before {
   place-items: center;
   width: 22px;
   height: 22px;
-  border-radius: 50%;
+  border-radius: var(--r-round);
   background: var(--s-lime);
   font-family: var(--prose);
-  font-size: 16px;
+  font-size: var(--fs-touch);
   font-weight: 600;
   line-height: 1;
   color: var(--on-accent);
@@ -647,7 +647,7 @@ html[data-os="ios"] .settings-row .settings-control button::before {
   min-height: 44px;
   margin-right: 14px;
   font-family: var(--prose);
-  font-size: 16px;
+  font-size: var(--fs-touch);
 }
 
 .people-ios .people-line:empty {
@@ -661,7 +661,7 @@ html[data-os="ios"] .settings-row .settings-control button::before {
 .settings-foot {
   margin: 6px 14px 0;
   font-family: var(--prose);
-  font-size: 13px;
+  font-size: var(--fs-base);
   line-height: 1.4;
   color: var(--dim);
 }
@@ -679,7 +679,7 @@ html[data-os="ios"] .settings-row .settings-control button::before {
   overflow: hidden;
   padding: 0 0 0 14px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--r-sheet);
   background: var(--panel);
 }
 
@@ -701,7 +701,7 @@ html[data-os="ios"] .settings-row .settings-control button::before {
   flex: none;
   min-width: 80px;
   font-family: var(--prose);
-  font-size: 16px;
+  font-size: var(--fs-touch);
   color: var(--text);
 }
 
@@ -718,7 +718,7 @@ html[data-os="ios"] .settings-row .settings-control button::before {
   min-width: 0;
   min-height: 44px;
   font-family: var(--prose);
-  font-size: 16px;
+  font-size: var(--fs-touch);
   text-align: right;
 }
 
@@ -742,7 +742,7 @@ html[data-os="ios"] .settings-row .settings-control button::before {
   min-width: 0;
   min-height: 44px;
   font-family: var(--prose);
-  font-size: 16px;
+  font-size: var(--fs-touch);
   text-align: right;
 }
 
@@ -759,7 +759,7 @@ html[data-os="ios"] .settings-row .settings-control button::before {
 
 .settings-detail-value {
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: var(--fs-base);
   color: var(--dim);
 }
 
@@ -771,10 +771,10 @@ html[data-os="ios"] .settings-row .settings-control button::before {
   width: 100%;
   min-height: 48px;
   border: 1px solid rgba(var(--magenta-rgb), 0.4);
-  border-radius: 12px;
+  border-radius: var(--r-sheet);
   background: var(--panel);
   font-family: var(--prose);
-  font-size: 16px;
+  font-size: var(--fs-touch);
   font-weight: 400;
   letter-spacing: 0;
   text-transform: none;
@@ -873,7 +873,7 @@ html[data-os="ios"] .settings-row .settings-control button::before {
   gap: 4px;
   margin: 0 0 4px;
   font-family: var(--prose);
-  font-size: 12px;
+  font-size: var(--fs-body);
   line-height: 1.5;
 }
 
@@ -899,7 +899,7 @@ html[data-os="ios"] .settings-row .settings-control button::before {
   font-family: var(--display);
   font-size: 9.5px;
   font-weight: 600;
-  letter-spacing: 0.14em;
+  letter-spacing: var(--ls-label);
   text-transform: uppercase;
   color: var(--dim);
 }
@@ -974,7 +974,7 @@ html[data-os="ios"] .workflow-row {
   flex: none;
   min-width: 60px;
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--fs-label);
   color: var(--dim);
 }
 
@@ -994,7 +994,7 @@ html[data-os="ios"] .workflow-row {
   width: 14px;
   height: 14px;
   border: 1px solid var(--dim);
-  border-radius: 50%;
+  border-radius: var(--r-round);
 }
 
 [aria-checked="true"] > .workflow-radio {
@@ -1005,14 +1005,14 @@ html[data-os="ios"] .workflow-row {
   content: "";
   width: 6px;
   height: 6px;
-  border-radius: 50%;
+  border-radius: var(--r-round);
   background: var(--cyan);
 }
 
 .workflow-delete {
   flex: none;
   padding: 4px 10px;
-  font-size: 10px;
+  font-size: var(--fs-caption);
 }
 
 .workflow-none {
@@ -1023,7 +1023,7 @@ html[data-os="ios"] .workflow-row {
   padding: 4px 7px;
   border: 0;
   font-family: var(--prose);
-  font-size: 12.5px;
+  font-size: var(--fs-body-l);
   font-weight: 400;
   letter-spacing: 0;
   text-transform: none;
@@ -1066,7 +1066,7 @@ html[data-os="ios"] .workflow-limit {
   gap: 4px;
   margin: 0 0 4px;
   font-family: var(--prose);
-  font-size: 12px;
+  font-size: var(--fs-body);
   line-height: 1.5;
 }
 
@@ -1096,7 +1096,7 @@ html[data-os="ios"] .workflow-limit {
   font-family: var(--display);
   font-size: 9.5px;
   font-weight: 600;
-  letter-spacing: 0.14em;
+  letter-spacing: var(--ls-label);
   text-transform: uppercase;
   color: var(--dim);
 }
@@ -1152,14 +1152,14 @@ html[data-os="ios"] .workflow-limit {
   flex: none;
   min-width: 60px;
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--fs-label);
   color: var(--dim);
 }
 
 .people-remove {
   flex: none;
   padding: 4px 10px;
-  font-size: 10px;
+  font-size: var(--fs-caption);
 }
 
 .people-foot {
@@ -1200,7 +1200,7 @@ html[data-os="ios"] .people-remove {
   gap: 4px;
   margin: 8px 0 4px;
   font-family: var(--prose);
-  font-size: 12px;
+  font-size: var(--fs-body);
   line-height: 1.5;
 }
 
@@ -1248,7 +1248,7 @@ html[data-os="ios"] .people-remove {
   height: 28px;
   padding: 0;
   font-family: var(--mono);
-  font-size: 14px;
+  font-size: var(--fs-title);
   line-height: 1;
 }
 
@@ -1260,14 +1260,14 @@ html[data-os="ios"] .people-remove {
 .defaults-unit {
   margin-left: 4px;
   font-family: var(--prose);
-  font-size: 12px;
+  font-size: var(--fs-body);
   color: var(--dim);
 }
 
 .defaults-seg button,
 .general-seg button {
   font-family: var(--prose);
-  font-size: 12.5px;
+  font-size: var(--fs-body-l);
   letter-spacing: 0;
   text-transform: none;
 }
@@ -1279,7 +1279,7 @@ html[data-os="ios"] .people-remove {
   padding: 4px 10px;
   overflow: hidden;
   font-family: var(--prose);
-  font-size: 12.5px;
+  font-size: var(--fs-body-l);
   font-weight: 400;
   letter-spacing: 0;
   text-overflow: ellipsis;
@@ -1321,7 +1321,7 @@ html[data-os="ios"] .people-remove {
   width: 34px;
   height: 20px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--r-dialog);
   background: var(--void);
 }
 
@@ -1332,7 +1332,7 @@ html[data-os="ios"] .people-remove {
   left: 3px;
   width: 12px;
   height: 12px;
-  border-radius: 50%;
+  border-radius: var(--r-round);
   background: var(--dim);
 }
 

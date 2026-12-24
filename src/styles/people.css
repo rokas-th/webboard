@@ -4,7 +4,7 @@
   box-sizing: border-box;
   width: 18px;
   height: 18px;
-  border-radius: 50%;
+  border-radius: var(--r-round);
   flex: none;
   font-family: var(--display);
   font-size: 8.5px;
@@ -24,7 +24,7 @@
 
 .avatar-more {
   font-family: var(--mono);
-  font-size: 10px;
+  font-size: var(--fs-caption);
   line-height: 1;
   color: var(--dim);
   white-space: nowrap;
@@ -60,7 +60,7 @@
   border-radius: 14px;
   background: var(--void);
   font-family: var(--prose);
-  font-size: 12px;
+  font-size: var(--fs-body);
   color: var(--text);
 }
 
@@ -89,7 +89,7 @@
   height: 22px;
   padding: 0;
   border: none;
-  border-radius: 50%;
+  border-radius: var(--r-round);
   color: var(--dim);
 }
 
@@ -113,7 +113,7 @@
   padding: 0 10px;
   border-style: dashed;
   border-radius: 14px;
-  font-size: 10px;
+  font-size: var(--fs-caption);
 }
 
 html[data-os="ios"] .who-chip,

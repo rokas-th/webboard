@@ -29,11 +29,11 @@
   flex: none;
   margin-inline-start: auto;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--r-control);
 }
 
 .detail-pos {
-  font-size: 11px;
+  font-size: var(--fs-label);
   color: var(--dim);
   white-space: nowrap;
 }
@@ -55,11 +55,11 @@
 }
 
 .detail-stepper .detail-prev {
-  border-radius: 5px 0 0 5px;
+  border-radius: calc(var(--r-control) - 1px) 0 0 calc(var(--r-control) - 1px);
 }
 
 .detail-stepper .detail-next {
-  border-radius: 0 5px 5px 0;
+  border-radius: 0 calc(var(--r-control) - 1px) calc(var(--r-control) - 1px) 0;
 }
 
 .detail-prev,
@@ -135,13 +135,13 @@ html[data-os="ios"] .detail-expand svg {
 
 .plan-summary .summary-span {
   margin: 0 0 12px;
-  font-size: 11.5px;
+  font-size: var(--fs-small);
   color: var(--dim);
 }
 
 .plan-summary .summary-progress {
   margin: 0 0 6px;
-  font-size: 12.5px;
+  font-size: var(--fs-body-l);
   color: var(--text);
   font-variant-numeric: tabular-nums;
 }
@@ -151,7 +151,7 @@ html[data-os="ios"] .detail-expand svg {
   margin-bottom: 16px;
   overflow: hidden;
   background: var(--line);
-  border-radius: 2px;
+  border-radius: var(--r-mark);
 }
 
 .summary-bar span {
@@ -186,7 +186,7 @@ html[data-os="ios"] .detail-expand svg {
 }
 
 .summary-row-count {
-  font-size: 11.5px;
+  font-size: var(--fs-small);
   letter-spacing: 0;
   color: var(--dim);
 }
@@ -197,7 +197,7 @@ html[data-os="ios"] .detail-expand svg {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11.5px;
+  font-size: var(--fs-small);
   color: var(--dim);
 }
 
@@ -206,7 +206,7 @@ html[data-os="ios"] .detail-expand svg {
 }
 
 .summary-row-go {
-  font-size: 14px;
+  font-size: var(--fs-title);
   color: var(--dim);
 }
 
