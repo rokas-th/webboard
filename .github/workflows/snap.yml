@@ -39,12 +39,19 @@ jobs:
           cat "$RUNNER_TEMP/unpacked/meta/snap.yaml"
           cat "$RUNNER_TEMP"/unpacked/meta/gui/*.desktop
           test -x "$RUNNER_TEMP/unpacked/usr/bin/webboard"
+          grep -F -- '- desktop' "$RUNNER_TEMP/unpacked/meta/snap.yaml"
+          if grep -F password-manager-service "$RUNNER_TEMP/unpacked/meta/snap.yaml"; then
+            echo "the snap still asks for password-manager-service" >&2
+            exit 1
+          fi
 
       - name: Prepare a user session and a display
         run: |
           set -x
           sudo apt-get update
-          sudo apt-get install -y dbus-user-session imagemagick xauth xdotool xvfb
+          sudo apt-get install -y dbus-user-session gnome-keyring imagemagick libsecret-tools xauth xdg-desktop-portal xdotool xvfb
+          dpkg-query -W gnome-keyring libsecret-tools xdg-desktop-portal
+          cat /usr/share/xdg-desktop-portal/portals/gnome-keyring.portal
           sudo loginctl enable-linger "$USER"
           for _ in {1..30}; do
             [[ -S /run/user/$UID/bus ]] && break

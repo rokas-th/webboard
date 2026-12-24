@@ -186,6 +186,21 @@ fn attach_glass(app: &tauri::App, backend: &'static str) -> &'static str {
     }
 }
 
+#[cfg(all(target_os = "linux", feature = "packaged"))]
+pub fn probe_secret_store() -> i32 {
+    use webboard_core::sync::TokenStore;
+    match keychain::OsKeychain.probe() {
+        Ok(()) => {
+            println!("secret-store: the secret portal kept, returned and removed a probe entry");
+            0
+        }
+        Err(e) => {
+            eprintln!("secret-store: {}: {}", e.code, e.message);
+            1
+        }
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -1590,7 +1605,7 @@ mod tests {
             "an update or guard plugin became optional, so a capability naming it no longer resolves in the direct build"
         );
         assert!(
-            MANIFEST.contains("\n[features]\nprobe = []\nstore = []\npackaged = []\nstore-sync = [\"dep:suite-store\", \"suite-store/macos\"]\n\n"),
+            MANIFEST.contains("\n[features]\nprobe = []\nstore = []\npackaged = [\"dep:oo7\"]\nstore-sync = [\"dep:suite-store\", \"suite-store/macos\"]\n\n"),
             "src-tauri/Cargo.toml does not leave the purchase bridge to store-sync alone, off by default"
         );
         let bridges: Vec<&str> = MANIFEST
@@ -1671,9 +1686,32 @@ mod tests {
             source_above_these_tests()
                 .matches("feature = \"packaged\"")
                 .count(),
-            3,
-            "the packaged feature turns off more in lib.rs than the updater and the restart"
+            4,
+            "the packaged feature changes more in lib.rs than the updater, the restart and the snap's probe of its secret store"
         );
+    }
+
+    #[test]
+    fn only_the_snap_build_has_the_secret_portal_and_its_probe() {
+        const MANIFEST: &str = include_str!("../Cargo.toml");
+        const SNAP: &str = "#[cfg(all(target_os = \"linux\", feature = \"packaged\"))]";
+        let linux = MANIFEST
+            .split("\n[")
+            .find(|s| s.starts_with("target.'cfg(target_os = \"linux\")'.dependencies]"))
+            .expect("the Linux dependencies");
+        let portal: Vec<&str> = MANIFEST.lines().filter(|l| l.starts_with("oo7")).collect();
+        assert_eq!(portal.len(), 1, "{portal:?}");
+        assert!(linux.contains(portal[0]) && portal[0].contains("optional = true"));
+        assert!(source_above_these_tests()
+            .contains(&format!("{SNAP}\npub fn probe_secret_store() -> i32 {{")));
+        assert!(include_str!("main.rs").contains(&format!(
+            "    {SNAP}\n    if std::env::args_os().skip(1).eq([\"--probe-secret-store\"]) {{"
+        )));
+        let keychain = include_str!("keychain.rs");
+        assert!(keychain.contains(&format!("{SNAP}\nmod portal {{")));
+        assert!(keychain.contains(&format!(
+            "{SNAP}\nuse portal::{{delete_at, get_at, put_at}};"
+        )));
     }
 
     #[test]

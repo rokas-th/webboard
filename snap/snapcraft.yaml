@@ -5,9 +5,8 @@ description: |
   WebBoard plans projects on a timeline and keeps the plans in sync between
   your computers.
 
-  Sync keeps its secrets in the keyring of your desktop. Allow that once with:
-
-    sudo snap connect webboard:password-manager-service
+  Sync keeps its secrets in a file only WebBoard can open. The key to it is in
+  the keyring of your desktop, for example GNOME Keyring.
 adopt-info: webboard
 license: Proprietary
 icon: src-tauri/icons/icon.png
@@ -31,7 +30,6 @@ apps:
     extensions: [gnome]
     plugs:
       - network
-      - password-manager-service
     slots:
       - single-instance
 

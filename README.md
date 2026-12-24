@@ -38,7 +38,7 @@ WebBoard is a project planner for macOS, Linux, Windows and iPhone/iPad, with a 
 ## Architecture
 
 - `src/`: React and TypeScript interface. Each plan is a Yjs document holding a log of actions; the schedule, conflicts and the keep-which-version choices are derived from that log.
-- `src-tauri/`: Tauri 2 shell for macOS, Linux, Windows and iOS. Files, the local store, the app menu and native printing (macOS only; Linux and Windows print from the web view), and the device key (macOS/iOS Keychain, Linux Secret Service, Windows Credential Manager); on iOS also native alerts, pull-down menus, haptics, the light/dark appearance and the tab bar.
+- `src-tauri/`: Tauri 2 shell for macOS, Linux, Windows and iOS. Files, the local store, the app menu and native printing (macOS only; Linux and Windows print from the web view), and the device key (macOS/iOS Keychain, Linux Secret Service, in the snap a file whose key comes from the desktop's secret portal, Windows Credential Manager); on iOS also native alerts, pull-down menus, haptics, the light/dark appearance and the tab bar.
 - `crates/webboard-core/`: Rust library for the local store, holiday sources with an on-disk cache, and the sync client's HTTP calls.
 - `server/`: Cloudflare Worker. A `Space` Durable Object handles setup, pairing, device tickets and removal over HTTPS; one `Room` Durable Object per plan relays and stores Yjs updates over WebSockets (partyserver). Both use Durable Object SQLite storage.
 

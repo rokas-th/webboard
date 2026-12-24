@@ -11,7 +11,7 @@ crate-type = ["staticlib", "rlib"]
 [features]
 probe = []
 store = []
-packaged = []
+packaged = ["dep:oo7"]
 store-sync = ["dep:suite-store", "suite-store/macos"]
 
 [build-dependencies]
@@ -61,6 +61,7 @@ suite-store = { path = "../crates/suite-store", optional = true }
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "=3.6.3", features = ["sync-secret-service", "crypto-rust"] }
 dbus-secret-service = "=4.1.0"
+oo7 = { version = "=0.7.3", default-features = false, features = ["tokio", "native_crypto"], optional = true }
 tauri-plugin-updater = { version = "~2.10.1", default-features = false, features = ["rustls-tls"] }
 gtk = "0.18"
 wayland-client = "0.31"

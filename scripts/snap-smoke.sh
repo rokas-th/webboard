@@ -7,8 +7,14 @@ SCREENS=${3:?usage: snap-smoke.sh <file.snap> <version> <screenshot folder>}
 BUS_NAME=org.rokass.webboard.SingleInstance
 CONNECTED=(desktop desktop-legacy gnome-46-2404 gpu-2404 gsettings network opengl wayland x11)
 NEEDED="org\\.rokass\\.webboard\\.SingleInstance|org\\.freedesktop\\.portal|\\.X11-unix|wayland-|/dev/dri|family=\"inet"
+SERVICE=org.rokass.webboard
+SECRETS=$HOME/snap/webboard/common/secrets/webboard.keyring
+PORTALS=$HOME/.config/xdg-desktop-portal/portals.conf
 LOG=$(mktemp)
+PORTAL_LOG=$(mktemp)
+KEYRING_LOG=$(mktemp)
 APP=
+PORTAL=
 
 fail() {
   echo "snap-smoke: $*" >&2
@@ -24,17 +30,56 @@ finish() {
   if [[ $code -ne 0 ]]; then
     echo "== the app wrote"
     cat "$LOG"
+    echo "== the portal wrote"
+    cat "$PORTAL_LOG"
+    echo "== the keyring wrote"
+    cat "$KEYRING_LOG"
+    echo "== owners on the session bus"
+    busctl --user list --no-pager
     echo "== journal, last 150 lines"
     sudo journalctl --no-pager -n 150
   fi
   [[ -z $APP ]] || kill "$APP" 2>/dev/null || echo "process $APP had ended before the end of the check"
-  rm -f "$LOG"
+  [[ -z $PORTAL ]] || kill "$PORTAL" 2>/dev/null || echo "the portal, process $PORTAL, had ended before the end of the check"
+  rm -f "$LOG" "$PORTAL_LOG" "$KEYRING_LOG"
   exit "$code"
 }
 trap finish EXIT
 
 alive() {
   [[ -d /proc/$APP && $(cat "/proc/$APP/comm") == webboard ]] || fail "the app, process $APP, ended by itself"
+}
+
+bus_owner() {
+  busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus GetConnectionUnixProcessID s "$1" 2>&1
+}
+
+start_portal() {
+  if [[ -n $PORTAL ]]; then
+    kill "$PORTAL" || fail "the portal, process $PORTAL, had ended by itself"
+    wait "$PORTAL" || echo "the portal before it, process $PORTAL, ended with exit code $?"
+  fi
+  mkdir -p "$(dirname "$PORTALS")"
+  printf '[preferred]\ndefault=none\norg.freedesktop.impl.portal.Secret=%s\n' "$1" >"$PORTALS"
+  /usr/libexec/xdg-desktop-portal --verbose --replace >>"$PORTAL_LOG" 2>&1 &
+  PORTAL=$!
+  for _ in {1..30}; do
+    [[ $(bus_owner org.freedesktop.portal.Desktop) != "u $PORTAL" ]] || break
+    sleep 1
+  done
+  [[ $(bus_owner org.freedesktop.portal.Desktop) == "u $PORTAL" ]] || fail "the portal, process $PORTAL, does not own its name after 30 s: $(bus_owner org.freedesktop.portal.Desktop)"
+  echo "the portal is process $PORTAL, its secret backend is $1"
+}
+
+probe_secret() {
+  PROBE_CODE=0
+  PROBE_SAID=$(timeout 90 snap run webboard --probe-secret-store 2>&1) || PROBE_CODE=$?
+  echo "$PROBE_SAID"
+  echo "the probe ended with exit code $PROBE_CODE"
+}
+
+in_secret_service() {
+  secret-tool search --all service "$1" 2>&1
 }
 
 [[ -n ${DISPLAY:-} ]] || fail "no display: run this under xvfb-run"
@@ -54,7 +99,8 @@ echo "$CONNECTIONS"
 for plug in "${CONNECTED[@]}"; do
   awk -v plug="webboard:$plug" '$2 == plug && $3 != "-" { found = 1 } END { exit !found }' <<<"$CONNECTIONS" || fail "the plug $plug is not connected"
 done
-awk '$2 == "webboard:password-manager-service" && $3 == "-" { found = 1 } END { exit !found }' <<<"$CONNECTIONS" || fail "password-manager-service is connected without the user, unlike the runbook says"
+if grep -F password-manager-service <<<"$CONNECTIONS"; then fail "the snap still asks for password-manager-service"; fi
+if grep -w manual <<<"$CONNECTIONS"; then fail "a connection was made by hand, so this run does not show what a user gets"; fi
 grep -qE 'webboard:single-instance' <<<"$CONNECTIONS" || fail "the slot single-instance is missing"
 
 echo "== the program has no updater"
@@ -70,6 +116,48 @@ if snap run --shell webboard -c 'cat /var/log/dpkg.log' >/dev/null; then fail "t
 sleep 2
 PROVOKED=$(denials "$PROBE")
 grep -F '/var/log/dpkg.log' <<<"$PROVOKED" || fail "the provoked denial is not in the journal, so an empty list would prove nothing"
+
+echo "== the secret store: a keyring, but no secret portal"
+openssl rand -hex 16 | tr -d '\n' | gnome-keyring-daemon --unlock --components=secrets >"$KEYRING_LOG" 2>&1
+for _ in {1..30}; do
+  [[ $(bus_owner org.freedesktop.secrets) != "u "* ]] || break
+  sleep 1
+done
+[[ $(bus_owner org.freedesktop.secrets) == "u "* ]] || fail "no keyring owns org.freedesktop.secrets after 30 s: $(bus_owner org.freedesktop.secrets)"
+printf 'known' | secret-tool store --label=smoke service webboard-smoke
+[[ $(secret-tool lookup service webboard-smoke) == known ]] || fail "the host's keyring does not return what it was given"
+[[ -n $(in_secret_service webboard-smoke) ]] || fail "the search does not find a known entry, so an empty result would prove nothing"
+secret-tool clear service webboard-smoke
+sleep 1
+PROBED=$(date +%s)
+start_portal none
+probe_secret
+[[ $PROBE_CODE -eq 1 ]] || fail "without a secret portal the probe has to end with exit code 1"
+grep -F 'secret-store: keychain.unavailable: This desktop offers no secret portal' <<<"$PROBE_SAID" >/dev/null || fail "without a secret portal the probe does not say so"
+[[ ! -e $SECRETS ]] || fail "$SECRETS was written without a key from the portal"
+[[ -z $(in_secret_service "$SERVICE") ]] || fail "the snap fell back to the Secret Service"
+echo "without the portal nothing is kept, although a keyring is running and unlocked"
+
+echo "== the secret store: through the portal"
+start_portal gnome-keyring
+probe_secret
+[[ $PROBE_CODE -eq 0 ]] || fail "the installed snap cannot keep a secret through the portal"
+grep -Fx 'secret-store: the secret portal kept, returned and removed a probe entry' <<<"$PROBE_SAID" >/dev/null || fail "the probe did not report the round trip"
+ls -l "$SECRETS"
+[[ $(stat -c '%a' "$SECRETS") == 600 ]] || fail "$SECRETS can be read by others"
+[[ $(head -c 12 "$SECRETS") == GnomeKeyring ]] || fail "$SECRETS is not a keyring file"
+KEY_SIZE=$(secret-tool lookup app_id snap.webboard | wc -c) || fail "the keyring holds no key for snap.webboard, so the portal did not see the app as this snap"
+[[ $KEY_SIZE -eq 64 ]] || fail "the key for snap.webboard has $KEY_SIZE bytes, not 64"
+KEY=$(secret-tool lookup app_id snap.webboard | sha256sum)
+probe_secret
+[[ $PROBE_CODE -eq 0 ]] || fail "the second probe failed on the file of the first"
+[[ $(secret-tool lookup app_id snap.webboard | sha256sum) == "$KEY" ]] || fail "the second start got another key than the first"
+[[ -z $(in_secret_service "$SERVICE") ]] || fail "the snap wrote to the Secret Service"
+sleep 2
+SECRET_DENIED=$(denials "$PROBED")
+echo "denials since the first probe: ${SECRET_DENIED:-none}"
+if grep -E "$NEEDED|org\\.freedesktop\\.(secrets|Secret)" <<<"$SECRET_DENIED"; then fail "the sandbox refused something the secret store needs, or the snap tried the Secret Service"; fi
+echo "the snap keeps its secrets through the portal, with the key the keyring holds for snap.webboard"
 
 echo "== start"
 sleep 1
@@ -130,8 +218,6 @@ for _ in {1..30}; do
 done
 [[ ! -d /proc/$APP ]] || fail "process $APP is still running 30 s after it was stopped"
 APP=
-sudo snap connect webboard:password-manager-service
-snap connections webboard | grep -F password-manager-service
 sudo snap remove --purge webboard
 if snap list webboard; then fail "webboard is still installed"; fi
 [[ ! -e $HOME/snap/webboard ]] || fail "$HOME/snap/webboard is still there after the removal"
