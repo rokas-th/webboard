@@ -21,7 +21,7 @@ import {
   type TabPick,
 } from "../../services/tabBar";
 import { detailsOf, messageOf } from "../common/errorText";
-import { toast } from "../common/Toast";
+import { toast } from "../../design/ui/Toast";
 
 export const TABBAR_HEIGHT = "--tabbar-h";
 

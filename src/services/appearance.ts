@@ -1,6 +1,6 @@
 import { readGlass, readPlatform, type Platform } from "../platform";
-import { themeNative } from "../theme/apply";
-import type { NativeScheme } from "../theme/store";
+import { themeNative } from "../design/theme/apply";
+import type { NativeScheme } from "../design/theme/store";
 import { AppError, callNull } from "./ipc";
 
 const themedWindow = (p: Platform): boolean => p.os === "windows" || (p.os === "macos" && readGlass(window) !== "none");

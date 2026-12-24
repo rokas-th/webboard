@@ -10,7 +10,7 @@ import { setScreen } from "../../test/setup";
 import { IPAD, setPlatform } from "../../test/platform";
 import { seededStore, shellFor } from "../../test/shell";
 import { withSync } from "../../test/withSync";
-import { clearToasts } from "../common/Toast";
+import { clearToasts } from "../../design/ui/Toast";
 import { useUi } from "../state";
 import { Shell } from "./Shell";
 import { UpdatesContext } from "./UpdateLine";

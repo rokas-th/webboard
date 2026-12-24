@@ -7,7 +7,7 @@ import { IPAD, LINUX, MAC, WINDOWS, setPlatform, stubVisualViewport } from "../.
 import { fs, TEST_PLAN, testSession, type SeedItem, type TestSession, type TestSessionOpts } from "../../test/session";
 import { shellFor } from "../../test/shell";
 import { emitFromRust, resetTauri, tauri } from "../../test/tauriMock";
-import { clearToasts } from "../common/Toast";
+import { clearToasts } from "../../design/ui/Toast";
 import { DEFAULT_DEVICE, DEVICE_KEY } from "../device";
 import { useUi, type UiState } from "../state";
 import { LONG_PRESS_MS } from "../timeline/touch";

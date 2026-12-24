@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FocusEvent, type Keyboar
 import { AppError } from "../../services/ipc";
 import { anchorOf, dismissNativeMenu, showNativeMenu, type NativeMenuSection } from "../../services/nativeMenu";
 import { detailsOf } from "./errorText";
-import { toast } from "./Toast";
+import { toast } from "../../design/ui/Toast";
 
 export function moved(key: string, at: number, n: number): number | null {
   if (key === "Home") return 0;

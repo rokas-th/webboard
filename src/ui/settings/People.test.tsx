@@ -11,11 +11,11 @@ import { testSession, type SeedItem, type TestSession } from "../../test/session
 import { testRegistry } from "../../test/shell";
 import { resetTauri, tauri } from "../../test/tauriMock";
 import { withSync } from "../../test/withSync";
-import { DEFAULT_STORE } from "../../theme/store";
-import { ThemeProvider } from "../../theme/ThemeContext";
+import { DEFAULT_STORE } from "../../design/theme/store";
+import { ThemeProvider } from "../../design/theme/ThemeContext";
 import type { CloseReason } from "../common/dismiss";
 import { STALE_CONFIRM } from "../common/NativeConfirm";
-import { toast } from "../common/Toast";
+import { toast } from "../../design/ui/Toast";
 import { OpenChoice } from "../run";
 import { UiContext, type UiState } from "../state";
 import { People, type PeopleForm } from "./People";
@@ -23,7 +23,7 @@ import { SettingsView } from "./Settings";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
 vi.mock("@tauri-apps/api/event", () => import("../../test/tauriMock"));
-vi.mock("../common/Toast", () => ({ toast: vi.fn() }));
+vi.mock("../../design/ui/Toast", () => ({ toast: vi.fn() }));
 
 const sessions: PlanSession[] = [];
 

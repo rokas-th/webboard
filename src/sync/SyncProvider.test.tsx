@@ -29,7 +29,7 @@ import { setScreen } from "../test/setup";
 import { IPHONE, LINUX, MAC, MAC_STORE, WINDOWS } from "../test/platform";
 import { requestWindowClose, tauri } from "../test/tauriMock";
 import { themed } from "../test/theme";
-import { clearToasts } from "../ui/common/Toast";
+import { clearToasts } from "../design/ui/Toast";
 import { useUi, type UiState } from "../ui/state";
 import { SyncManager } from "./manager";
 import type { ProviderFactory } from "./provider";

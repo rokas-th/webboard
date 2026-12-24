@@ -1,6 +1,6 @@
 import { createContext, useContext } from "react";
 import type { ItemId } from "../../domain/model";
-import type { ClickMark } from "./clickPair";
+import type { ClickMark } from "../../design/ui/clickPair";
 
 export interface DetailApi {
   press(m: ClickMark): void;

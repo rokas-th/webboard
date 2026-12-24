@@ -12,7 +12,7 @@ import { shellFor } from "../../test/shell";
 import { emitFromRust, resetTauri, tauri } from "../../test/tauriMock";
 import { withSync } from "../../test/withSync";
 import { STALE_CONFIRM } from "../common/NativeConfirm";
-import { clearToasts } from "../common/Toast";
+import { clearToasts } from "../../design/ui/Toast";
 import { STEP_DRAG } from "./Board";
 import { deleteRefusal } from "./DeleteStep";
 import { boardKey } from "./prefs";

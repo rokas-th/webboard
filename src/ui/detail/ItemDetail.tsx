@@ -3,7 +3,7 @@ import { flushSync } from "react-dom";
 import type { Item, ItemId } from "../../domain/model";
 import { usePlanView, type PlanSession } from "../../store/session";
 import { CloseButton, commitFocus } from "../common/dismiss";
-import { pressStep } from "../common/stepFocus";
+import { pressStep } from "../../design/ui/stepFocus";
 import { itemsText } from "../list/text";
 import { ItemPanel } from "../panel/ItemPanel";
 import { useDetail } from "./DetailContext";

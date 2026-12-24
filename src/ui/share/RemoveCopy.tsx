@@ -4,9 +4,9 @@ import { AppError } from "../../services/ipc";
 import type { ShareManager } from "../../sync/shares";
 import { useShares } from "../../sync/SyncProvider";
 import { Dialog } from "../common/Dialog";
-import { inFlight } from "../common/inFlight";
+import { inFlight } from "../../design/ui/inFlight";
 import { Sheet } from "../common/Sheet";
-import { toast } from "../common/Toast";
+import { toast } from "../../design/ui/Toast";
 import { SHARE_TEXT } from "./text";
 
 async function removeNow(shares: ShareManager, shareId: string, close: () => void): Promise<void> {

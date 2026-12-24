@@ -10,7 +10,7 @@
     "test": "vitest run",
     "tauri": "tauri",
     "version:check": "node scripts/version.mjs --check",
-    "test:scripts": "node --test scripts/*.test.mjs && bash scripts/install-linux.test.sh",
+    "test:scripts": "node --test scripts/*.test.mjs src/design/*.test.mjs && bash scripts/install-linux.test.sh",
     "layout:probe": "node scripts/layout-probe.mjs",
     "gantt:wbx": "vite-node scripts/gantt-to-wbx.mjs --",
     "lint": "eslint --max-warnings 0 src"

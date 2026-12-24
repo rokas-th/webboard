@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { clearToasts } from "./common/Toast";
+import { clearToasts } from "../design/ui/Toast";
 import { forgetLastPlan, parsePlace, PLACE_KEY, useUi } from "./state";
 
 beforeEach(() => window.localStorage.clear());

@@ -7,13 +7,13 @@ import { IPAD, MAC, setPlatform, stubVisualViewport } from "../../test/platform"
 import { testSession, type SeedItem, type TestSession } from "../../test/session";
 import { resetTauri, tauri } from "../../test/tauriMock";
 import { STEP_GONE } from "../board/text";
-import { toast } from "../common/Toast";
+import { toast } from "../../design/ui/Toast";
 import { OpenChoice } from "../run";
 import { StepPage } from "./StepPage";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
 vi.mock("@tauri-apps/api/event", () => import("../../test/tauriMock"));
-vi.mock("../common/Toast", () => ({ toast: vi.fn() }));
+vi.mock("../../design/ui/Toast", () => ({ toast: vi.fn() }));
 
 const sessions: PlanSession[] = [];
 

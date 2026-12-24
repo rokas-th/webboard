@@ -8,7 +8,7 @@ import { exportBackup, exportIcs, exportListCsv, exportPlan, importPlan, pickUpd
 import type { Registry } from "../../store/registry";
 import type { PlanSession, UpdatePreview } from "../../store/session";
 import { countedConflicts } from "../choices/HeadCounts";
-import { toast } from "../common/Toast";
+import { toast } from "../../design/ui/Toast";
 import { rowContext } from "../list/columns";
 import { listCsv } from "../list/csv";
 import { mineLine } from "../list/MineNote";

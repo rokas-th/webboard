@@ -36,7 +36,7 @@ import {
 import { useDetail } from "../detail/DetailContext";
 import { STALE_CONFIRM } from "../common/NativeConfirm";
 import { pointBelow } from "../common/pickMenu";
-import { toast } from "../common/Toast";
+import { toast } from "../../design/ui/Toast";
 import { createdItem, NEW_NAME } from "../palette/commands";
 import { useRun } from "../run";
 import { planMatcher } from "../search/match";

@@ -4,7 +4,7 @@ import type { PlanId } from "../../domain/model";
 import { isGuestCopy, type PlanListing, type Registry } from "../../store/registry";
 import { useSyncState } from "../../sync/SyncProvider";
 import { shareOffered } from "../../sync/offered";
-import { inFlight } from "../common/inFlight";
+import { inFlight } from "../../design/ui/inFlight";
 import { SharedSection } from "../share/SharedSection";
 import { EarlierLine } from "./EarlierLine";
 import { EntryFailure } from "./EntryFailure";

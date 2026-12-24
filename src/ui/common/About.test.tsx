@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { version } from "../../../package.json";
 import { AboutText } from "./About";
 import { HOLIDAY_LINES } from "./holidaySources";
-import { clearToasts, Toasts } from "./Toast";
+import { clearToasts, Toasts } from "../../design/ui/Toast";
 
 const opener = vi.hoisted(() => ({ openUrl: vi.fn<(url: string) => Promise<void>>() }));
 

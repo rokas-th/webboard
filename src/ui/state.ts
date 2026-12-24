@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { BaselineId, ItemId, PlanId } from "../domain/model";
 import type { PlanListing } from "../store/registry";
-import { toast } from "./common/Toast";
+import { toast } from "../design/ui/Toast";
 
 export type ViewKind = "timeline" | "board" | "list";
 export type FixedZoom = "Y" | "Q" | "2M" | "M" | "2W" | "W" | "D";

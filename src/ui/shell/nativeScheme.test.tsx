@@ -8,7 +8,7 @@ import { setScreen } from "../../test/setup";
 import { shellFor } from "../../test/shell";
 import { resetTauri, tauri } from "../../test/tauriMock";
 import { withSync } from "../../test/withSync";
-import { clearToasts } from "../common/Toast";
+import { clearToasts } from "../../design/ui/Toast";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
 

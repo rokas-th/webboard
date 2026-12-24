@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Built } from "../actions/intents";
 import type { PlanSession } from "../store/session";
 import { fs, testSession, type SeedItem } from "../test/session";
-import { clearToasts } from "./common/Toast";
+import { clearToasts } from "../design/ui/Toast";
 import { duplicatedItem, duplicateRow } from "./duplicate";
 import { runWith } from "./run";
 import type { UiState } from "./state";

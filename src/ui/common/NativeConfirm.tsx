@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { askNative, type NativeAsk } from "../../services/alert";
 import { AppError } from "../../services/ipc";
-import { toast } from "./Toast";
+import { toast } from "../../design/ui/Toast";
 
 export const STALE_CONFIRM = "Nothing was changed: that confirmation was no longer current.";
 

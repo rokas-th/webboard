@@ -16,7 +16,7 @@ import { act as stamp } from "../../test/act";
 import { argsOf, fail, headsOf, ip, IX, ixAct, NOW, own, remoteUpdate, seedIndex, seedPlan, seedSpace, syncWorld, TODAY, type SyncWorld } from "../../test/syncWorld";
 import { hold, tauri, type Answer } from "../../test/tauriMock";
 import { withSync } from "../../test/withSync";
-import { clearToasts } from "../common/Toast";
+import { clearToasts } from "../../design/ui/Toast";
 import { PhoneShell } from "../phone/PhoneShell";
 import { PurgeConfirm } from "./PurgeConfirm";
 import { Shell } from "./Shell";

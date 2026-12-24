@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { clearToasts, COPY_DETAILS, Toasts } from "../common/Toast";
+import { clearToasts, COPY_DETAILS, Toasts } from "../../design/ui/Toast";
 import { DEFAULT_LIST_PREFS, listKey, SCOPE_IDS, readListPrefs, readListPrefsRecord, useListPrefs, writeListPrefs, type ColumnId, type ListPrefs, type SortKey } from "./prefs";
 import { CHIP_LIMIT, LIST_PREFS_UNREADABLE, SORT_LIMIT } from "./text";
 

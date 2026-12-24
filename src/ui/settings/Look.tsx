@@ -1,13 +1,13 @@
 import { useEffect, useId, useLayoutEffect, useRef } from "react";
 import { readPlatform } from "../../platform";
-import { applyLook, zoomNative } from "../../theme/apply";
+import { applyLook, zoomNative } from "../../design/theme/apply";
 import { detailsOf, messageOf } from "../common/errorText";
-import { Switch } from "../common/Switch";
-import { toast } from "../common/Toast";
+import { Switch } from "../../design/ui/Switch";
+import { toast } from "../../design/ui/Toast";
 import { lookOf, SMALL_TEXT_ZOOM, textSizesOn, type Density, type TextSize } from "../device";
 import { useDevice, useLook } from "../DeviceProvider";
 import { SegChoice } from "./General";
-import { Row } from "./Row";
+import { Row } from "../../design/ui/Row";
 import { cappedLookRows, LOOK_LABELS } from "./sections";
 
 const SECTION = "theme";

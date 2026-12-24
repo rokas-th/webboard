@@ -1,7 +1,7 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { createElement } from "react";
 import { afterEach, describe, expect, it } from "vitest";
-import { clearToasts, Toasts } from "../common/Toast";
+import { clearToasts, Toasts } from "../../design/ui/Toast";
 import { addSortKey, autoColumn, DATE_HEAD_MIN, dropIndex, fitWidth, hideColumn, minWidthOn, moveColumn, removeSortKey, resetColumns, resizeColumn, setSort, showColumn, TOUCH_HEAD_MIN } from "./columnOps";
 import { DEFAULT_LIST_PREFS, FIT_MAX, MAX_WIDTH, readListPrefs, writeListPrefs, type ColumnId, type ListPrefs } from "./prefs";
 import { SORT_LIMIT } from "./text";

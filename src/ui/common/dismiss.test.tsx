@@ -5,7 +5,7 @@ import { IPAD, IPHONE, LINUX, MAC, WINDOWS, setPlatform } from "../../test/platf
 import { resetTauri, tauri } from "../../test/tauriMock";
 import { ASK_WAIT_MS, closeTopOverlay, commitFocus, GuardContext, pendingGuard, requestCloseOf, UNSAVED_TITLE, useCloseGuard, useOverlayEntry, useRequestClose, useScrimPress, type CloseReason, type DraftGuard, type GuardSlot } from "./dismiss";
 import { Sheet } from "./Sheet";
-import { clearToasts, Toasts } from "./Toast";
+import { clearToasts, Toasts } from "../../design/ui/Toast";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
 

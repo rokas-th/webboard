@@ -7,7 +7,7 @@ import { useDevice } from "../DeviceProvider";
 import { ImportButton } from "../phone/PlansSheet";
 import { exportFlow, exportIcsFlow, exportListCsvFlow } from "../shell/fileFlows";
 import type { PlanFiles } from "../shell/selection";
-import { Row } from "./Row";
+import { Row } from "../../design/ui/Row";
 import { FILES_LABELS } from "./sections";
 
 const SECTION = "files";

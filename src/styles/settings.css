@@ -1,48 +1,3 @@
-.modal.modal-settings {
-  display: flex;
-  flex-direction: column;
-  width: 780px;
-  height: 580px;
-  max-width: calc(100% - 32px);
-  max-height: calc(100% - 32px);
-  padding: 0;
-  overflow: hidden;
-}
-
-html[data-os="ios"] .modal.modal-settings {
-  width: min(780px, 100% - 48px);
-  height: min(580px, 100% - 48px);
-}
-
-.modal.modal-settings > .modal-head {
-  flex: none;
-  margin-block: 0;
-  margin-inline: 0;
-  padding-block: 12px;
-  padding-inline: 12px 16px;
-  border-bottom: 1px solid var(--line);
-}
-
-.settings-layout {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: 212px minmax(0, 1fr);
-}
-
-.settings-side {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-height: 0;
-  padding: 12px 10px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  border-inline-end: 1px solid var(--line);
-  background: rgba(var(--void-rgb), 0.55);
-}
-
 .settings-search {
   width: 100%;
 }
@@ -58,58 +13,6 @@ html[data-os="ios"] .modal.modal-settings {
   text-overflow: ellipsis;
 }
 
-.settings-nav {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.settings-nav-group,
-.settings-nav-entry {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.settings-nav-title {
-  margin: 0 8px 4px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: var(--display);
-  font-size: var(--fs-caption);
-  font-weight: 600;
-  letter-spacing: var(--ls-eyebrow);
-  text-transform: uppercase;
-  color: var(--amber);
-}
-
-.settings-nav-item,
-.settings-nav-row {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  min-height: 30px;
-  padding: 4px 8px;
-  border: 1px solid transparent;
-  border-radius: var(--r-control);
-  background: transparent;
-  text-align: start;
-  font-family: var(--prose);
-  font-size: var(--fs-body-l);
-  font-weight: 400;
-  letter-spacing: 0;
-  text-transform: none;
-  color: var(--text);
-}
-
-.settings-nav-item[aria-current="page"] {
-  color: var(--heading);
-  border-color: var(--cyan-dim);
-  background: rgba(var(--cyan-rgb), 0.08);
-  box-shadow: inset 2px 0 0 var(--cyan);
-}
-
 .settings-nav-row {
   min-height: 26px;
   padding-inline-start: 20px;
@@ -117,75 +20,10 @@ html[data-os="ios"] .modal.modal-settings {
   color: var(--dim);
 }
 
-html[data-os="ios"] .settings-nav-item,
-html[data-os="ios"] .settings-nav-row {
-  min-height: var(--tap);
-}
-
-html[data-os="ios"] .settings-side {
-  gap: 8px;
-  padding-block: 8px;
-}
-
-html[data-os="ios"] .settings-nav {
-  gap: 8px;
-}
-
 .settings-empty {
   margin: 6px 8px;
   font-family: var(--prose);
   font-size: var(--fs-body);
-  color: var(--dim);
-}
-
-.settings-main {
-  min-height: 0;
-  min-width: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 8px 24px 28px;
-}
-
-.settings-section > .theme-body,
-.settings-page > .theme-body {
-  padding: 8px 0 0;
-}
-
-.settings-row {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  min-height: var(--tap);
-  padding: 8px 0;
-  border-bottom: 1px solid var(--line);
-}
-
-.settings-label {
-  flex: 1 1 auto;
-  min-width: 0;
-  font-family: var(--prose);
-  font-size: var(--fs-base);
-  color: var(--text);
-}
-
-.settings-control {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  flex: 0 1 auto;
-  max-width: 62%;
-  min-width: 0;
-}
-
-.settings-value {
-  font-family: var(--prose);
-  font-size: var(--fs-body-l);
-  color: var(--text);
-  overflow-wrap: anywhere;
-}
-
-.settings-value.dim {
   color: var(--dim);
 }
 
@@ -235,25 +73,8 @@ html[data-os="ios"] .files-row button {
   min-height: var(--tap);
 }
 
-.settings-status {
-  margin: 0;
-  max-width: 100%;
-  font-family: var(--mono);
-  font-size: var(--fs-body);
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
 .settings-status.cyan {
   color: var(--cyan);
-}
-
-.settings-status.amber {
-  color: var(--amber);
-}
-
-.settings-status.magenta {
-  color: var(--magenta);
 }
 
 .settings-sync {
@@ -1208,25 +1029,9 @@ html[data-os="ios"] .people-remove {
   display: none;
 }
 
-.settings-text {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.settings-text .settings-label {
-  flex: none;
-}
-
 .defaults-row .settings-control,
 .general-row .settings-control {
   flex-wrap: wrap;
-}
-
-.general-row .settings-control {
-  flex-shrink: 0;
 }
 
 .defaults-step {
@@ -1302,53 +1107,6 @@ html[data-os="ios"] .people-remove {
 .settings-page .defaults-row .settings-control,
 .settings-page .general-row .settings-control {
   max-width: 100%;
-}
-
-.switch {
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  min-width: 34px;
-  min-height: 28px;
-  padding: 0;
-  border: 0;
-  background: none;
-}
-
-.switch-track {
-  position: relative;
-  box-sizing: border-box;
-  width: 34px;
-  height: 20px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-dialog);
-  background: var(--void);
-}
-
-.switch-track::after {
-  content: "";
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 12px;
-  height: 12px;
-  border-radius: var(--r-round);
-  background: var(--dim);
-}
-
-.switch[aria-checked="true"] .switch-track {
-  border-color: var(--cyan-dim);
-  background: var(--cyan-dim);
-}
-
-.switch[aria-checked="true"] .switch-track::after {
-  left: 17px;
-  background: var(--heading);
-}
-
-html[data-os="ios"] .switch {
-  min-width: var(--tap);
-  min-height: var(--tap);
 }
 
 html[data-os="ios"] .step-btn {

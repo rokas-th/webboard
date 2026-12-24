@@ -3,14 +3,14 @@ import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IPAD, IPHONE, LINUX, MAC, WINDOWS, setPlatform } from "../../test/platform";
 import { themed } from "../../test/theme";
-import { zoomNative } from "../../theme/apply";
+import { zoomNative } from "../../design/theme/apply";
 import type { Platform } from "../../platform";
-import { toast } from "../common/Toast";
+import { toast } from "../../design/ui/Toast";
 import { DEFAULT_DEVICE, DEVICE_KEY, DEVICE_UNREADABLE, SMALL_TEXT_ZOOM, type DevicePrefs } from "../device";
 import { GLOW_HINT, Look, useAppliedLook } from "./Look";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
-vi.mock("../common/Toast", async (importOriginal) => ({ ...(await importOriginal<typeof import("../common/Toast")>()), toast: vi.fn() }));
+vi.mock("../../design/ui/Toast", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../design/ui/Toast")>()), toast: vi.fn() }));
 
 function Applied(): null {
   useAppliedLook();

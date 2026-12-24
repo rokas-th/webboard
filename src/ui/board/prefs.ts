@@ -1,6 +1,6 @@
 import { useLayoutEffect, useSyncExternalStore } from "react";
 import type { PlanId, StepId } from "../../domain/model";
-import { toast } from "../common/Toast";
+import { toast } from "../../design/ui/Toast";
 import { FOLD_LIMIT, HIDE_LIMIT, PREFS_UNREADABLE } from "./text";
 
 export interface BoardPrefs {

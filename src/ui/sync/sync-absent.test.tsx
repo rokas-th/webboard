@@ -14,7 +14,7 @@ import { setScreen } from "../../test/setup";
 import { argsOf, ip, IX, ixAct, NOW, own, seedIndex, seedPlan, seedSpace, SPACE, syncWorld, TODAY, type SyncWorld } from "../../test/syncWorld";
 import { tauri } from "../../test/tauriMock";
 import { themed } from "../../test/theme";
-import { clearToasts } from "../common/Toast";
+import { clearToasts } from "../../design/ui/Toast";
 import { PhoneShell } from "../phone/PhoneShell";
 import { SETTINGS_KEY } from "../settings/lastSection";
 import { backupFlow } from "../shell/fileFlows";

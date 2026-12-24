@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
-import { loadStore } from "../theme/store";
-import { ThemeProvider } from "../theme/ThemeContext";
+import { loadStore } from "../design/theme/store";
+import { ThemeProvider } from "../design/theme/ThemeContext";
 import { loadDevice } from "../ui/device";
 import { DeviceProvider } from "../ui/DeviceProvider";
 

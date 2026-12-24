@@ -8,14 +8,14 @@ import { stepModeOf, stepsOf } from "../../domain/steps";
 import { childrenOf } from "../../plan/project";
 import { usePlanView, type PlanSession } from "../../store/session";
 import { pointBelowEnd, usePickMenu } from "../common/pickMenu";
-import { toast } from "../common/Toast";
+import { toast } from "../../design/ui/Toast";
 import { planGroupPath } from "../list/groups";
 import { TextField } from "../panel/TextField";
 import { ADD_PEOPLE_IN_SETTINGS } from "../people/text";
 import { useRun } from "../run";
 import { checkRow, DefaultsPick, idOfRow, setDefault } from "./defaultsPick";
 import { NewStepPick } from "./NewStepPick";
-import { Row } from "./Row";
+import { Row } from "../../design/ui/Row";
 import { DEFAULTS_LABELS } from "./sections";
 
 const SECTION = "defaults";

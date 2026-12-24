@@ -4,7 +4,7 @@ import { READ_ONLY, NEWER_PLAN, type PlanSession } from "../../store/session";
 import { testSession, type TestSession } from "../../test/session";
 import { shellFor } from "../../test/shell";
 import { withSync } from "../../test/withSync";
-import { clearToasts } from "../common/Toast";
+import { clearToasts } from "../../design/ui/Toast";
 import { OpenChoice } from "../run";
 import { PlanHead } from "./PlanHead";
 

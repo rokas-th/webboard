@@ -6,7 +6,7 @@ import { usePlanView, type PlanSession } from "../../store/session";
 import type { PickSection, Point } from "../common/ContextMenu";
 import { STALE_CONFIRM } from "../common/NativeConfirm";
 import { usePickMenu } from "../common/pickMenu";
-import { toast } from "../common/Toast";
+import { toast } from "../../design/ui/Toast";
 import { duplicateRow } from "../duplicate";
 import { assignSection, heldOf, personOfRow } from "../people/assign";
 import { useRun } from "../run";

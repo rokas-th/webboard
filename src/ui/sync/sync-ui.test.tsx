@@ -19,7 +19,7 @@ import { setScreen } from "../../test/setup";
 import { IPAD, IPHONE, setPlatform } from "../../test/platform";
 import { withSync } from "../../test/withSync";
 import { STALE_CONFIRM } from "../common/NativeConfirm";
-import { clearToasts } from "../common/Toast";
+import { clearToasts } from "../../design/ui/Toast";
 import { exportFlow } from "../shell/fileFlows";
 import { Shell } from "../shell/Shell";
 import { SyncChip } from "../shell/SyncChip";

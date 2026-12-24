@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { phoneTabs, type TabBarState, type TabBarStatus, type TabPick } from "../../services/tabBar";
 import { IPAD, IPHONE, MAC, setPlatform } from "../../test/platform";
 import { DEFAULT_ANSWERS, emitFromRust, failNextListen, hold, listenerCount, pickTab, resetTauri, tauri } from "../../test/tauriMock";
-import { clearToasts, COPY_DETAILS, Toasts } from "../common/Toast";
+import { clearToasts, COPY_DETAILS, Toasts } from "../../design/ui/Toast";
 import { INSTALL_FAILED, SET_FAILED, tabBarMark, useNativeTabBar } from "./nativeTabBar";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));

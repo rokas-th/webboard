@@ -15,7 +15,7 @@ import { CardBody } from "../board/Card";
 import { boardLayout } from "../board/layout";
 import { boardKey, EMPTY_BOARD_PREFS } from "../board/prefs";
 import { STALE_CONFIRM } from "../common/NativeConfirm";
-import { clearToasts, Toasts } from "../common/Toast";
+import { clearToasts, Toasts } from "../../design/ui/Toast";
 import { OpenChoice } from "../run";
 import { UiContext, type UiState } from "../state";
 import { PAGE_DWELL_MS } from "../common/dragEdge";

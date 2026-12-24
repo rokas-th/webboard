@@ -5,7 +5,7 @@ import type { PlanSession } from "../../store/session";
 import { MESA_SEED, testSession, type TestSession } from "../../test/session";
 import { boardKey } from "../board/prefs";
 import type { PickSection } from "../common/ContextMenu";
-import { clearToasts } from "../common/Toast";
+import { clearToasts } from "../../design/ui/Toast";
 import { DEFAULT_LIST_PREFS, listKey, type ListPrefs } from "../list/prefs";
 import { UiContext, type UiState, type ViewKind } from "../state";
 import { useDisplayMenu, type DisplayMenu } from "./display";

@@ -12,7 +12,7 @@ import { syncOffered } from "../../sync/offered";
 import { AboutText } from "../common/About";
 import { STALE_CONFIRM } from "../common/NativeConfirm";
 import { pointBelowEnd, usePickMenu } from "../common/pickMenu";
-import { toast } from "../common/Toast";
+import { toast } from "../../design/ui/Toast";
 import { meFor } from "../device";
 import { useDateStyle, useDevice } from "../DeviceProvider";
 import { TextField } from "../panel/TextField";
@@ -20,7 +20,7 @@ import { ADD_PEOPLE_IN_SETTINGS, meGoneText } from "../people/text";
 import { UpdateLine } from "../shell/UpdateLine";
 import type { ViewKind } from "../state";
 import { checkRow, idOfRow } from "./defaultsPick";
-import { Row } from "./Row";
+import { Row } from "../../design/ui/Row";
 import { GENERAL_LABELS } from "./sections";
 
 const SECTION = "general";

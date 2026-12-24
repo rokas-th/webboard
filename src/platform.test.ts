@@ -13,7 +13,7 @@ const negated = (css: string, at: number): boolean => {
 };
 const stampSelectors = (css: string): string[] => [...css.matchAll(STAMP_SELECTOR)].map((m) => (negated(css, m.index) ? `:not(${m[0]})` : m[0]));
 const offIos = (css: string): string[] => stampSelectors(css).filter((sel) => !ON_IOS.test(sel));
-const STYLES = import.meta.glob<string>("/src/styles/*.css", { query: "?raw", import: "default", eager: true });
+const STYLES = import.meta.glob<string>(["/src/design/*.css", "/src/styles/*.css"], { query: "?raw", import: "default", eager: true });
 
 describe("parsePlatform", () => {
   it.each<Platform>([

@@ -1,6 +1,6 @@
 import { readPlatform } from "../platform";
 import { detailsOf } from "../ui/common/errorText";
-import { toastWithoutHaptic } from "../ui/common/Toast";
+import { toastWithoutHaptic } from "../design/ui/Toast";
 import { AppError, callNull } from "./ipc";
 
 export type HapticKind = "selection" | "light" | "medium" | "success" | "warning" | "error";

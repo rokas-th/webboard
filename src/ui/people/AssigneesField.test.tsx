@@ -8,9 +8,9 @@ import { IPAD, MAC, setPlatform, stubVisualViewport } from "../../test/platform"
 import { testSession, type SeedItem, type TestSession } from "../../test/session";
 import { emitFromRust, resetTauri, tauri } from "../../test/tauriMock";
 import { themed } from "../../test/theme";
-import { useTheme, type ThemeApi } from "../../theme/ThemeContext";
+import { useTheme, type ThemeApi } from "../../design/theme/ThemeContext";
 import { STALE_CONFIRM } from "../common/NativeConfirm";
-import { clearToasts, Toasts } from "../common/Toast";
+import { clearToasts, Toasts } from "../../design/ui/Toast";
 import { DetailContext, type DetailApi } from "../detail/DetailContext";
 import { ItemDetail, promoteText } from "../detail/ItemDetail";
 import { ItemModal } from "../detail/ItemModal";

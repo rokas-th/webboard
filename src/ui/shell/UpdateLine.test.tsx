@@ -7,7 +7,7 @@ import { MESA_SEED, testSession } from "../../test/session";
 import { shellFor } from "../../test/shell";
 import { resetTauri } from "../../test/tauriMock";
 import { withSync } from "../../test/withSync";
-import { clearToasts } from "../common/Toast";
+import { clearToasts } from "../../design/ui/Toast";
 import { UpdateLine, UpdatesContext } from "./UpdateLine";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));

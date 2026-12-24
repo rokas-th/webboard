@@ -1,4 +1,4 @@
-import { CloseGlyph } from "../common/CloseGlyph";
+import { CloseGlyph } from "../../design/ui/CloseGlyph";
 import { ARRANGE_BY_HAND, CLOSE } from "./text";
 
 export function SortedNote(p: { text: string; onArrange(): void; onClose(): void }) {

@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { toast } from "../common/Toast";
+import { toast } from "../../design/ui/Toast";
 import type { SettingsSection } from "../state";
 import { lastSection, parseSettingsPlace, saveSection, SETTINGS_KEY, SETTINGS_UNREADABLE } from "./lastSection";
 import { SETTINGS_SECTIONS } from "./sections";
 
-vi.mock("../common/Toast", () => ({ toast: vi.fn() }));
+vi.mock("../../design/ui/Toast", () => ({ toast: vi.fn() }));
 
 afterEach(() => {
   window.localStorage.clear();

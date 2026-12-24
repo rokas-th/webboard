@@ -8,7 +8,7 @@ import { READ_ONLY, type PlanSession } from "../../store/session";
 import { SHARE_TEXT } from "../share/text";
 import { fs, testSession, type SeedItem, type TestSession, type TestSessionOpts } from "../../test/session";
 import { emptyYear, shellFor } from "../../test/shell";
-import { clearToasts } from "../common/Toast";
+import { clearToasts } from "../../design/ui/Toast";
 import { EMPTY_PLAN } from "../copy";
 import { OpenChoice } from "../run";
 import { BareDetail } from "../../test/detail";
@@ -17,7 +17,7 @@ import { geometry, leadFor } from "./geometry";
 import { Timeline, usePhoneOutline, type OutlineControl } from "./Timeline";
 import { withSync } from "../../test/withSync";
 import { seedPanesClosed } from "../../test/panes";
-import { PANES_KEY, parsePanes, type PaneState } from "../shell/panes";
+import { PANES_KEY, parsePanes, type PaneState } from "../../design/ui/panes";
 import { deviced } from "../../test/theme";
 import { LINUX, WINDOWS, setPlatform } from "../../test/platform";
 

@@ -9,7 +9,7 @@ import { HOME_PLAN, HOME_ROOM, HOME_SHARE, ShareHome } from "../../test/shareHom
 import { argsOf, NOW, SPACE, TODAY } from "../../test/syncWorld";
 import { tauri, type Answer } from "../../test/tauriMock";
 import { withSync } from "../../test/withSync";
-import { clearToasts } from "../common/Toast";
+import { clearToasts } from "../../design/ui/Toast";
 import { DEVICE_KEY, DEFAULT_DEVICE } from "../device";
 import { Shell } from "../shell/Shell";
 import { PEOPLE_REFRESH_MS } from "./People";

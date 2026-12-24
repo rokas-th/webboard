@@ -3,7 +3,7 @@ import type { PlanId } from "../../domain/model";
 import { AppError } from "../../services/ipc";
 import type { PlanListing, Registry } from "../../store/registry";
 import type { SyncState } from "../../sync/manager";
-import { toast } from "../common/Toast";
+import { toast } from "../../design/ui/Toast";
 
 export const LOCAL_TAG = "this device only";
 export const EXAMPLE_TAG = "example";

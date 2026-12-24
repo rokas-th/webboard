@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { watchFullscreen } from "../../services/fullscreen";
-import { toast } from "../common/Toast";
+import { toast } from "../../design/ui/Toast";
 import { detailsOf, messageOf } from "../common/errorText";
 
 export function useFullscreen(mac: boolean): boolean {

@@ -4,7 +4,7 @@ import type { Step } from "../../domain/steps";
 import { usesNativeMenu, type NativeMenuSection } from "../../services/nativeMenu";
 import { MENU_LIST, useMenu, useNativeMenu } from "../common/menu";
 import { STALE_CONFIRM } from "../common/NativeConfirm";
-import { toast } from "../common/Toast";
+import { toast } from "../../design/ui/Toast";
 import { MOVE_ALL } from "./text";
 
 type Props = { steps: readonly Step[]; onPick(step: StepId): void };

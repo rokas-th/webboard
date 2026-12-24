@@ -8,7 +8,7 @@ import { shellFor } from "../../test/shell";
 import { resetTauri } from "../../test/tauriMock";
 import { withSync } from "../../test/withSync";
 import { STALE_CONFIRM } from "../common/NativeConfirm";
-import { clearToasts } from "../common/Toast";
+import { clearToasts } from "../../design/ui/Toast";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
 vi.mock("@tauri-apps/api/event", () => import("../../test/tauriMock"));

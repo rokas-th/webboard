@@ -5,7 +5,7 @@ import type { PlanSession } from "../../store/session";
 import { testSession, type SeedItem, type TestSession } from "../../test/session";
 import { shellFor } from "../../test/shell";
 import { withSync } from "../../test/withSync";
-import { clearToasts } from "../common/Toast";
+import { clearToasts } from "../../design/ui/Toast";
 import { EMPTY_BOARD_PREFS } from "./prefs";
 import { tabOrder } from "../detail/order";
 import { DEFAULT_LIST_PREFS } from "../list/prefs";

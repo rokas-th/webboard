@@ -6,7 +6,7 @@ import { chipText, holdsPlan, type SyncState } from "../../sync/manager";
 import { canReload, syncActions } from "../../sync/reload";
 import { useSyncRegistry, useSyncState } from "../../sync/SyncProvider";
 import { focusables } from "../common/Dialog";
-import { toast } from "../common/Toast";
+import { toast } from "../../design/ui/Toast";
 import { ReloadButton } from "../shell/PlanFailed";
 import { exportFlow } from "../shell/fileFlows";
 import { ReloadConfirm } from "../shell/ReloadConfirm";

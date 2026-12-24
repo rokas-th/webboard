@@ -3,8 +3,8 @@ import { installMatchMedia, resetMediaQueries } from "./matchMedia";
 import { setPlatform } from "./platform";
 import { takeRefusals } from "./tauriMock";
 
-vi.mock("../theme/apply", async (importOriginal) => {
-  const real = await importOriginal<typeof import("../theme/apply")>();
+vi.mock("../design/theme/apply", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../design/theme/apply")>();
   return { ...real, paintNative: vi.fn(async () => undefined), zoomNative: vi.fn(async () => undefined) };
 });
 

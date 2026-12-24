@@ -5,7 +5,7 @@ import type { ItemId, ItemKind } from "../../domain/model";
 import { usePlanView, type PlanSession } from "../../store/session";
 import { HeldChip } from "../choices/HeldChip";
 import { NewItemMenu } from "../common/NewItemMenu";
-import { pressStep } from "../common/stepFocus";
+import { pressStep } from "../../design/ui/stepFocus";
 import { createdItem, NEW_NAME } from "../palette/commands";
 import { useRun } from "../run";
 import type { PlanFiles } from "../shell/selection";

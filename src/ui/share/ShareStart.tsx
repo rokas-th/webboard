@@ -4,7 +4,7 @@ import { Refused } from "../../actions/intents";
 import { AppError } from "../../services/ipc";
 import type { PlanListing } from "../../store/registry";
 import { docName, useJoined, useShares, useSyncRegistry, useSyncState } from "../../sync/SyncProvider";
-import { inFlight } from "../common/inFlight";
+import { inFlight } from "../../design/ui/inFlight";
 import { canMoveToSpace } from "../shell/moving";
 import type { SyncPane } from "../state";
 import { usePaneCommand } from "../sync/command";

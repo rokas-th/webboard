@@ -8,7 +8,7 @@ import type { PlanView } from "../../store/doc";
 import { usePlanView, type PlanSession } from "../../store/session";
 import { Dialog } from "../common/Dialog";
 import { NativeConfirm, STALE_CONFIRM } from "../common/NativeConfirm";
-import { toast } from "../common/Toast";
+import { toast } from "../../design/ui/Toast";
 import { useRun } from "../run";
 import { DELETE, DELETE_AND_MOVE, DELETE_STEP, deleteEmptyText, hiddenOfThem, MARKS_DONE, MOVE_TO_GROUP, moveItemsTitle } from "./text";
 

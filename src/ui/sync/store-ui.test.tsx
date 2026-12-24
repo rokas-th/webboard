@@ -12,7 +12,7 @@ import { setScreen } from "../../test/setup";
 import { emitFromRust, hold, listenerCount, tauri, type Answer } from "../../test/tauriMock";
 import { themed } from "../../test/theme";
 import type { LegalUrls } from "../common/legal";
-import { clearToasts } from "../common/Toast";
+import { clearToasts } from "../../design/ui/Toast";
 import { PhoneShell } from "../phone/PhoneShell";
 import { Shell } from "../shell/Shell";
 import * as tauriEvent from "../../test/tauriMock";

@@ -5,7 +5,7 @@ import type { PlanId } from "../../domain/model";
 import { AppError } from "../../services/ipc";
 import type { PlanListing, Registry } from "../../store/registry";
 import type { PlanSession } from "../../store/session";
-import { toast } from "../common/Toast";
+import { toast } from "../../design/ui/Toast";
 import { holdsNoPlan, pickPlan, releaseNoPlan, useUiValue } from "../state";
 import { importFlow } from "./fileFlows";
 

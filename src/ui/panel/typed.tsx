@@ -3,7 +3,7 @@ import { workCalendar } from "../../domain/calendar";
 import { fmtNear, isCalendarDate, toDay, toIso } from "../../domain/dates";
 import { MAX_TASK_DUR, type Item } from "../../domain/model";
 import type { PlanView } from "../../store/doc";
-import { toast } from "../common/Toast";
+import { toast } from "../../design/ui/Toast";
 import { useDateStyle } from "../DeviceProvider";
 import { DATE_UNREADABLE, endBeforeStart, endOnDayOff } from "../copy";
 import type { Run } from "../run";

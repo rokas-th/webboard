@@ -2,7 +2,7 @@ import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { Refused } from "../../actions/intents";
 import { AppError } from "../../services/ipc";
 import { usePaneCommands, useSyncState } from "../../sync/SyncProvider";
-import { toast } from "../common/Toast";
+import { toast } from "../../design/ui/Toast";
 
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 

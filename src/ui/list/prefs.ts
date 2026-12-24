@@ -1,6 +1,6 @@
 import { useLayoutEffect, useSyncExternalStore } from "react";
 import type { PlanId } from "../../domain/model";
-import { toast } from "../common/Toast";
+import { toast } from "../../design/ui/Toast";
 import { COLUMNS } from "./columns";
 import { CHIP_LIMIT, LIST_PREFS_UNREADABLE, recordText, SORT_LIMIT } from "./text";
 

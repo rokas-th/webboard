@@ -2,7 +2,7 @@ import { DATE_FORMATS, WEEK_STARTS, type DateFormat, type WeekStart } from "../d
 import type { PersonId, PlanId } from "../domain/model";
 import type { Platform } from "../platform";
 import { isPlanId } from "../store/plan-id";
-import { toast } from "./common/Toast";
+import { toast } from "../design/ui/Toast";
 import type { ViewKind } from "./state";
 
 export type Density = "comfortable" | "compact";

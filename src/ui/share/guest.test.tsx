@@ -9,7 +9,7 @@ import { IPAD, LINUX, MAC, MAC_STORE, WINDOWS } from "../../test/platform";
 import { argsOf, fail, NOW, seedPlan, syncWorld, TODAY, type Err, type SyncWorld } from "../../test/syncWorld";
 import { tauri } from "../../test/tauriMock";
 import { withSync } from "../../test/withSync";
-import { clearToasts } from "../common/Toast";
+import { clearToasts } from "../../design/ui/Toast";
 import { exportFlow } from "../shell/fileFlows";
 import { Shell } from "../shell/Shell";
 import { PEOPLE_REFRESH_MS } from "./People";

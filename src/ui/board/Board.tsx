@@ -9,7 +9,7 @@ import { useNotes, usePlanView, type PlanSession } from "../../store/session";
 import type { PickSection, Point } from "../common/ContextMenu";
 import { STALE_CONFIRM } from "../common/NativeConfirm";
 import { pointBelow, usePickMenu } from "../common/pickMenu";
-import { toast } from "../common/Toast";
+import { toast } from "../../design/ui/Toast";
 import { createdItem } from "../palette/commands";
 import { useRun } from "../run";
 import { useUiValue } from "../state";

@@ -1,7 +1,7 @@
 import type { ItemId } from "../domain/model";
 import type { DeviceId } from "../log/types";
 import type { PlanSession } from "../store/session";
-import { toast } from "./common/Toast";
+import { toast } from "../design/ui/Toast";
 
 export function trashRootOf(s: PlanSession, id: ItemId): ItemId {
   const plan = s.view().plan;

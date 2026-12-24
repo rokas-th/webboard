@@ -10,7 +10,7 @@ import { tauri } from "../../test/tauriMock";
 import { fs, testSession, type SeedItem, type TestSession } from "../../test/session";
 import { shellFor } from "../../test/shell";
 import { withSync } from "../../test/withSync";
-import { clearToasts } from "../common/Toast";
+import { clearToasts } from "../../design/ui/Toast";
 import { useUi, type UiState, type Zoom } from "../state";
 import { geometry } from "./geometry";
 

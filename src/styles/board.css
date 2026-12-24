@@ -98,14 +98,6 @@
   color: var(--step);
 }
 
-.swatch {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: var(--r-round);
-  background: var(--step);
-}
-
 .swatch.warn {
   background: var(--amber);
 }
@@ -391,18 +383,6 @@ html[data-os="ios"] .col-head .col-rename {
   margin: -2px 0 -2px auto;
 }
 
-
-.badge {
-  display: inline-block;
-  padding: 0 6px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-tag);
-  font-family: var(--mono);
-  font-size: var(--fs-caption);
-  line-height: 15px;
-  white-space: nowrap;
-}
-
 .badge.late {
   color: var(--amber);
   border-color: rgba(var(--amber-rgb), 0.6);
@@ -456,63 +436,6 @@ html[data-os="ios"] .col-head .col-rename {
 
 .card-draft-name {
   width: 100%;
-}
-
-.context-menu {
-  position: fixed;
-  z-index: var(--z-menu);
-  min-width: 200px;
-  max-width: 320px;
-  padding: 4px 0;
-  background: var(--panel-2);
-  border: 1px solid var(--line);
-  border-radius: var(--r-control);
-  box-shadow: var(--e-pop);
-}
-
-.context-menu-title {
-  padding: 6px 12px 2px;
-  font-family: var(--display);
-  font-size: var(--fs-caption);
-  font-weight: 600;
-  letter-spacing: var(--ls-eyebrow);
-  text-transform: uppercase;
-  color: var(--dim);
-}
-
-.context-menu-sep {
-  height: 1px;
-  margin: 4px 0;
-  background: var(--line);
-}
-
-.context-menu-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: var(--pad-menu-row);
-  border: none;
-  border-radius: 0;
-  font-family: var(--mono);
-  font-size: var(--fs-body);
-  font-weight: 400;
-  letter-spacing: 0;
-  text-align: left;
-  text-transform: none;
-  color: var(--text);
-  white-space: nowrap;
-}
-
-.context-menu-row:focus {
-  outline: none;
-  background: rgba(var(--cyan-rgb), 0.1);
-}
-
-.context-menu-row.checked::after {
-  content: "✓";
-  margin-left: auto;
-  color: var(--cyan);
 }
 
 .board-float {

@@ -1,20 +1,20 @@
 import { act, cleanup, fireEvent, render, renderHook, within } from "@testing-library/react";
 import { createRef } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { toast } from "../common/Toast";
+import { toast } from "../../design/ui/Toast";
 import { fixedClock } from "../../services/clock";
-import { ImageReadError, readImageColours } from "../../theme/image";
-import { DEFAULT_STORE, THEME_KEY, type ThemeStore } from "../../theme/store";
-import { ThemeProvider } from "../../theme/ThemeContext";
+import { ImageReadError, readImageColours } from "../../design/theme/image";
+import { DEFAULT_STORE, THEME_KEY, type ThemeStore } from "../../design/theme/store";
+import { ThemeProvider } from "../../design/theme/ThemeContext";
 import { installMatchMedia, setSystemDark } from "../../test/matchMedia";
 import type { SettingsFrame } from "../settings/frame";
 import { SettingsView } from "../settings/Settings";
-import { DISCARDED, useCanHover } from "./ThemePanel";
+import { DISCARDED, useCanHover } from "../../design/ui/ThemePanel";
 import { deviced } from "../../test/theme";
 
-vi.mock("../common/Toast", () => ({ toast: vi.fn() }));
-vi.mock("../../theme/image", async (importOriginal) => {
-  const real = await importOriginal<typeof import("../../theme/image")>();
+vi.mock("../../design/ui/Toast", () => ({ toast: vi.fn() }));
+vi.mock("../../design/theme/image", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../../design/theme/image")>();
   return { ...real, readImageColours: vi.fn() };
 });
 

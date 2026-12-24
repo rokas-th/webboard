@@ -16,9 +16,9 @@ import {
 import { flushSync } from "react-dom";
 import { askNative, usesNativeAlert } from "../../services/alert";
 import { AppError } from "../../services/ipc";
-import { CloseGlyph } from "./CloseGlyph";
+import { CloseGlyph } from "../../design/ui/CloseGlyph";
 import { detailsOf } from "./errorText";
-import { toast } from "./Toast";
+import { toast } from "../../design/ui/Toast";
 
 export { CloseGlyph };
 

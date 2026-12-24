@@ -5,15 +5,15 @@ import { toDay } from "../../domain/dates";
 import { READ_ONLY, type PlanSession } from "../../store/session";
 import { MESA_SEED, testSession, type SeedItem, type TestSession, type TestSessionOpts } from "../../test/session";
 import { shellFor } from "../../test/shell";
-import { clearToasts } from "../common/Toast";
+import { clearToasts } from "../../design/ui/Toast";
 import { useUi, type UiState } from "../state";
 import { geometry, leadFor, ROW } from "../timeline/geometry";
 import { timelineRows } from "../timeline/rows";
 import type { Command } from "./commands";
 import { shownCommands } from "./Palette";
 import { withSync } from "../../test/withSync";
-import { PRESETS, tokensOf } from "../../theme/presets";
-import { DEFAULT_STORE, saveStore, withChosen } from "../../theme/store";
+import { PRESETS, tokensOf } from "../../design/theme/presets";
+import { DEFAULT_STORE, saveStore, withChosen } from "../../design/theme/store";
 import { installMatchMedia } from "../../test/matchMedia";
 import { IPAD, IPHONE, LINUX, MAC, WINDOWS, setPlatform } from "../../test/platform";
 

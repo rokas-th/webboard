@@ -11,7 +11,7 @@ import { seededStore } from "../../test/shell";
 import { NOW, seedSpace, syncWorld, TODAY } from "../../test/syncWorld";
 import { tauri } from "../../test/tauriMock";
 import { withSync } from "../../test/withSync";
-import { clearToasts } from "../common/Toast";
+import { clearToasts } from "../../design/ui/Toast";
 import { Shell } from "./Shell";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));

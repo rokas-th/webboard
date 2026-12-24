@@ -3,7 +3,7 @@ import { defaultsOf } from "../../domain/defaults";
 import type { PlanSession } from "../../store/session";
 import type { PickRow } from "../common/ContextMenu";
 import { STALE_CONFIRM } from "../common/NativeConfirm";
-import { toast } from "../common/Toast";
+import { toast } from "../../design/ui/Toast";
 import type { Run } from "../run";
 
 export type PickField = "who" | "group" | "step";

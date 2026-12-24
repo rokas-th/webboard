@@ -2,7 +2,7 @@ import { useState } from "react";
 import { normalizeName } from "../../actions/build";
 import { syncSetup } from "../../services/ipc";
 import { useSyncRegistry, useSyncState } from "../../sync/SyncProvider";
-import { inFlight } from "../common/inFlight";
+import { inFlight } from "../../design/ui/inFlight";
 import { enrolNamedThenRestart, usePaneCommand } from "./command";
 
 export const DEFAULT_SERVER = "https://webboard.rokass.org";

@@ -4,7 +4,7 @@ import { HeldRefused, Refused, type Built, type Intent } from "../actions/intent
 import { OfferRefused } from "../actions/undo";
 import type { PlanSession } from "../store/session";
 import { requestUndo } from "./choices/undo";
-import { toast, toastWithAction } from "./common/Toast";
+import { toast, toastWithAction } from "../design/ui/Toast";
 
 export type OpenChoiceFn = (choice: string, side?: string) => void;
 

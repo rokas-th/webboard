@@ -13,9 +13,9 @@ import { openersFrom } from "../common/Dialog";
 import { closeTopOverlay, commitFocus } from "../common/dismiss";
 import { Sheet } from "../common/Sheet";
 import { detailsOf } from "../common/errorText";
-import { inFlight } from "../common/inFlight";
+import { inFlight } from "../../design/ui/inFlight";
 import { takeHapticFault } from "../../services/haptics";
-import { toast, Toasts, toastWithoutHaptic, withdrawToastActions } from "../common/Toast";
+import { toast, Toasts, toastWithoutHaptic, withdrawToastActions } from "../../design/ui/Toast";
 import { revealPatch } from "../choices/HeadCounts";
 import { commands, type CommandCtx } from "../palette/commands";
 import { isControl, isTyping, keyToCommand } from "../palette/keymap";
@@ -33,7 +33,7 @@ import { List } from "../list/List";
 import { RevertDialog } from "../panel/History";
 import { PlanPanel } from "../panel/PlanPanel";
 import { DetailContext, type DetailApi } from "../detail/DetailContext";
-import { createClickPair, type ClickMark } from "../detail/clickPair";
+import { createClickPair, type ClickMark } from "../../design/ui/clickPair";
 import { ItemDetail, promoteText, type DetailContainer } from "../detail/ItemDetail";
 import { ItemModal, rememberFocus, type FocusMemo } from "../detail/ItemModal";
 import { useBoardPrefs } from "../board/prefs";
@@ -45,7 +45,7 @@ import type { SearchProps } from "../search/SearchField";
 import { countText } from "../search/text";
 import { PrintSheet } from "../print/PrintSheet";
 import { startPrint } from "../print/start";
-import { useCanHover } from "../theme/ThemePanel";
+import { useCanHover } from "../../design/ui/ThemePanel";
 import { settingsFrame } from "../settings/frame";
 import { lastSection } from "../settings/lastSection";
 import { Settings, type SettingsCloser } from "../settings/Settings";
@@ -67,11 +67,11 @@ import { SHARE_TEXT, shareRole } from "../share/text";
 import { FILES_STAY, PlanFailed, ReloadButton } from "./PlanFailed";
 import { PlanHead } from "./PlanHead";
 import { PlanMenu } from "./PlanMenu";
-import { PaneDivider } from "./PaneDivider";
-import { PaneEdge, returnFocus } from "./PaneEdge";
-import { usePaneEdgeReveal } from "./paneEdgeReveal";
-import { PANE_LIMITS, paneLayout, RAIL } from "./paneLayout";
-import { paneDevice, usePanes, type PaneDevice, type PaneKey, type PaneSet, type PaneState } from "./panes";
+import { PaneDivider } from "../../design/ui/PaneDivider";
+import { PaneEdge, returnFocus } from "../../design/ui/PaneEdge";
+import { usePaneEdgeReveal } from "../../design/ui/paneEdgeReveal";
+import { PANE_LIMITS, paneLayout, RAIL } from "../../design/ui/paneLayout";
+import { paneDevice, usePanes, type PaneDevice, type PaneKey, type PaneSet, type PaneState } from "../../design/ui/panes";
 import { NOT_A_PANE_OVERLAY, PaneOverlay } from "./PlanOverlay";
 import { useShellShape, type PlanListMode, type ToolbarTier } from "./planListMode";
 import { ConvertedReport } from "./ConvertedReport";
@@ -87,7 +87,7 @@ import { Toolbar } from "./Toolbar";
 import { Tray } from "./Tray";
 import { useUpdates, useUpdateState } from "./UpdateLine";
 import { INSPECTOR_ID, PLAN_LIST_ID } from "../../design/host";
-import { useNativeBackground, useNativeScheme, useTheme } from "../../theme/ThemeContext";
+import { useNativeBackground, useNativeScheme, useTheme } from "../../design/theme/ThemeContext";
 
 export interface ShellProps {
   registry: Registry;
@@ -287,7 +287,7 @@ function WideBody(p: ShellProps & { listMode: WideMode; tier: ToolbarTier | null
     paneLayout({
       window: size.w,
       base: listMode,
-      timeline,
+      outlined: timeline,
       panes: inspectorHolds && !hidden ? set : { ...set, inspector: { ...set.inspector, open: false } },
       listDefault,
       rails: { list: edges, inspector: edges && session !== null && !hidden },

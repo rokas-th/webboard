@@ -5,7 +5,7 @@ import type { SyncState } from "../../sync/manager";
 import { syncOffered } from "../../sync/offered";
 import { canReload } from "../../sync/reload";
 import { useSyncState } from "../../sync/SyncProvider";
-import { inFlight } from "../common/inFlight";
+import { inFlight } from "../../design/ui/inFlight";
 import { Sheet } from "../common/Sheet";
 import { EarlierLine } from "../shell/EarlierLine";
 import { FailedPlanView } from "../shell/PlanFailed";

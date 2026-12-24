@@ -18,7 +18,7 @@ import { OpenChoice } from "../run";
 import { UiContext, useUi } from "../state";
 import { PlanMenu } from "../shell/PlanMenu";
 import { NewItemMenu } from "./NewItemMenu";
-import { clearToasts, Toasts } from "./Toast";
+import { clearToasts, Toasts } from "../../design/ui/Toast";
 import { LOG_STYLE } from "../../domain/dates";
 import { deviced } from "../../test/theme";
 

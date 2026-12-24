@@ -9,7 +9,7 @@ import { docName, useSyncRegistry, useSyncState } from "../../sync/SyncProvider"
 import { CalendarBody, type CalendarReview } from "../calendar/CalendarDialog";
 import { Sheet } from "../common/Sheet";
 import { useDevice } from "../DeviceProvider";
-import { toast } from "../common/Toast";
+import { toast } from "../../design/ui/Toast";
 import { Baselines } from "../panel/Baselines";
 import { calendarSummary } from "../panel/calendarText";
 import { History } from "../panel/History";

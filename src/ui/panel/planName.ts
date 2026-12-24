@@ -1,6 +1,6 @@
 import { normalizeName } from "../../actions/build";
 import { Refused } from "../../actions/intents";
-import { toast } from "../common/Toast";
+import { toast } from "../../design/ui/Toast";
 import type { Run } from "../run";
 
 export function commitPlanName(run: Run, current: string, next: string): boolean {

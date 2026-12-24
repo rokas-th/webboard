@@ -7,7 +7,7 @@ import { ColourPop } from "../board/StepPopovers";
 import type { Point } from "../common/ContextMenu";
 import { STALE_CONFIRM } from "../common/NativeConfirm";
 import { pointBelow } from "../common/pickMenu";
-import { toast } from "../common/Toast";
+import { toast } from "../../design/ui/Toast";
 import { TextField } from "../panel/TextField";
 import { Avatar } from "../people/Avatar";
 import { PERSON_GONE, personColourLabel, personInitialsLabel, personNameLabel, REMOVE_PERSON } from "../people/text";

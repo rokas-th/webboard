@@ -2,9 +2,9 @@ import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore }
 import { CANCEL_LABEL, usesNativeAlert, type NativeAsk } from "../../services/alert";
 import { syncDevices, syncRemoveDevice, type DeviceEntry } from "../../services/ipc";
 import { useSyncRegistry } from "../../sync/SyncProvider";
-import { inFlight } from "../common/inFlight";
+import { inFlight } from "../../design/ui/inFlight";
 import { NativeConfirm } from "../common/NativeConfirm";
-import { toast } from "../common/Toast";
+import { toast } from "../../design/ui/Toast";
 import { useDateStyle } from "../DeviceProvider";
 import { PaneFailures, usePaneCommand } from "./command";
 import { dayTime } from "./time";

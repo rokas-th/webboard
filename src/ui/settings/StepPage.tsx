@@ -9,8 +9,8 @@ import { colourTitle, COMPLETES_ROW, completesLabel, DELETE_STEP, LIMIT_NONE, ov
 import type { Point } from "../common/ContextMenu";
 import { STALE_CONFIRM } from "../common/NativeConfirm";
 import { pointBelow } from "../common/pickMenu";
-import { Switch } from "../common/Switch";
-import { toast } from "../common/Toast";
+import { Switch } from "../../design/ui/Switch";
+import { toast } from "../../design/ui/Toast";
 import { TextField } from "../panel/TextField";
 import { useRun } from "../run";
 import { DetailRow } from "./SettingsPages";

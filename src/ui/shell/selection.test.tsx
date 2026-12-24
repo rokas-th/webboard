@@ -6,7 +6,7 @@ import type { Registry } from "../../store/registry";
 import type { PlanSession } from "../../store/session";
 import { phoneRegistry } from "../../test/phone";
 import { testSession } from "../../test/session";
-import { clearToasts } from "../common/Toast";
+import { clearToasts } from "../../design/ui/Toast";
 import { UiContext, useUi } from "../state";
 import { usePlanSelection } from "./selection";
 

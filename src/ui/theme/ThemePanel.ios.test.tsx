@@ -6,12 +6,12 @@ import { setSystemDark } from "../../test/matchMedia";
 import { IPHONE, MAC, setPlatform } from "../../test/platform";
 import { resetTauri, tauri } from "../../test/tauriMock";
 import { deviced } from "../../test/theme";
-import { DEFAULT_STORE, type ThemeStore } from "../../theme/store";
-import { ThemeProvider, useNativeScheme } from "../../theme/ThemeContext";
+import { DEFAULT_STORE, type ThemeStore } from "../../design/theme/store";
+import { ThemeProvider, useNativeScheme } from "../../design/theme/ThemeContext";
 import { SettingsView } from "../settings/Settings";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
-vi.mock("../common/Toast", () => ({ toast: vi.fn() }));
+vi.mock("../../design/ui/Toast", () => ({ toast: vi.fn() }));
 
 function NativeScheme(): null {
   useNativeScheme();

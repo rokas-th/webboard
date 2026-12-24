@@ -9,7 +9,7 @@ import { READ_ONLY, type PlanSession, type UpdatePreview } from "../../store/ses
 import { fs, testSession, type SeedItem, type TestSession, type TestSessionOpts } from "../../test/session";
 import { testRegistry } from "../../test/shell";
 import { hold, tauri } from "../../test/tauriMock";
-import { clearToasts, toast } from "../common/Toast";
+import { clearToasts, toast } from "../../design/ui/Toast";
 import { closeConverted, showConverted, shownConverted } from "./ConvertedReport";
 import { listKey } from "../list/prefs";
 import { backupFlow, exportFlow, exportIcsFlow, exportListCsvFlow, importFlow, updateFlow } from "./fileFlows";
@@ -28,8 +28,8 @@ vi.mock("../../store/file", async (importOriginal) => {
     pickUpdateFile: vi.fn(m.pickUpdateFile),
   };
 });
-vi.mock("../common/Toast", async (importOriginal) => {
-  const m = await importOriginal<typeof import("../common/Toast")>();
+vi.mock("../../design/ui/Toast", async (importOriginal) => {
+  const m = await importOriginal<typeof import("../../design/ui/Toast")>();
   return { ...m, toast: vi.fn(m.toast) };
 });
 

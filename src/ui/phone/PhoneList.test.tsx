@@ -8,7 +8,7 @@ import { IPHONE, MAC, setPlatform } from "../../test/platform";
 import { TEST_PLAN, testSession, fs, type SeedItem, type TestSession } from "../../test/session";
 import { OpenChoice } from "../run";
 import { UiContext, useUi } from "../state";
-import { clearToasts, Toasts } from "../common/Toast";
+import { clearToasts, Toasts } from "../../design/ui/Toast";
 import { DEFAULT_LIST_PREFS, listKey } from "../list/prefs";
 import { LONG_PRESS_MS } from "../timeline/touch";
 import { PhoneList } from "./PhoneList";

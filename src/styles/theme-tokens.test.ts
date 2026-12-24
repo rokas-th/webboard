@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
-import tokensCss from "./tokens.css?raw";
+import tokensCss from "../design/tokens.css?raw";
 import probeCss from "../probe/probe.css?raw";
-import { channels } from "../theme/colour";
-import { GLASS_ALPHA, glassTokens, HEX_TOKENS, type Tokens } from "../theme/derive";
-import { PRESETS, tokensOf } from "../theme/presets";
-import { paint, swatch } from "../ui/theme/ThemeCards";
+import { channels } from "../design/theme/colour";
+import { GLASS_ALPHA, glassTokens, HEX_TOKENS, type Tokens } from "../design/theme/derive";
+import { PRESETS, tokensOf } from "../design/theme/presets";
+import { paint, swatch } from "../design/ui/ThemeCards";
 import { TABBAR_HEIGHT } from "../ui/phone/nativeTabBar";
 
-const SHEETS: Record<string, string> = import.meta.glob("./*.css", { query: "?raw", import: "default", eager: true });
+const SHEETS: Record<string, string> = import.meta.glob(["../design/*.css", "./*.css"], { query: "?raw", import: "default", eager: true });
 
 const stripComments = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, "");
 
@@ -77,7 +77,7 @@ describe("theme token layer", () => {
   });
 
   it("keeps colour literals out of every stylesheet but tokens.css and print.css", () => {
-    const sheets = Object.entries(SHEETS).filter(([name]) => name !== "./tokens.css" && name !== "./print.css");
+    const sheets = Object.entries(SHEETS).filter(([name]) => name !== "../design/tokens.css" && name !== "./print.css");
     expect(sheets.length).toBeGreaterThan(10);
     expect(sheets.flatMap(([name, css]) => literalsIn(css).map((line) => `${name}: ${line}`))).toEqual([]);
   });
@@ -105,19 +105,19 @@ describe("theme token layer", () => {
     expect(unscoped).toEqual([]);
     expect(":root[data-glass] body { background: transparent; }".replace(SCREEN, "")).toContain("data-glass");
     expect(rules).toEqual([
-      ["./shell.css", `${GLASS}, ${GLASS} body`, "background: transparent;"],
-      ["./shell.css", `${GLASS} .app`, "background: var(--glass-canvas);"],
-      ["./shell.css", `${GLASS} #plan-list.sidebar`, "background: var(--glass-sidebar);"],
+      ["../design/shell.css", `${GLASS}, ${GLASS} body`, "background: transparent;"],
+      ["../design/shell.css", `${GLASS} .app`, "background: var(--glass-canvas);"],
+      ["../design/shell.css", `${GLASS} #plan-list.sidebar`, "background: var(--glass-sidebar);"],
     ]);
     const readers = Object.entries(SHEETS).flatMap(([name, css]) => referenced(css).filter((prop) => prop.startsWith("--glass-")).map((prop) => `${name} ${prop}`));
-    expect(readers).toEqual(["./shell.css --glass-canvas", "./shell.css --glass-sidebar"]);
-    const base = SHEETS["./base.css"];
+    expect(readers).toEqual(["../design/shell.css --glass-canvas", "../design/shell.css --glass-sidebar"]);
+    const base = SHEETS["../design/base.css"];
     if (base === undefined) throw new Error("base.css not read");
     expect(stripComments(base)).toMatch(/html,\s*body\s*\{\s*background: var\(--void\);/);
   });
 
   it("inverts the calendar picker icon only in a dark scheme", () => {
-    const base = SHEETS["./base.css"];
+    const base = SHEETS["../design/base.css"];
     if (base === undefined) throw new Error("base.css not read");
     const rules = [...stripComments(base).matchAll(/([^{}]*::-webkit-calendar-picker-indicator[^{]*)\{([^}]*)\}/g)].map((m) => [m[1].trim(), m[2].trim()]);
     expect(rules).toEqual([['html[data-scheme="dark"] ::-webkit-calendar-picker-indicator', "filter: invert(0.7);"]]);

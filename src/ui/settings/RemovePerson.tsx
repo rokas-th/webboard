@@ -6,7 +6,7 @@ import { CANCEL_LABEL, usesNativeAlert } from "../../services/alert";
 import { usePlanView, type PlanSession } from "../../store/session";
 import { Dialog } from "../common/Dialog";
 import { NativeConfirm, STALE_CONFIRM } from "../common/NativeConfirm";
-import { toast } from "../common/Toast";
+import { toast } from "../../design/ui/Toast";
 import { Avatar } from "../people/Avatar";
 import { GIVE_TO_GROUP, REMOVE, REMOVE_PERSON, removeEmptyText, removeHeldText, trashedOfThem, UNASSIGNED } from "../people/text";
 import { useRun } from "../run";

@@ -1,14 +1,14 @@
 import { readPlatform, type Platform } from "../platform";
 import { haptic as playHaptic, type HapticKind } from "../services/haptics";
 import { parsePlace, PLACE_KEY } from "../ui/state";
-import type { PaneState } from "../ui/shell/panes";
+import type { PaneState } from "./ui/panes";
 
 export { STEP_COLOURS, type ItemId, type StepColour } from "../domain/model";
 export { readGlass, stampGlass, type Glass, type Os, type Platform } from "../platform";
 export { AppError } from "../services/appError";
 export { setNativeScheme, usesNativeScheme } from "../services/appearance";
 export { detailsOf, messageOf } from "../ui/common/errorText";
-export { toast } from "../ui/common/Toast";
+export { toast } from "./ui/Toast";
 export type { Look } from "../ui/device";
 export type { SettingsSection } from "../ui/state";
 

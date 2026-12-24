@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-const SHEETS: Record<string, string> = import.meta.glob("./*.css", { query: "?raw", import: "default", eager: true });
+const SHEETS: Record<string, string> = import.meta.glob(["../design/*.css", "./*.css"], { query: "?raw", import: "default", eager: true });
 
 const HOVER_MEDIA = /^@media\s*\(\s*hover\s*:\s*hover\s*\)$/;
 

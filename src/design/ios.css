@@ -1,0 +1,181 @@
+:where(html[data-os="ios"]) button:active:not(:disabled, [aria-disabled="true"]) {
+  color: var(--cyan);
+  border-color: var(--cyan-dim);
+  background: var(--hover);
+}
+
+:where(html[data-os="ios"]) .button-primary:active:not(:disabled, [aria-disabled="true"]) {
+  box-shadow: 0 0 calc(12px * var(--glow)) calc(1px - 1px * var(--glow)) rgba(var(--cyan-rgb), 0.35);
+}
+
+:where(html[data-os="ios"]) .button-danger:active:not(:disabled, [aria-disabled="true"]) {
+  color: var(--magenta);
+  border-color: var(--magenta);
+  box-shadow: 0 0 calc(12px * var(--glow)) calc(1px - 1px * var(--glow)) rgba(var(--magenta-rgb), 0.35);
+  background: rgba(var(--magenta-rgb), 0.06);
+}
+
+html[data-os="ios"] input,
+html[data-os="ios"] select,
+html[data-os="ios"] textarea {
+  font-size: max(16px, 1em) !important;
+}
+
+:where(html[data-os="ios"]) .seg button:active:not(:disabled) {
+  color: var(--text);
+  border-color: transparent;
+  background: var(--hover);
+}
+
+:where(html[data-os="ios"]) .entry:active {
+  background: var(--hover);
+}
+
+:where(html[data-os="ios"]) .entry-open:active:not(:disabled) {
+  color: var(--text);
+  background: transparent;
+}
+
+:where(html[data-os="ios"]) button.chip:active:not(:disabled) {
+  color: var(--cyan);
+  border-color: var(--cyan-dim);
+  background: var(--hover);
+}
+
+:where(html[data-os="ios"]) .sheet-close:active:not(:disabled) {
+  color: var(--cyan);
+  background: transparent;
+  border-color: transparent;
+}
+
+:where(html[data-os="ios"]) .modal-close:active:not(:disabled) {
+  color: var(--cyan);
+  background: transparent;
+  border-color: transparent;
+}
+
+:where(html[data-os="ios"]) .drawer-close:active:not(:disabled) {
+  color: var(--cyan);
+  background: transparent;
+  border-color: transparent;
+}
+
+:where(html[data-os="ios"]) .inspector-close:active:not(:disabled) {
+  color: var(--cyan);
+  background: transparent;
+  border-color: transparent;
+}
+
+:where(html[data-os="ios"]) .popover-close:active:not(:disabled) {
+  color: var(--cyan);
+  background: transparent;
+  border-color: transparent;
+}
+
+:where(html[data-os="ios"]) .palette-close:active:not(:disabled) {
+  color: var(--cyan);
+  background: transparent;
+  border-color: transparent;
+}
+
+html[data-os="ios"] .sheet-close,
+html[data-os="ios"] .modal-close,
+html[data-os="ios"] .drawer-close,
+html[data-os="ios"] .inspector-close,
+html[data-os="ios"] .popover-close,
+html[data-os="ios"] .palette-close {
+  width: var(--tap);
+  height: var(--tap);
+}
+
+html[data-os="ios"] .sheet-close::after,
+html[data-os="ios"] .modal-close::after,
+html[data-os="ios"] .drawer-close::after,
+html[data-os="ios"] .inspector-close::after,
+html[data-os="ios"] .palette-close::after {
+  inset: 7px;
+}
+
+html[data-os="ios"] .popover-close::after {
+  content: "";
+  position: absolute;
+  inset: 7px;
+  z-index: -1;
+  border-radius: var(--r-round);
+  background: rgba(var(--line-rgb), 0.9);
+}
+
+html[data-os="ios"] .sheet-close svg,
+html[data-os="ios"] .modal-close svg,
+html[data-os="ios"] .drawer-close svg,
+html[data-os="ios"] .inspector-close svg,
+html[data-os="ios"] .popover-close svg,
+html[data-os="ios"] .palette-close svg {
+  width: 14px;
+  height: 14px;
+}
+
+html[data-os="ios"] .sheet-close:focus-visible,
+html[data-os="ios"] .modal-close:focus-visible,
+html[data-os="ios"] .drawer-close:focus-visible,
+html[data-os="ios"] .inspector-close:focus-visible,
+html[data-os="ios"] .popover-close:focus-visible,
+html[data-os="ios"] .palette-close:focus-visible {
+  outline-offset: -8px;
+}
+
+html[data-os="ios"] .modal-head {
+  margin-block: -12px 0;
+  margin-inline: -16px 0;
+}
+
+html[data-os="ios"] .toast-offer .button-small {
+  min-height: var(--tap);
+}
+
+html[data-os="ios"] .toast-x {
+  width: var(--tap);
+  height: var(--tap);
+}
+
+html[data-os="ios"] .drawer-head {
+  padding: 4px 8px 0;
+}
+
+html[data-os="ios"] .entry {
+  gap: 20px;
+}
+
+:where(html[data-os="ios"]) .theme-card:active:not(:disabled) {
+  color: inherit;
+  border-color: var(--cyan-dim);
+  background: var(--panel-2);
+}
+
+:where(html[data-os="ios"]) .theme-card[aria-pressed="true"]:active:not(:disabled) {
+  border-color: var(--cyan);
+}
+
+html[data-os="ios"] .modal.modal-settings {
+  width: min(780px, 100% - 48px);
+  height: min(580px, 100% - 48px);
+}
+
+html[data-os="ios"] .settings-nav-item,
+html[data-os="ios"] .settings-nav-row {
+  min-height: var(--tap);
+}
+
+html[data-os="ios"] .settings-side {
+  gap: 8px;
+  padding-block: 8px;
+}
+
+html[data-os="ios"] .settings-nav {
+  gap: 8px;
+}
+
+html[data-os="ios"] .switch {
+  min-width: var(--tap);
+  min-height: var(--tap);
+}

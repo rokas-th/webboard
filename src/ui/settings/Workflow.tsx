@@ -33,11 +33,11 @@ import {
 import type { Point } from "../common/ContextMenu";
 import { STALE_CONFIRM } from "../common/NativeConfirm";
 import { pointBelow } from "../common/pickMenu";
-import { toast } from "../common/Toast";
+import { toast } from "../../design/ui/Toast";
 import { TextField } from "../panel/TextField";
 import { useRun } from "../run";
 import { NewStepPick } from "./NewStepPick";
-import { Row, rowKey } from "./Row";
+import { Row, rowKey } from "../../design/ui/Row";
 
 const SECTION = "workflow";
 

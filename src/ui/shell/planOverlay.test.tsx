@@ -12,7 +12,7 @@ import { setScreen } from "../../test/setup";
 import { shellFor } from "../../test/shell";
 import { hold, resetTauri, tauri } from "../../test/tauriMock";
 import { withSync } from "../../test/withSync";
-import { clearToasts } from "../common/Toast";
+import { clearToasts } from "../../design/ui/Toast";
 import { PLACE_KEY } from "../state";
 import { PaneOverlay } from "./PlanOverlay";
 

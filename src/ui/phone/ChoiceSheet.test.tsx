@@ -19,7 +19,7 @@ import { describeUnit, unitSubject } from "../choices/describe";
 import { orderedSides } from "../choices/order";
 import { groupRows, outcomeLine } from "../choices/outcome";
 import { sideContent, type SideContent } from "../choices/side";
-import { clearToasts } from "../common/Toast";
+import { clearToasts } from "../../design/ui/Toast";
 import { useUi, type UiState } from "../state";
 import { ChoiceBanner } from "../choices/ChoiceBanner";
 import { PhoneShell } from "./PhoneShell";

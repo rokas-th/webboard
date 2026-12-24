@@ -7,7 +7,7 @@ import { READ_ONLY, NEWER_PLAN, type PlanSession } from "../../store/session";
 import { SHARE_TEXT } from "../share/text";
 import { fs, testSession, type SeedItem, type TestSession, type TestSessionOpts } from "../../test/session";
 import { themed } from "../../test/theme";
-import { clearToasts, Toasts } from "../common/Toast";
+import { clearToasts, Toasts } from "../../design/ui/Toast";
 import { useReadOnly } from "../common/readOnly";
 import { OpenChoice } from "../run";
 import { UiContext, type UiState } from "../state";

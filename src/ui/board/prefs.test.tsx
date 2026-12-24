@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { clearToasts, COPY_DETAILS, Toasts } from "../common/Toast";
+import { clearToasts, COPY_DETAILS, Toasts } from "../../design/ui/Toast";
 import { boardKey, EMPTY_BOARD_PREFS, parseBoardPrefs, readBoardPrefs, useBoardPrefs, writeBoardPrefs, type BoardPrefs } from "./prefs";
 import { FOLD_LIMIT, HIDE_LIMIT, PREFS_UNREADABLE } from "./text";
 

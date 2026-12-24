@@ -4,10 +4,10 @@ import { CANCEL_LABEL, usesNativeAlert, type NativeAsk } from "../../services/al
 import { AppError } from "../../services/ipc";
 import type { Registry } from "../../store/registry";
 import { Dialog } from "../common/Dialog";
-import { inFlight } from "../common/inFlight";
+import { inFlight } from "../../design/ui/inFlight";
 import { NativeConfirm } from "../common/NativeConfirm";
 import { Sheet } from "../common/Sheet";
-import { toast } from "../common/Toast";
+import { toast } from "../../design/ui/Toast";
 
 export const RELOAD_LABEL = "Load again from the server";
 export const RELOAD_TEXT = "Changes this device had not sent to the server are not loaded again; the damaged files stay on this device.";

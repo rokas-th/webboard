@@ -5,7 +5,7 @@ import type { NativeAsk } from "../../services/alert";
 import { IPHONE, MAC, setPlatform } from "../../test/platform";
 import { hold, resetTauri, tauri } from "../../test/tauriMock";
 import { NativeConfirm, STALE_CONFIRM } from "./NativeConfirm";
-import { clearToasts, Toasts } from "./Toast";
+import { clearToasts, Toasts } from "../../design/ui/Toast";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
 

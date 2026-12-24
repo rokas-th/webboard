@@ -7,10 +7,10 @@ import type { PlanListing, Registry } from "../../store/registry";
 import type { SyncManager } from "../../sync/manager";
 import { useSyncState } from "../../sync/SyncProvider";
 import { Dialog } from "../common/Dialog";
-import { inFlight } from "../common/inFlight";
+import { inFlight } from "../../design/ui/inFlight";
 import { NativeConfirm } from "../common/NativeConfirm";
 import { Sheet } from "../common/Sheet";
-import { toast } from "../common/Toast";
+import { toast } from "../../design/ui/Toast";
 import { capital, quoted } from "./selection";
 
 export const purgeLabel = (l: PlanListing): string => `Delete ${quoted(l)} forever?`;

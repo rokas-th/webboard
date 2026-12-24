@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { RegionRef, Tuning } from "../../domain/calendar";
 import { fmtFull, isCalendarDate, type IsoDate } from "../../domain/dates";
 import { AppError, call } from "../../services/ipc";
-import { toast } from "../common/Toast";
+import { toast } from "../../design/ui/Toast";
 import { useDateStyle } from "../DeviceProvider";
 import { regionText } from "../panel/calendarText";
 import { messageOf } from "./message";

@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import type { ItemId } from "../../domain/model";
 import type { PlanSession } from "../../store/session";
 import { useReadOnly } from "../common/readOnly";
-import { toast } from "../common/Toast";
+import { toast } from "../../design/ui/Toast";
 import { useRun } from "../run";
 import { useUiValue } from "../state";
 import { columnById, type RowContext } from "./columns";

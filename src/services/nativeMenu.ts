@@ -2,7 +2,7 @@ import { listen } from "@tauri-apps/api/event";
 import { newId } from "../log/ids";
 import { readPlatform } from "../platform";
 import { detailsOf } from "../ui/common/errorText";
-import { toast } from "../ui/common/Toast";
+import { toast } from "../design/ui/Toast";
 import { AppError, answerOf, callNull } from "./ipc";
 
 export interface NativeMenuRow {

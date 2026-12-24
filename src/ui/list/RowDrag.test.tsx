@@ -7,7 +7,7 @@ import { IPAD, MAC, setPlatform, stubVisualViewport } from "../../test/platform"
 import { TEST_PLAN, testSession, type SeedItem, type TestSession } from "../../test/session";
 import { shellFor } from "../../test/shell";
 import { withSync } from "../../test/withSync";
-import { clearToasts } from "../common/Toast";
+import { clearToasts } from "../../design/ui/Toast";
 import { LONG_PRESS_MS } from "../timeline/touch";
 import { DEFAULT_LIST_PREFS, listKey, type ListPrefs } from "./prefs";
 

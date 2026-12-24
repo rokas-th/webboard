@@ -4,12 +4,12 @@ import { OfferRefused } from "../actions/undo";
 import type { Conflict } from "../domain/schedule";
 import { NEWER_PLAN, READ_ONLY, type PlanSession } from "../store/session";
 import { fs, testSession, type TestSession } from "../test/session";
-import { toast } from "./common/Toast";
+import { toast } from "../design/ui/Toast";
 import { OpenChoice, useExec, useRun, type Run } from "./run";
 
 vi.mock("@tauri-apps/api/core", () => import("../test/tauriMock"));
-vi.mock("./common/Toast", async (importOriginal) => {
-  const m = await importOriginal<typeof import("./common/Toast")>();
+vi.mock("../design/ui/Toast", async (importOriginal) => {
+  const m = await importOriginal<typeof import("../design/ui/Toast")>();
   return { ...m, toast: vi.fn() };
 });
 

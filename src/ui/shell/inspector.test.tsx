@@ -9,9 +9,9 @@ import { setScreen } from "../../test/setup";
 import { shellFor } from "../../test/shell";
 import { resetTauri } from "../../test/tauriMock";
 import { withSync } from "../../test/withSync";
-import { clearToasts } from "../common/Toast";
+import { clearToasts } from "../../design/ui/Toast";
 import { PLACE_KEY } from "../state";
-import { PANES_KEY, parsePanes, type PaneKey, type PanesRecord } from "./panes";
+import { PANES_KEY, parsePanes, type PaneKey, type PanesRecord } from "../../design/ui/panes";
 import { NOT_A_PANE_OVERLAY } from "./PlanOverlay";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));

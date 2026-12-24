@@ -1,5 +1,5 @@
 import { listPaneSeed } from "../design/host";
-import { PANES_KEY, seedPanes, type PaneKey, type PaneSet, type PanesRecord } from "../ui/shell/panes";
+import { PANES_KEY, seedPanes, type PaneKey, type PaneSet, type PanesRecord } from "../design/ui/panes";
 
 const closing = (set: PaneSet, keys: readonly PaneKey[]): PaneSet => ({
   list: keys.includes("list") ? { ...set.list, open: false } : set.list,

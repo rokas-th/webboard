@@ -12,7 +12,7 @@ import { CH_ZH, CH_ZH_2026, CH_ZH_2027, holidayDay, holidayYear } from "../../te
 import { fs, testSession, type SeedItem, type TestSession, type TestSessionOpts } from "../../test/session";
 import { emptyYear, seededStore, testRegistry } from "../../test/shell";
 import { tauri, type Answer } from "../../test/tauriMock";
-import { clearToasts } from "../common/Toast";
+import { clearToasts } from "../../design/ui/Toast";
 import { DATE_UNREADABLE } from "../copy";
 import { Shell } from "../shell/Shell";
 import { DEFAULT_DEVICE, DEVICE_KEY } from "../device";

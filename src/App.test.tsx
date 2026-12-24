@@ -11,7 +11,7 @@ import { seededStore } from "./test/shell";
 import { themed } from "./test/theme";
 import { closeListenerCount, requestWindowClose, resetTauri, tauri, windowState } from "./test/tauriMock";
 import { Dialog } from "./ui/common/Dialog";
-import { clearToasts, Toasts } from "./ui/common/Toast";
+import { clearToasts, Toasts } from "./design/ui/Toast";
 import { PLACE_KEY } from "./ui/state";
 import { IPAD, IPHONE, MAC_STORE, WINDOWS, setPlatform } from "./test/platform";
 import { setScreen } from "./test/setup";

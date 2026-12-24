@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppError } from "../../services/ipc";
-import { toast } from "../common/Toast";
+import { toast } from "../../design/ui/Toast";
 import { printNow } from "./print";
 import { startPrint } from "./start";
 
 vi.mock("./print", () => ({ printNow: vi.fn(async () => undefined) }));
-vi.mock("../common/Toast", () => ({ toast: vi.fn() }));
+vi.mock("../../design/ui/Toast", () => ({ toast: vi.fn() }));
 
 afterEach(() => {
   vi.mocked(toast).mockClear();

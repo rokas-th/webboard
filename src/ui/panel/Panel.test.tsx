@@ -8,7 +8,7 @@ import { fs, MESA_SEED, testSession, type SeedItem, type TestSession, type TestS
 import { themed } from "../../test/theme";
 import { shellFor } from "../../test/shell";
 import { CHOICE_TITLE } from "../choices/pick";
-import { clearToasts } from "../common/Toast";
+import { clearToasts } from "../../design/ui/Toast";
 import { OpenChoice } from "../run";
 import { UiContext, useUi, type UiState } from "../state";
 import { historyTime, revertText } from "./historyText";

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { syncPairCode, type PairCode } from "../../services/ipc";
-import { inFlight } from "../common/inFlight";
+import { inFlight } from "../../design/ui/inFlight";
 import { usePaneCommand } from "./command";
 import { clockTime } from "./time";
 

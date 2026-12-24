@@ -20,7 +20,7 @@ import { withSync } from "../../test/withSync";
 import { CALENDAR_BANNER } from "../choices/CalendarBanner";
 import { CHOICE_TITLE } from "../choices/pick";
 import { STALE_CONFIRM } from "../common/NativeConfirm";
-import { clearToasts } from "../common/Toast";
+import { clearToasts } from "../../design/ui/Toast";
 import { RELOAD_LABEL, RELOAD_TEXT } from "../shell/ReloadConfirm";
 import { OpenChoice } from "../run";
 import { UiContext, useUi, type UiState } from "../state";

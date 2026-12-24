@@ -14,26 +14,26 @@ import { deviced } from "../../test/theme";
 import { withSync } from "../../test/withSync";
 import { IPAD, IPAD_ABSENT, IPHONE, IPHONE_ABSENT, LINUX, MAC, MAC_STORE, MAC_STORE_ABSENT, setPlatform, WINDOWS } from "../../test/platform";
 import { resetTauri, tauri } from "../../test/tauriMock";
-import { DEFAULT_STORE } from "../../theme/store";
-import { ThemeProvider } from "../../theme/ThemeContext";
+import { DEFAULT_STORE } from "../../design/theme/store";
+import { ThemeProvider } from "../../design/theme/ThemeContext";
 import { HOLIDAY_LINES } from "../common/holidaySources";
 import { UNSAVED_TITLE, type CloseReason } from "../common/dismiss";
 import { CALENDAR_DRAFT } from "../calendar/CalendarDialog";
-import { toast } from "../common/Toast";
+import { toast } from "../../design/ui/Toast";
 import { refusal } from "../../actions/copy";
 import { DEFAULT_DEVICE, DEVICE_KEY } from "../device";
 import { OpenChoice } from "../run";
 import { exportFlow, exportIcsFlow, exportListCsvFlow } from "../shell/fileFlows";
 import type { PlanFiles } from "../shell/selection";
 import { UiContext, useUi, type SettingsSection, type SyncPane, type UiState } from "../state";
-import { DISCARDED } from "../theme/ThemePanel";
+import { DISCARDED } from "../../design/ui/ThemePanel";
 import type { SettingsFrame } from "./frame";
 import { SETTINGS_KEY } from "./lastSection";
 import { SETTINGS_TITLE, SettingsView, THEME_DRAFT, trashLocked } from "./Settings";
 import type { PlanListing } from "../../store/registry";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
-vi.mock("../common/Toast", () => ({ toast: vi.fn() }));
+vi.mock("../../design/ui/Toast", () => ({ toast: vi.fn() }));
 vi.mock("../shell/fileFlows", () => ({
   exportFlow: vi.fn(async () => undefined),
   exportListCsvFlow: vi.fn(async () => undefined),

@@ -2,7 +2,7 @@ import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IPAD, IPHONE, LINUX, MAC, WINDOWS, setPlatform } from "../test/platform";
 import { resetTauri, tauri } from "../test/tauriMock";
-import { clearToasts, COPY_DETAILS, toast, Toasts } from "../ui/common/Toast";
+import { clearToasts, COPY_DETAILS, toast, Toasts } from "../design/ui/Toast";
 import { HAPTICS_OFF, haptic, playHaptic, sendHaptic, takeHapticFault, type HapticKind } from "./haptics";
 import { AppError } from "./ipc";
 

@@ -11,14 +11,14 @@ import { SEED_ROOT, testSession, type SeedItem, type TestSession } from "../../t
 import { encodeAction } from "../../store/doc";
 import { emitFromRust, resetTauri, tauri } from "../../test/tauriMock";
 import { STALE_CONFIRM } from "../common/NativeConfirm";
-import { toast } from "../common/Toast";
+import { toast } from "../../design/ui/Toast";
 import { OpenChoice } from "../run";
 import { Defaults, goneText } from "./Defaults";
 import { SETTINGS_SECTIONS } from "./sections";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
 vi.mock("@tauri-apps/api/event", () => import("../../test/tauriMock"));
-vi.mock("../common/Toast", () => ({ toast: vi.fn() }));
+vi.mock("../../design/ui/Toast", () => ({ toast: vi.fn() }));
 
 const sessions: PlanSession[] = [];
 

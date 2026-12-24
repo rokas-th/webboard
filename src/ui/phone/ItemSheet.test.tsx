@@ -10,7 +10,7 @@ import { themed } from "../../test/theme";
 import { setScreen } from "../../test/setup";
 import { withSync } from "../../test/withSync";
 import { bannerText } from "../choices/describe";
-import { clearToasts, Toasts } from "../common/Toast";
+import { clearToasts, Toasts } from "../../design/ui/Toast";
 import { DetailContext, type DetailApi } from "../detail/DetailContext";
 import { OpenChoice } from "../run";
 import { UiContext, useUi, type UiState } from "../state";

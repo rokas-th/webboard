@@ -12,7 +12,7 @@ import { deleteClash } from "../../test/fixtures/deleteClash";
 import { fs, testSession, type SeedItem, type TestSession, type TestSessionOpts } from "../../test/session";
 import { shellFor } from "../../test/shell";
 import { impactText } from "../calendar/impact";
-import { clearToasts } from "../common/Toast";
+import { clearToasts } from "../../design/ui/Toast";
 import { useUi, type UiState } from "../state";
 import { geometry, leadFor, ROW } from "../timeline/geometry";
 import { timelineRows } from "../timeline/rows";

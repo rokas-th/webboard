@@ -1,4 +1,4 @@
-import { toast } from "../common/Toast";
+import { toast } from "../../design/ui/Toast";
 import type { SettingsSection } from "../state";
 import { isPlanSection, SETTINGS_SECTIONS } from "./sections";
 

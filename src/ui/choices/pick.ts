@@ -4,7 +4,7 @@ import type { Pick, ResolveOptions } from "../../actions/resolve";
 import type { PlanState } from "../../domain/model";
 import type { UnitKey } from "../../log/types";
 import type { Choice } from "../../plan/choices";
-import { toast } from "../common/Toast";
+import { toast } from "../../design/ui/Toast";
 import { unitSubject } from "./describe";
 
 export const SETTLED = "This choice was settled meanwhile.";

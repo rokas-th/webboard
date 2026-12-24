@@ -1,6 +1,6 @@
 import { AppError } from "../../services/ipc";
 import { openLink } from "../../services/links";
-import { toast } from "./Toast";
+import { toast } from "../../design/ui/Toast";
 
 export function OutLink(p: { url: string; text: string }) {
   const open = (): void =>

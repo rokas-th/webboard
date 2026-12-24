@@ -9,9 +9,9 @@ import { TEST_PLAN, testSession, type SeedItem, type TestSession } from "../../t
 import { shellFor } from "../../test/shell";
 import { deviced } from "../../test/theme";
 import { withSync } from "../../test/withSync";
-import { DEFAULT_STORE } from "../../theme/store";
-import { ThemeProvider } from "../../theme/ThemeContext";
-import { clearToasts, Toasts } from "../common/Toast";
+import { DEFAULT_STORE } from "../../design/theme/store";
+import { ThemeProvider } from "../../design/theme/ThemeContext";
+import { clearToasts, Toasts } from "../../design/ui/Toast";
 import { normalizeName } from "../../actions/build";
 import { peopleOf } from "../../domain/people";
 import { DEFAULT_DEVICE, DEVICE_KEY } from "../device";

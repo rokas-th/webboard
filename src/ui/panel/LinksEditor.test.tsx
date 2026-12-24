@@ -6,7 +6,7 @@ import type { PlanSession } from "../../store/session";
 import { IPHONE, MAC, setPlatform } from "../../test/platform";
 import { fs, testSession, type SeedItem, type TestSession } from "../../test/session";
 import { themed } from "../../test/theme";
-import { clearToasts, Toasts } from "../common/Toast";
+import { clearToasts, Toasts } from "../../design/ui/Toast";
 import { DetailContext, type DetailApi } from "../detail/DetailContext";
 import { ItemModal } from "../detail/ItemModal";
 import { ItemSheet } from "../phone/ItemSheet";

@@ -12,9 +12,9 @@ import { setScreen } from "../../test/setup";
 import { shellFor } from "../../test/shell";
 import { resetTauri } from "../../test/tauriMock";
 import { withSync } from "../../test/withSync";
-import { clearToasts } from "../common/Toast";
+import { clearToasts } from "../../design/ui/Toast";
 import { PLACE_KEY } from "../state";
-import type { PaneKey } from "./panes";
+import type { PaneKey } from "../../design/ui/panes";
 import { UpdatesContext } from "./UpdateLine";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));

@@ -6,7 +6,7 @@ import * as updater from "./services/updates";
 import { guardWindowClose } from "./services/window";
 import { Registry } from "./store/registry";
 import { createUpdates, type Updates } from "./store/updates";
-import { toast } from "./ui/common/Toast";
+import { toast } from "./design/ui/Toast";
 import { stopSync, syncPending, SyncProvider } from "./sync/SyncProvider";
 import { Shell } from "./ui/shell/Shell";
 import { UpdatesContext } from "./ui/shell/UpdateLine";

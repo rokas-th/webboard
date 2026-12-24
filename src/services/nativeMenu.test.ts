@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IPAD, IPHONE, LINUX, MAC, WINDOWS, setPlatform } from "../test/platform";
 import { emitFromRust, failNextListen, listenerCount, resetTauri, tauri } from "../test/tauriMock";
-import { clearToasts } from "../ui/common/Toast";
+import { clearToasts } from "../design/ui/Toast";
 import { AppError } from "./ipc";
 import { anchorOf, dismissNativeMenu, resetNativeMenus, showNativeMenu, usesNativeMenu, type NativeMenuSection } from "./nativeMenu";
 
@@ -9,8 +9,8 @@ vi.mock("@tauri-apps/api/core", () => import("../test/tauriMock"));
 vi.mock("@tauri-apps/api/event", () => import("../test/tauriMock"));
 
 const toasts = vi.hoisted(() => [] as { text: string; tone: string | undefined; details: string | undefined }[]);
-vi.mock("../ui/common/Toast", async (importOriginal) => {
-  const real = await importOriginal<typeof import("../ui/common/Toast")>();
+vi.mock("../design/ui/Toast", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../design/ui/Toast")>();
   return { ...real, toast: (text: string, tone?: string, details?: string) => toasts.push({ text, tone, details }) };
 });
 

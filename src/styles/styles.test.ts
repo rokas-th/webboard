@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { COLUMN_TINT, HEAD_TINT } from "../theme/derive";
+import { COLUMN_TINT, HEAD_TINT } from "../design/theme/derive";
 import { TOUCH_EDGE_OVERHANG } from "../ui/list/columnOps";
 
 type Decls = Record<string, string>;
@@ -136,9 +136,9 @@ function parse(css: string): Sheet {
   return sheet;
 }
 
-const SHEETS: Record<string, string> = import.meta.glob("./*.css", { query: "?raw", import: "default", eager: true });
+const SHEETS: Record<string, string> = import.meta.glob(["../design/*.css", "./*.css"], { query: "?raw", import: "default", eager: true });
 
-const SCALE = new Map([...SHEETS["./tokens.css"].matchAll(/(--(?:(?:fs|ls|r|pad|t|e|z)-[a-z0-9-]+|bar-h|tap))\s*:\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
+const SCALE = new Map([...SHEETS["../design/tokens.css"].matchAll(/(--(?:(?:fs|ls|r|pad|t|e|z)-[a-z0-9-]+|bar-h|tap))\s*:\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
 
 function scaleValue(name: string): string {
   const value = SCALE.get(name);
@@ -178,7 +178,7 @@ const styled = new Set(sheet.rules.flatMap((r) => (r.selector.match(/\.[A-Za-z][
 
 describe("every class the stylesheets style", () => {
   it("reads the sources and sheets it is asserting against", () => {
-    expect(Object.keys(SHEETS).sort()).toEqual(["./base.css", "./board.css", "./calendar.css", "./choices.css", "./detail.css", "./list.css", "./palette.css", "./panel.css", "./people.css", "./phone.css", "./print.css", "./settings.css", "./share.css", "./sheet.css", "./shell.css", "./sync.css", "./theme.css", "./timeline.css", "./tokens.css"]);
+    expect(Object.keys(SHEETS).sort()).toEqual(["../design/base.css", "../design/controls.css", "../design/ios.css", "../design/settings.css", "../design/shell.css", "../design/theme.css", "../design/tokens.css", "./base.css", "./board.css", "./calendar.css", "./choices.css", "./detail.css", "./list.css", "./palette.css", "./panel.css", "./people.css", "./phone.css", "./print.css", "./settings.css", "./share.css", "./sheet.css", "./shell.css", "./sync.css", "./timeline.css"]);
     expect(Object.keys(SOURCES).length).toBeGreaterThan(40);
     expect(CODE.length).toBeGreaterThan(100000);
     expect(styled.size).toBeGreaterThan(60);

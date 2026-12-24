@@ -3,8 +3,8 @@ import { bootDevice, DEFAULT_DEVICE, DESK_TEXT_SIZES, DEVICE_KEY, DEVICE_UNREADA
 
 const toasted = vi.hoisted((): [string, string | undefined, string | undefined][] => []);
 
-vi.mock("./common/Toast", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./common/Toast")>()),
+vi.mock("../design/ui/Toast", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../design/ui/Toast")>()),
   toast: (text: string, tone?: string, details?: string) => {
     toasted.push([text, tone, details]);
   },
