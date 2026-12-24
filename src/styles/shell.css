@@ -18,6 +18,24 @@
   }
 }
 
+html[data-text-size="small"] .toolbar.toolbar-mac {
+  height: calc(var(--bar-h) / 0.92);
+}
+
+html[data-text-size="small"] .toolbar.toolbar-mac:not(.toolbar-fullscreen) {
+  padding-left: calc(96px / 0.92);
+}
+
+@media not all and (max-width: 1240px) {
+  html[data-text-size="small"] .toolbar.toolbar-mac:not(.toolbar-fullscreen) {
+    padding-left: 24px;
+  }
+
+  html[data-text-size="small"] .toolbar-mac:not(.toolbar-fullscreen) .toolbar-start {
+    padding-left: calc(96px / 0.92 - 24px);
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .toolbar.toolbar-mac,
   .toolbar-mac .toolbar-start {

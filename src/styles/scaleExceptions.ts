@@ -28,6 +28,8 @@ export const OWN_EXCEPTIONS: readonly OwnException[] = [
   { file: "../styles/print.css", property: "padding", value: "1mm 1.5mm", count: 1, reason: "print" },
   { file: "../styles/print.css", property: "padding-left", value: "0.8mm", count: 1, reason: "print" },
   { file: "../styles/sheet.css", property: "margin-left", value: "-18px", count: 1, reason: "half-width" },
+  { file: "../styles/shell.css", property: "padding-left", value: "calc(96px / 0.92 - 24px)", count: 1, reason: "window-points" },
+  { file: "../styles/shell.css", property: "padding-left", value: "calc(96px / 0.92)", count: 1, reason: "window-points" },
   { file: "../styles/shell.css", property: "padding-right", value: "72px", count: 1, reason: "counter-width" },
   { file: "../styles/shell.css", property: "margin-left", value: "7px", count: 1, reason: "hit-gap" },
   { file: "../styles/timeline.css", property: "margin-top", value: "-4.5px", count: 1, reason: "half-height" },

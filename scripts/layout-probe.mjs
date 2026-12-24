@@ -394,7 +394,8 @@ function states() {
     ["mac", "mesa"],
     ["linux", "mesa-linux"],
   ].forEach(([os, fixture]) => {
-    add(`text-size/small/${os}`, fixture, { sizes: "desk-toolbar", device: small, actions: [...smallShown, oneLine(".toolbar")] });
+    const inPoints = os === "mac" ? [still(), edgeAt(".toolbar", "bottom", 52 / TEXT_ZOOM.small), edgeAt(".toolbar .brand", "left", 96 / TEXT_ZOOM.small)] : [];
+    add(`text-size/small/${os}`, fixture, { sizes: "desk-toolbar", device: small, actions: [...smallShown, ...inPoints, oneLine(".toolbar")] });
     add(`text-size/small/${os}/centred`, fixture, { sizes: "widest", device: small, actions: [...smallShown, centred(".seg-modes")] });
     add(`text-size/small/${os}/near-centre`, fixture, { sizes: "above-break-and-standard", device: small, actions: [...smallShown, nearCentre(".seg-modes")] });
   });
