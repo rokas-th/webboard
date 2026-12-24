@@ -200,7 +200,10 @@ fn utf8_name(path: &Path) -> Result<String> {
         .ok_or_else(|| io("The chosen file name is not UTF-8."))
 }
 
-#[cfg(all(feature = "store", any(desktop, test)))]
+#[cfg(all(
+    any(feature = "store", all(feature = "packaged", target_os = "linux")),
+    any(desktop, test)
+))]
 fn only_the_picked_file(picked: &Path, path: &Path, format: Format) -> Result<()> {
     if path == picked {
         return Ok(());
@@ -212,7 +215,10 @@ fn only_the_picked_file(picked: &Path, path: &Path, format: Format) -> Result<()
     )))
 }
 
-#[cfg(all(not(feature = "store"), any(desktop, test)))]
+#[cfg(all(
+    not(any(feature = "store", all(feature = "packaged", target_os = "linux"))),
+    any(desktop, test)
+))]
 fn only_the_picked_file(_picked: &Path, _path: &Path, _format: Format) -> Result<()> {
     Ok(())
 }
@@ -556,7 +562,7 @@ mod tests {
         assert!(names(tmp.path()).is_empty());
     }
 
-    #[cfg(not(feature = "store"))]
+    #[cfg(not(any(feature = "store", all(feature = "packaged", target_os = "linux"))))]
     #[test]
     fn export_writes_under_the_name_with_the_extension_and_answers_it() {
         let tmp = TempDir::new().unwrap();
@@ -580,7 +586,7 @@ mod tests {
         );
     }
 
-    #[cfg(not(feature = "store"))]
+    #[cfg(not(any(feature = "store", all(feature = "packaged", target_os = "linux"))))]
     #[test]
     fn export_asks_about_the_corrected_name_and_a_no_writes_nothing() {
         let tmp = TempDir::new().unwrap();
@@ -639,7 +645,7 @@ mod tests {
         );
     }
 
-    #[cfg(not(feature = "store"))]
+    #[cfg(not(any(feature = "store", all(feature = "packaged", target_os = "linux"))))]
     #[test]
     fn export_replaces_after_yes() {
         let tmp = TempDir::new().unwrap();
@@ -664,7 +670,7 @@ mod tests {
         );
     }
 
-    #[cfg(not(feature = "store"))]
+    #[cfg(not(any(feature = "store", all(feature = "packaged", target_os = "linux"))))]
     #[test]
     fn export_writes_nothing_after_no() {
         let tmp = TempDir::new().unwrap();
@@ -796,9 +802,9 @@ mod tests {
         assert_eq!(names(tmp.path()), ["Plan.webboard"]);
     }
 
-    #[cfg(feature = "store")]
+    #[cfg(any(feature = "store", all(feature = "packaged", target_os = "linux")))]
     #[test]
-    fn the_store_build_refuses_a_picked_name_without_the_extension_and_writes_nothing() {
+    fn a_sandboxed_build_refuses_a_picked_name_without_the_extension_and_writes_nothing() {
         [
             ("Bridge", Format::Webboard, "webboard"),
             ("Bridge.", Format::Webboard, "webboard"),
@@ -1132,7 +1138,7 @@ mod tests {
         });
     }
 
-    #[cfg(not(feature = "store"))]
+    #[cfg(not(any(feature = "store", all(feature = "packaged", target_os = "linux"))))]
     #[test]
     fn a_csv_export_writes_under_the_csv_name() {
         let tmp = TempDir::new().unwrap();
@@ -1185,7 +1191,7 @@ mod tests {
         );
     }
 
-    #[cfg(not(feature = "store"))]
+    #[cfg(not(any(feature = "store", all(feature = "packaged", target_os = "linux"))))]
     #[test]
     fn a_zip_export_writes_under_the_zip_name() {
         let tmp = TempDir::new().unwrap();

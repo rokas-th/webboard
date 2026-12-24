@@ -11,6 +11,7 @@ crate-type = ["staticlib", "rlib"]
 [features]
 probe = []
 store = []
+packaged = []
 store-sync = ["dep:suite-store", "suite-store/macos"]
 
 [build-dependencies]

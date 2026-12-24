@@ -14,7 +14,7 @@ describe("the addresses WebBoard opens", () => {
   });
 
   it("are the only ones each build's capability allows", () => {
-    expect(Object.keys(CAPABILITIES).map((p) => p.replace(/^.*\//, "")).sort()).toEqual(["default.json", "ios.json", "store.json", "windows.json"]);
+    expect(Object.keys(CAPABILITIES).map((p) => p.replace(/^.*\//, "")).sort()).toEqual(["default.json", "ios.json", "packaged.json", "store.json", "windows.json"]);
     for (const [path, text] of Object.entries(CAPABILITIES)) {
       expect(openerOf(text), path).toEqual([{ identifier: "opener:allow-open-url", allow: [{ url: LEGAL_URLS.privacy }, { url: SUBSCRIPTIONS_ADDRESS }] }]);
     }

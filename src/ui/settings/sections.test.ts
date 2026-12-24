@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { IPAD, IPAD_ABSENT, IPHONE, IPHONE_ABSENT, LINUX, MAC, MAC_STORE, MAC_STORE_ABSENT, WINDOWS } from "../../test/platform";
+import { IPAD, IPAD_ABSENT, IPHONE, IPHONE_ABSENT, LINUX, MAC, MAC_STORE, MAC_STORE_ABSENT, MICROSOFT_STORE, SNAP, WINDOWS } from "../../test/platform";
 import type { SettingsSection } from "../state";
-import { filterSections, isPlanSection, sectionTitle, SETTINGS_SECTIONS, shownSections } from "./sections";
+import { filterSections, isPlanSection, sectionTitle, SETTINGS_SECTIONS, shownSections, storeUpdatesLine } from "./sections";
 
 const ALL: readonly SettingsSection[] = ["general", "theme", "sync", "files", "overview", "people", "workflow", "working-time", "defaults", "baselines", "danger"];
 
@@ -81,6 +81,14 @@ describe("the settings sections", () => {
   it("has no Updates row without an update store on any platform", () => {
     const hasUpdatesRow = (platform: typeof MAC): boolean => shownSections(false, false, platform).some((s) => s.rows.some((r) => r.id === "updates"));
     expect([hasUpdatesRow(WINDOWS), hasUpdatesRow(MAC), hasUpdatesRow(MAC_STORE), hasUpdatesRow(LINUX), hasUpdatesRow(IPAD)]).toEqual([false, false, false, false, false]);
+  });
+
+  it("keeps the Updates row without an update store where a store that is named there brings the updates", () => {
+    const generalRows = (platform: typeof MAC): string[] | undefined => shownSections(false, false, platform).find((s) => s.id === "general")?.rows.map((r) => r.id);
+    const rows = ["tab", "week", "dates", "me", "device", "updates", "about"];
+    expect([generalRows(SNAP), generalRows(MICROSOFT_STORE)]).toEqual([rows, rows]);
+    expect([SNAP, MICROSOFT_STORE].map(storeUpdatesLine)).toEqual(["Updates come from the Snap Store.", "Updates come from the Microsoft Store."]);
+    expect([MAC, MAC_STORE, LINUX, WINDOWS, IPAD, IPHONE].map(storeUpdatesLine)).toEqual([null, null, null, null, null, null]);
   });
 
   it("finds the Look rows by label on every platform that shows them", () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { IPAD, IPHONE, LINUX, LINUX_BLUR, MAC, MAC_GLASS, MAC_STORE, setPlatform, WINDOWS } from "../test/platform";
+import { IPAD, IPHONE, LINUX, LINUX_BLUR, MAC, MAC_GLASS, MAC_STORE, MICROSOFT_STORE, setPlatform, SNAP, WINDOWS } from "../test/platform";
 import { shareOffered } from "./offered";
 
 describe("shareOffered", () => {
@@ -8,7 +8,9 @@ describe("shareOffered", () => {
     ["the direct Mac build with glass", MAC_GLASS, true],
     ["Linux", LINUX, true],
     ["Linux with blur", LINUX_BLUR, true],
+    ["the snap, like the direct Linux build", SNAP, true],
     ["Windows", WINDOWS, false],
+    ["the Microsoft Store, like the direct Windows build", MICROSOFT_STORE, false],
     ["the Mac App Store", MAC_STORE, false],
     ["the iPhone", IPHONE, false],
     ["the iPad", IPAD, false],

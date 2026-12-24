@@ -1,4 +1,4 @@
-import type { Platform } from "../../platform";
+import type { Platform, Updates } from "../../platform";
 import { textSizesOn } from "../device";
 import type { SettingsSection } from "../state";
 import { PANE_LABELS, PANE_ORDER } from "../sync/SyncPanes";
@@ -72,6 +72,15 @@ const PLAN_SECTIONS: readonly SettingsSection[] = ["overview", "people", "workfl
 
 const UPDATES_ROW = "updates";
 
+const STORE_UPDATES: Readonly<Record<Updates, string | null>> = {
+  self: null,
+  store: null,
+  "snap-store": "Updates come from the Snap Store.",
+  "microsoft-store": "Updates come from the Microsoft Store.",
+};
+
+export const storeUpdatesLine = (platform: Platform): string | null => STORE_UPDATES[platform.updates];
+
 const row = (id: string, label: string, anchor = true, terms: readonly string[] = []): RowSpec => ({ id, label, anchor, terms });
 
 const section = (id: SettingsSection, rows: readonly RowSpec[]): SectionSpec => ({ id, title: TITLES[id], plan: PLAN_SECTIONS.includes(id), rows });
@@ -126,7 +135,7 @@ export const sectionTitle = (id: SettingsSection): string => TITLES[id];
 export const cappedLookRows = (platform: Platform): readonly string[] => [...(platform.os === "ios" ? ["density"] : []), ...(textSizesOn(platform).length < 2 ? ["text-size"] : [])];
 
 const droppedRows = (id: SettingsSection, hasUpdates: boolean, platform: Platform, hasSyncTabs: boolean): readonly string[] =>
-  id === "general" ? (hasUpdates ? [] : [UPDATES_ROW]) : id === "theme" ? cappedLookRows(platform) : id === "sync" && !hasSyncTabs ? PANE_ORDER : [];
+  id === "general" ? (hasUpdates || storeUpdatesLine(platform) !== null ? [] : [UPDATES_ROW]) : id === "theme" ? cappedLookRows(platform) : id === "sync" && !hasSyncTabs ? PANE_ORDER : [];
 
 export function shownSections(hasPlan: boolean, hasUpdates: boolean, platform: Platform, hasSyncTabs = true): readonly SectionSpec[] {
   return SETTINGS_SECTIONS.filter((s) => (hasPlan || !s.plan) && (s.id !== "sync" || platform.sync === "offered")).map((s) => {

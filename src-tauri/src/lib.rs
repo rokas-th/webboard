@@ -2,6 +2,12 @@
 compile_error!("the store feature builds the Mac App Store app only");
 
 #[cfg(all(
+    feature = "packaged",
+    not(any(target_os = "linux", target_os = "windows"))
+))]
+compile_error!("the packaged feature builds the Microsoft Store and Snap Store apps only");
+
+#[cfg(all(
     feature = "store-sync",
     not(any(target_os = "ios", all(target_os = "macos", feature = "store")))
 ))]
@@ -202,11 +208,14 @@ pub fn run() {
 
     #[cfg(all(
         any(target_os = "macos", target_os = "linux", target_os = "windows"),
-        not(feature = "store")
+        not(any(feature = "store", feature = "packaged"))
     ))]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
 
-    #[cfg(all(any(target_os = "macos", target_os = "linux"), not(feature = "store")))]
+    #[cfg(all(
+        any(target_os = "macos", target_os = "linux"),
+        not(any(feature = "store", feature = "packaged"))
+    ))]
     let builder = builder.plugin(tauri_plugin_process::init());
 
     let glass = platform::glass();
@@ -769,6 +778,10 @@ mod tests {
     fn the_desktop_capabilities_let_the_window_follow_the_theme() {
         [
             (include_str!("../capabilities/default.json"), "default.json"),
+            (
+                include_str!("../capabilities/packaged.json"),
+                "packaged.json",
+            ),
             (include_str!("../capabilities/store.json"), "store.json"),
             (include_str!("../capabilities/windows.json"), "windows.json"),
         ]
@@ -1013,7 +1026,13 @@ mod tests {
         files.sort();
         assert_eq!(
             files,
-            ["default.json", "ios.json", "store.json", "windows.json"]
+            [
+                "default.json",
+                "ios.json",
+                "packaged.json",
+                "store.json",
+                "windows.json"
+            ]
         );
         files.iter().for_each(|file| {
             let text = std::fs::read_to_string(dir.join(file)).expect("a readable capability");
@@ -1505,9 +1524,9 @@ mod tests {
         );
     }
 
-    const SELF_UPDATING: &str = "#[cfg(all(any(target_os = \"macos\", target_os = \"linux\", target_os = \"windows\"), not(feature = \"store\")))]";
+    const SELF_UPDATING: &str = "#[cfg(all(any(target_os = \"macos\", target_os = \"linux\", target_os = \"windows\"), not(any(feature = \"store\", feature = \"packaged\"))))]";
     const RESTARTING: &str =
-        "#[cfg(all(any(target_os = \"macos\", target_os = \"linux\"), not(feature = \"store\")))]";
+        "#[cfg(all(any(target_os = \"macos\", target_os = \"linux\"), not(any(feature = \"store\", feature = \"packaged\"))))]";
     const GUARDED: &str = "#[cfg(all(not(debug_assertions), any(target_os = \"macos\", target_os = \"linux\", target_os = \"windows\"), not(feature = \"store\")))]";
 
     fn update_registration_attr() -> String {
@@ -1571,7 +1590,7 @@ mod tests {
             "an update or guard plugin became optional, so a capability naming it no longer resolves in the direct build"
         );
         assert!(
-            MANIFEST.contains("\n[features]\nprobe = []\nstore = []\nstore-sync = [\"dep:suite-store\", \"suite-store/macos\"]\n\n"),
+            MANIFEST.contains("\n[features]\nprobe = []\nstore = []\npackaged = []\nstore-sync = [\"dep:suite-store\", \"suite-store/macos\"]\n\n"),
             "src-tauri/Cargo.toml does not leave the purchase bridge to store-sync alone, off by default"
         );
         let bridges: Vec<&str> = MANIFEST
@@ -1595,7 +1614,7 @@ mod tests {
         );
     }
 
-    #[cfg(not(feature = "store"))]
+    #[cfg(not(any(feature = "store", feature = "packaged")))]
     #[test]
     fn the_direct_build_registers_the_update_plugins_and_the_guard_under_cfgs_without_the_store_feature(
     ) {
@@ -1620,6 +1639,41 @@ mod tests {
                     "capabilities/store.json grants {grant} or another permission of its plugin: {granted:?}"
                 )
             });
+    }
+
+    #[cfg(feature = "packaged")]
+    #[test]
+    fn the_packaged_build_registers_the_guard_and_no_update_plugin_and_grants_neither() {
+        assert_eq!(update_registration_attr(), SELF_UPDATING);
+        assert_eq!(restart_registration_attr(), RESTARTING);
+        assert_eq!(guard_registration_attr(), GUARDED);
+        let granted = plain_permissions(
+            include_str!("../capabilities/packaged.json"),
+            "packaged.json",
+        );
+        ["updater:", "process:"].into_iter().for_each(|plugin| {
+            assert!(
+                !granted.iter().any(|p| p.starts_with(plugin)),
+                "capabilities/packaged.json grants a permission of {plugin} {granted:?}"
+            )
+        });
+    }
+
+    #[test]
+    fn the_packaged_feature_compiles_only_on_linux_and_windows() {
+        assert!(
+            source_above_these_tests().contains(
+                "#[cfg(all(\n    feature = \"packaged\",\n    not(any(target_os = \"linux\", target_os = \"windows\"))\n))]\ncompile_error!("
+            ),
+            "lib.rs lets the packaged feature compile on macOS or iOS, whose store builds have their own feature"
+        );
+        assert_eq!(
+            source_above_these_tests()
+                .matches("feature = \"packaged\"")
+                .count(),
+            3,
+            "the packaged feature turns off more in lib.rs than the updater and the restart"
+        );
     }
 
     #[test]
@@ -1671,6 +1725,37 @@ mod tests {
     }
 
     #[test]
+    fn a_half_packaged_build_is_refused_at_build_time() {
+        use store_build::{check, check_packaged};
+        const PACKAGED: &str = include_str!("../tauri.packaged.conf.json");
+        const STORE: &str = include_str!("../tauri.store.conf.json");
+        const DEV: &str = r#"{"build":{"devUrl":"http://localhost:1420"}}"#;
+        [None, Some(DEV), Some(STORE)]
+            .into_iter()
+            .for_each(|overlay| {
+                assert_eq!(check_packaged(false, true, overlay), Ok(()));
+                assert_eq!(check_packaged(false, false, overlay), Ok(()));
+                assert_eq!(check_packaged(true, false, overlay), Ok(()));
+                let e = check_packaged(true, true, overlay).unwrap_err();
+                assert!(
+                    e.starts_with("the packaged feature is on in a release build without --config src-tauri/tauri.packaged.conf.json"),
+                    "{e}"
+                );
+            });
+        [true, false].into_iter().for_each(|release| {
+            assert_eq!(check_packaged(true, release, Some(PACKAGED)), Ok(()));
+            assert_eq!(check(false, release, Some(PACKAGED)), Ok(()));
+            let e = check_packaged(false, release, Some(PACKAGED)).unwrap_err();
+            assert!(
+                e.starts_with("tauri.packaged.conf.json is merged into this build, but the packaged feature is off"),
+                "{e}"
+            );
+        });
+        let e = check_packaged(true, true, Some("not json")).unwrap_err();
+        assert!(e.starts_with("TAURI_CONFIG is not JSON: "), "{e}");
+    }
+
+    #[test]
     fn the_build_script_runs_the_store_check_before_tauri_build() {
         const BUILD: &str = include_str!("../build.rs");
         assert!(
@@ -1687,14 +1772,26 @@ mod tests {
             check < tauri,
             "build.rs runs tauri_build before the store check"
         );
-        ["CARGO_FEATURE_STORE", "PROFILE", "TAURI_CONFIG"]
-            .into_iter()
-            .for_each(|var| {
-                assert!(
-                    BUILD.contains(&format!("\"{var}\"")),
-                    "build.rs does not read {var}"
-                )
-            });
+        let packaged = BUILD
+            .find("store_build::check_packaged(")
+            .expect("build.rs never calls store_build::check_packaged");
+        assert!(
+            packaged < tauri,
+            "build.rs runs tauri_build before the packaged check"
+        );
+        [
+            "CARGO_FEATURE_STORE",
+            "CARGO_FEATURE_PACKAGED",
+            "PROFILE",
+            "TAURI_CONFIG",
+        ]
+        .into_iter()
+        .for_each(|var| {
+            assert!(
+                BUILD.contains(&format!("\"{var}\"")),
+                "build.rs does not read {var}"
+            )
+        });
     }
 
     fn json_file(text: &str, file: &str) -> serde_json::Value {
@@ -1731,6 +1828,44 @@ mod tests {
             .collect();
         assert_eq!(store, expected);
         assert_eq!(store["windows"], serde_json::json!(["main"]));
+    }
+
+    #[test]
+    fn the_packaged_capability_is_the_store_one_on_linux_and_windows() {
+        let mut expected = json_file(
+            include_str!("../capabilities/store.json"),
+            "capabilities/store.json",
+        );
+        expected["identifier"] = serde_json::json!("packaged");
+        expected["platforms"] = serde_json::json!(["linux", "windows"]);
+        assert_eq!(
+            json_file(
+                include_str!("../capabilities/packaged.json"),
+                "capabilities/packaged.json",
+            ),
+            expected
+        );
+    }
+
+    #[test]
+    fn the_packaged_overlay_takes_the_updater_away_and_changes_nothing_else() {
+        let overlay = json_file(
+            include_str!("../tauri.packaged.conf.json"),
+            "tauri.packaged.conf.json",
+        );
+        assert_eq!(
+            overlay,
+            serde_json::json!({
+                "app": { "security": { "capabilities": ["packaged"] } },
+                "plugins": { "updater": null }
+            })
+        );
+        assert!(
+            overlay["plugins"]
+                .as_object()
+                .is_some_and(|plugins| plugins.contains_key("updater")),
+            "tauri.packaged.conf.json does not name plugins.updater, so the merge keeps the update endpoint and key"
+        );
     }
 
     #[test]
@@ -1849,7 +1984,7 @@ mod tests {
         );
     }
 
-    #[cfg(not(feature = "store"))]
+    #[cfg(not(any(feature = "store", feature = "packaged")))]
     #[test]
     fn the_update_plugins_are_registered_and_permitted_on_the_desktops_only() {
         assert_eq!(update_registration_attr(), SELF_UPDATING);

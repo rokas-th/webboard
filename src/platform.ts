@@ -1,6 +1,8 @@
 export type Os = "macos" | "linux" | "windows" | "ios";
 export type Idiom = "phone" | "pad";
-export type Updates = "self" | "store";
+export type LinuxUpdates = "self" | "snap-store";
+export type WindowsUpdates = "self" | "microsoft-store";
+export type Updates = "store" | LinuxUpdates | WindowsUpdates;
 export type MacGlass = "liquid" | "vibrancy" | "none";
 export type LinuxGlass = "blur" | "none";
 export type Glass = MacGlass | LinuxGlass;
@@ -10,8 +12,8 @@ export type Sync = "offered" | "absent";
 export type Platform =
   | { os: "macos"; idiom: null; updates: "self"; glass: MacGlass; sync: "offered" }
   | { os: "macos"; idiom: null; updates: "store"; glass: MacGlass; sync: Sync }
-  | { os: "linux"; idiom: null; updates: "self"; glass: LinuxGlass; sync: "offered" }
-  | { os: "windows"; idiom: null; updates: "self"; glass: "none"; sync: "offered" }
+  | { os: "linux"; idiom: null; updates: LinuxUpdates; glass: LinuxGlass; sync: "offered" }
+  | { os: "windows"; idiom: null; updates: WindowsUpdates; glass: "none"; sync: "offered" }
   | { os: "ios"; idiom: Idiom; updates: "store"; glass: "none"; sync: Sync };
 
 declare global {
@@ -22,7 +24,10 @@ declare global {
 
 const GLOBAL = "window.__WEBBOARD_PLATFORM__";
 const OSES: readonly Os[] = ["macos", "linux", "windows", "ios"];
-const UPDATES: readonly Updates[] = ["self", "store"];
+const MAC_UPDATES: readonly ("self" | "store")[] = ["self", "store"];
+const LINUX_UPDATES: readonly LinuxUpdates[] = ["self", "snap-store"];
+const WINDOWS_UPDATES: readonly WindowsUpdates[] = ["self", "microsoft-store"];
+const UPDATES: readonly Updates[] = ["self", "store", "snap-store", "microsoft-store"];
 const MAC_GLASSES: readonly MacGlass[] = ["liquid", "vibrancy", "none"];
 const LINUX_GLASSES: readonly LinuxGlass[] = ["blur", "none"];
 const GLASSES: readonly Glass[] = ["liquid", "vibrancy", "blur", "none"];
@@ -44,6 +49,9 @@ const kindOf = (v: unknown): string => {
 
 export const isOs = (v: unknown): v is Os => OSES.some((os) => os === v);
 const isUpdates = (v: unknown): v is Updates => UPDATES.some((u) => u === v);
+const isMacUpdates = (v: unknown): v is "self" | "store" => MAC_UPDATES.some((u) => u === v);
+const isLinuxUpdates = (v: unknown): v is LinuxUpdates => LINUX_UPDATES.some((u) => u === v);
+const isWindowsUpdates = (v: unknown): v is WindowsUpdates => WINDOWS_UPDATES.some((u) => u === v);
 const isGlass = (v: unknown): v is Glass => GLASSES.some((g) => g === v);
 const isMacGlass = (v: unknown): v is MacGlass => MAC_GLASSES.some((g) => g === v);
 const isLinuxGlass = (v: unknown): v is LinuxGlass => LINUX_GLASSES.some((g) => g === v);
@@ -107,14 +115,15 @@ export function parsePlatform(raw: unknown): Platform {
   const updates = updatesOf(raw);
   switch (os) {
     case "macos":
+      if (!isMacUpdates(updates)) throw wrongUpdates(updates, os, MAC_UPDATES.join(" or "));
       return updates === "store"
         ? { os, idiom, updates, glass: glassOn(raw, os, MAC_GLASSES, isMacGlass), sync: syncOf(raw) }
         : { os, idiom, updates, glass: glassOn(raw, os, MAC_GLASSES, isMacGlass), sync: directSync(raw, os) };
     case "linux":
-      if (updates !== "self") throw wrongUpdates(updates, os, "self");
+      if (!isLinuxUpdates(updates)) throw wrongUpdates(updates, os, LINUX_UPDATES.join(" or "));
       return { os, idiom, updates, glass: glassOn(raw, os, LINUX_GLASSES, isLinuxGlass), sync: directSync(raw, os) };
     case "windows":
-      if (updates !== "self") throw wrongUpdates(updates, os, "self");
+      if (!isWindowsUpdates(updates)) throw wrongUpdates(updates, os, WINDOWS_UPDATES.join(" or "));
       return { os, idiom, updates, glass: glassOn(raw, os, ["none"], isNone), sync: directSync(raw, os) };
   }
 }

@@ -4,5 +4,5 @@ export const syncOffered = (): boolean => readPlatform(window).sync === "offered
 
 export const shareOffered = (): boolean => {
   const { os, updates } = readPlatform(window);
-  return updates === "self" && (os === "macos" || os === "linux");
+  return os === "linux" || (os === "macos" && updates === "self");
 };

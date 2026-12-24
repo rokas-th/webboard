@@ -1,0 +1,10 @@
+{
+  "app": {
+    "security": {
+      "capabilities": ["packaged"]
+    }
+  },
+  "plugins": {
+    "updater": null
+  }
+}

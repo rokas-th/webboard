@@ -1,6 +1,7 @@
 import { useId, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { formerText, q } from "../../actions/copy";
 import { Refused } from "../../actions/intents";
+import { readPlatform } from "../../platform";
 import { usesNativeMenu } from "../../services/nativeMenu";
 import { fmtNear, type DateFormat, type WeekStart } from "../../domain/dates";
 import { meOf, type MeState } from "../../domain/me";
@@ -21,7 +22,7 @@ import { UpdateLine } from "../shell/UpdateLine";
 import type { ViewKind } from "../state";
 import { checkRow, idOfRow } from "./defaultsPick";
 import { Row } from "../../design/ui/Row";
-import { GENERAL_LABELS } from "./sections";
+import { GENERAL_LABELS, storeUpdatesLine } from "./sections";
 
 const SECTION = "general";
 
@@ -257,6 +258,7 @@ export function General(p: { session: PlanSession | null; device: string; rename
   const weekHint = `${hints}-week`;
   const datesHintId = `${hints}-dates`;
   const today = p.clock.today();
+  const storeLine = storeUpdatesLine(readPlatform(window));
   return (
     <>
       <Row section={SECTION} row="tab" label={GENERAL_LABELS.tab} rowClassName={ROW_CLASS} hint={{ id: tabHint, text: TAB_HINT }}>
@@ -279,6 +281,11 @@ export function General(p: { session: PlanSession | null; device: string; rename
       {p.updates !== null && (
         <Row section={SECTION} row="updates" label={GENERAL_LABELS.updates}>
           <UpdateLine updates={p.updates} />
+        </Row>
+      )}
+      {p.updates === null && storeLine !== null && (
+        <Row section={SECTION} row="updates" label={GENERAL_LABELS.updates} rowClassName={ROW_CLASS}>
+          <span className="settings-value dim">{storeLine}</span>
         </Row>
       )}
       <Row section={SECTION} row="about" label={GENERAL_LABELS.about} className="settings-about">

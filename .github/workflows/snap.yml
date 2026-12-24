@@ -1,0 +1,92 @@
+name: Snap package
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: snap-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  snap:
+    name: Build, install and start
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      SCREENS: ${{ github.workspace }}/webboard-screens
+    steps:
+      - uses: actions/checkout@v7
+      - uses: canonical/action-build@v1
+        id: build
+        with:
+          build-info: false
+
+      - name: The snap holds what it should
+        env:
+          SNAP: ${{ steps.build.outputs.snap }}
+        run: |
+          set -x
+          ls -l "$SNAP"
+          sha256sum "$SNAP"
+          unsquashfs -d "$RUNNER_TEMP/unpacked" "$SNAP" > /dev/null
+          find "$RUNNER_TEMP/unpacked" -type f -printf '%10s  %P\n' | sort -k2
+          cat "$RUNNER_TEMP/unpacked/meta/snap.yaml"
+          cat "$RUNNER_TEMP"/unpacked/meta/gui/*.desktop
+          test -x "$RUNNER_TEMP/unpacked/usr/bin/webboard"
+
+      - name: Prepare a user session and a display
+        run: |
+          set -x
+          sudo apt-get update
+          sudo apt-get install -y dbus-user-session imagemagick xauth xdotool xvfb
+          sudo loginctl enable-linger "$USER"
+          for _ in {1..30}; do
+            [[ -S /run/user/$UID/bus ]] && break
+            sleep 1
+          done
+          XDG_RUNTIME_DIR=/run/user/$UID systemctl --user start dbus.socket
+          XDG_RUNTIME_DIR=/run/user/$UID systemctl --user --no-pager status dbus.socket
+
+      - name: Install, start, check and remove the snap
+        id: app
+        timeout-minutes: 15
+        env:
+          SNAP: ${{ steps.build.outputs.snap }}
+        run: |
+          version=$(node -p 'require("./src-tauri/tauri.conf.json").version')
+          XDG_RUNTIME_DIR=/run/user/$UID systemd-run --user --wait --pipe --collect --working-directory="$PWD" --setenv=PATH="$PATH" \
+            xvfb-run -a -s '-screen 0 1600x1000x24' bash scripts/snap-smoke.sh "$(realpath "$SNAP")" "$version" "$SCREENS"
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && hashFiles('webboard-screens/*.png') != '' }}
+        with:
+          name: webboard-snap-screenshot
+          path: ${{ env.SCREENS }}
+          if-no-files-found: error
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: webboard-snap
+          path: ${{ steps.build.outputs.snap }}
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Ask the store's own review tool
+        env:
+          SNAP: ${{ steps.build.outputs.snap }}
+        run: |
+          sudo snap install review-tools
+          cp "$SNAP" "$HOME/webboard-review.snap"
+          code=0
+          review-tools.snap-review "$HOME/webboard-review.snap" || code=$?
+          echo "snap-review ended with exit code $code"
+          if [[ $code -ne 0 ]]; then
+            echo "::warning::the store's review tool has remarks on the snap (exit code $code); the runbook expects one for the D-Bus name"
+          fi

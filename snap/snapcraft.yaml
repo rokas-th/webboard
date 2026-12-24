@@ -1,0 +1,69 @@
+name: webboard
+title: WebBoard
+summary: Project timeline planner
+description: |
+  WebBoard plans projects on a timeline and keeps the plans in sync between
+  your computers.
+
+  Sync keeps its secrets in the keyring of your desktop. Allow that once with:
+
+    sudo snap connect webboard:password-manager-service
+adopt-info: webboard
+license: Proprietary
+icon: src-tauri/icons/icon.png
+base: core24
+grade: stable
+confinement: strict
+
+platforms:
+  amd64:
+
+slots:
+  single-instance:
+    interface: dbus
+    bus: session
+    name: org.rokass.webboard.SingleInstance
+
+apps:
+  webboard:
+    command: usr/bin/webboard
+    desktop: usr/share/applications/WebBoard.desktop
+    extensions: [gnome]
+    plugs:
+      - network
+      - password-manager-service
+    slots:
+      - single-instance
+
+parts:
+  webboard:
+    plugin: nil
+    source: .
+    build-snaps:
+      - node/24/stable
+      - rustup/latest/stable
+    build-packages:
+      - build-essential
+      - file
+      - libayatana-appindicator3-dev
+      - libdbus-1-dev
+      - libgtk-3-dev
+      - librsvg2-dev
+      - libssl-dev
+      - libwebkit2gtk-4.1-dev
+      - libxdo-dev
+      - pkg-config
+    override-build: |
+      set -euo pipefail
+      npm ci
+      rustup toolchain install
+      npx tauri build --ci --bundles deb --features packaged --config src-tauri/tauri.packaged.conf.json
+      debs=(target/release/bundle/deb/*.deb)
+      [[ ${#debs[@]} -eq 1 && -f ${debs[0]} ]] || { echo "expected one deb, found: ${debs[*]}" >&2; exit 1; }
+      dpkg -x "${debs[0]}" "$CRAFT_PART_INSTALL"
+      desktop="$CRAFT_PART_INSTALL/usr/share/applications/WebBoard.desktop"
+      icon=/usr/share/icons/hicolor/128x128/apps/webboard.png
+      [[ -f $CRAFT_PART_INSTALL$icon ]] || { echo "the deb has no $icon" >&2; exit 1; }
+      sed -i "s|^Icon=.*|Icon=$icon|" "$desktop"
+      grep -qxF "Icon=$icon" "$desktop" || { cat "$desktop" >&2; exit 1; }
+      craftctl set version="$(node -p 'require("./src-tauri/tauri.conf.json").version')"

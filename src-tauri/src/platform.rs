@@ -65,11 +65,23 @@ fn updates() -> &'static str {
 
 #[cfg(any(
     all(target_os = "macos", not(feature = "store")),
-    target_os = "linux",
-    target_os = "windows"
+    all(
+        any(target_os = "linux", target_os = "windows"),
+        not(feature = "packaged")
+    )
 ))]
 fn updates() -> &'static str {
     "self"
+}
+
+#[cfg(all(target_os = "linux", feature = "packaged"))]
+fn updates() -> &'static str {
+    "snap-store"
+}
+
+#[cfg(all(target_os = "windows", feature = "packaged"))]
+fn updates() -> &'static str {
+    "microsoft-store"
 }
 
 #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
@@ -90,7 +102,7 @@ fn sync() -> &'static str {
 pub(crate) fn channel() -> &'static str {
     match updates() {
         "store" => "store",
-        "self" => "direct",
+        "self" | "snap-store" | "microsoft-store" => "direct",
         other => unreachable!("the update channel {other} has no sync channel"),
     }
 }
@@ -280,16 +292,31 @@ mod tests {
         assert_eq!(sync(), "offered");
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", not(feature = "packaged")))]
     #[test]
     fn the_linux_build_updates_itself() {
         assert_eq!(updates(), "self");
     }
 
-    #[cfg(target_os = "windows")]
+    #[cfg(all(target_os = "windows", not(feature = "packaged")))]
     #[test]
     fn the_windows_build_updates_itself_and_promises_no_glass() {
         assert_eq!(updates(), "self");
+        assert_eq!(glass(), "none");
+    }
+
+    #[cfg(all(target_os = "linux", feature = "packaged"))]
+    #[test]
+    fn the_snap_is_updated_by_its_store_and_syncs_like_the_direct_build() {
+        assert_eq!(updates(), "snap-store");
+        assert_eq!(super::channel(), "direct");
+    }
+
+    #[cfg(all(target_os = "windows", feature = "packaged"))]
+    #[test]
+    fn the_msix_is_updated_by_its_store_and_syncs_like_the_direct_build() {
+        assert_eq!(updates(), "microsoft-store");
+        assert_eq!(super::channel(), "direct");
         assert_eq!(glass(), "none");
     }
 
