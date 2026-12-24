@@ -3,10 +3,11 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import { newItemIntent } from "../../actions/newItem";
 import { STEP_COLOURS, type Item, type ItemId, type StepColour, type StepId } from "../../domain/model";
 import { projectBoard, stepsOf, type Step } from "../../domain/steps";
-import { readPlatform } from "../../platform";
+import { isTouchOs, readPlatform } from "../../platform";
 import { haptic } from "../../services/haptics";
 import { useNotes, usePlanView, type PlanSession } from "../../store/session";
 import type { PickSection, Point } from "../common/ContextMenu";
+import { useBackFromEdit, useBackLayer } from "../common/dismiss";
 import { STALE_CONFIRM } from "../common/NativeConfirm";
 import { pointBelow, usePickMenu } from "../common/pickMenu";
 import { toast } from "../../design/ui/Toast";
@@ -88,6 +89,11 @@ function RenameInput(p: { step: Step; onCommit(name: string): void; onCancel(): 
     el.focus();
     el.select();
   }, []);
+  const cancel = (): void => {
+    ended.current = true;
+    p.onCancel();
+  };
+  useBackFromEdit(input, cancel);
   return (
     <input
       ref={input}
@@ -103,8 +109,7 @@ function RenameInput(p: { step: Step; onCommit(name: string): void; onCancel(): 
         } else if (e.key === "Escape") {
           e.preventDefault();
           e.stopPropagation();
-          ended.current = true;
-          p.onCancel();
+          cancel();
         }
       }}
       onBlur={() => {
@@ -116,19 +121,25 @@ function RenameInput(p: { step: Step; onCommit(name: string): void; onCancel(): 
 
 function DraftCard(p: { step: Step; onCommit(name: string): boolean; onDiscard(): void }) {
   const [text, setText] = useState("");
+  const input = useRef<HTMLInputElement>(null);
   const ended = useRef(false);
+  const discard = (): void => {
+    ended.current = true;
+    p.onDiscard();
+  };
   const end = (): void => {
     if (ended.current) return;
     if (text.trim() === "") {
-      ended.current = true;
-      p.onDiscard();
+      discard();
       return;
     }
     ended.current = p.onCommit(text.trim());
   };
+  useBackFromEdit(input, discard);
   return (
     <div className="card card-draft">
       <input
+        ref={input}
         type="text"
         className="card-draft-name"
         aria-label={draftLabel(p.step.name)}
@@ -143,8 +154,7 @@ function DraftCard(p: { step: Step; onCommit(name: string): boolean; onDiscard()
           } else if (e.key === "Escape") {
             e.preventDefault();
             e.stopPropagation();
-            ended.current = true;
-            p.onDiscard();
+            discard();
           }
         }}
         onBlur={end}
@@ -209,7 +219,7 @@ export function Board(p: { session: PlanSession; readOnly: boolean }) {
   const os = readPlatform(window).os;
 
   const cards = useCardMenu(p.session, p.readOnly, detail.promote, (item) => movesOf(view, layout, item));
-  const ios = os === "ios";
+  const touchOs = isTouchOs(os);
 
   useEffect(() => {
     const lost = (e: PointerEvent): void => lostRef.current(e);
@@ -240,8 +250,8 @@ export function Board(p: { session: PlanSession; readOnly: boolean }) {
   const foldTo = (next: BoardPrefs, id: StepId, to: "strip" | "head"): void => {
     if (!flushSync(() => setPrefs(next))) return;
     const el = columnEl(id);
-    const target = to === "strip" ? (el.matches(".col-strip") ? el : null) : el.querySelector<HTMLElement>(ios ? ".col-head > .col-more" : ".col-head > .col-collapse");
-    if (target === null) throw new Error(`Board: step ${id} has no ${to === "strip" ? "strip" : ios ? "options button" : "collapse button"} to take the focus`);
+    const target = to === "strip" ? (el.matches(".col-strip") ? el : null) : el.querySelector<HTMLElement>(touchOs ? ".col-head > .col-more" : ".col-head > .col-collapse");
+    if (target === null) throw new Error(`Board: step ${id} has no ${to === "strip" ? "strip" : touchOs ? "options button" : "collapse button"} to take the focus`);
     target.focus();
   };
 
@@ -251,7 +261,7 @@ export function Board(p: { session: PlanSession; readOnly: boolean }) {
   };
 
   const menuFoldOf = (id: StepId): BoardPrefs | null => {
-    if (!ios) return null;
+    if (!touchOs) return null;
     const c = layout.columns.find((x) => x.kind === "step" && x.step.id === id);
     return c === undefined || c.kind !== "step" ? null : foldOf(id, c.items, c.completing);
   };
@@ -337,13 +347,13 @@ export function Board(p: { session: PlanSession; readOnly: boolean }) {
 
   const onHeadContext = (e: ReactMouseEvent<HTMLElement>, step: Step): void => {
     e.preventDefault();
-    if (ios && holding.current !== null) return;
+    if (touchOs && holding.current !== null) return;
     openHead(step, e.currentTarget, { x: e.clientX, y: e.clientY });
   };
 
   const onCardContext = (e: ReactMouseEvent<HTMLElement>, item: ItemId): void => {
     e.preventDefault();
-    if (ios && holding.current !== null) return;
+    if (touchOs && holding.current !== null) return;
     cards.open(item, e.currentTarget, { x: e.clientX, y: e.clientY });
   };
 
@@ -464,6 +474,11 @@ export function Board(p: { session: PlanSession; readOnly: boolean }) {
     onHold(events, h);
   };
 
+  useBackLayer(lane, liftedStep !== null || liftedCard !== null, () => {
+    const h = holding.current;
+    if (h !== null) released(gestureOf().cancel(h.pointer));
+  });
+
   useLayoutEffect(() => {
     onHoldRef.current = (events) => onHold(events, holding.current);
     lostRef.current = (e) => {
@@ -484,27 +499,27 @@ export function Board(p: { session: PlanSession; readOnly: boolean }) {
 
   const holdCancel = (e: ReactPointerEvent<HTMLElement>): void => released(gestureOf().cancel(e.pointerId));
 
-  const touchOnIos = (e: ReactPointerEvent<HTMLElement>): boolean => ios && e.pointerType !== "mouse";
+  const byTouch = (e: ReactPointerEvent<HTMLElement>): boolean => touchOs && e.pointerType !== "mouse";
 
   const headTouch = (step: Step) =>
-    !ios
+    !touchOs
       ? {}
       : {
           onPointerDown: (e: ReactPointerEvent<HTMLElement>) => {
-            if (!touchOnIos(e)) return;
+            if (!byTouch(e)) return;
             suppressClick.current = null;
             const inner = e.target instanceof Element ? e.target.closest("button, input") : null;
             if (inner !== null && inner !== e.currentTarget) return;
             holdDown(e, { k: "step", step: step.id });
           },
           onPointerMove: (e: ReactPointerEvent<HTMLElement>) => {
-            if (touchOnIos(e)) holdMove(e);
+            if (byTouch(e)) holdMove(e);
           },
           onPointerUp: (e: ReactPointerEvent<HTMLElement>) => {
-            if (touchOnIos(e)) holdUp(e);
+            if (byTouch(e)) holdUp(e);
           },
           onPointerCancel: (e: ReactPointerEvent<HTMLElement>) => {
-            if (touchOnIos(e)) holdCancel(e);
+            if (byTouch(e)) holdCancel(e);
           },
         };
 
@@ -632,7 +647,7 @@ export function Board(p: { session: PlanSession; readOnly: boolean }) {
   };
 
   const card = (item: Item) => {
-    const drags = !p.readOnly && !ios;
+    const drags = !p.readOnly && !touchOs;
     return (
       <div
         key={item.id}
@@ -642,18 +657,18 @@ export function Board(p: { session: PlanSession; readOnly: boolean }) {
         tabIndex={0}
         draggable={drags}
         onPointerDown={(e) => {
-          if (touchOnIos(e)) holdDown(e, { k: "card", item: item.id, x: e.clientX, y: e.clientY });
+          if (byTouch(e)) holdDown(e, { k: "card", item: item.id, x: e.clientX, y: e.clientY });
           else onDown(e, item.id);
         }}
         onPointerMove={(e) => {
-          if (touchOnIos(e)) holdMove(e);
+          if (byTouch(e)) holdMove(e);
         }}
         onPointerUp={(e) => {
-          if (touchOnIos(e)) holdUp(e);
+          if (byTouch(e)) holdUp(e);
           else onUp(e, item.id);
         }}
         onPointerCancel={(e) => {
-          if (touchOnIos(e)) holdCancel(e);
+          if (byTouch(e)) holdCancel(e);
           else down.current = null;
         }}
         onContextMenu={(e) => onCardContext(e, item.id)}
@@ -681,9 +696,9 @@ export function Board(p: { session: PlanSession; readOnly: boolean }) {
       data-col={step.id}
       data-strip={kind}
       aria-label={kind === "hidden" ? hiddenStripLabel(step.name, count) : doneStripLabel(step.name, count)}
-      draggable={!p.readOnly && !ios}
-      onDragStart={p.readOnly || ios ? undefined : (e) => onHeadDragStart(e, step.id)}
-      onDragEnd={p.readOnly || ios ? undefined : onDragEnd}
+      draggable={!p.readOnly && !touchOs}
+      onDragStart={p.readOnly || touchOs ? undefined : (e) => onHeadDragStart(e, step.id)}
+      onDragEnd={p.readOnly || touchOs ? undefined : onDragEnd}
       onClick={() => {
         if (consumedHold(step)) return;
         unstrip(step, kind);
@@ -703,7 +718,7 @@ export function Board(p: { session: PlanSession; readOnly: boolean }) {
   const stepColumn = (step: Step, items: readonly Item[], shown: readonly Item[], completing: boolean) => {
     const past = step.limit !== null && items.length > step.limit;
     const naming = renaming === step.id;
-    const fold = ios ? null : foldOf(step.id, items, completing);
+    const fold = touchOs ? null : foldOf(step.id, items, completing);
     return (
       <section
         key={step.id}
@@ -714,9 +729,9 @@ export function Board(p: { session: PlanSession; readOnly: boolean }) {
       >
         <div
           className="col-head"
-          draggable={!p.readOnly && !ios && !naming}
-          onDragStart={p.readOnly || ios || naming ? undefined : (e) => onHeadDragStart(e, step.id)}
-          onDragEnd={p.readOnly || ios || naming ? undefined : onDragEnd}
+          draggable={!p.readOnly && !touchOs && !naming}
+          onDragStart={p.readOnly || touchOs || naming ? undefined : (e) => onHeadDragStart(e, step.id)}
+          onDragEnd={p.readOnly || touchOs || naming ? undefined : onDragEnd}
           onContextMenu={(e) => onHeadContext(e, step)}
           {...headTouch(step)}
         >

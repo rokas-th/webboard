@@ -116,22 +116,22 @@
   font-size: var(--fs-caption);
 }
 
-html[data-os="ios"] .who-chip,
-html[data-os="ios"] .chip-add {
+html:is([data-os="ios"], [data-os="android"]) .who-chip,
+html:is([data-os="ios"], [data-os="android"]) .chip-add {
   min-height: var(--tap);
   border-radius: var(--r-capsule);
 }
 
-html[data-os="ios"] .who-chip {
+html:is([data-os="ios"], [data-os="android"]) .who-chip {
   padding: 0 0 0 4px;
 }
 
-html[data-os="ios"] .chip-add {
+html:is([data-os="ios"], [data-os="android"]) .chip-add {
   min-width: var(--tap);
   justify-content: center;
 }
 
-html[data-os="ios"] .chip-x {
+html:is([data-os="ios"], [data-os="android"]) .chip-x {
   width: var(--tap);
   height: var(--tap);
   margin: -1px 0;

@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactElement } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactElement, type RefObject } from "react";
 import type { ItemId, PlanId } from "../../domain/model";
 import { usesNativeAlert } from "../../services/alert";
 import { haptic } from "../../services/haptics";
@@ -17,6 +17,7 @@ import { DetailContext, type DetailApi } from "../detail/DetailContext";
 import { stepPatch, tabSearch } from "../detail/order";
 import { ghostIds } from "../ghosts";
 import { useBoardPrefs } from "../board/prefs";
+import type { CalendarStash } from "../calendar/CalendarDialog";
 import type { NoteText } from "../list/columns";
 import { useListPrefs } from "../list/prefs";
 import { OpenChoice } from "../run";
@@ -24,13 +25,13 @@ import { ConvertedReport } from "../shell/ConvertedReport";
 import { moveAllToSpace } from "../shell/moving";
 import { FailedPlanView } from "../shell/PlanFailed";
 import { PurgeConfirm } from "../shell/PurgeConfirm";
-import { usePlanFiles, usePlanSelection, type PlanFiles, type PlanMain } from "../shell/selection";
+import { usePlanFiles, type PlanFiles, type PlanMain, type PlanSelection } from "../shell/selection";
 import { ExampleButton, NewPlanButton } from "../shell/Sidebar";
 import { SyncStart } from "../shell/SyncStart";
 import { RemovedBanner } from "../sync/RemovedBanner";
 import { SyncActionButtons, syncMessage } from "../sync/SyncPanes";
-import { useDevice, useMe } from "../DeviceProvider";
-import { UiContext, useUi, useUiValue, type DialogState, type SyncPane, type ViewKind } from "../state";
+import { useMe } from "../DeviceProvider";
+import { useUiValue, type DialogState, type SyncPane, type ViewKind } from "../state";
 import { useCanHover } from "../../design/ui/ThemePanel";
 import { Settings, type SettingsCloser } from "../settings/Settings";
 import { Timeline, usePhoneOutline } from "../timeline/Timeline";
@@ -302,9 +303,9 @@ function listedName(registry: Registry, main: PlanMain, selected: PlanId | null)
   throw new Error(`Plan ${main.id} is not listed`);
 }
 
-function PhoneBody(p: { registry: Registry; clock: Clock }) {
+export function PhoneShell(p: { registry: Registry; clock: Clock; selection: PlanSelection; calendar: RefObject<CalendarStash | null> }) {
   const { ui, setUi } = useUiValue();
-  const { main, open, trashOwn } = usePlanSelection(p.registry);
+  const { main, open, trashOwn } = p.selection;
   const { state: syncState } = useSyncState();
   const name = listedName(p.registry, main, ui.plan);
   const [plans, setPlans] = useState(false);
@@ -312,6 +313,13 @@ function PhoneBody(p: { registry: Registry; clock: Clock }) {
   const [sheetError, setSheetError] = useState<string | null>(null);
   const [purging, setPurging] = useState<PlanId | null>(null);
   const sheetShown = useRef(0);
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
   const showPlans = useCallback(() => {
     sheetShown.current += 1;
     setPlans(true);
@@ -330,18 +338,22 @@ function PhoneBody(p: { registry: Registry; clock: Clock }) {
     [closePlans, open],
   );
   const files = usePlanFiles(p.registry, openPlan);
+  const emptyFailed = (message: string): void => {
+    if (live.current) setEmptyError(message);
+    else toast(message, "bad");
+  };
   const newFromEmpty = (name: string): void => {
     setEmptyError(null);
-    files.newPlan(name, setEmptyError);
+    files.newPlan(name, emptyFailed);
   };
   const exampleFromEmpty = (): void => {
     setEmptyError(null);
-    files.newExample(setEmptyError);
+    files.newExample(emptyFailed);
   };
   const newFromSheet = (name: string): void => {
     setSheetError(null);
     const shown = sheetShown.current;
-    files.newPlan(name, (message) => (sheetShown.current === shown ? setSheetError(message) : toast(message, "bad")));
+    files.newPlan(name, (message) => (live.current && sheetShown.current === shown ? setSheetError(message) : toast(message, "bad")));
   };
   const openChoice = useCallback(
     (choice: string, side?: string) => setUi({ dialog: side === undefined ? { t: "choice", id: choice } : { t: "choice", id: choice, side } }),
@@ -435,6 +447,7 @@ function PhoneBody(p: { registry: Registry; clock: Clock }) {
             clock={p.clock}
             hover={hover}
             closer={settingsCloser}
+            calendar={p.calendar}
             files={files}
             onSection={(s) => setUi({ settings: s })}
             syncPane={ui.syncPane}
@@ -447,16 +460,5 @@ function PhoneBody(p: { registry: Registry; clock: Clock }) {
         <Toasts />
       </div>
     </OpenChoice.Provider>
-  );
-}
-
-export function PhoneShell(p: { registry: Registry; clock: Clock }) {
-  const tab = useDevice().prefs.tab;
-  const [ui, setUi] = useUi(tab);
-  const uiValue = useMemo(() => ({ ui, setUi }), [ui, setUi]);
-  return (
-    <UiContext.Provider value={uiValue}>
-      <PhoneBody registry={p.registry} clock={p.clock} />
-    </UiContext.Provider>
   );
 }

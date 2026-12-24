@@ -1,7 +1,7 @@
 use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use tauri::ipc::{InvokeBody, Request, Response};
+use tauri::ipc::{Request, Response};
 use tauri::State;
 use webboard_core::error::Result;
 use webboard_core::store::{DocStore, Store};
@@ -34,13 +34,7 @@ fn header<'a>(request: &'a Request<'_>, name: &str, code: &str) -> Result<&'a st
 }
 
 fn write_of(cmd: &str, request: &Request<'_>) -> Result<Write> {
-    let bytes = match request.body() {
-        InvokeBody::Raw(bytes) => Ok(bytes.clone()),
-        InvokeBody::Json(_) => Err(CommandError::new(
-            "store.io",
-            format!("{cmd} expects raw bytes"),
-        )),
-    }?;
+    let bytes = super::sent::bytes(request.body(), cmd, "store.io")?;
     let doc = header(request, "x-doc", "store.io")?.to_string();
     let seq = header(request, "x-seq", "store.seq")?;
     let seq = seq
@@ -123,6 +117,7 @@ mod tests {
     use serde_json::{json, Value};
     use std::fs;
     use std::path::Path;
+    use tauri::ipc::InvokeBody;
     use tauri::test::{get_ipc_response, mock_builder, mock_context, noop_assets, INVOKE_KEY};
     use tauri::webview::InvokeRequest;
     use tauri::{App, WebviewWindow, WebviewWindowBuilder};

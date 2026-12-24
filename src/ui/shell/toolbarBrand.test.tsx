@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Platform } from "../../platform";
 import type { Registry } from "../../store/registry";
 import type { PlanSession } from "../../store/session";
-import { IPAD, LINUX, MAC, WINDOWS, setPlatform } from "../../test/platform";
+import { ANDROID_TABLET, IPAD, LINUX, MAC, WINDOWS, setPlatform } from "../../test/platform";
 import { MESA_SEED, testSession } from "../../test/session";
 import { setScreen } from "../../test/setup";
 import { shellFor } from "../../test/shell";
@@ -38,6 +38,7 @@ const DEVICES: Readonly<Record<Platform["os"], Partial<Registry>>> = {
   linux: { device: { deviceId: "pc", name: "PC", platform: "linux" } },
   windows: { device: { deviceId: "pc", name: "PC", platform: "windows" } },
   ios: { device: { deviceId: "ipad", name: "iPad", platform: "ios" } },
+  android: { device: { deviceId: "tablet", name: "Android tablet", platform: "android" } },
 };
 
 const start = async (platform: Platform, size: readonly [number, number]): Promise<Element> => {
@@ -58,6 +59,7 @@ describe("the brand in the toolbar", () => {
     ["Linux", LINUX, [1440, 900], ["brand", "sync"]],
     ["Windows", WINDOWS, [1440, 900], ["brand", "sync"]],
     ["the iPad", IPAD, [1194, 834], ["brand", "Plan list", "sync"]],
+    ["an Android tablet", ANDROID_TABLET, [1280, 800], ["brand", "Plan list"]],
     ["the sheet form", MAC, [820, 760], ["brand", "Plans", "sync"]],
   ] as const)("leads the start group on %s with the mark and the two-tone wordmark", async (_name, platform, size, order) => {
     const group = await start(platform, size);

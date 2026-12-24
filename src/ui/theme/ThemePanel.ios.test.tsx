@@ -48,6 +48,7 @@ const panel = (): HTMLElement =>
           clock={fixedClock("2026-11-09")}
           hover
           closer={createRef()}
+          calendar={createRef()}
           files={{ creating: false, importing: false, newPlan: () => undefined, newExample: () => undefined, importPlan: () => undefined }}
           onSection={() => undefined}
           onClose={() => undefined}

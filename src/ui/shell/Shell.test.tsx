@@ -35,7 +35,7 @@ import { connectedStubs, withSync } from "../../test/withSync";
 import { paintNative } from "../../design/theme/apply";
 import { PRESETS, tokensOf, type Theme } from "../../design/theme/presets";
 import { setCoarsePointer } from "../../test/matchMedia";
-import { IPAD, LINUX, WINDOWS, setPlatform, stubVisualViewport } from "../../test/platform";
+import { ANDROID_TABLET, IPAD, LINUX, WINDOWS, setPlatform, stubVisualViewport } from "../../test/platform";
 import { TAP_HINT } from "./Tray";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
@@ -296,6 +296,22 @@ describe("Shell on testSession(MESA_SEED)", () => {
     fireEvent.click(within(screen.getByRole("menu", { name: "Display" })).getByRole("menuitem", { name: "Columns…" }));
     await settle();
     expect(screen.getByRole("dialog", { name: "Columns" })).toBeTruthy();
+  });
+
+  it("opens ⋯ on Android with no row lit, and the arrows start from the menu", async () => {
+    setPlatform(ANDROID_TABLET);
+    const { ui } = shellFor(await made(MESA_SEED));
+    render(withSync(ui));
+    await settle();
+    fireEvent.click(menuToggle());
+    const menu = screen.getByRole("menu", { name: "Plan" });
+    expect(document.activeElement).toBe(menu);
+    const items = menuItems();
+    fireEvent.keyDown(menu, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(items[0]);
+    menu.focus();
+    fireEvent.keyDown(menu, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(items[items.length - 1]);
   });
 
   it("lists Export plan…, Import plan…, Update from file… and Print… under ⋯, all enabled while read-only, and runs each flow", async () => {

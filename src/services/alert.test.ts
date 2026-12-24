@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { IPAD, IPHONE, LINUX, MAC, WINDOWS, setPlatform } from "../test/platform";
+import { ANDROID_PHONE, ANDROID_TABLET, IPAD, IPHONE, LINUX, MAC, WINDOWS, setPlatform } from "../test/platform";
 import { resetTauri, tauri } from "../test/tauriMock";
 import { askNative, usesNativeAlert, type NativeAsk } from "./alert";
 import { AppError } from "./ipc";
@@ -47,7 +47,7 @@ describe("askNative", () => {
     await expect(askNative(ASK)).resolves.toBe("cancel");
   });
 
-  it.each([MAC, LINUX, WINDOWS])("refuses to run on $os without calling Rust", async (p) => {
+  it.each([MAC, LINUX, WINDOWS, ANDROID_PHONE, ANDROID_TABLET])("refuses to run on $os $idiom without calling Rust", async (p) => {
     setPlatform(p);
     resetTauri({ alert_ask: () => "confirm" });
     await expect(askNative(ASK)).rejects.toMatchObject({ code: "alert.platform" });
@@ -66,6 +66,10 @@ describe("usesNativeAlert", () => {
     setPlatform(LINUX);
     expect(usesNativeAlert()).toBe(false);
     setPlatform(WINDOWS);
+    expect(usesNativeAlert()).toBe(false);
+    setPlatform(ANDROID_PHONE);
+    expect(usesNativeAlert()).toBe(false);
+    setPlatform(ANDROID_TABLET);
     expect(usesNativeAlert()).toBe(false);
   });
 });

@@ -4,6 +4,7 @@ import { openPersisted, COMPACT_EVERY_MS, COMPACT_AFTER_BYTES } from "./persist"
 import { AppError, callBytes } from "../services/ipc";
 import { resetTauri, hold, tauri, type Call } from "../test/tauriMock";
 import { encodeLoad } from "../test/fixtures/store";
+import { setPlatform } from "../test/platform";
 
 vi.mock("@tauri-apps/api/core", () => import("../test/tauriMock"));
 
@@ -44,6 +45,25 @@ describe("openPersisted", () => {
   });
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it("an edit and a compaction leave Android as base64 text that holds the same update", async () => {
+    setPlatform({ os: "android", idiom: "phone", updates: "website", glass: "none", sync: "absent" });
+    resetTauri({ store_load: () => encodeLoad({ lastSeq: 7 }), store_append: () => null, store_compact: () => null });
+    const p = await openPersisted("p1");
+    p.ydoc.getMap("m").set("name", "MESA 1.0");
+    await p.compact();
+    expect(writes().map((c) => [c.cmd, headerOf(c, "x-doc"), headerOf(c, "x-seq")])).toEqual([
+      ["store_append", "p1", "8"],
+      ["store_compact", "p1", "8"],
+    ]);
+    writes().forEach((c) => {
+      if (typeof c.args !== "object" || !("bytes" in c.args) || typeof c.args.bytes !== "string") throw new Error(`${c.cmd} was not sent base64 text`);
+      const back = new Y.Doc();
+      Y.applyUpdate(back, Uint8Array.from(atob(c.args.bytes), (x) => x.charCodeAt(0)));
+      expect(back.getMap("m").toJSON()).toEqual({ name: "MESA 1.0" });
+    });
+    await p.close();
   });
 
   it("a read-only document is never written, and a change to it or a compaction is refused", async () => {

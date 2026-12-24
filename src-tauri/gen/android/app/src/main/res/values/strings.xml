@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">"WebBoard"</string>
+    <string name="main_activity_title">"WebBoard"</string>
+    <string name="webview_too_old_title">Update Android System WebView</string>
+    <string name="webview_too_old_text">WebBoard draws its pages with Android System WebView. This device has version %1$d, and WebBoard needs %2$d or newer. Your plans are safe. Update it, then open WebBoard again.</string>
+    <string name="webview_too_old_update">Open the store</string>
+    <string name="webview_too_old_close">Close</string>
+    <string name="webview_no_store">This device has no app store or browser to open. Update Android System WebView in the way this device updates its apps, then open WebBoard again.</string>
+    <string name="export_interrupted">The export was interrupted. Export again.</string>
+</resources>

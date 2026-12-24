@@ -22,7 +22,7 @@ import { sideContent, type SideContent } from "../choices/side";
 import { clearToasts } from "../../design/ui/Toast";
 import { useUi, type UiState } from "../state";
 import { ChoiceBanner } from "../choices/ChoiceBanner";
-import { PhoneShell } from "./PhoneShell";
+import { Shell } from "../shell/Shell";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
 vi.mock("@tauri-apps/api/event", () => import("../../test/tauriMock"));
@@ -92,7 +92,7 @@ const peerOf = async (t: TestSession, device = "iphone"): Promise<{ session: Pla
 const shown = async (t: TestSession): Promise<Registry> => {
   const registry = await phoneRegistry(t);
   registries.push(registry);
-  render(withSync(<PhoneShell registry={registry} clock={t.clock} />));
+  render(withSync(<Shell registry={registry} clock={t.clock} />));
   await settle();
   return registry;
 };

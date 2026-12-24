@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { COLUMN_TINT, HEAD_TINT } from "../design/theme/derive";
 import { TOUCH_EDGE_OVERHANG } from "../ui/list/columnOps";
 
+const TOUCH = 'html:is([data-os="ios"], [data-os="android"])';
+
 type Decls = Record<string, string>;
 
 interface Rule {
@@ -266,20 +268,20 @@ describe("the Cyberdeck look", () => {
     const hold = { "touch-action": "pan-x pan-y", "-webkit-touch-callout": "none", "-webkit-user-select": "none", "user-select": "none" };
     const timeline = decls(".bar");
     expect(Object.keys(hold).map((k) => timeline[k])).toEqual(Object.values(hold));
-    ['html[data-os="ios"] .card:not(.card-draft)', 'html[data-os="ios"] .col-head', 'html[data-os="ios"] .col-strip'].forEach((sel) => {
+    [`${TOUCH} .card:not(.card-draft)`, `${TOUCH} .col-head`, `${TOUCH} .col-strip`].forEach((sel) => {
       expect([sel, decls(sel)]).toEqual([sel, expect.objectContaining(hold)]);
     });
-    expect(decls('html[data-os="ios"] .col-head .col-rename')).toEqual(expect.objectContaining({ "-webkit-user-select": "text", "user-select": "text" }));
+    expect(decls(`${TOUCH} .col-head .col-rename`)).toEqual(expect.objectContaining({ "-webkit-user-select": "text", "user-select": "text" }));
   });
 
   it("gives the List's row handle no browser pan but on iOS, where a swipe from it scrolls until it is held, and 44 pt of width there", () => {
     const decls = (sel: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 0).map((r) => r.decls));
     expect(decls(".row-grip")).toEqual(expect.objectContaining({ "touch-action": "none", "-webkit-touch-callout": "none", "-webkit-user-select": "none", "user-select": "none" }));
-    expect(decls('html[data-os="ios"] .row-grip')).toEqual({ width: "44px", "touch-action": "pan-x pan-y" });
+    expect(decls(`${TOUCH} .row-grip`)).toEqual({ width: "44px", "touch-action": "pan-x pan-y" });
     expect(decls(".prows > li > .row-grip").width).toBe("44px");
     expect(decls(".phone-list.rows-move .prow:not(.ghost-row)")["padding-left"]).toBe("44px");
-    ['html[data-os="ios"] .sorted-note-x', 'html[data-os="ios"] .toast-x'].forEach((sel) => expect([sel, decls(sel).width, decls(sel).height]).toEqual([sel, "44px", "44px"]));
-    ['html[data-os="ios"] .sorted-note-arrange', 'html[data-os="ios"] .toast-offer .button-small'].forEach((sel) => expect([sel, decls(sel)["min-height"]]).toEqual([sel, "44px"]));
+    [`${TOUCH} .sorted-note-x`, `${TOUCH} .toast-x`].forEach((sel) => expect([sel, decls(sel).width, decls(sel).height]).toEqual([sel, "44px", "44px"]));
+    [`${TOUCH} .sorted-note-arrange`, `${TOUCH} .toast-offer .button-small`].forEach((sel) => expect([sel, decls(sel)["min-height"]]).toEqual([sel, "44px"]));
   });
 
   it("moves nothing on screen for a dragged row but its label and the line", () => {
@@ -292,6 +294,17 @@ describe("the Cyberdeck look", () => {
     const scrim = decls(".popover-scrim");
     const pop = decls(".board-float .popover");
     expect([pop["position"], Number(pop["z-index"]) > Number(scrim["z-index"])]).toEqual(["relative", true]);
+  });
+
+  it.each([".search-pop-host .popover", ".cols-pop-host .popover"])("stacks %s above its scrim as the Board's popovers do", (sel) => {
+    const decls = (s: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === s && r.conditions.length === 0).map((r) => r.decls));
+    const pop = decls(sel);
+    expect([pop["position"], Number(pop["z-index"]) > Number(decls(".popover-scrim")["z-index"])]).toEqual(["relative", true]);
+  });
+
+  it("says itself that a theme card's preview fills the card, which older WebViews do not do for a button", () => {
+    const card = Object.assign({}, ...sheet.rules.filter((r) => r.selector === ".theme-card" && r.conditions.length === 0).map((r) => r.decls)) as Decls;
+    expect([card["display"], card["flex-direction"], card["align-items"]]).toEqual(["flex", "column", "stretch"]);
   });
 
   it("keeps the amber day-off edge on a bar that is also a conflict", () => {
@@ -333,15 +346,15 @@ describe("the Cyberdeck look", () => {
       ".theme-pv-danger": ".theme-preview",
       "[data-pane-divider]::before": "[data-pane-divider]",
       '.toolbar .sidebar-toggle[data-attention="true"]::after': ".toolbar .sidebar-toggle",
-      'html[data-os="ios"] .toolbar button:not(.overlay *)::before': 'html[data-os="ios"] .toolbar button:not(.overlay *)',
-      'html[data-os="ios"] .phone-head button:not(.overlay *)::before': 'html[data-os="ios"] .phone-head button:not(.overlay *)',
-      'html[data-os="ios"] .phone-views button::before': 'html[data-os="ios"] .phone-views button',
-      'html[data-os="ios"] .phone-status button::before': 'html[data-os="ios"] .phone-status button',
-      'html[data-os="ios"] .sidebar button::before': 'html[data-os="ios"] .sidebar button',
-      'html[data-os="ios"] .sheet-head button::before': 'html[data-os="ios"] .sheet-head button',
-      'html[data-os="ios"] .modal-actions button::before': 'html[data-os="ios"] .modal-actions button',
-      'html[data-os="ios"] .modal-head button::before': 'html[data-os="ios"] .modal-head button',
-      'html[data-os="ios"] .drawer-head button::before': 'html[data-os="ios"] .drawer-head button',
+      [`${TOUCH} .toolbar button:not(.overlay *)::before`]: `${TOUCH} .toolbar button:not(.overlay *)`,
+      [`${TOUCH} .phone-head button:not(.overlay *)::before`]: `${TOUCH} .phone-head button:not(.overlay *)`,
+      [`${TOUCH} .phone-views button::before`]: `${TOUCH} .phone-views button`,
+      [`${TOUCH} .phone-status button::before`]: `${TOUCH} .phone-status button`,
+      [`${TOUCH} .sidebar button::before`]: `${TOUCH} .sidebar button`,
+      [`${TOUCH} .sheet-head button::before`]: `${TOUCH} .sheet-head button`,
+      [`${TOUCH} .modal-actions button::before`]: `${TOUCH} .modal-actions button`,
+      [`${TOUCH} .modal-head button::before`]: `${TOUCH} .modal-head button`,
+      [`${TOUCH} .drawer-head button::before`]: `${TOUCH} .drawer-head button`,
       ".why-drawing": ".why-chart",
       ".sheet-grabber": ".sheet",
       ".sheet-close::after": ".sheet-close",
@@ -350,15 +363,15 @@ describe("the Cyberdeck look", () => {
       ".inspector-close::after": ".inspector-close",
       ".palette-close::after": ".palette-close",
       ".popover-close::before": ".popover-close",
-      'html[data-os="ios"] .popover-close::after': 'html[data-os="ios"] .popover-close',
-      'html[data-os="ios"] .popover-close::before': 'html[data-os="ios"] .popover-close',
-      'html[data-os="ios"] .palette-close::before': 'html[data-os="ios"] .palette-close',
-      'html[data-os="ios"] .panel .actions button::before': 'html[data-os="ios"] .panel .actions button',
-      'html[data-os="ios"] .sync-tabs button::before': 'html[data-os="ios"] .sync-tabs button',
-      'html[data-os="ios"] .sync-buttons button::before': 'html[data-os="ios"] .sync-buttons button',
-      'html[data-os="ios"] .banner button::before': 'html[data-os="ios"] .banner button',
-      'html[data-os="ios"] .choice-banner button::before': 'html[data-os="ios"] .choice-banner button',
-      'html[data-os="ios"] .settings-row .settings-control button::before': 'html[data-os="ios"] .settings-row .settings-control button',
+      [`${TOUCH} .popover-close::after`]: `${TOUCH} .popover-close`,
+      [`${TOUCH} .popover-close::before`]: `${TOUCH} .popover-close`,
+      [`${TOUCH} .palette-close::before`]: `${TOUCH} .palette-close`,
+      [`${TOUCH} .panel .actions button::before`]: `${TOUCH} .panel .actions button`,
+      [`${TOUCH} .sync-tabs button::before`]: `${TOUCH} .sync-tabs button`,
+      [`${TOUCH} .sync-buttons button::before`]: `${TOUCH} .sync-buttons button`,
+      [`${TOUCH} .banner button::before`]: `${TOUCH} .banner button`,
+      [`${TOUCH} .choice-banner button::before`]: `${TOUCH} .choice-banner button`,
+      [`${TOUCH} .settings-row .settings-control button::before`]: `${TOUCH} .settings-row .settings-control button`,
       ".settings-count": ".settings-side",
       "table.list .sort-said": "table.list th",
       ".th-edge": "table.list th",
@@ -397,7 +410,7 @@ describe("the Cyberdeck look", () => {
     const decls = (sel: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 0).map((r) => r.decls));
     [".detail-prev", ".detail-next", ".detail-expand"].forEach((sel) => {
       expect([sel, decls(sel)["width"], decls(sel)["height"]]).toEqual([sel, "28px", "28px"]);
-      expect([sel, decls(`${IOS} ${sel}`)["width"], decls(`${IOS} ${sel}`)["height"]]).toEqual([sel, "44px", "44px"]);
+      expect([sel, decls(`${TOUCH} ${sel}`)["width"], decls(`${TOUCH} ${sel}`)["height"]]).toEqual([sel, "44px", "44px"]);
     });
     expect([decls(".detail-head")["display"], decls(".detail-head")["align-items"]]).toEqual(["flex", "center"]);
     expect([decls(".mono")["font-family"], decls(".detail-pos")["color"]]).toEqual(["var(--mono)", "var(--dim)"]);
@@ -438,29 +451,29 @@ describe("the Cyberdeck look", () => {
 
   it("splits the iOS detail head onto a second row, kind and stepper above expand and close, only below the width one row needs", () => {
     const decls = (sel: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 0).map((r) => r.decls));
-    const head = decls(`${IOS} .detail-head`);
+    const head = decls(`${TOUCH} .detail-head`);
     expect([head["flex-wrap"], head["justify-content"], head["row-gap"]]).toEqual(["wrap", "flex-end", "0"]);
-    expect(decls(`${IOS} .detail-head .kind`)).toEqual({ flex: "1 1 0", "max-width": "max-content" });
-    expect(decls(`${IOS} .detail-head::after`)).toEqual({
+    expect(decls(`${TOUCH} .detail-head .kind`)).toEqual({ flex: "1 1 0", "max-width": "max-content" });
+    expect(decls(`${TOUCH} .detail-head::after`)).toEqual({
       content: '""',
       order: "1",
       flex: "0 0 clamp(0px, calc((257px - 100%) * 999), 100%)",
       "margin-block-end": "6px",
       "margin-inline-start": "clamp(-6px, calc((257px - 100%) * 999), 0px)",
     });
-    expect(decls(`${IOS} .detail-head:has(> .inspector-close, > .modal-close)::after`)).toEqual({
+    expect(decls(`${TOUCH} .detail-head:has(> .inspector-close, > .modal-close)::after`)).toEqual({
       "flex-basis": "clamp(0px, calc((313px - 100%) * 999), 100%)",
       "margin-inline-start": "clamp(-6px, calc((313px - 100%) * 999), 0px)",
     });
-    expect(decls(`${IOS} .detail-head > button`)).toEqual({ order: "2" });
-    expect(sheet.rules.filter((r) => r.selector.includes(".detail-head") && r.selector !== ".detail-head .kind" && !r.selector.startsWith(IOS) && r.selector !== ".detail-head").map((r) => r.selector)).toEqual([".modal-item-body > .detail > .detail-head"]);
+    expect(decls(`${TOUCH} .detail-head > button`)).toEqual({ order: "2" });
+    expect(sheet.rules.filter((r) => r.selector.includes(".detail-head") && r.selector !== ".detail-head .kind" && !r.selector.startsWith(TOUCH) && r.selector !== ".detail-head").map((r) => r.selector)).toEqual([".modal-item-body > .detail > .detail-head"]);
   });
 
   it("sizes the item modal 720 px by 80 vh, inside the window, a column whose body scrolls, narrower on an iPad", () => {
     const decls = (sel: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 0).map((r) => r.decls));
     const m = decls(".modal.modal-item");
     expect([m["width"], m["height"], m["max-height"], m["display"], m["flex-direction"], m["overflow"]]).toEqual(["720px", "80vh", "calc(100% - 40px)", "flex", "column", "hidden"]);
-    expect(decls(`${IOS} .modal.modal-item`)["width"]).toBe("min(720px, 100% - 48px)");
+    expect(decls(`${TOUCH} .modal.modal-item`)["width"]).toBe("min(720px, 100% - 48px)");
     const body = decls(".modal-item-body");
     expect([body["flex"], body["min-height"], body["overflow-y"]]).toEqual(["1 1 auto", "0", "auto"]);
   });
@@ -475,7 +488,7 @@ describe("the Cyberdeck look", () => {
       "padding-block-end": "8px",
       background: "var(--panel)",
     });
-    expect([decls(".modal-item-body")["scroll-padding-top"], decls(`${IOS} .modal-item-body`)["scroll-padding-top"]]).toEqual(["44px", "62px"]);
+    expect([decls(".modal-item-body")["scroll-padding-top"], decls(`${TOUCH} .modal-item-body`)["scroll-padding-top"]]).toEqual(["44px", "62px"]);
   });
 
   it("sizes the Settings modal 780 by 580 px inside the window, a sidebar of 212 px beside a main column, each scrolling on its own", () => {
@@ -491,7 +504,7 @@ describe("the Cyberdeck look", () => {
       "0",
       "hidden",
     ]);
-    const ios = decls(`${IOS} .modal.modal-settings`);
+    const ios = decls(`${TOUCH} .modal.modal-settings`);
     expect([ios["width"], ios["height"]]).toEqual(["min(780px, 100% - 48px)", "min(580px, 100% - 48px)"]);
     const layout = decls(".settings-layout");
     expect([layout["display"], layout["grid-template-columns"], layout["min-height"]]).toEqual(["grid", "212px minmax(0, 1fr)", "0"]);
@@ -500,13 +513,37 @@ describe("the Cyberdeck look", () => {
     expect([title["font-family"], title["font-size"], title["text-transform"], title["color"]]).toEqual(["var(--display)", "10px", "uppercase", "var(--amber)"]);
     const active = decls('.settings-nav-item[aria-current="page"]');
     expect([active["border-color"], active["box-shadow"], active["color"]]).toEqual(["var(--cyan-dim)", "inset 2px 0 0 var(--cyan)", "var(--heading)"]);
-    expect([decls(".settings-nav-item")["min-height"], decls(`${IOS} .settings-nav-item`)["min-height"]]).toEqual(["30px", "44px"]);
+    expect([decls(".settings-nav-item")["min-height"], decls(`${TOUCH} .settings-nav-item`)["min-height"]]).toEqual(["30px", "44px"]);
   });
 
   it("holds a phone sheet at 52 % on the medium detent and full height on the large one", () => {
     const decls = (sel: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 0).map((r) => r.decls));
     expect([decls('html[data-form="phone"] .sheet[data-detent="medium"]')["height"], decls('html[data-form="phone"] .sheet[data-detent="large"]')["height"]]).toEqual(["52%", "100%"]);
     expect([decls(".sheet-actions")["display"], decls(".sheet-actions")["flex"]]).toEqual(["flex", "none"]);
+  });
+
+  it("in the low window Android's keyboard leaves, fills it with the sheet, the head at the side and the toasts in the corner", () => {
+    const low = (sel: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.join(" | ") === "@media (max-height: 280px)").map((r) => r.decls));
+    const edges = "env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)";
+    expect([low(".overlay.sheet-overlay")["padding"], low(`${TOUCH}[data-idiom="pad"][data-width="regular"] .overlay.sheet-overlay`)["padding"]]).toEqual([edges, edges]);
+    expect(low(".sheet")).toEqual({ "flex-direction": "row", "min-height": "100%" });
+    expect(low(".sheet-head")).toEqual({ display: "flex", "flex-direction": "column", "border-bottom": "none", "border-inline-end": "1px solid var(--line)" });
+    expect([".sheet-grabber", ".sheet-title", ".sheet-head-end", ".sheet-close", ".sheet-start", ".sheet-actions"].map((sel) => low(sel)["display"])).toEqual(["none", "none", "none", undefined, undefined, undefined]);
+    expect([low(".modal.modal-item"), low(".modal.modal-settings")]).toEqual([
+      { "min-height": "100%", "max-height": "100%" },
+      { "min-height": "100%", "max-height": "100%" },
+    ]);
+    expect([low(".toasts")["left"], low(".toasts")["transform"]]).toEqual(["auto", "none"]);
+  });
+
+  it("keeps every rule for a low window below an iPhone on its side, and hides the phone's bars only where the keyboard is open", () => {
+    const heights = [...new Set(sheet.rules.flatMap((r) => r.conditions.filter((c) => c.includes("height"))))];
+    expect(heights.sort()).toEqual(["@media (max-height: 219px)", "@media (max-height: 280px)"]);
+    expect(sheet.rules.filter((r) => r.conditions.includes("@media (max-height: 219px)")).map((r) => [r.selector, r.decls])).toEqual([
+      [".phone-head:not(:has(.overlay))", { display: "none" }],
+      [".phone-status", { display: "none" }],
+      [".phone-views", { display: "none" }],
+    ]);
   });
 
   it("lays a sheet bar out as start, a centred title that can shrink, and end", () => {
@@ -588,12 +625,12 @@ describe("the Cyberdeck look", () => {
 
   it("lines the summary rows with 1 px --line, 44 pt on iOS", () => {
     const decls = (sel: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 0).map((r) => r.decls));
-    expect([decls(".summary-row")["border-bottom"], decls(".summary-rows")["border-top"], decls(`${IOS} .summary-row`)["min-height"]]).toEqual([
+    expect([decls(".summary-row")["border-bottom"], decls(".summary-rows")["border-top"], decls(`${TOUCH} .summary-row`)["min-height"]]).toEqual([
       "1px solid var(--line)",
       "1px solid var(--line)",
       "44px",
     ]);
-    expect(decls(`${IOS} .inspector-close`)).toEqual({ width: "44px", height: "44px" });
+    expect(decls(`${TOUCH} .inspector-close`)).toEqual({ width: "44px", height: "44px" });
   });
 
   it("clips every name to one line", () => {
@@ -617,12 +654,12 @@ describe("the Cyberdeck look", () => {
     const chip = of(".phone-head > button.sync-chip.chip-compact");
     expect([chip["min-width"], chip["padding"]]).toEqual(["36px", "0"]);
     expect(of(".phone-head")["gap"]).toBe("6px");
-    expect(of('html[data-os="ios"] .phone-head .phone-glyph')["margin-left"]).toBe("2px");
-    expect(of('html[data-os="ios"] .phone-head .sync-chip')["margin"]).toBe("0 2px");
-    const pushed = 'html[data-os="ios"] .phone-head > button:first-child + .sync-chip';
+    expect(of(`${TOUCH} .phone-head .phone-glyph`)["margin-left"]).toBe("2px");
+    expect(of(`${TOUCH} .phone-head .sync-chip`)["margin"]).toBe("0 2px");
+    const pushed = `${TOUCH} .phone-head > button:first-child + .sync-chip`;
     expect(of(pushed)).toEqual({ "margin-left": "auto" });
     const order = sheet.rules.map((r) => r.selector);
-    expect(order.lastIndexOf(pushed)).toBeGreaterThan(order.lastIndexOf('html[data-os="ios"] .phone-head .sync-chip'));
+    expect(order.lastIndexOf(pushed)).toBeGreaterThan(order.lastIndexOf(`${TOUCH} .phone-head .sync-chip`));
   });
 
   it("stacks the phone's no-plan actions in one 280 px column of 44 px rows", () => {
@@ -639,10 +676,10 @@ describe("the Cyberdeck look", () => {
   });
 
   it("pulls the dialog head's ✕ to the leading corner with logical margins, so it follows right-to-left", () => {
-    const heads = sheet.rules.filter((r) => r.selector === ".modal-head" || r.selector === 'html[data-os="ios"] .modal-head');
+    const heads = sheet.rules.filter((r) => r.selector === ".modal-head" || r.selector === `${TOUCH} .modal-head`);
     expect(heads.map((r) => [r.selector, r.decls["margin-block"], r.decls["margin-inline"], ["margin", "margin-left", "margin-right"].filter((m) => r.decls[m] !== undefined)])).toEqual([
       [".modal-head", "-6px 10px", "-10px 0", []],
-      ['html[data-os="ios"] .modal-head', "-12px 0", "-16px 0", []],
+      [`${TOUCH} .modal-head`, "-12px 0", "-16px 0", []],
     ]);
   });
 
@@ -701,7 +738,7 @@ describe("the Cyberdeck look", () => {
     const board = plain(".wordmark b");
     expect([board["color"], board["font-weight"]]).toEqual(["var(--cyan)", "600"]);
     expect(sheet.rules.filter((r) => /\.brand(?![\w-])/.test(r.selector) && r.decls["display"] === "none").map((r) => [r.selector, r.conditions])).toEqual([
-      ['html[data-os="ios"][data-form="compact"] .brand', []],
+      [`${TOUCH}[data-form="compact"] .brand`, []],
     ]);
     expect(sheet.rules.filter((r) => r.selector.includes(".brand-mark") && r.decls["display"] === "none")).toEqual([]);
   });
@@ -805,7 +842,7 @@ describe("the Cyberdeck look", () => {
     expect([plain(".plan-overlay")["left"], plain(".inspector-overlay")["right"]]).toEqual(["var(--drawer-inset)", "var(--drawer-inset)"]);
     expect(sheet.rules.filter((r) => r.decls["isolation"] !== undefined && r.selector.includes(".tl-frame")).map((r) => [r.selector, r.decls["isolation"], r.conditions])).toEqual([
       [".tl-frame", "isolate", []],
-      ['html[data-os="ios"] .tl-frame', "auto", []],
+      [`${TOUCH} .tl-frame`, "auto", []],
     ]);
     expect([plain(".outline-strip")["z-index"], plain('.pane-edge-host[data-state="column"]')["z-index"], plain('.pane-edge-host[data-state="rail"]')["z-index"]]).toEqual(["21", "11", "11"]);
   });
@@ -848,7 +885,7 @@ describe("the Cyberdeck look", () => {
 
   it("hides the zoom level on every iOS form and nowhere else", () => {
     const hiding = sheet.rules.filter((r) => r.selector.includes(".zoom-level") && r.decls["display"] === "none").map((r) => [r.selector, r.conditions.length]);
-    expect(hiding).toEqual([['html[data-os="ios"] .seg-zoom .zoom-level', 0]]);
+    expect(hiding).toEqual([[`${TOUCH} .seg-zoom .zoom-level`, 0]]);
   });
 
   it("gives the list drawer a 20 pt leading edge strip that leaves vertical panning to the page", () => {
@@ -970,8 +1007,7 @@ describe("the Cyberdeck look", () => {
   });
 });
 
-const IOS = 'html[data-os="ios"]';
-const PRESS = `:where(${IOS})`;
+const PRESS = `:where(${TOUCH})`;
 
 const IN_FLIGHT = '[aria-disabled="true"]';
 
@@ -1006,7 +1042,7 @@ describe("iOS presses", () => {
   };
 
   it("never flashes the tap highlight", () => {
-    expect(sheet.rules.filter((r) => r.selector === IOS && r.conditions.length === 0).map((r) => r.decls["-webkit-tap-highlight-color"])).toEqual(["transparent"]);
+    expect(sheet.rules.filter((r) => r.selector === TOUCH && r.conditions.length === 0).map((r) => r.decls["-webkit-tap-highlight-color"])).toEqual(["transparent"]);
   });
 
   it("shows each button's hover treatment while it is pressed on iOS, at the hover rule's own specificity", () => {
@@ -1030,14 +1066,45 @@ describe("iOS presses", () => {
   it("draws no focus ring on a sheet or dialog that took focus on opening, on iOS only", () => {
     const off = sheet.rules.filter((r) => r.decls["outline"] === "none" && /\.(sheet|modal)\b/.test(r.selector)).map((r) => [r.selector, r.conditions]);
     expect(off).toEqual([
-      [`${IOS} .sheet:focus-visible`, []],
-      [`${IOS} .modal:focus-visible`, []],
+      [`${TOUCH} .sheet:focus-visible`, []],
+      [`${TOUCH} .modal:focus-visible`, []],
     ]);
   });
 
   it("renders every field on iOS at 16 px or more, so focusing one does not zoom", () => {
-    const fields = sheet.rules.filter((r) => r.selector.startsWith(`${IOS} `) && r.decls["font-size"] !== undefined && /^(input|select|textarea)$/.test(r.selector.slice(IOS.length + 1)));
-    expect(fields.map((r) => [r.selector, r.decls["font-size"], r.conditions])).toEqual(["input", "select", "textarea"].map((f) => [`${IOS} ${f}`, "max(16px, 1em) !important", []]));
+    const fields = sheet.rules.filter((r) => r.selector.startsWith(`${TOUCH} `) && r.decls["font-size"] !== undefined && /^(input|select|textarea)$/.test(r.selector.slice(TOUCH.length + 1)));
+    expect(fields.map((r) => [r.selector, r.decls["font-size"], r.conditions])).toEqual(["input", "select", "textarea"].map((f) => [`${TOUCH} ${f}`, "max(16px, 1em) !important", []]));
+  });
+});
+
+describe("menus on Android", () => {
+  const ANDROID = 'html[data-os="android"]';
+  const of = (sel: string): Decls => {
+    const found = sheet.rules.filter((r) => r.selector === `${ANDROID} ${sel}` && r.conditions.length === 0);
+    expect([sel, found.length]).toEqual([sel, 1]);
+    return found[0].decls;
+  };
+
+  it("gives every menu row 44 px and 14 px text, on Android only", () => {
+    [".context-menu-row", ".plan-menu-list .choice-row"].forEach((sel) => {
+      expect([sel, of(sel)["min-height"], of(sel)["font-size"]]).toEqual([sel, "44px", "14px"]);
+    });
+    expect(sheet.rules.filter((r) => /\.context-menu-row$|\.plan-menu-list \.choice-row$/.test(r.selector)).map((r) => r.selector)).toEqual([
+      ".context-menu-row",
+      `${ANDROID} .context-menu-row`,
+      `${ANDROID} .plan-menu-list .choice-row`,
+    ]);
+  });
+
+  it("keeps a long menu inside the window, clear of the system bars, and lets it scroll", () => {
+    const menu = of(".context-menu");
+    expect(menu["max-height"]).toBe("calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom))");
+    expect(menu["max-width"]).toBe("min(320px, 100vw - 16px - env(safe-area-inset-left) - env(safe-area-inset-right))");
+    [menu, of(".plan-menu-list")].forEach((d) => expect([d["overflow-y"], d["overscroll-behavior"]]).toEqual(["auto", "contain"]));
+  });
+
+  it("wraps a row's text, since an Android row can carry a whole group name", () => {
+    expect([of(".context-menu-row")["white-space"], of(".context-menu-row")["overflow-wrap"]]).toEqual(["normal", "anywhere"]);
   });
 });
 
@@ -1107,22 +1174,22 @@ describe("head buttons on the desktop board", () => {
   const board = parse(SHEETS["./board.css"]);
 
   const PULL = ".col-head > .col-btn + .col-btn";
-  const IOS_PULL = `html[data-os="ios"] ${PULL}`;
+  const TOUCH_PULL = `${TOUCH} ${PULL}`;
 
-  it("sets neighbouring head buttons 2 px apart by pulling each later one 6 px into the head's 8 px gap, and 8 px apart on iOS", () => {
+  it("sets neighbouring head buttons 2 px apart by pulling each later one 6 px into the head's 8 px gap, and 8 px apart on iOS and Android", () => {
     const pulls = board.rules.filter((r) => r.selector.includes(".col-btn + .col-btn"));
     expect(pulls.map((r) => [r.selector, r.conditions, r.decls])).toEqual([
       [PULL, [], { "margin-left": "-6px" }],
-      [IOS_PULL, [], { "margin-left": "0" }],
+      [TOUCH_PULL, [], { "margin-left": "0" }],
     ]);
     expect(board.rules.filter((r) => r.selector === ".col-head" && r.conditions.length === 0).map((r) => r.decls.gap)).toEqual(["8px"]);
-    expect(board.rules.filter((r) => /col-btn$/.test(r.selector) && /margin|width|height|padding/.test(Object.keys(r.decls).join(" ")) && r.selector !== PULL && r.selector !== IOS_PULL).map((r) => [r.selector, r.decls.width, r.decls.height])).toEqual([
+    expect(board.rules.filter((r) => /col-btn$/.test(r.selector) && /margin|width|height|padding/.test(Object.keys(r.decls).join(" ")) && r.selector !== PULL && r.selector !== TOUCH_PULL).map((r) => [r.selector, r.decls.width, r.decls.height])).toEqual([
       [".col-btn", "28px", "28px"],
-      ['html[data-os="ios"] .col-btn', "44px", "44px"],
+      [`${TOUCH} .col-btn`, "44px", "44px"],
     ]);
   });
 
-  it("takes the pull back on iOS only, and never reaches the phone page head", () => {
+  it("takes the pull back on iOS and Android only, and never reaches the phone page head", () => {
     const host = document.createElement("div");
     host.innerHTML = '<div class="page-head"><button class="col-btn col-add"></button><button class="col-btn col-collapse"></button></div><div class="col-head"><button class="col-btn col-add"></button><button class="col-btn col-more"></button></div>';
     document.body.append(host);
@@ -1133,8 +1200,8 @@ describe("head buttons on the desktop board", () => {
         root.setAttribute("data-os", os);
         return [...host.querySelectorAll(sel)].map((e) => `${e.parentElement?.className ?? ""} > ${e.className}`);
       };
-      expect([reached("macos", PULL), reached("ios", PULL)]).toEqual([["col-head > col-btn col-more"], ["col-head > col-btn col-more"]]);
-      expect([reached("macos", IOS_PULL), reached("linux", IOS_PULL), reached("windows", IOS_PULL), reached("ios", IOS_PULL)]).toEqual([[], [], [], ["col-head > col-btn col-more"]]);
+      expect([reached("macos", PULL), reached("ios", PULL), reached("android", PULL)]).toEqual([["col-head > col-btn col-more"], ["col-head > col-btn col-more"], ["col-head > col-btn col-more"]]);
+      expect([reached("macos", TOUCH_PULL), reached("linux", TOUCH_PULL), reached("windows", TOUCH_PULL), reached("ios", TOUCH_PULL), reached("android", TOUCH_PULL)]).toEqual([[], [], [], ["col-head > col-btn col-more"], ["col-head > col-btn col-more"]]);
     } finally {
       host.remove();
       if (before === null) root.removeAttribute("data-os");
@@ -1163,11 +1230,11 @@ describe("list column edges on iOS", () => {
   };
 
   it("hangs an inner edge half its 44 pt past its column, and keeps the last column's edge inside it behind a head padding grown by the same overhang", () => {
-    const head = decls('html[data-os="ios"] table.list th');
-    const edge = decls('html[data-os="ios"] .th-edge');
+    const head = decls(`${TOUCH} table.list th`);
+    const edge = decls(`${TOUCH} .th-edge`);
     expect([px(edge.width), px(edge.right)]).toEqual([2 * TOUCH_EDGE_OVERHANG, -TOUCH_EDGE_OVERHANG]);
-    expect(decls('html[data-os="ios"] table.list th:last-child .th-edge').right).toBe("0");
-    expect(decls('html[data-os="ios"] table.list th:last-child .th-edge::after').right).toBe("0");
-    expect(px(decls('html[data-os="ios"] table.list th:last-child')["padding-right"])).toBe(px(head["padding-right"]) + TOUCH_EDGE_OVERHANG);
+    expect(decls(`${TOUCH} table.list th:last-child .th-edge`).right).toBe("0");
+    expect(decls(`${TOUCH} table.list th:last-child .th-edge::after`).right).toBe("0");
+    expect(px(decls(`${TOUCH} table.list th:last-child`)["padding-right"])).toBe(px(head["padding-right"]) + TOUCH_EDGE_OVERHANG);
   });
 });

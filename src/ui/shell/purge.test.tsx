@@ -17,7 +17,6 @@ import { argsOf, fail, headsOf, ip, IX, ixAct, NOW, own, remoteUpdate, seedIndex
 import { hold, tauri, type Answer } from "../../test/tauriMock";
 import { withSync } from "../../test/withSync";
 import { clearToasts } from "../../design/ui/Toast";
-import { PhoneShell } from "../phone/PhoneShell";
 import { PurgeConfirm } from "./PurgeConfirm";
 import { Shell } from "./Shell";
 
@@ -94,7 +93,7 @@ async function localMounted(form: Form, failDelete = false): Promise<{ r: Regist
   const clock = fixedClock("2026-11-09");
   const r = await Registry.open({ clock });
   registries.push(r);
-  render(withSync(form === "wide" ? <Shell registry={r} clock={clock} /> : <PhoneShell registry={r} clock={clock} />));
+  render(withSync(<Shell registry={r} clock={clock} />));
   await deep();
   return { r, ids: s.ids };
 }
@@ -106,7 +105,7 @@ async function spaceMounted(form: Form, answers: Record<string, Answer> = {}, pl
   const clock = fixedClock(TODAY, NOW);
   const r = await Registry.open({ clock });
   registries.push(r);
-  const el = withSync(form === "wide" ? <Shell registry={r} clock={clock} /> : <PhoneShell registry={r} clock={clock} />, { factory: fakeFactory() });
+  const el = withSync(<Shell registry={r} clock={clock} />, { factory: fakeFactory() });
   tauri.answers.sync_status = () => w.status();
   render(el);
   await deep();
@@ -370,7 +369,7 @@ async function nativeMounted(form: NativeForm, alert: Answer, trash: readonly nu
   const clock = fixedClock("2026-11-09");
   const r = await Registry.open({ clock });
   registries.push(r);
-  render(withSync(form === "phone" ? <PhoneShell registry={r} clock={clock} /> : <Shell registry={r} clock={clock} />));
+  render(withSync(<Shell registry={r} clock={clock} />));
   await deep();
   return { r, ids: s.ids };
 }
@@ -563,7 +562,7 @@ describe.each<Form>(["wide", "phone"])("a purge that settles after the person le
     const clock = fixedClock("2026-11-09");
     const r = await Registry.open({ clock });
     registries.push(r);
-    render(withSync(form === "wide" ? <Shell registry={r} clock={clock} /> : <PhoneShell registry={r} clock={clock} />));
+    render(withSync(<Shell registry={r} clock={clock} />));
     await deep();
     const held = {
       finish: (): void => {

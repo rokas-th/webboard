@@ -13,6 +13,8 @@ export const IPAD: Platform = { os: "ios", idiom: "pad", updates: "store", glass
 export const MAC_STORE_ABSENT: Platform = { os: "macos", idiom: null, updates: "store", glass: "none", sync: "absent" };
 export const IPHONE_ABSENT: Platform = { os: "ios", idiom: "phone", updates: "store", glass: "none", sync: "absent" };
 export const IPAD_ABSENT: Platform = { os: "ios", idiom: "pad", updates: "store", glass: "none", sync: "absent" };
+export const ANDROID_PHONE: Platform = { os: "android", idiom: "phone", updates: "website", glass: "none", sync: "absent" };
+export const ANDROID_TABLET: Platform = { os: "android", idiom: "pad", updates: "website", glass: "none", sync: "absent" };
 
 export function stubVisualViewport(): () => void {
   Object.defineProperty(window, "visualViewport", { configurable: true, writable: true, value: { offsetLeft: 0, offsetTop: 0, scale: 1 } });

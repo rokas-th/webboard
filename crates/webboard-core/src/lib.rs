@@ -7,7 +7,7 @@ pub mod share;
 mod share_live;
 pub mod store;
 pub mod sync;
-#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "android"))]
 pub mod tls;
 
 pub use error::CommandError;

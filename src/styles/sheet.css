@@ -96,18 +96,18 @@
   border-right: none;
 }
 
-html[data-os="ios"][data-idiom="pad"][data-width="regular"] .overlay.sheet-overlay {
+html:is([data-os="ios"], [data-os="android"])[data-idiom="pad"][data-width="regular"] .overlay.sheet-overlay {
   align-items: center;
   padding: calc(24px + env(safe-area-inset-top)) calc(24px + env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) calc(24px + env(safe-area-inset-left));
 }
 
-html[data-os="ios"][data-idiom="pad"][data-width="regular"] .sheet {
+html:is([data-os="ios"], [data-os="android"])[data-idiom="pad"][data-width="regular"] .sheet {
   border-bottom: 1px solid var(--line);
   border-radius: var(--r-sheet);
   padding-bottom: 0;
 }
 
-html[data-os="ios"] .sheet-head {
+html:is([data-os="ios"], [data-os="android"]) .sheet-head {
   gap: 4px;
   padding: 4px 8px;
   touch-action: none;
@@ -125,16 +125,66 @@ html[data-os="ios"] .sheet-head {
   pointer-events: none;
 }
 
-html[data-os="ios"] .sheet-title {
+html:is([data-os="ios"], [data-os="android"]) .sheet-title {
   text-align: center;
 }
 
-html[data-os="ios"] .sheet-head-end {
+html:is([data-os="ios"], [data-os="android"]) .sheet-head-end {
   width: var(--tap);
   height: var(--tap);
 }
 
-html[data-os="ios"] .sheet:focus-visible,
-html[data-os="ios"] .modal:focus-visible {
+html:is([data-os="ios"], [data-os="android"]) .sheet:focus-visible,
+html:is([data-os="ios"], [data-os="android"]) .modal:focus-visible {
   outline: none;
+}
+
+/* Android's keyboard over a phone held sideways leaves a page this low. An iPhone has 320 px at least, a desktop window 700. */
+@media (max-height: 280px) {
+  .overlay.sheet-overlay,
+  html:is([data-os="ios"], [data-os="android"])[data-idiom="pad"][data-width="regular"] .overlay.sheet-overlay {
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  }
+
+  .sheet {
+    flex-direction: row;
+    min-height: 100%;
+  }
+
+  .sheet-head {
+    display: flex;
+    flex-direction: column;
+    border-bottom: none;
+    border-inline-end: 1px solid var(--line);
+  }
+
+  .sheet-grabber,
+  .sheet-title,
+  .sheet-head-end {
+    display: none;
+  }
+
+  .sheet-body {
+    min-width: 0;
+    border-top-right-radius: calc(var(--r-sheet) - 1px);
+    scroll-padding-block: 8px;
+  }
+
+  .overlay.center {
+    padding-top: calc(4px + env(safe-area-inset-top));
+    padding-bottom: calc(4px + env(safe-area-inset-bottom));
+  }
+
+  .modal.modal-item,
+  .modal.modal-settings {
+    min-height: 100%;
+    max-height: 100%;
+  }
+
+  .toasts {
+    left: auto;
+    right: calc(12px + env(safe-area-inset-right));
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    transform: none;
+  }
 }

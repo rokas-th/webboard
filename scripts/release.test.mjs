@@ -6,9 +6,11 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFile, spawnSync } from "node:child_process";
 import { createServer } from "node:http";
-import { gzipSync } from "node:zlib";
+import { createHash, generateKeyPairSync, sign as signWith, X509Certificate } from "node:crypto";
+import { existsSync, readdirSync } from "node:fs";
+import { crc32, gzipSync } from "node:zlib";
 
-import { tarEntries, tarNames } from "./release.mjs";
+import { apkSigners, tarEntries, tarNames } from "./release.mjs";
 
 const REPO = fileURLToPath(new URL("..", import.meta.url));
 const TOOL = join(REPO, "scripts", "release.mjs");
@@ -21,6 +23,10 @@ const MAC = join("target", "release", "bundle", "macos");
 const DEB = join("target", "release", "bundle", "deb");
 const NSIS = join("target", "release", "bundle", "nsis");
 const RELEASES = join("server", "public", "releases");
+const ANDROID = join("src-tauri", "gen", "android");
+const APKS = join(ANDROID, "app", "build", "outputs", "apk", "universal", "release");
+const APK_NAME = "app-universal-release.apk";
+const VERSION_CODE = (MAJOR * 1_000_000 + MINOR * 1000 + PATCH) * 100 + 1;
 const TARBALL = `WebBoard_${CURRENT}_aarch64.app.tar.gz`;
 const DEB_NAME = `WebBoard_${CURRENT}_amd64.deb`;
 const SETUP_NAME = `WebBoard_${CURRENT}_x64-setup.exe`;
@@ -93,7 +99,7 @@ test.after(async () => {
   await Promise.all(ROOTS.map((r) => rm(r, { recursive: true, force: true })));
 });
 
-async function project(o = {}) {
+async function checkout() {
   const root = await mkdtemp(join(tmpdir(), "webboard-release-"));
   ROOTS.push(root);
   await Promise.all(
@@ -102,6 +108,11 @@ async function project(o = {}) {
       await cp(join(REPO, rel), join(root, rel));
     }),
   );
+  return { root, releases: join(root, RELEASES) };
+}
+
+async function project(o = {}) {
+  const { root, releases } = await checkout();
   const confPath = join(root, "src-tauri", "tauri.conf.json");
   const conf = JSON.parse(await readFile(confPath, "utf8"));
   conf.plugins.updater.pubkey = o.pubkey ?? KEY.pub;
@@ -118,7 +129,7 @@ async function project(o = {}) {
   await writeFile(debFile, "!<arch>\ndebian-binary   fixture\n");
   sign(KEY, tarball);
   sign(o.debKey ?? KEY, debFile);
-  return { root, tarball, deb: debFile, releases: join(root, RELEASES) };
+  return { root, tarball, deb: debFile, releases };
 }
 
 const failsWith = (r, ...parts) => {
@@ -182,9 +193,14 @@ test("manifest with a signed Windows installer adds windows-x86_64 and copies it
   });
   assert.deepEqual((await readdir(join(p.releases, CURRENT))).sort(), [DEB_NAME, SETUP_NAME, TARBALL].sort());
   assert.deepEqual(await readFile(join(p.releases, CURRENT, SETUP_NAME)), await readFile(p.setup));
-  const c = release(p.root, "check", CURRENT);
-  assert.equal(c.status, 0, c.stderr);
-  assert.ok(c.stdout.includes(`  /releases/${CURRENT}/${SETUP_NAME}\n`), c.stdout);
+  const server = await live(404, "");
+  try {
+    const c = await releaseAsync(p.root, "check", CURRENT, "--live", server.url);
+    assert.equal(c.status, 0, c.stderr);
+    assert.ok(c.stdout.includes(`  /releases/${CURRENT}/${SETUP_NAME}\n`), c.stdout);
+  } finally {
+    await server.close();
+  }
 });
 
 test("manifest refuses a Windows installer that is unsigned, signed with another key, of another version, too large, doubled or not x64", async () => {
@@ -482,12 +498,13 @@ function releaseAsync(root, ...args) {
   });
 }
 
-async function live(status, body) {
+async function live(status, body, android = { status: 404, body: "" }) {
   const requests = [];
   const server = createServer((req, res) => {
     requests.push(req.url);
-    res.writeHead(status, { "content-type": "application/json" });
-    res.end(body);
+    const answer = req.url === "/releases/android.json" ? android : { status, body };
+    res.writeHead(answer.status, { "content-type": "application/json" });
+    res.end(answer.body);
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   return {
@@ -531,7 +548,7 @@ test("check passes when the checkout's latest.json offers the live version, and 
   try {
     const r = await releaseAsync(p.root, "check", "--live", server.url);
     assert.equal(r.status, 0, r.stderr);
-    assert.deepEqual(server.requests, ["/releases/latest.json"]);
+    assert.deepEqual(server.requests, ["/releases/latest.json", "/releases/android.json"]);
     assert.equal(r.stdout, [`release: ${join(p.releases, "latest.json")} offers ${CURRENT}, the same as ${server.url}`, ...DEPLOYED.map((f) => `  ${f}`), ""].join("\n"));
   } finally {
     await server.close();
@@ -559,13 +576,13 @@ test("check refuses a checkout whose release is not the live one, naming both ve
   }
 });
 
-test("check <v> passes for the version being published without reading the live one", async () => {
+test("check <v> passes for the version being published without reading the live desktop release", async () => {
   const p = await published();
   const server = await live(200, JSON.stringify({ version: NEXT }));
   try {
     const r = await releaseAsync(p.root, "check", CURRENT, "--live", server.url);
     assert.equal(r.status, 0, r.stderr);
-    assert.deepEqual(server.requests, []);
+    assert.deepEqual(server.requests, ["/releases/android.json"]);
     assert.equal(r.stdout, [`release: ${join(p.releases, "latest.json")} offers ${CURRENT}, the version being published`, ...DEPLOYED.map((f) => `  ${f}`), ""].join("\n"));
   } finally {
     await server.close();
@@ -615,6 +632,352 @@ test("check takes one version at most, and no --notes", async () => {
   failsWith(release(p.root, "check", CURRENT, NEXT), `unexpected argument ${NEXT}`);
   failsWith(release(p.root, "check", "--notes", "n"), "check takes no --notes");
   failsWith(release(p.root, "manifest", CURRENT, "--notes", "n", "--live", "http://127.0.0.1:1/"), "only check takes --live");
+});
+
+const u32 = (...numbers) => {
+  const b = Buffer.alloc(4 * numbers.length);
+  numbers.forEach((n, i) => b.writeUInt32LE(n, 4 * i));
+  return b;
+};
+const u64 = (n) => u32(n, 0);
+const prefixed = (...parts) => {
+  const all = Buffer.concat(parts);
+  return Buffer.concat([u32(all.length), all]);
+};
+const der = (tag, ...parts) => {
+  const all = Buffer.concat(parts);
+  const length = all.length < 128 ? [all.length] : [0x82, all.length >> 8, all.length & 255];
+  return Buffer.concat([Buffer.from([tag, ...length]), all]);
+};
+
+function apkKey(type, options, oid, algorithm, hash) {
+  const { publicKey, privateKey } = generateKeyPairSync(type, options);
+  const spki = publicKey.export({ type: "spki", format: "der" });
+  const signedWith = der(0x30, Buffer.from(oid, "hex"));
+  const name = der(0x30, der(0x31, der(0x30, Buffer.from("0603550403", "hex"), der(0x0c, Buffer.from("release test")))));
+  const validity = der(0x30, der(0x17, Buffer.from("260101000000Z")), der(0x17, Buffer.from("490101000000Z")));
+  const facts = der(0x30, der(0x02, Buffer.from([1])), signedWith, name, validity, name, spki);
+  const certificate = der(0x30, facts, signedWith, der(0x03, Buffer.from([0]), signWith("sha256", facts, privateKey)));
+  return { privateKey, spki, certificate, algorithm, hash, pin: new X509Certificate(certificate).fingerprint256 };
+}
+
+const EC = apkKey("ec", { namedCurve: "P-256" }, "06082a8648ce3d040302", 0x0201, "sha256");
+const RSA = apkKey("rsa", { modulusLength: 2048 }, "06092a864886f70d01010b0500", 0x0104, "sha512");
+const V2 = 0x7109871a;
+const V3 = 0xf05368c0;
+const PADDING = 0x42726577;
+const CHUNK = 1024 * 1024;
+
+function zip(data) {
+  const name = Buffer.from("classes.dex");
+  const facts = Buffer.alloc(26);
+  facts.writeUInt16LE(20, 0);
+  facts.writeUInt16LE(0x21, 8);
+  facts.writeUInt32LE(crc32(data), 10);
+  facts.writeUInt32LE(data.length, 14);
+  facts.writeUInt32LE(data.length, 18);
+  facts.writeUInt16LE(name.length, 22);
+  const entries = Buffer.concat([u32(0x04034b50), facts, name, data]);
+  const directory = Buffer.concat([u32(0x02014b50), Buffer.from([20, 0]), facts, Buffer.alloc(14), name]);
+  const end = (at) => Buffer.concat([u32(0x06054b50, 0), Buffer.from([1, 0, 1, 0]), u32(directory.length, at), Buffer.alloc(2)]);
+  return { entries, directory, end };
+}
+
+function contentDigest(hash, parts) {
+  const digests = [];
+  for (const part of parts) {
+    for (let at = 0; at < part.length; at += CHUNK) {
+      const chunk = part.subarray(at, at + CHUNK);
+      digests.push(createHash(hash).update(Buffer.from([0xa5])).update(u32(chunk.length)).update(chunk).digest());
+    }
+  }
+  return createHash(hash).update(Buffer.from([0x5a])).update(u32(digests.length)).update(Buffer.concat(digests)).digest();
+}
+
+/** One signer: `key` gives the certificate, `by` the key that signs. */
+function signer({ id, key, by = key }, parts) {
+  const range = id === V2 ? Buffer.alloc(0) : u32(29, 0x7fffffff);
+  const digests = prefixed(prefixed(u32(key.algorithm), prefixed(contentDigest(key.hash, parts))));
+  const data = Buffer.concat([digests, prefixed(prefixed(key.certificate)), range, prefixed()]);
+  const signature = prefixed(prefixed(u32(key.algorithm), prefixed(signWith(key.hash, data, by.privateKey))));
+  return prefixed(prefixed(data), range, signature, prefixed(key.spki));
+}
+
+const DATA = Buffer.alloc(2 * CHUNK + 7, "webboard");
+
+function apkOf(blocks, data = DATA) {
+  const { entries, directory, end } = zip(data);
+  const parts = [entries, directory, end(entries.length)];
+  const pairs = blocks.map((b) => {
+    const value = b.value ?? prefixed(...(b.signers ?? [b]).map((one) => signer({ ...one, id: b.id }, parts)));
+    return Buffer.concat([u64(value.length + 4), u32(b.id), value]);
+  });
+  const size = u64(pairs.reduce((sum, b) => sum + b.length, 24));
+  const block = Buffer.concat([size, ...pairs, size, Buffer.from("APK Sig Block 42")]);
+  return Buffer.concat([entries, block, directory, end(entries.length + block.length)]);
+}
+
+const unsignedApk = (data = DATA) => {
+  const { entries, directory, end } = zip(data);
+  return Buffer.concat([entries, directory, end(entries.length)]);
+};
+const GOOD_APK = apkOf([{ id: V2, key: EC }, { id: V3, key: EC }, { id: PADDING, value: Buffer.alloc(300) }]);
+
+async function withApk(p, o = {}) {
+  const dir = join(p.root, APKS);
+  await mkdir(dir, { recursive: true });
+  const properties = await readFile(join(REPO, ANDROID, "gradle.properties"), "utf8");
+  const set = (text, name, value) => {
+    assert.match(text, new RegExp(`^${name}=.*$`, "m"));
+    return text.replace(new RegExp(`^${name}=.*$`, "m"), `${name}=${value}`);
+  };
+  await writeFile(join(p.root, ANDROID, "gradle.properties"), set(set(properties, "webboard.certificate", o.pin ?? EC.pin), "webboard.build", o.build ?? 1));
+  const name = o.name ?? APK_NAME;
+  const apk = join(dir, name);
+  await writeFile(apk, o.apk ?? GOOD_APK);
+  await writeFile(
+    join(dir, "output-metadata.json"),
+    JSON.stringify({
+      version: 3,
+      artifactType: { type: "APK", kind: "Directory" },
+      applicationId: o.applicationId ?? "org.rokass.webboard",
+      variantName: "universalRelease",
+      elements: [{ type: "SINGLE", filters: [], attributes: [], versionCode: o.versionCode ?? VERSION_CODE, versionName: o.versionName ?? CURRENT, outputFile: o.outputFile ?? name }],
+      elementType: "File",
+    }),
+  );
+  return { ...p, apk, info: join(p.releases, "android.json"), copy: join(p.releases, "WebBoard.apk") };
+}
+
+const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
+
+test("android copies the signed APK to WebBoard.apk, describes it in android.json and prints what the website shows", async () => {
+  const p = await withApk(await checkout());
+  const r = release(p.root, "android", CURRENT);
+  assert.equal(r.status, 0, r.stderr);
+  const offer = JSON.parse(await readFile(p.info, "utf8"));
+  assert.deepEqual(Object.keys(offer), ["version", "versionCode", "size", "sha256", "minSdk", "pub_date"]);
+  const gradle = await readFile(join(REPO, ANDROID, "app", "build.gradle.kts"), "utf8");
+  assert.deepEqual({ ...offer, pub_date: "" }, { version: CURRENT, versionCode: VERSION_CODE, size: GOOD_APK.length, sha256: sha256(GOOD_APK), minSdk: Number(/ minSdk = (\d+)/.exec(gradle)[1]), pub_date: "" });
+  assert.match(offer.pub_date, RFC3339_UTC);
+  assert.deepEqual(await readFile(p.copy), GOOD_APK);
+  assert.deepEqual((await readdir(p.releases)).sort(), ["WebBoard.apk", "android.json"]);
+  ["https://webboard.rokass.org/releases/WebBoard.apk", CURRENT, `${GOOD_APK.length} bytes`, sha256(GOOD_APK)].forEach((fact) => assert.ok(r.stdout.includes(` ${fact}\n`), `stdout lacks ${fact}:\n${r.stdout}`));
+});
+
+async function androidRefuses(o, ...parts) {
+  const p = await withApk(await checkout(), o);
+  failsWith(release(p.root, "android", CURRENT), ...parts);
+  assert.equal(await readdir(p.releases).catch((e) => e.code), "ENOENT");
+}
+
+test("android refuses an APK of another version, version code or application", async () => {
+  const p = await withApk(await checkout());
+  failsWith(release(p.root, "android", NEXT), `${NEXT} is not the version every place`, `node scripts/version.mjs ${NEXT}`);
+  await androidRefuses({ applicationId: "org.rokass.webboard.debug" }, 'names the application "org.rokass.webboard.debug", not org.rokass.webboard');
+  await androidRefuses({ versionName: NEXT }, `names version "${NEXT}", not ${CURRENT}`);
+  await androidRefuses({ versionCode: VERSION_CODE + 1 }, `gives the version code ${VERSION_CODE + 1}, not ${VERSION_CODE}`, "webboard.build 1");
+  await androidRefuses({ build: 2 }, `gives the version code ${VERSION_CODE}, not ${VERSION_CODE + 1}`, "webboard.build 2");
+  await androidRefuses({ build: 100, versionCode: VERSION_CODE + 99 }, 'is "100", not a number from 1 to 99');
+});
+
+test("android takes version code build 99, the last one before the next patch version", async () => {
+  const p = await withApk(await checkout(), { build: 99, versionCode: VERSION_CODE + 98 });
+  const r = release(p.root, "android", CURRENT);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(JSON.parse(await readFile(p.info, "utf8")).versionCode, VERSION_CODE + 98);
+});
+
+test("android refuses a missing, doubled or undescribed APK", async () => {
+  const p = await withApk(await checkout());
+  await writeFile(join(dirname(p.apk), "app-universal-release-unsigned.apk"), "old");
+  failsWith(release(p.root, "android", CURRENT), "holds 2 .apk files", "remove all but the one to publish");
+  await rm(p.apk);
+  await rm(join(dirname(p.apk), "app-universal-release-unsigned.apk"));
+  failsWith(release(p.root, "android", CURRENT), `no .apk in ${dirname(p.apk)}`, "npm run tauri -- android build --apk");
+  await androidRefuses({ outputFile: "app-arm64-release.apk" }, "output-metadata.json does not describe", APK_NAME);
+  const q = await withApk(await checkout());
+  await rm(join(dirname(q.apk), "output-metadata.json"));
+  failsWith(release(q.root, "android", CURRENT), "output-metadata.json is missing");
+});
+
+test("android refuses an APK that is unsigned, or signed without scheme v2 or v3", async () => {
+  await androidRefuses({ name: "app-universal-release-unsigned.apk" }, "app-universal-release-unsigned.apk is unsigned", "keystore.properties");
+  await androidRefuses({ apk: unsignedApk() }, "has no APK Signature Scheme v2 or v3 block");
+  await androidRefuses({ apk: apkOf([{ id: PADDING, value: Buffer.alloc(300) }]) }, "has no APK Signature Scheme v2 or v3 block");
+  await androidRefuses({ apk: Buffer.from("not a zip file, but long enough to be read as one") }, "it has no End of Central Directory");
+});
+
+test("android refuses a certificate other than the pinned one in any scheme block", async () => {
+  await androidRefuses({ apk: apkOf([{ id: V2, key: RSA }]) }, `was signed with the certificate ${RSA.pin}, but webboard.certificate in src-tauri/gen/android/gradle.properties is ${EC.pin}`);
+  await androidRefuses({ apk: apkOf([{ id: V2, key: EC }, { id: V3, key: RSA }]) }, `was signed with the certificate ${RSA.pin}`);
+  await androidRefuses({ apk: apkOf([{ id: V2, key: RSA }, { id: V3, key: EC }]) }, `was signed with the certificate ${RSA.pin}`);
+  await androidRefuses({ apk: apkOf([{ id: V3, key: EC }, { id: 0x1b93ad61, key: RSA }]) }, `was signed with the certificate ${RSA.pin}`);
+  await androidRefuses({ apk: apkOf([{ id: V2, signers: [{ key: EC }, { key: RSA }] }]) }, "its v2 block holds 2 signers, not one");
+});
+
+test("android refuses an APK changed after signing, or one that only carries the pinned certificate", async () => {
+  const changed = Buffer.from(GOOD_APK);
+  changed[CHUNK + 5] ^= 1;
+  await androidRefuses({ apk: changed }, "it was changed after its v2 signature was made");
+  const other = apkKey("ec", { namedCurve: "P-256" }, "06082a8648ce3d040302", 0x0201, "sha256");
+  await androidRefuses({ apk: apkOf([{ id: V3, key: EC, by: other }]) }, "its v3 signature was not made with its certificate's key");
+  await androidRefuses({ apk: apkOf([{ id: V2, value: u32(400) }]) }, "a field of its signing block runs past the end");
+});
+
+test("android takes v2 or v3 alone, RSA or EC, and a pin without colons", async () => {
+  const taken = async (o) => {
+    const p = await withApk(await checkout(), o);
+    const r = release(p.root, "android", CURRENT);
+    assert.equal(r.status, 0, r.stderr);
+  };
+  await taken({ apk: apkOf([{ id: V2, key: RSA }]), pin: RSA.pin });
+  await taken({ apk: apkOf([{ id: V3, key: EC }]), pin: EC.pin.replaceAll(":", "").toLowerCase() });
+});
+
+test("android without a pinned certificate says how to print it and where it goes", async () => {
+  const how = ["keytool -list -v -keystore <keystore> -alias <alias>", "put its SHA256 fingerprint there"];
+  await androidRefuses({ pin: "" }, `webboard.certificate in `, `${join(ANDROID, "gradle.properties")} is empty`, ...how);
+  await androidRefuses({ pin: "AB:CD" }, 'is "AB:CD", not a SHA-256 fingerprint', ...how);
+});
+
+test("android refuses an APK over 25 MiB", async () => {
+  const p = await withApk(await checkout());
+  await truncate(p.apk, 25 * 1024 * 1024 + 1);
+  failsWith(release(p.root, "android", CURRENT), `${p.apk} is ${25 * 1024 * 1024 + 1} bytes, over the 25 MiB`);
+});
+
+test("android refuses to replace a newer version code, and replaces the same or an older one", async () => {
+  const p = await withApk(await checkout());
+  await mkdir(p.releases, { recursive: true });
+  const holds = (versionCode) => writeFile(p.info, JSON.stringify({ version: CURRENT, versionCode, size: 3, sha256: sha256("old") }));
+  await writeFile(p.copy, "old");
+  await holds(VERSION_CODE + 1);
+  failsWith(release(p.root, "android", CURRENT), `already offers Android ${CURRENT} (version code ${VERSION_CODE + 1}), newer than ${VERSION_CODE}`);
+  assert.equal(await readFile(p.copy, "utf8"), "old");
+  for (const versionCode of [VERSION_CODE, VERSION_CODE - 1]) {
+    await holds(versionCode);
+    const r = release(p.root, "android", CURRENT);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(await readFile(p.copy), GOOD_APK);
+  }
+});
+
+test("android needs a version, and takes no --notes", async () => {
+  const p = await checkout();
+  failsWith(release(p.root, "android"), "usage: node scripts/release.mjs android <major.minor.patch>");
+  failsWith(release(p.root, "android", CURRENT, "--notes", "n"), "android takes no --notes");
+});
+
+function apksigner() {
+  const tools = join(process.env.ANDROID_HOME ?? "", "build-tools");
+  if (process.env.ANDROID_HOME === undefined || !existsSync(tools)) return null;
+  return readdirSync(tools).map((v) => join(tools, v, "apksigner")).find((f) => existsSync(f) && run(f, ["version"]).status === 0) ?? null;
+}
+
+const APKSIGNER = apksigner();
+
+test("apkSigners reads what the SDK's apksigner signs", { skip: APKSIGNER === null ? "needs an apksigner that runs, in ANDROID_HOME" : false }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "webboard-apksigner-"));
+  ROOTS.push(dir);
+  const at = (name) => join(dir, name);
+  await writeFile(at("unsigned.apk"), unsignedApk());
+  for (const key of [EC, RSA]) {
+    await writeFile(at("key.pk8"), key.privateKey.export({ type: "pkcs8", format: "der" }));
+    await writeFile(at("cert.der"), key.certificate);
+    for (const [v2, v3] of [[true, true], [true, false], [false, true]]) {
+      must(APKSIGNER, ["sign", "--key", at("key.pk8"), "--cert", at("cert.der"), "--min-sdk-version", "29", "--v1-signing-enabled", "false", "--v2-signing-enabled", `${v2}`, "--v3-signing-enabled", `${v3}`, "--out", at("signed.apk"), at("unsigned.apk")]);
+      assert.deepEqual(apkSigners(await readFile(at("signed.apk"))).map((c) => c.fingerprint256), [v2, v3].filter(Boolean).map(() => key.pin));
+    }
+  }
+});
+
+test("manifest leaves WebBoard.apk and android.json as they are", async () => {
+  const p = await withApk(await project());
+  const a = release(p.root, "android", CURRENT);
+  assert.equal(a.status, 0, a.stderr);
+  const info = await readFile(p.info);
+  await mkdir(join(p.releases, "0.0.1"), { recursive: true });
+  await mkdir(join(p.releases, "0.0.2"), { recursive: true });
+  const r = release(p.root, "manifest", CURRENT, "--notes", "n");
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual((await readdir(p.releases)).sort(), ["0.0.2", CURRENT, "WebBoard.apk", "WebBoard_amd64.deb", "android.json", "latest.json"].sort());
+  assert.deepEqual(await readFile(p.copy), GOOD_APK);
+  assert.deepEqual(await readFile(p.info), info);
+});
+
+const LATEST = JSON.stringify({ version: CURRENT });
+const offering = (o = {}) => ({ status: 200, body: JSON.stringify({ version: CURRENT, versionCode: VERSION_CODE, size: GOOD_APK.length, sha256: sha256(GOOD_APK), ...o }) });
+
+async function publishedWithAndroid() {
+  const p = await withApk(await published());
+  const r = release(p.root, "android", CURRENT);
+  assert.equal(r.status, 0, r.stderr);
+  return p;
+}
+
+/** Runs check without and with a version: a deploy of either kind uploads the whole folder. */
+async function checkBoth(p, android, judge) {
+  const server = await live(200, LATEST, android);
+  try {
+    for (const args of [[], [CURRENT]]) judge(await releaseAsync(p.root, "check", ...args, "--live", server.url), server.url.replace("latest.json", "android.json"));
+  } finally {
+    await server.close();
+  }
+}
+
+const passesWith = (...parts) => (r, url) => {
+  assert.equal(r.status, 0, r.stderr);
+  parts.map((p) => p.replace("<url>", url)).forEach((p) => assert.ok(r.stdout.includes(p), `stdout lacks ${JSON.stringify(p)}:\n${r.stdout}`));
+};
+
+test("check passes with the live Android download, an older one or none there, and lists its files", async () => {
+  const p = await publishedWithAndroid();
+  const files = "  /releases/WebBoard_amd64.deb\n  /releases/WebBoard.apk\n  /releases/android.json\n";
+  const held = `release: ${p.info} offers Android ${CURRENT} (version code ${VERSION_CODE})`;
+  await checkBoth(p, offering(), passesWith(`${held}, the same as <url>\n`, files));
+  await checkBoth(p, offering({ versionCode: VERSION_CODE - 1, sha256: sha256("old") }), passesWith(`${held}, in place of Android ${CURRENT} (version code ${VERSION_CODE - 1}) at <url>\n`, files));
+  await checkBoth(p, undefined, passesWith(`${held}, the first at <url>\n`, files));
+});
+
+test("check refuses a deploy that would take the Android download offline or put an older one in its place", async () => {
+  const none = await published();
+  await checkBoth(none, offering(), (r, url) => failsWith(r, `${url} offers Android ${CURRENT} (version code ${VERSION_CODE}), but ${join(none.releases, "android.json")} is missing`, "would take the Android download offline"));
+  const p = await publishedWithAndroid();
+  await checkBoth(p, offering({ version: NEXT, versionCode: VERSION_CODE + 100 }), (r, url) => failsWith(r, `offers Android ${CURRENT} (version code ${VERSION_CODE}), but ${url} offers Android ${NEXT} (version code ${VERSION_CODE + 100})`));
+  await checkBoth(p, offering({ sha256: sha256("another build") }), (r) => failsWith(r, "but not the same file", "raise webboard.build"));
+});
+
+test("check refuses an android.json without the file it names, and a WebBoard.apk without android.json", async () => {
+  const p = await publishedWithAndroid();
+  const refused = (...parts) => failsWith(release(p.root, "check", CURRENT, "--live", "http://127.0.0.1:1/releases/latest.json"), ...parts);
+  const again = `run node scripts/release.mjs android ${CURRENT} again`;
+  const changed = Buffer.from(GOOD_APK);
+  changed[0] ^= 1;
+  await writeFile(p.copy, changed);
+  refused(`${p.copy} is ${GOOD_APK.length} bytes with SHA-256 ${sha256(changed)}`, sha256(GOOD_APK), again);
+  await writeFile(p.copy, GOOD_APK);
+  await writeFile(p.info, JSON.stringify({ ...JSON.parse(await readFile(p.info, "utf8")), size: 1 }));
+  refused(`but ${p.info} names 1 bytes`, again);
+  await rm(p.copy);
+  refused(`${p.copy} is missing, but ${p.info} offers it`, again);
+  await rm(p.info);
+  await writeFile(p.copy, GOOD_APK);
+  refused(`${p.copy} has no android.json beside it`);
+});
+
+test("check fails loudly when the live android.json cannot be read or names no version code", async () => {
+  const p = await published();
+  await checkBoth(p, { status: 500, body: "" }, (r, url) => failsWith(r, `${url} answered 500, not 200 or 404`, "take the Android download offline"));
+  await checkBoth(p, { status: 200, body: "<!doctype html>" }, (r, url) => failsWith(r, `${url} is not JSON`));
+  await checkBoth(p, { status: 200, body: LATEST }, (r, url) => failsWith(r, `${url} carries no version code: none`));
+  const dropped = await dropping();
+  try {
+    failsWith(await releaseAsync(p.root, "check", CURRENT, "--live", dropped.url), `could not read ${dropped.url.replace("latest.json", "android.json")}: `);
+    assert.deepEqual(dropped.requests, ["/releases/android.json"]);
+  } finally {
+    await dropped.close();
+  }
 });
 
 test("runs through a symlinked path", async () => {

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1080" viewBox="-112 -112 1248 1248">
+  <defs>
+    <linearGradient id="bg" gradientUnits="userSpaceOnUse" x1="0" y1="96" x2="0" y2="928">
+      <stop offset="0" stop-color="#12122A"/>
+      <stop offset="0.55" stop-color="#0B0B18"/>
+      <stop offset="1" stop-color="#080810"/>
+    </linearGradient>
+    <radialGradient id="haze" gradientUnits="userSpaceOnUse" cx="512" cy="512" r="499">
+      <stop offset="0" stop-color="#24E0FF" stop-opacity="0.14"/>
+      <stop offset="0.55" stop-color="#24E0FF" stop-opacity="0.04"/>
+      <stop offset="1" stop-color="#24E0FF" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <rect x="-112" y="-112" width="1248" height="1248" fill="url(#bg)"/>
+  <rect x="-112" y="-112" width="1248" height="1248" fill="url(#haze)"/>
+</svg>

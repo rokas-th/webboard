@@ -1,22 +1,35 @@
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(not(target_os = "android"))]
+use std::path::PathBuf;
+#[cfg(any(target_os = "android", test))]
+use std::sync::{Mutex, TryLockError};
 
 use percent_encoding::percent_decode_str;
-use tauri::ipc::{InvokeBody, Request, Response};
+use tauri::ipc::Request;
+#[cfg(not(target_os = "android"))]
+use tauri::ipc::Response;
+#[cfg(not(target_os = "android"))]
 use tauri::{Runtime, WebviewWindow};
+#[cfg(not(target_os = "android"))]
 use tauri_plugin_dialog::{DialogExt, FilePath};
 use webboard_core::error::Result;
 use webboard_core::CommandError;
 
 const CODE: &str = "file.io";
 const EXTENSION: &str = "webboard";
+#[cfg(not(target_os = "android"))]
 const IMPORT_FILTER: &str = "WebBoard or GanttProject plan";
+#[cfg(not(target_os = "android"))]
 const EXPORT_FILTER: &str = "WebBoard plan";
 const CSV_EXTENSION: &str = "csv";
+#[cfg(not(target_os = "android"))]
 const CSV_FILTER: &str = "CSV table";
 const ICS_EXTENSION: &str = "ics";
+#[cfg(not(target_os = "android"))]
 const ICS_FILTER: &str = "Calendar";
 const ZIP_EXTENSION: &str = "zip";
+#[cfg(not(target_os = "android"))]
 const ZIP_FILTER: &str = "WebBoard backup";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,12 +62,24 @@ impl Format {
         }
     }
 
+    #[cfg(not(target_os = "android"))]
     fn filter(self) -> &'static str {
         match self {
             Format::Webboard => EXPORT_FILTER,
             Format::Csv => CSV_FILTER,
             Format::Ics => ICS_FILTER,
             Format::Zip => ZIP_FILTER,
+        }
+    }
+
+    // A type Android does not know keeps the name and its ending as they are.
+    #[cfg(any(target_os = "android", test))]
+    fn mime(self) -> &'static str {
+        match self {
+            Format::Webboard => "application/octet-stream",
+            Format::Csv => "text/csv",
+            Format::Ics => "text/calendar",
+            Format::Zip => "application/zip",
         }
     }
 }
@@ -81,13 +106,6 @@ fn header(request: &Request<'_>, name: &str) -> Result<String> {
     decoded(raw, name)
 }
 
-fn raw_body(request: &Request<'_>, cmd: &str) -> Result<Vec<u8>> {
-    match request.body() {
-        InvokeBody::Raw(bytes) => Ok(bytes.clone()),
-        InvokeBody::Json(_) => Err(io(format!("{cmd} expects raw bytes"))),
-    }
-}
-
 #[cfg(feature = "store")]
 fn write_file(path: &Path, bytes: &[u8]) -> Result<()> {
     use std::io::Write;
@@ -106,7 +124,7 @@ fn filled(path: &Path, outcome: std::io::Result<()>) -> Result<()> {
     })
 }
 
-#[cfg(not(feature = "store"))]
+#[cfg(not(any(feature = "store", target_os = "android")))]
 fn write_file(path: &Path, bytes: &[u8]) -> Result<()> {
     let fail = |e: std::io::Error| io(format!("Could not write {}: {e}.", path.display()));
     let (dir, name) = match (path.parent(), path.file_name().and_then(|n| n.to_str())) {
@@ -121,6 +139,7 @@ fn write_file(path: &Path, bytes: &[u8]) -> Result<()> {
     super::replace_file(dir, name, bytes).map_err(fail)
 }
 
+#[cfg(not(target_os = "android"))]
 fn read_file(path: &Path) -> Result<Vec<u8>> {
     fs::read(path).map_err(|e| io(format!("Could not read {}: {e}.", path.display())))
 }
@@ -143,7 +162,7 @@ struct ExportRequest {
 fn export_request(request: &Request<'_>) -> Result<ExportRequest> {
     let plan = header(request, "x-name")?;
     let format = Format::parse(&header(request, "x-format")?)?;
-    let bytes = raw_body(request, "plan_export")?;
+    let bytes = super::sent::bytes(request.body(), "plan_export", CODE)?;
     let name = export_name(&plan, format)?;
     Ok(ExportRequest {
         name,
@@ -184,6 +203,7 @@ fn replace_question(file: &str) -> String {
     format!("{file} already exists. Replace it?")
 }
 
+#[cfg(not(target_os = "android"))]
 fn picked_path(file: FilePath) -> Result<PathBuf> {
     let shown = file.to_string();
     file.into_path().map_err(|e| {
@@ -193,6 +213,7 @@ fn picked_path(file: FilePath) -> Result<PathBuf> {
     })
 }
 
+#[cfg(not(target_os = "android"))]
 fn utf8_name(path: &Path) -> Result<String> {
     path.file_name()
         .and_then(|n| n.to_str())
@@ -261,11 +282,59 @@ fn export_staged(
     let answered = dialog(name)
         .map(|file| picked_path(file).and_then(|path| utf8_name(&path)))
         .transpose();
-    match (answered, remove_staged(&staged)) {
+    settled(answered, &staged)
+}
+
+#[cfg(any(mobile, test))]
+fn settled<T>(answered: Result<T>, staged: &Path) -> Result<T> {
+    match (answered, remove_staged(staged)) {
         (Ok(answer), Ok(())) => Ok(answer),
         (Err(e), Ok(())) | (Ok(_), Err(e)) => Err(e),
         (Err(first), Err(second)) => Err(io(format!("{} {}", first.message, second.message))),
     }
+}
+
+#[cfg(any(target_os = "android", test))]
+fn alone<T>(picking: &Mutex<()>, work: impl FnOnce() -> Result<T>) -> Result<T> {
+    let _held = match picking.try_lock() {
+        Ok(held) => held,
+        Err(TryLockError::Poisoned(e)) => e.into_inner(),
+        Err(TryLockError::WouldBlock) => {
+            return Err(io(
+                "WebBoard is still waiting for the last file you were asked for.",
+            ))
+        }
+    };
+    work()
+}
+
+// The staged copy lies in WebBoard's own cache, so no message tells its path.
+#[cfg(any(target_os = "android", test))]
+fn export_handed(
+    staged: &Path,
+    bytes: &[u8],
+    save: impl FnOnce(&Path) -> Result<Option<String>>,
+) -> Result<Option<String>> {
+    let answered = fs::write(staged, bytes)
+        .map_err(|e| io(format!("Could not prepare the export: {e}.")))
+        .and_then(|()| save(staged));
+    settled(answered, staged)
+}
+
+#[cfg(any(target_os = "android", test))]
+fn import_handed(
+    staged: &Path,
+    open: impl FnOnce(&Path) -> Result<Option<String>>,
+) -> Result<Vec<u8>> {
+    let framed = open(staged).and_then(|name| match name {
+        Some(name) => {
+            let bytes = fs::read(staged)
+                .map_err(|e| io(format!("Could not read the chosen file: {e}.")))?;
+            frame(&name, bytes)
+        }
+        None => Ok(Vec::new()),
+    });
+    settled(framed, staged)
 }
 
 fn frame(name: &str, bytes: Vec<u8>) -> Result<Vec<u8>> {
@@ -278,6 +347,7 @@ fn frame(name: &str, bytes: Vec<u8>) -> Result<Vec<u8>> {
     Ok([&len.to_le_bytes()[..], name.as_bytes(), &bytes].concat())
 }
 
+#[cfg(not(target_os = "android"))]
 fn import_with(dialog: impl FnOnce() -> Option<FilePath>) -> Result<Vec<u8>> {
     let Some(picked) = dialog() else {
         return Ok(Vec::new());
@@ -351,6 +421,94 @@ pub async fn plan_export<R: Runtime>(
     .await
 }
 
+#[cfg(target_os = "android")]
+mod android {
+    use std::path::Path;
+    use std::sync::Mutex;
+
+    use tauri::ipc::{Request, Response};
+    use tauri::{AppHandle, Manager, State};
+    use webboard_core::error::Result;
+
+    use super::super::{blocking, Started};
+    use super::{alone, export_handed, export_request, import_handed, io, ExportRequest, CODE};
+    use crate::android::Native;
+
+    const STAGED: &str = "picked-file";
+    // Android's picker shows every file, so a film can be chosen where a plan is meant.
+    const IMPORT_LIMIT: u64 = 100 << 20;
+
+    static PICKING: Mutex<()> = Mutex::new(());
+
+    #[derive(serde::Deserialize)]
+    struct Picked {
+        name: Option<String>,
+    }
+
+    async fn picking<T: Send + 'static>(
+        cmd: &str,
+        app: &AppHandle,
+        native: &State<'_, Started<Native>>,
+        work: impl FnOnce(&Path, &Native) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
+        let native = native.get()?.clone();
+        let staged = app
+            .path()
+            .app_cache_dir()
+            .map_err(|e| io(format!("Could not find the cache folder: {e}.")))?
+            .join(STAGED);
+        blocking(cmd, CODE, move || {
+            alone(&PICKING, || work(&staged, &native))
+        })
+        .await
+    }
+
+    #[tauri::command]
+    pub async fn plan_export(
+        app: AppHandle,
+        native: State<'_, Started<Native>>,
+        request: Request<'_>,
+    ) -> Result<Option<String>> {
+        let ExportRequest {
+            name,
+            format,
+            bytes,
+        } = export_request(&request)?;
+        picking("plan_export", &app, &native, move |staged, native| {
+            export_handed(staged, &bytes, |path| {
+                let args = serde_json::json!({ "name": name, "mime": format.mime(), "path": path });
+                native
+                    .ask::<Picked>("save", args)
+                    .map(|picked| picked.name)
+                    .map_err(io)
+            })
+        })
+        .await
+    }
+
+    #[tauri::command]
+    pub async fn plan_import(
+        app: AppHandle,
+        native: State<'_, Started<Native>>,
+    ) -> Result<Response> {
+        let framed = picking("plan_import", &app, &native, |staged, native| {
+            import_handed(staged, |path| {
+                let args = serde_json::json!({ "path": path, "limit": IMPORT_LIMIT });
+                native
+                    .ask::<Picked>("open", args)
+                    .map(|picked| picked.name)
+                    .map_err(io)
+            })
+        })
+        .await?;
+        Ok(Response::new(framed))
+    }
+}
+
+#[cfg(target_os = "android")]
+pub use android::*;
+
+#[cfg(not(target_os = "android"))]
 #[tauri::command]
 pub async fn plan_import<R: Runtime>(window: WebviewWindow<R>) -> Result<Response> {
     let framed = super::blocking("plan_import", CODE, move || {
@@ -371,12 +529,14 @@ pub async fn plan_import<R: Runtime>(window: WebviewWindow<R>) -> Result<Respons
 #[cfg(target_os = "ios")]
 pub struct Staging(pub PathBuf);
 
-#[cfg(any(target_os = "ios", test))]
+#[cfg(any(mobile, test))]
 fn remove_staged(path: &Path) -> Result<()> {
     match fs::remove_file(path) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(io(format!("Could not remove {}: {e}.", path.display()))),
+        Err(e) => Err(io(format!(
+            "Could not remove WebBoard's temporary copy: {e}."
+        ))),
     }
 }
 
@@ -385,7 +545,7 @@ mod tests {
     use super::*;
     use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
     use serde_json::{json, Value};
-    use tauri::ipc::InvokeResponseBody;
+    use tauri::ipc::{InvokeBody, InvokeResponseBody};
     use tauri::test::{get_ipc_response, mock_builder, mock_context, noop_assets, INVOKE_KEY};
     use tauri::webview::InvokeRequest;
     use tauri::{App, WebviewWindow, WebviewWindowBuilder};
@@ -456,6 +616,12 @@ mod tests {
             .collect();
         names.sort();
         names
+    }
+
+    fn assert_names_no_place_in(dir: &Path, e: &CommandError) {
+        let dir = dir.to_str().unwrap();
+        assert!(!e.message.contains(dir), "{}", e.message);
+        assert!(!e.message.contains("picked-file"), "{}", e.message);
     }
 
     fn never_asked(name: &str) -> bool {
@@ -918,6 +1084,170 @@ mod tests {
     }
 
     #[test]
+    fn a_handed_export_is_read_from_the_cache_and_always_removed_from_it() {
+        let cache = TempDir::new().unwrap();
+        let staged = cache.path().join("picked-file");
+        let answers: [Result<Option<String>>; 3] = [
+            Ok(Some("Bridge (1).webboard".to_string())),
+            Ok(None),
+            Err(io("Could not write Bridge.webboard: No space left.")),
+        ];
+        answers.into_iter().for_each(|answer| {
+            let given = export_handed(&staged, b"WBX1 plan", |path| {
+                assert_eq!(fs::read(path).unwrap(), b"WBX1 plan");
+                answer.clone()
+            });
+            assert_eq!(given, answer);
+            assert_eq!(names(cache.path()), Vec::<String>::new());
+        });
+    }
+
+    #[test]
+    fn a_handed_export_asks_for_no_place_when_the_cache_cannot_hold_it() {
+        let dir = TempDir::new().unwrap();
+        let cache = dir.path().join("cache");
+        fs::write(&cache, b"a file, not a folder").unwrap();
+        let e = export_handed(&cache.join("picked-file"), b"WBX1", |_| {
+            panic!("asked where to save a plan that was never staged")
+        })
+        .unwrap_err();
+        assert_eq!(e.code, "file.io");
+        assert!(
+            e.message.starts_with("Could not prepare the export: "),
+            "{}",
+            e.message
+        );
+        assert_names_no_place_in(dir.path(), &e);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_handed_export_on_a_full_device_says_so_and_leaves_no_copy() {
+        let cache = TempDir::new().unwrap();
+        let staged = cache.path().join("picked-file");
+        std::os::unix::fs::symlink("/dev/full", &staged).unwrap();
+        let given = export_handed(&staged, b"WBX1", |_| {
+            panic!("asked where to save a plan that was never staged")
+        });
+        assert_eq!(
+            given,
+            Err(io(
+                "Could not prepare the export: No space left on device (os error 28)."
+            ))
+        );
+        assert_eq!(names(cache.path()), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_handed_import_whose_copy_is_gone_names_no_place() {
+        let cache = TempDir::new().unwrap();
+        let e = import_handed(&cache.path().join("picked-file"), |_| {
+            Ok(Some("Bridge.webboard".to_string()))
+        })
+        .unwrap_err();
+        assert_eq!(e.code, "file.io");
+        assert!(
+            e.message.starts_with("Could not read the chosen file: "),
+            "{}",
+            e.message
+        );
+        assert_names_no_place_in(cache.path(), &e);
+    }
+
+    #[test]
+    fn a_copy_that_cannot_be_removed_names_no_place() {
+        let cache = TempDir::new().unwrap();
+        let staged = cache.path().join("picked-file");
+        fs::create_dir(&staged).unwrap();
+        let e = settled(Ok(()), &staged).unwrap_err();
+        assert_eq!(e.code, "file.io");
+        assert!(
+            e.message
+                .starts_with("Could not remove WebBoard's temporary copy: "),
+            "{}",
+            e.message
+        );
+        assert_names_no_place_in(cache.path(), &e);
+    }
+
+    #[test]
+    fn a_handed_import_keeps_the_name_its_provider_shows_and_leaves_no_copy() {
+        let cache = TempDir::new().unwrap();
+        let staged = cache.path().join("picked-file");
+        let framed = import_handed(&staged, |path| {
+            fs::write(path, b"WBX1 plan").unwrap();
+            Ok(Some("Bridge ü.webboard".to_string()))
+        })
+        .unwrap();
+        assert_eq!(
+            framed,
+            frame("Bridge ü.webboard", b"WBX1 plan".to_vec()).unwrap()
+        );
+        assert_eq!(names(cache.path()), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_cancelled_import_is_empty_and_a_failed_one_says_why() {
+        let cache = TempDir::new().unwrap();
+        let staged = cache.path().join("picked-file");
+        assert_eq!(import_handed(&staged, |_| Ok(None)), Ok(Vec::new()));
+        let failed = import_handed(&staged, |path| {
+            fs::write(path, b"half").unwrap();
+            Err(io(
+                "Could not read Bridge.webboard: it is larger than 100 MB.",
+            ))
+        });
+        assert_eq!(
+            failed,
+            Err(io(
+                "Could not read Bridge.webboard: it is larger than 100 MB."
+            ))
+        );
+        assert_eq!(names(cache.path()), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_second_picker_is_refused_while_the_first_is_open() {
+        let picking = Mutex::new(());
+        let asked = alone(&picking, || {
+            assert_eq!(
+                alone(&picking, || -> Result<()> {
+                    panic!("opened a second picker")
+                }),
+                Err(io(
+                    "WebBoard is still waiting for the last file you were asked for."
+                ))
+            );
+            Ok(1)
+        });
+        assert_eq!(asked, Ok(1));
+        assert_eq!(alone(&picking, || Ok(2)), Ok(2));
+    }
+
+    #[test]
+    fn a_picker_that_crashed_does_not_block_the_next_one() {
+        let picking = Mutex::new(());
+        let crashed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            alone(&picking, || -> Result<()> { panic!("the picker crashed") })
+        }));
+        assert!(crashed.is_err());
+        assert_eq!(alone(&picking, || Ok(1)), Ok(1));
+    }
+
+    #[test]
+    fn each_format_tells_android_its_type() {
+        assert_eq!(
+            [Format::Webboard, Format::Csv, Format::Ics, Format::Zip].map(Format::mime),
+            [
+                "application/octet-stream",
+                "text/csv",
+                "text/calendar",
+                "application/zip"
+            ]
+        );
+    }
+
+    #[test]
     fn export_staged_opens_no_dialog_when_staging_fails() {
         let tmp = TempDir::new().unwrap();
         let documents = tmp.path().join("Documents");
@@ -942,7 +1272,6 @@ mod tests {
     fn export_staged_names_both_failures() {
         use std::os::unix::fs::PermissionsExt;
         let documents = TempDir::new().unwrap();
-        let staged = documents.path().join("Bridge.webboard");
         let e = export_staged(documents.path(), "Bridge.webboard", b"WBX1", |_| {
             fs::set_permissions(documents.path(), fs::Permissions::from_mode(0o555)).unwrap();
             Some(url("https://x/y"))
@@ -951,9 +1280,9 @@ mod tests {
         fs::set_permissions(documents.path(), fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(e.code, "file.io");
         let dialog = "The dialog answered https://x/y, which is not a file on this device (URL is not a valid path).";
-        let removal = format!(" Could not remove {}: ", staged.display());
+        let removal = " Could not remove WebBoard's temporary copy: ";
         assert!(
-            e.message.starts_with(dialog) && e.message[dialog.len()..].starts_with(&removal),
+            e.message.starts_with(dialog) && e.message[dialog.len()..].starts_with(removal),
             "{}",
             e.message
         );

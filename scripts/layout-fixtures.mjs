@@ -582,9 +582,12 @@ const offMac = (ipc) => Object.fromEntries(Object.entries(ipc).filter(([cmd]) =>
 const onMacStore = (f) => ({ ...copyOf(f), platform: { os: "macos", idiom: null, updates: "store", glass: "none", sync: "offered" } });
 const onLinux = (f) => ({ ...f, platform: { os: "linux", idiom: null, updates: "self", glass: "none", sync: "offered" }, ipc: { ...offMac(f.ipc), device_info: { deviceId: "linux", platform: "linux" } } });
 const onWindows = (f) => ({ ...f, platform: { os: "windows", idiom: null, updates: "self", glass: "none", sync: "offered" }, ipc: { ...offMac(f.ipc), device_info: { deviceId: "windows", platform: "windows" }, "plugin:window|set_theme": null, "plugin:updater|check": { __reject: UPDATE_NO_ENTRY } } });
-const UIKIT_ANSWERS = {
+const TOUCH_ANSWERS = {
   appearance_set: { __byArg: "scheme", map: { light: null, dark: null, system: null } },
   haptic: { __byArg: "kind", map: { selection: null, light: null, medium: null, success: null, warning: null, error: null } },
+};
+const UIKIT_ANSWERS = {
+  ...TOUCH_ANSWERS,
   menu_show: null,
   menu_dismiss: null,
   alert_ask: "cancel",
@@ -594,6 +597,9 @@ const UIKIT_ANSWERS = {
 export const TABBAR_NO_IMAGE = { code: "tabbar.no_image", message: "The system image calendar.day.timeline.left does not exist." };
 const onIosPhone = (f) => ({ ...f, platform: { os: "ios", idiom: "phone", updates: "store", glass: "none", sync: "offered" }, ipc: { ...offMac(f.ipc), device_info: { deviceId: "iphone", platform: "ios" }, ...UIKIT_ANSWERS } });
 const onIosPad = (f) => ({ ...f, platform: { os: "ios", idiom: "pad", updates: "store", glass: "none", sync: "offered" }, ipc: { ...offMac(f.ipc), device_info: { deviceId: "ipad", platform: "ios" }, ...UIKIT_ANSWERS } });
+const onAndroid = (idiom) => (f) => ({ ...f, platform: { os: "android", idiom, updates: "website", glass: "none", sync: "absent" }, ipc: { ...offMac(f.ipc), device_info: { deviceId: "android", platform: "android" }, "plugin:app|register_listener": null, ...TOUCH_ANSWERS } });
+const onAndroidPhone = onAndroid("phone");
+const onAndroidPad = onAndroid("pad");
 
 const PROBE_SPACE = { server: "https://probe.invalid", spaceId: "sp000000000", deviceId: "mac", deviceName: "Mac" };
 const SPACE_INDEX = "ix-sp000000000";
@@ -932,6 +938,7 @@ export function buildFixtures() {
   const fixtures = {
     empty,
     "empty-ios-phone": onIosPhone(empty),
+    "empty-android-phone": onAndroidPhone(empty),
     example: firstStart(),
     "all-trashed": fixtureOf([mesa(mesaLog("mesaT"))], { trashed: true }),
     "blank-plan": fixtureOf([{ id: PLAN_IDS.blank, name: "Blank plan", log: blankLog() }]),
@@ -946,13 +953,19 @@ export function buildFixtures() {
     "mesa-discard-ios-phone": withUpdate(onIosPhone(mesaOnMac), { alert_ask: "confirm" }),
     "mesa-tabbar-failed-ios-phone": withUpdate(onIosPhone(mesaOnMac), { tabbar_install: { __reject: { ...TABBAR_NO_IMAGE } } }),
     "mesa-ios-pad": onIosPad(mesaOnMac),
+    "mesa-android-phone": onAndroidPhone(mesaOnMac),
+    "mesa-android-pad": onAndroidPad(mesaOnMac),
     "mesa-fullscreen": withUpdate(mesaOnMac, { "plugin:window|is_fullscreen": true }),
     "mesa-steps": mesaSteps,
     "mesa-steps-ios-pad": onIosPad(mesaSteps),
     "mesa-steps-ios-phone": onIosPhone(mesaSteps),
+    "mesa-steps-android-phone": onAndroidPhone(mesaSteps),
+    "mesa-steps-android-pad": onAndroidPad(mesaSteps),
     "mesa-people": mesaPeople,
     "mesa-people-ios-phone": onIosPhone(mesaPeople),
     "mesa-people-ios-pad": onIosPad(mesaPeople),
+    "mesa-people-android-phone": onAndroidPhone(mesaPeople),
+    "mesa-people-android-pad": onAndroidPad(mesaPeople),
     "mesa-defaults": mesaDefaults,
     "mesa-defaults-ios-phone": onIosPhone(mesaDefaults),
     "mesa-defaults-ios-pad": onIosPad(mesaDefaults),
@@ -1017,7 +1030,7 @@ export function buildFixtures() {
   const answered = Object.fromEntries(
     Object.entries(fixtures).map(([name, f]) => [name, { ...f, ipc: { ...(f.platform.sync === "offered" ? { sync_status: { ...SYNC_OFF } } : {}), share_list: [], share_clear_ended_tokens: null, "plugin:updater|check": null, "plugin:webview|set_webview_zoom": null, ...f.ipc } }]),
   );
-  return { ...answered, ...Object.fromEntries(WITHOUT_UPDATER.map((name) => [name, withoutUpdater(answered[name])])) };
+  return Object.fromEntries(Object.entries(answered).map(([name, f]) => [name, f.platform.updates === "website" || WITHOUT_UPDATER.includes(name) ? withoutUpdater(f) : f]));
 }
 
 const WITHOUT_UPDATER = ["mesa-store", "mesa-store-no-sync", "empty-store-no-sync", "store-offer", "store-subscribed"];

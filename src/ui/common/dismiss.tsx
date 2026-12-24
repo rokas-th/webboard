@@ -22,7 +22,7 @@ import { toast } from "../../design/ui/Toast";
 
 export { CloseGlyph };
 
-export type CloseReason = "x" | "scrim" | "swipe" | "escape";
+export type CloseReason = "x" | "scrim" | "swipe" | "back" | "escape";
 
 export interface DraftGuard {
   title: string;
@@ -74,14 +74,14 @@ export function useScrimPress(onPress: () => void, ignore?: () => boolean): Scri
   };
 }
 
-function focusReportsError(root: HTMLElement): boolean {
+function reportsError(move: () => void): boolean {
   let reported = false;
   const onError = (): void => {
     reported = true;
   };
   window.addEventListener("error", onError);
   try {
-    root.focus();
+    move();
   } finally {
     window.removeEventListener("error", onError);
   }
@@ -91,9 +91,14 @@ function focusReportsError(root: HTMLElement): boolean {
 export function commitFocus(root: HTMLElement, what: string): boolean {
   const active = document.activeElement;
   if (active === root || !root.contains(active)) return true;
-  const failed = focusReportsError(root);
+  const failed = reportsError(() => root.focus());
   if (document.activeElement !== root) throw new Error(`${what} could not take focus from its field to commit it`);
   return !failed;
+}
+
+export function letGoOfFocus(): boolean {
+  const active = document.activeElement;
+  return !(active instanceof HTMLElement) || !reportsError(() => active.blur());
 }
 
 export const UNSAVED_TITLE = "Discard unsaved changes?";
@@ -148,17 +153,19 @@ interface NativeAsk {
   token: symbol;
 }
 
-export function useRequestClose(ref: RefObject<HTMLElement | null>, onClose: () => void, what: string): CloseRequest {
+export function useRequestClose(ref: RefObject<HTMLElement | null>, onClose: () => void, what: string, onKeep?: (guard: DraftGuard) => void): CloseRequest {
   const slot = useRef<readonly HeldGuard[]>([]);
   const native = useRef<NativeAsk | null>(null);
   const inline = useRef(false);
   const mounted = useRef(false);
   const latest = useRef(onClose);
+  const kept = useRef(onKeep);
   const back = useRef<Element | null>(null);
   const after = useRef<AfterClose | null>(null);
   const [asking, setAsking] = useState<DraftGuard | null>(null);
   useLayoutEffect(() => {
     latest.current = onClose;
+    kept.current = onKeep;
   });
   useEffect(() => {
     mounted.current = true;
@@ -199,7 +206,11 @@ export function useRequestClose(ref: RefObject<HTMLElement | null>, onClose: () 
         (answer) => {
           if (!current()) return;
           native.current = null;
-          if (answer !== "confirm" || !mounted.current) return;
+          if (!mounted.current) return;
+          if (answer !== "confirm") {
+            kept.current?.(guard);
+            return;
+          }
           latest.current();
           then?.();
         },
@@ -223,6 +234,10 @@ export function useRequestClose(ref: RefObject<HTMLElement | null>, onClose: () 
     back.current = null;
     (was instanceof HTMLElement && was.isConnected && root.contains(was) ? was : root).focus();
   };
+  const keepEditing = (guard: DraftGuard): void => {
+    keep();
+    kept.current?.(guard);
+  };
   const discard = (): void => {
     inline.current = false;
     back.current = null;
@@ -235,13 +250,13 @@ export function useRequestClose(ref: RefObject<HTMLElement | null>, onClose: () 
   const scope = (children: ReactNode): ReactNode => (
     <GuardContext.Provider value={slot}>
       {children}
-      {asking !== null && <DiscardAsk guard={asking} onKeep={keep} onDiscard={discard} />}
+      {asking !== null && <DiscardAsk guard={asking} onDismiss={keep} onKeep={() => keepEditing(asking)} onDiscard={discard} />}
     </GuardContext.Provider>
   );
   return { close, scope };
 }
 
-function DiscardAsk(p: { guard: DraftGuard; onKeep(): void; onDiscard(): void }) {
+function DiscardAsk(p: { guard: DraftGuard; onDismiss(): void; onKeep(): void; onDiscard(): void }) {
   const scrimRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const keepRef = useRef<HTMLButtonElement>(null);
@@ -249,7 +264,7 @@ function DiscardAsk(p: { guard: DraftGuard; onKeep(): void; onDiscard(): void })
   const titleId = useId();
   const messageId = useId();
   useOverlayEntry(scrimRef, () => {
-    p.onKeep();
+    p.onDismiss();
     return true;
   });
   useEffect(() => {
@@ -269,7 +284,7 @@ function DiscardAsk(p: { guard: DraftGuard; onKeep(): void; onDiscard(): void })
     if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
-      p.onKeep();
+      p.onDismiss();
       return;
     }
     if (e.key !== "Tab") return;
@@ -306,42 +321,72 @@ function DiscardAsk(p: { guard: DraftGuard; onKeep(): void; onDiscard(): void })
 
 interface OverlayEntry {
   element: RefObject<HTMLElement | null>;
+  backOnly: boolean;
   requestClose(reason: CloseReason, then?: AfterClose): boolean;
 }
 
 const overlays: OverlayEntry[] = [];
 
-export function useOverlayEntry(element: RefObject<HTMLElement | null>, requestClose: (reason: CloseReason, then?: AfterClose) => boolean): void {
+function useEntry(element: RefObject<HTMLElement | null>, open: boolean, backOnly: boolean, requestClose: OverlayEntry["requestClose"]): void {
   const latest = useRef(requestClose);
   useLayoutEffect(() => {
     latest.current = requestClose;
   });
   useEffect(() => {
-    const entry: OverlayEntry = { element, requestClose: (reason, then) => latest.current(reason, then) };
+    if (!open) return;
+    const entry: OverlayEntry = { element, backOnly, requestClose: (reason, then) => latest.current(reason, then) };
     overlays.push(entry);
     return () => {
       const at = overlays.indexOf(entry);
       if (at < 0) throw new Error("an overlay left the stack twice");
       overlays.splice(at, 1);
     };
-  }, [element]);
+  }, [element, open, backOnly]);
 }
 
+export function useOverlayEntry(element: RefObject<HTMLElement | null>, requestClose: (reason: CloseReason, then?: AfterClose) => boolean): void {
+  useEntry(element, true, false, requestClose);
+}
+
+export function useBackLayer(element: RefObject<HTMLElement | null>, open: boolean, close: () => void): void {
+  useEntry(element, open, true, () => {
+    close();
+    return true;
+  });
+}
+
+export function useBackFromEdit(field: RefObject<HTMLInputElement | null>, cancel: () => void): void {
+  useBackLayer(field, true, () => {
+    if (document.activeElement === field.current) letGoOfFocus();
+    else cancel();
+  });
+}
+
+const modals = (): OverlayEntry[] => overlays.filter((o) => !o.backOnly);
+
 export function requestCloseOf(el: HTMLElement, reason: CloseReason, then?: AfterClose): boolean {
-  const entry = overlays.find((o) => o.element.current === el);
+  const entry = modals().find((o) => o.element.current === el);
   if (entry === undefined) throw new Error("requestCloseOf: the element is no open overlay");
   return entry.requestClose(reason, then);
 }
 
-export function closeTopOverlay(): boolean {
-  const placed = overlays.map((entry) => {
+function closeTopOf(entries: readonly OverlayEntry[], reason: CloseReason): boolean {
+  const placed = entries.map((entry) => {
     const el = entry.element.current;
     if (el === null) throw new Error("an open overlay has no element to order it by");
     return { entry, el };
   });
-  const innermost = placed.filter((a) => !placed.some((b) => b !== a && a.el.contains(b.el)));
+  const innermost = placed.filter((a) => !placed.some((b) => b.el !== a.el && a.el.contains(b.el)));
   const top = innermost[innermost.length - 1];
   if (top === undefined) return false;
-  top.entry.requestClose("escape");
+  top.entry.requestClose(reason);
   return true;
+}
+
+export function closeTopOverlay(): boolean {
+  return closeTopOf(modals(), "escape");
+}
+
+export function closeTopLayer(): boolean {
+  return closeTopOf(overlays, "back");
 }

@@ -1,9 +1,12 @@
-use serde::Deserialize;
+#[cfg(target_os = "android")]
+use crate::android::Native;
+use serde::{Deserialize, Serialize};
 use webboard_core::CommandError;
 
+#[cfg(any(target_os = "ios", test))]
 use super::main_thread::Asked;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Haptic {
     Selection,
@@ -14,12 +17,14 @@ pub enum Haptic {
     Error,
 }
 
+#[cfg(any(target_os = "ios", test))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Impact {
     Light,
     Medium,
 }
 
+#[cfg(any(target_os = "ios", test))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Notice {
     Success,
@@ -27,6 +32,7 @@ enum Notice {
     Error,
 }
 
+#[cfg(any(target_os = "ios", test))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Feedback {
     Selection,
@@ -34,6 +40,7 @@ enum Feedback {
     Notification(Notice),
 }
 
+#[cfg(any(target_os = "ios", test))]
 fn feedback(kind: Haptic) -> Feedback {
     match kind {
         Haptic::Selection => Feedback::Selection,
@@ -60,6 +67,12 @@ fn cannot(kind: Haptic, why: &str) -> String {
     format!("The {} haptic cannot be played: {why}.", named(kind))
 }
 
+#[cfg(any(target_os = "android", test))]
+fn refused(kind: Haptic, why: &str) -> CommandError {
+    CommandError::new("haptic.refused", cannot(kind, why))
+}
+
+#[cfg(any(target_os = "ios", test))]
 fn no_view(kind: Haptic) -> CommandError {
     CommandError::new(
         "haptic.no_view",
@@ -67,13 +80,17 @@ fn no_view(kind: Haptic) -> CommandError {
     )
 }
 
+#[cfg(any(target_os = "ios", test))]
 const IN_USE: &str = "its generators are already in use";
+#[cfg(any(target_os = "ios", test))]
 const GONE: &str = "the main thread's generators are gone";
 
+#[cfg(any(target_os = "ios", test))]
 fn busy(kind: Haptic, why: &str) -> CommandError {
     CommandError::new("haptic.busy", cannot(kind, why))
 }
 
+#[cfg(any(target_os = "ios", test))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Keep {
     Build,
@@ -81,6 +98,7 @@ enum Keep {
     Rebuild,
 }
 
+#[cfg(any(target_os = "ios", test))]
 fn keep<V: PartialEq>(made_for: Option<Option<V>>, now: V) -> Keep {
     match made_for {
         None => Keep::Build,
@@ -89,6 +107,7 @@ fn keep<V: PartialEq>(made_for: Option<Option<V>>, now: V) -> Keep {
     }
 }
 
+#[cfg(any(target_os = "ios", test))]
 impl Asked for Haptic {
     const CMD: &'static str = "haptic";
     const STOPPED: &'static str = "haptic.stopped";
@@ -235,6 +254,19 @@ pub async fn haptic(
     .await
 }
 
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub async fn haptic(
+    native: tauri::State<'_, super::Started<Native>>,
+    kind: Haptic,
+) -> webboard_core::error::Result<()> {
+    native
+        .get()?
+        .tell("haptic", serde_json::json!({ "kind": kind }))
+        .await
+        .map_err(|why| refused(kind, &why))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -258,6 +290,7 @@ mod tests {
                 *kind
             );
             assert_eq!(named(*kind), *word);
+            assert_eq!(serde_json::to_value(kind).unwrap(), json!(word));
         });
         ["heavy", "soft", "rigid", "Selection", "", "impact"]
             .iter()
@@ -295,6 +328,7 @@ mod tests {
             dropped::<Haptic>(),
             busy(Haptic::Success, IN_USE),
             busy(Haptic::Warning, GONE),
+            refused(Haptic::Medium, "WebBoard has no open window"),
         ];
         assert_eq!(
             errors.clone().map(|e| e.code),
@@ -306,6 +340,7 @@ mod tests {
                 "haptic.stopped",
                 "haptic.busy",
                 "haptic.busy",
+                "haptic.refused",
             ]
         );
         assert_eq!(
@@ -318,6 +353,7 @@ mod tests {
                 "haptic stopped: the main thread dropped it without a result",
                 "The success haptic cannot be played: its generators are already in use.",
                 "The warning haptic cannot be played: the main thread's generators are gone.",
+                "The medium haptic cannot be played: WebBoard has no open window.",
             ]
         );
     }

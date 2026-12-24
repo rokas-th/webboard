@@ -19,6 +19,7 @@ import { memoryStore } from "../test/fixtures/store";
 import { GANTT_FILE, ganttBytes, ganttSource, textBytes } from "../test/fixtures/gantt";
 import { framed } from "../test/fixtures/framed";
 import { VALID_WEBBOARD } from "../test/fixtures/webboard";
+import { setPlatform } from "../test/platform";
 import { hold, offeredSettings, resetTauri, tauri, type Answer, type Call } from "../test/tauriMock";
 import { decodeAction, encodeAction, PlanDoc } from "./doc";
 import { backupFileNames, buildImport, decodeWbx, encodeWbx, exportBackup, exportIcs, exportListCsv, exportPlan, importPlan, unframe, type ImportResult } from "./file";
@@ -342,6 +343,18 @@ describe("export the List as CSV", () => {
     expect([...body.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
     expect(new TextDecoder("utf-8", { ignoreBOM: true }).decode(body)).toBe(CSV);
     expect(outsideRust(from)).toEqual([]);
+  });
+
+  it("sends the same bytes as base64 text on Android", async () => {
+    setPlatform({ os: "android", idiom: "phone", updates: "website", glass: "none", sync: "absent" });
+    fileState.saved = "MESA 1.0 List.csv";
+    const from = tauri.calls.length;
+    expect(await exportListCsv("MESA 1.0", CSV)).toBe("MESA 1.0 List.csv");
+    const [sent] = callsOf(from, "plan_export");
+    expect([xname(sent), xformat(sent)]).toEqual([encodeURIComponent("MESA 1.0 List"), "csv"]);
+    if (typeof sent.args !== "object" || !("bytes" in sent.args) || typeof sent.args.bytes !== "string") throw new Error("plan_export was not sent base64 text");
+    const back = Uint8Array.from(atob(sent.args.bytes), (c) => c.charCodeAt(0));
+    expect(new TextDecoder("utf-8", { ignoreBOM: true }).decode(back)).toBe(CSV);
   });
 
   it("leaves separators in the name to Rust", async () => {

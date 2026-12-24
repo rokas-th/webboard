@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { IPAD, IPHONE, LINUX, MAC, WINDOWS, setPlatform } from "../../test/platform";
+import { ANDROID_PHONE, ANDROID_TABLET, IPAD, IPHONE, LINUX, MAC, WINDOWS, setPlatform } from "../../test/platform";
 import { themed } from "../../test/theme";
 import { zoomNative } from "../../design/theme/apply";
 import type { Platform } from "../../platform";
@@ -79,18 +79,24 @@ describe("the Look rows", () => {
     });
   });
 
-  it("shows only Reduce glow on the iPad, and a stored Small or Compact as the defaults", async () => {
+  it.each([
+    ["the iPad", IPAD],
+    ["an Android tablet", ANDROID_TABLET],
+  ] as const)("shows only Reduce glow on %s, and a stored Small or Compact as the defaults", async (_, platform) => {
     store({ text: "small", density: "compact" });
-    mount(IPAD);
+    mount(platform);
     await act(async () => {});
     expect(rows()).toEqual(["theme.glow"]);
     expect(html()).toEqual(["comfortable", "default", "full"]);
     expect(zooms()).toEqual([]);
   });
 
-  it("shows only Reduce glow on the iPhone", () => {
+  it.each([
+    ["the iPhone", IPHONE],
+    ["an Android phone", ANDROID_PHONE],
+  ] as const)("shows only Reduce glow on %s", (_, platform) => {
     store({ text: "small" });
-    mount(IPHONE);
+    mount(platform);
     expect(rows()).toEqual(["theme.glow"]);
     expect(html()).toEqual(["comfortable", "default", "full"]);
     expect(zooms()).toEqual([]);

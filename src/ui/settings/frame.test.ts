@@ -21,6 +21,10 @@ describe("the Settings frame", () => {
     ["ios", "overlay", "modal"],
     ["ios", "sheet", "sheet"],
     ["ios", "phone", "sheet"],
+    ["android", "column", "modal"],
+    ["android", "overlay", "modal"],
+    ["android", "sheet", "sheet"],
+    ["android", "phone", "sheet"],
   ])("on %s with the %s list is a %s", (os, listMode, frame) => {
     expect(settingsFrame(os, listMode)).toBe(frame);
   });

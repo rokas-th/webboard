@@ -15,7 +15,6 @@ import { argsOf, ip, IX, ixAct, NOW, own, seedIndex, seedPlan, seedSpace, SPACE,
 import { tauri } from "../../test/tauriMock";
 import { themed } from "../../test/theme";
 import { clearToasts } from "../../design/ui/Toast";
-import { PhoneShell } from "../phone/PhoneShell";
 import { SETTINGS_KEY } from "../settings/lastSection";
 import { backupFlow } from "../shell/fileFlows";
 import { NEEDS_CONNECTION } from "../shell/PlanFailed";
@@ -86,7 +85,7 @@ async function mount(platform: Platform, o: { empty?: boolean; seed?: (w: SyncWo
   const f = fakeFactory();
   const clock = fixedClock(TODAY, NOW);
   if (onPhone(platform)) setScreen(390, 844);
-  render(themed(<SyncProvider registry={registry} factory={f}>{onPhone(platform) ? <PhoneShell registry={registry} clock={clock} /> : <Shell registry={registry} clock={clock} />}</SyncProvider>));
+  render(themed(<SyncProvider registry={registry} factory={f}><Shell registry={registry} clock={clock} /></SyncProvider>));
   await settle();
   return { w, f, registry };
 }

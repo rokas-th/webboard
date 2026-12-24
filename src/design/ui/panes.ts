@@ -97,7 +97,7 @@ export function seedPanes(list: PaneState | null): PanesRecord {
 }
 
 export function paneDevice(platform: Platform, width: number, height: number): PaneDevice | "phone" {
-  if (platform.os !== "ios") return "desk";
+  if (platform.idiom === null) return "desk";
   if (platform.idiom === "phone") return "phone";
   return width >= height ? "padLandscape" : "padPortrait";
 }

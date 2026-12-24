@@ -29,8 +29,8 @@ struct Global<'a> {
     sync: &'a str,
 }
 
-fn script(os: &str, idiom: Option<&str>, updates: &str, glass: &str, sync: &str) -> String {
-    let value = serde_json::to_string(&Global {
+fn global(os: &str, idiom: Option<&str>, updates: &str, glass: &str, sync: &str) -> String {
+    serde_json::to_string(&Global {
         os,
         idiom,
         updates,
@@ -39,10 +39,27 @@ fn script(os: &str, idiom: Option<&str>, updates: &str, glass: &str, sync: &str)
     })
     .unwrap_or_else(|e| {
         panic!("the platform global {os}/{idiom:?}/{updates}/{glass}/{sync} did not serialise: {e}")
-    });
+    })
+}
+
+fn frozen(value: &str) -> String {
     format!(
         "Object.defineProperty(window, \"__WEBBOARD_PLATFORM__\", {{ value: Object.freeze({value}), enumerable: true }});"
     )
+}
+
+#[cfg(not(target_os = "android"))]
+fn script(os: &str, idiom: Option<&str>, updates: &str, glass: &str, sync: &str) -> String {
+    frozen(&global(os, idiom, updates, glass, sync))
+}
+
+// No activity exists yet when the plugin is built, so the page measures the screen; a tablet has 600 dp on its short side.
+#[cfg(any(target_os = "android", test))]
+fn android_script(updates: &str, glass: &str, sync: &str) -> String {
+    let value = global("android", None, updates, glass, sync);
+    frozen(&format!(
+        "Object.assign({value},{{idiom:Math.min(screen.width,screen.height)<600?\"phone\":\"pad\"}})"
+    ))
 }
 
 #[cfg(target_os = "ios")]
@@ -61,6 +78,11 @@ fn idiom() -> Result<Option<&'static str>, String> {
 #[cfg(any(target_os = "ios", all(target_os = "macos", feature = "store")))]
 fn updates() -> &'static str {
     "store"
+}
+
+#[cfg(target_os = "android")]
+fn updates() -> &'static str {
+    "website"
 }
 
 #[cfg(any(
@@ -84,36 +106,33 @@ fn updates() -> &'static str {
     "microsoft-store"
 }
 
-#[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
+#[cfg(any(feature = "store-sync", not(any(mobile, feature = "store"))))]
 fn sync() -> &'static str {
     "offered"
 }
 
-#[cfg(not(any(feature = "store-sync", not(any(target_os = "ios", feature = "store")))))]
+#[cfg(not(any(feature = "store-sync", not(any(mobile, feature = "store")))))]
 fn sync() -> &'static str {
     "absent"
 }
 
-#[cfg(any(
-    feature = "store-sync",
-    not(any(target_os = "ios", feature = "store")),
-    test
-))]
+#[cfg(any(feature = "store-sync", not(any(mobile, feature = "store")), test))]
 pub(crate) fn channel() -> &'static str {
-    match updates() {
+    channel_of(updates())
+}
+
+#[cfg(any(feature = "store-sync", not(any(mobile, feature = "store")), test))]
+fn channel_of(updates: &str) -> &'static str {
+    match updates {
         "store" => "store",
-        "self" | "snap-store" | "microsoft-store" => "direct",
+        "self" | "website" | "snap-store" | "microsoft-store" => "direct",
         other => unreachable!("the update channel {other} has no sync channel"),
     }
 }
 
 #[cfg(all(
     target_os = "ios",
-    any(
-        feature = "store-sync",
-        not(any(target_os = "ios", feature = "store")),
-        test
-    )
+    any(feature = "store-sync", not(any(mobile, feature = "store")), test)
 ))]
 pub(crate) fn device_platform() -> &'static str {
     "ios"
@@ -121,11 +140,7 @@ pub(crate) fn device_platform() -> &'static str {
 
 #[cfg(all(
     target_os = "macos",
-    any(
-        feature = "store-sync",
-        not(any(target_os = "ios", feature = "store")),
-        test
-    )
+    any(feature = "store-sync", not(any(mobile, feature = "store")), test)
 ))]
 pub(crate) fn device_platform() -> &'static str {
     "macos"
@@ -146,7 +161,7 @@ pub(crate) fn glass() -> &'static str {
     crate::glass::backend()
 }
 
-#[cfg(any(target_os = "ios", target_os = "windows"))]
+#[cfg(any(mobile, target_os = "windows"))]
 pub(crate) fn glass() -> &'static str {
     "none"
 }
@@ -163,20 +178,24 @@ pub fn glass_attached(attached: tauri::State<'_, Attached>) -> &'static str {
 pub(crate) fn stamp<R: tauri::Runtime>(
     glass: &str,
 ) -> Result<tauri::plugin::TauriPlugin<R>, String> {
+    #[cfg(target_os = "android")]
+    let text = android_script(updates(), glass, sync());
+    #[cfg(not(target_os = "android"))]
+    let text = script(
+        crate::commands::device::PLATFORM,
+        idiom()?,
+        updates(),
+        glass,
+        sync(),
+    );
     Ok(tauri::plugin::Builder::new("webboard-platform")
-        .js_init_script(script(
-            crate::commands::device::PLATFORM,
-            idiom()?,
-            updates(),
-            glass,
-            sync(),
-        ))
+        .js_init_script(text)
         .build())
 }
 
 #[cfg(all(test, not(target_os = "ios")))]
 mod tests {
-    use super::{glass, idiom_named, script, sync, updates};
+    use super::{android_script, channel_of, glass, idiom_named, script, sync, updates};
 
     #[test]
     fn the_script_freezes_the_platform_global() {
@@ -200,6 +219,34 @@ mod tests {
             script("ios", Some("pad"), "store", "none", "absent"),
             r#"Object.defineProperty(window, "__WEBBOARD_PLATFORM__", { value: Object.freeze({"os":"ios","idiom":"pad","updates":"store","glass":"none","sync":"absent"}), enumerable: true });"#
         );
+    }
+
+    #[test]
+    fn the_android_script_lets_the_page_measure_its_own_screen() {
+        assert_eq!(
+            android_script("website", "none", "absent"),
+            r#"Object.defineProperty(window, "__WEBBOARD_PLATFORM__", { value: Object.freeze(Object.assign({"os":"android","idiom":null,"updates":"website","glass":"none","sync":"absent"},{idiom:Math.min(screen.width,screen.height)<600?"phone":"pad"})), enumerable: true });"#
+        );
+    }
+
+    #[test]
+    fn android_is_updated_from_the_website_and_has_neither_glass_nor_sync() {
+        const PLATFORM: &str = include_str!("platform.rs");
+        [
+            "#[cfg(target_os = \"android\")]\nfn updates() -> &'static str {\n    \"website\"\n}",
+            "#[cfg(any(mobile, target_os = \"windows\"))]\npub(crate) fn glass() -> &'static str {\n    \"none\"\n}",
+            "#[cfg(not(any(feature = \"store-sync\", not(any(mobile, feature = \"store\")))))]\nfn sync() -> &'static str {\n    \"absent\"\n}",
+        ]
+        .into_iter()
+        .for_each(|answer| assert!(PLATFORM.contains(answer), "platform.rs lacks:\n{answer}"));
+    }
+
+    #[test]
+    fn every_way_to_update_has_its_sync_channel() {
+        assert_eq!(channel_of("store"), "store");
+        ["self", "website", "snap-store", "microsoft-store"]
+            .into_iter()
+            .for_each(|updates| assert_eq!(channel_of(updates), "direct", "{updates}"));
     }
 
     #[cfg(target_os = "macos")]

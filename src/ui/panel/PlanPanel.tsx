@@ -5,6 +5,7 @@ import type { Item, ItemId } from "../../domain/model";
 import { childrenOf, trashRoots } from "../../plan/project";
 import type { PlanView } from "../../store/doc";
 import { usePlanView, type PlanSession } from "../../store/session";
+import { useBackLayer } from "../common/dismiss";
 import { useDateStyle, useDevice } from "../DeviceProvider";
 import { useRun } from "../run";
 import { derivedStatus } from "../status";
@@ -110,6 +111,7 @@ export function PlanPanel(p: { session: PlanSession; readOnly: boolean }) {
     if (target === null) throw new Error("PlanPanel: the summary has no History row to take focus from the emptied Trash");
     target.focus();
   }, [page]);
+  useBackLayer(panel, page !== "summary", () => setAsked("summary"));
   const open = (next: SubPage): void => {
     opener.current = next;
     setAsked(next);

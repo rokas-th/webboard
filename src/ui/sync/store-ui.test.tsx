@@ -13,7 +13,6 @@ import { emitFromRust, hold, listenerCount, tauri, type Answer } from "../../tes
 import { themed } from "../../test/theme";
 import type { LegalUrls } from "../common/legal";
 import { clearToasts } from "../../design/ui/Toast";
-import { PhoneShell } from "../phone/PhoneShell";
 import { Shell } from "../shell/Shell";
 import * as tauriEvent from "../../test/tauriMock";
 import { LegalLinks } from "./StorePane";
@@ -129,7 +128,7 @@ async function mount(o: Opts = {}): Promise<{ w: SyncWorld; f: FakeFactory }> {
   const clock = fixedClock(TODAY, NOW);
   const phone = platform.os === "ios" && platform.idiom === "phone";
   if (phone) setScreen(390, 844);
-  render(themed(<SyncProvider registry={r} factory={f}>{phone ? <PhoneShell registry={r} clock={clock} /> : <Shell registry={r} clock={clock} />}</SyncProvider>));
+  render(themed(<SyncProvider registry={r} factory={f}><Shell registry={r} clock={clock} /></SyncProvider>));
   await settle();
   if (o.open !== false) await openSync();
   return { w, f };

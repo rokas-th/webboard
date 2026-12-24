@@ -3,7 +3,9 @@ import type { PlanId } from "../../domain/model";
 import { usesNativeMenu, type NativeMenuSection } from "../../services/nativeMenu";
 import type { Registry } from "../../store/registry";
 import type { PlanSession } from "../../store/session";
+import { useBackLayer } from "../common/dismiss";
 import { MENU_LIST, moved, useNativeMenu } from "../common/menu";
+import { openingFocus } from "../common/openingFocus";
 import { SHARE_TEXT } from "../share/text";
 import { exportFlow, importFlow, updateFlow } from "./fileFlows";
 
@@ -91,6 +93,7 @@ function HtmlPlanMenu(p: Props) {
   const shareItem = useRef<HTMLButtonElement>(null);
   const printItem = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
 
   const items = (): HTMLButtonElement[] => [
     mounted(exportItem.current, "PlanMenu opened without its first item"),
@@ -102,7 +105,8 @@ function HtmlPlanMenu(p: Props) {
 
   useEffect(() => {
     if (!open) return;
-    mounted(exportItem.current, "PlanMenu opened without its first item").focus();
+    if (list.current === null) throw new Error("PlanMenu opened without its list");
+    openingFocus(list.current, mounted(exportItem.current, "PlanMenu opened without its first item")).focus();
   }, [open]);
 
   useEffect(() => {
@@ -119,6 +123,7 @@ function HtmlPlanMenu(p: Props) {
     onOpenChange(false);
     mounted(toggle.current, "PlanMenu without its toggle").focus();
   };
+  useBackLayer(box, open, close);
 
   const onKey = (e: KeyboardEvent): void => {
     if (!open) return;
@@ -127,11 +132,11 @@ function HtmlPlanMenu(p: Props) {
       close();
       return;
     }
-    const list = items();
-    const to = moved(e.key, list.findIndex((b) => b === document.activeElement), list.length);
+    const rows = items();
+    const to = moved(e.key, rows.findIndex((b) => b === document.activeElement), rows.length);
     if (to === null) return;
     e.preventDefault();
-    list[to].focus();
+    rows[to].focus();
   };
 
   const onLeave = (e: FocusEvent<HTMLDivElement>): void => {
@@ -179,7 +184,7 @@ function HtmlPlanMenu(p: Props) {
         ⋯
       </button>
       {open && (
-        <div className={MENU_LIST} role="menu" aria-label="Plan">
+        <div ref={list} className={MENU_LIST} role="menu" aria-label="Plan">
           <button type="button" role="menuitem" ref={exportItem} className="choice-row" onClick={exportPlan}>
             Export plan…
           </button>

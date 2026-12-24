@@ -1,9 +1,12 @@
-use serde::Deserialize;
+#[cfg(target_os = "android")]
+use crate::android::Native;
+use serde::{Deserialize, Serialize};
 use webboard_core::CommandError;
 
+#[cfg(any(target_os = "ios", test))]
 use super::main_thread::Asked;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Scheme {
     Light,
@@ -11,6 +14,7 @@ pub enum Scheme {
     System,
 }
 
+#[cfg(any(target_os = "ios", test))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Style {
     Light,
@@ -18,9 +22,12 @@ enum Style {
     Unspecified,
 }
 
+#[cfg(any(target_os = "ios", test))]
 const NO_VIEW: &str = "the view controller has no view";
+#[cfg(any(target_os = "ios", test))]
 const NOT_SHOWN: &str = "its view is in no window";
 
+#[cfg(any(target_os = "ios", test))]
 fn style(scheme: Scheme) -> Style {
     match scheme {
         Scheme::Light => Style::Light,
@@ -44,10 +51,17 @@ fn cannot(scheme: Scheme, why: &str) -> String {
     )
 }
 
+#[cfg(any(target_os = "ios", test))]
 fn no_window(scheme: Scheme, why: &str) -> CommandError {
     CommandError::new("appearance.no_window", cannot(scheme, why))
 }
 
+#[cfg(any(target_os = "android", test))]
+fn refused(scheme: Scheme, why: &str) -> CommandError {
+    CommandError::new("appearance.refused", cannot(scheme, why))
+}
+
+#[cfg(any(target_os = "ios", test))]
 impl Asked for Scheme {
     const CMD: &'static str = "appearance_set";
     const STOPPED: &'static str = "appearance.stopped";
@@ -113,6 +127,19 @@ pub async fn appearance_set(
     .await
 }
 
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub async fn appearance_set(
+    native: tauri::State<'_, super::Started<Native>>,
+    scheme: Scheme,
+) -> webboard_core::error::Result<()> {
+    native
+        .get()?
+        .tell("appearance", serde_json::json!({ "scheme": scheme }))
+        .await
+        .map_err(|why| refused(scheme, &why))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -146,6 +173,15 @@ mod tests {
     }
 
     #[test]
+    fn android_is_told_the_scheme_by_the_name_the_page_used() {
+        ["light", "dark", "system"].iter().for_each(|word| {
+            let scheme = serde_json::from_value::<Scheme>(json!(word)).unwrap();
+            assert_eq!(serde_json::to_value(scheme).unwrap(), json!(word));
+            assert_eq!(named(scheme), *word);
+        });
+    }
+
+    #[test]
     fn each_scheme_asks_uikit_for_its_own_style() {
         assert_eq!(style(Scheme::Light), Style::Light);
         assert_eq!(style(Scheme::Dark), Style::Dark);
@@ -162,6 +198,7 @@ mod tests {
             no_window(Scheme::System, NOT_SHOWN),
             Scheme::Dark.unreachable("the event loop is gone"),
             dropped::<Scheme>(),
+            refused(Scheme::Light, "WebBoard has no open window"),
         ];
         assert_eq!(
             errors.clone().map(|e| e.code),
@@ -173,6 +210,7 @@ mod tests {
                 "appearance.no_window",
                 "appearance.unreachable",
                 "appearance.stopped",
+                "appearance.refused",
             ]
         );
         assert_eq!(
@@ -185,6 +223,7 @@ mod tests {
                 "The system appearance cannot be set on the window: its view is in no window.",
                 "The dark appearance cannot be set on the window: the window could not be reached: the event loop is gone.",
                 "appearance_set stopped: the main thread dropped it without a result",
+                "The light appearance cannot be set on the window: WebBoard has no open window.",
             ]
         );
     }

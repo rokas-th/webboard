@@ -5,7 +5,7 @@ import { AppError } from "../../services/ipc";
 import type { PlanListing, Registry } from "../../store/registry";
 import type { PlanSession } from "../../store/session";
 import { setReducedMotion } from "../../test/matchMedia";
-import { IPAD, LINUX, WINDOWS, setPlatform } from "../../test/platform";
+import { ANDROID_TABLET, IPAD, LINUX, WINDOWS, setPlatform } from "../../test/platform";
 import { seedPanesClosed } from "../../test/panes";
 import { MESA_SEED, testSession, type TestSession } from "../../test/session";
 import { setScreen } from "../../test/setup";
@@ -631,6 +631,20 @@ describe("the leading edge swipe on an iPad in drawer mode", () => {
     await shown(await made(), { device: { deviceId: "pc", name: "PC", platform: "linux" } });
     expect(within(bar()).queryByRole("button", { name: "Plan list" })).toBeNull();
     expect(screen.getByRole("button", { name: "Plan list" }).getAttribute("aria-expanded")).toBe("false");
+    expect(document.querySelector(".list-edge")).toBeNull();
+  });
+});
+
+describe("the plan list overlay on an Android tablet", () => {
+  it("opens from its button, and leaves the left edge to the system's Back gesture", async () => {
+    setPlatform(ANDROID_TABLET);
+    setScreen(800, 1280);
+    await shown(await made(), { device: { deviceId: "tablet", name: "Android tablet", platform: "android" } });
+    expect(document.querySelector(".list-edge")).toBeNull();
+    fireEvent.click(toggle());
+    expect(opened()).toBe(document.activeElement);
+    fireEvent.click(toggle());
+    closed();
     expect(document.querySelector(".list-edge")).toBeNull();
   });
 });

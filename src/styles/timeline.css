@@ -8,7 +8,7 @@
   isolation: isolate;
 }
 
-html[data-os="ios"] .tl-frame {
+html:is([data-os="ios"], [data-os="android"]) .tl-frame {
   isolation: auto;
 }
 
@@ -329,7 +329,7 @@ html[data-os="ios"] .tl-frame {
   }
 }
 
-:where(html[data-os="ios"]) .tl-row .caret:active {
+:where(html:is([data-os="ios"], [data-os="android"])) .tl-row .caret:active {
   color: var(--cyan);
   background: none;
 }

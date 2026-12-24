@@ -26,10 +26,13 @@ const STEPPED_TYPES: ReadonlySet<string> = new Set(["range", "radio"]);
 
 const ARROW_KEYS: ReadonlySet<string> = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
 
-export function isTyping(target: EventTarget | null, key: string): boolean {
-  if (target instanceof HTMLInputElement) return TEXT_TYPES.has(target.type) || (STEPPED_TYPES.has(target.type) && ARROW_KEYS.has(key));
+export function isField(target: EventTarget | null): target is HTMLElement {
+  if (target instanceof HTMLInputElement) return TEXT_TYPES.has(target.type);
   return target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement || (target instanceof HTMLElement && target.isContentEditable);
 }
+
+export const isTyping = (target: EventTarget | null, key: string): boolean =>
+  isField(target) || (target instanceof HTMLInputElement && STEPPED_TYPES.has(target.type) && ARROW_KEYS.has(key));
 
 const CONTROLS = 'button, a[href], input, select, textarea, summary, [role="switch"], [role="checkbox"], [role="radio"], [role="tab"], [role="menuitem"], [role="slider"]';
 

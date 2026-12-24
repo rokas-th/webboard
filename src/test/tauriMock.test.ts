@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { IPAD, IPHONE, LINUX, MAC, WINDOWS, setPlatform } from "./platform";
+import { ANDROID_PHONE, ANDROID_TABLET, IPAD, IPHONE, LINUX, MAC, WINDOWS, setPlatform } from "./platform";
+import { setScreen } from "./setup";
 import { getCurrentWindow, invoke, listen, pickTab, requestWindowClose, resetTauri, takeRefusals, windowState } from "./tauriMock";
 
 beforeEach(() => {
@@ -10,17 +11,41 @@ describe("the default answers", () => {
   it.each([
     ["appearance_set", { scheme: "dark" }],
     ["haptic", { kind: "selection" }],
-  ])("answer %s on iOS and refuse it elsewhere, recording each refusal", async (cmd, args) => {
-    setPlatform(IPHONE);
-    await expect(invoke(cmd, args)).resolves.toBeNull();
-    setPlatform(IPAD);
-    await expect(invoke(cmd, args)).resolves.toBeNull();
+  ])("answer %s on iOS and Android and refuse it elsewhere, recording each refusal", async (cmd, args) => {
+    for (const p of [IPHONE, IPAD, ANDROID_PHONE, ANDROID_TABLET]) {
+      setPlatform(p);
+      await expect(invoke(cmd, args)).resolves.toBeNull();
+    }
     expect(takeRefusals()).toEqual([]);
     setPlatform(MAC);
-    await expect(invoke(cmd, args)).rejects.toThrow(`${cmd} was called on macos, where only iOS has it`);
+    await expect(invoke(cmd, args)).rejects.toThrow(`${cmd} was called on macos, where only iOS and Android have it`);
     setPlatform(LINUX);
-    await expect(invoke(cmd, args)).rejects.toThrow(`${cmd} was called on linux, where only iOS has it`);
-    expect(takeRefusals()).toEqual([`${cmd} was called on macos, where only iOS has it`, `${cmd} was called on linux, where only iOS has it`]);
+    await expect(invoke(cmd, args)).rejects.toThrow(`${cmd} was called on linux, where only iOS and Android have it`);
+    expect(takeRefusals()).toEqual([`${cmd} was called on macos, where only iOS and Android have it`, `${cmd} was called on linux, where only iOS and Android have it`]);
+  });
+
+  it("answer leave_app on Android alone, without arguments", async () => {
+    setPlatform(ANDROID_PHONE);
+    await expect(invoke("leave_app")).resolves.toBeNull();
+    expect(takeRefusals()).toEqual([]);
+    await expect(invoke("leave_app", { now: true })).rejects.toThrow('leave_app got {"now":true}, but takes no arguments');
+    for (const p of [IPHONE, MAC, LINUX, WINDOWS]) {
+      setPlatform(p);
+      await expect(invoke("leave_app")).rejects.toThrow(`leave_app was called on ${p.os}, where only Android has it`);
+    }
+    expect(takeRefusals()).toHaveLength(5);
+  });
+
+  it.each([
+    ["menu_show", { menu: { token: "m1", anchor: { x: 0, y: 0, width: 1, height: 1 }, sections: [{ title: null, rows: [{ id: "a", title: "A", checked: false }] }] } }],
+    ["menu_dismiss", { token: "m1" }],
+    ["alert_ask", { ask: { title: "Remove?" } }],
+  ])("refuse %s everywhere but on iOS", async (cmd, args) => {
+    for (const p of [ANDROID_PHONE, ANDROID_TABLET, MAC, LINUX, WINDOWS]) {
+      setPlatform(p);
+      await expect(invoke(cmd, args)).rejects.toThrow(`${cmd} was called on ${p.os}, where only iOS has it`);
+    }
+    expect(takeRefusals()).toHaveLength(5);
   });
 
   it.each(["light", "dark", "system"])("answer appearance_set with the scheme %s on iOS", async (scheme) => {
@@ -55,7 +80,8 @@ describe("the tab bar answers", () => {
     expect(takeRefusals()).toEqual([]);
   });
 
-  it.each([IPAD, MAC, LINUX, WINDOWS])("refuses both commands on $os $idiom", async (p) => {
+  it.each([IPAD, ANDROID_PHONE, ANDROID_TABLET, MAC, LINUX, WINDOWS])("refuses both commands on $os $idiom", async (p) => {
+    if (p.idiom === "phone") setScreen(412, 915);
     setPlatform(p);
     const where = p.idiom === null ? p.os : `${p.os} ${p.idiom}`;
     await expect(invoke("tabbar_install", { bar: BAR })).rejects.toThrow(`tabbar_install was called on ${where}, where only the iPhone has it`);

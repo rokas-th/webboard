@@ -221,7 +221,7 @@ html[data-tabbar] .app.phone {
   color: var(--heading);
 }
 
-html[data-os="ios"] .prow-name {
+html:is([data-os="ios"], [data-os="android"]) .prow-name {
   font-size: var(--fs-touch);
 }
 
@@ -244,12 +244,12 @@ html[data-os="ios"] .prow-name {
   color: var(--dim);
 }
 
-html[data-os="ios"] .plist-top .icon-button {
+html:is([data-os="ios"], [data-os="android"]) .plist-top .icon-button {
   width: var(--tap);
   height: var(--tap);
 }
 
-html[data-os="ios"] button.psec-title {
+html:is([data-os="ios"], [data-os="android"]) button.psec-title {
   min-height: var(--tap);
 }
 
@@ -513,19 +513,23 @@ html[data-form="phone"] .tl-row .days {
   border-top: 1px solid var(--line);
 }
 
-html[data-os="ios"] .phone-head .phone-glyph {
+html:is([data-os="ios"], [data-os="android"]) .phone-head .phone-glyph {
   margin-left: 2px;
 }
 
-html[data-os="ios"] .phone-head .sync-chip {
+html:is([data-os="ios"], [data-os="android"]) .phone-head .sync-chip {
   margin: 0 2px;
 }
 
-html[data-os="ios"] .phone-head > button:first-child + .sync-chip {
+html:is([data-os="ios"], [data-os="android"]) .phone-head > button:first-child + .sync-chip {
   margin-left: auto;
 }
 
-html[data-os="ios"] .plans-new {
+html[data-os="android"] .phone-head .phone-more {
+  margin-left: 2px;
+}
+
+html:is([data-os="ios"], [data-os="android"]) .plans-new {
   gap: 14px;
   padding-bottom: 8px;
 }
@@ -691,4 +695,13 @@ html[data-os="ios"] .plans-new {
 
 .board-page .card-meta {
   font-size: var(--fs-small);
+}
+
+/* The bars would cover the search field here. The head holds the Plan sheet, so it stays while that is open. Android's lowest split window has 220 px and keeps them. */
+@media (max-height: 219px) {
+  .phone-head:not(:has(.overlay)),
+  .phone-status,
+  .phone-views {
+    display: none;
+  }
 }

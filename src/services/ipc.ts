@@ -1,6 +1,7 @@
 import { invoke, type InvokeArgs, type InvokeOptions } from "@tauri-apps/api/core";
 import { readPlatform } from "../platform";
 import { AppError } from "./appError";
+import { base64Of } from "./base64";
 
 export { AppError };
 
@@ -25,9 +26,13 @@ const printed = (x: unknown): string => {
   }
 };
 
+// Tauri on Android turns every request body into JSON, so raw bytes never reach Rust there.
+const sendable = (args?: InvokeArgs): InvokeArgs | undefined =>
+  ArrayBuffer.isView(args) && readPlatform(window).os === "android" ? { bytes: base64Of(args) } : args;
+
 export async function call<T>(cmd: string, args?: InvokeArgs, options?: InvokeOptions): Promise<T> {
   try {
-    return await invoke<T>(cmd, args, options);
+    return await invoke<T>(cmd, sendable(args), options);
   } catch (e) {
     if (commandError(e)) throw new AppError(e.code, e.message);
     throw new AppError("ipc.failed", `${cmd}: ${e instanceof Error ? e.message : printed(e)}`);

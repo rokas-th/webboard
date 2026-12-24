@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import { readPlatform } from "../../platform";
-import { usesNativeMenu, type NativeMenuRow, type NativeMenuSection } from "../../services/nativeMenu";
 import type { Zoom } from "../state";
-import { useNativeMenu } from "../common/menu";
+import type { PickRow, PickSection } from "../common/ContextMenu";
+import { pointBelowEnd, usePickMenu } from "../common/pickMenu";
 import type { DisplayMenu } from "./display";
 import { ZOOMS } from "./zooms";
 import { SEARCH_ROW } from "../search/text";
@@ -47,20 +47,21 @@ function useRowSetChange(p: Props, open: boolean, close: () => void): void {
   }, [rowSet, open, close]);
 }
 
-const row = (id: string, title: string, checked = false): NativeMenuRow => ({ id, title, checked });
+const row = (id: string, title: string): PickRow => ({ id, title, checked: false, checkable: false });
 
-function moreSections(p: Props): NativeMenuSection[] {
+function moreSections(p: Props): PickSection[] {
   const { zoom } = p;
-  const zooms: NativeMenuSection[] = zoom === null ? [] : [{ title: "Zoom", rows: ZOOMS.map((z) => row(`${ZOOM_ID}${z.zoom}`, z.name, z.zoom === zoom)) }];
+  const zooms: PickSection[] =
+    zoom === null ? [] : [{ title: "Zoom", rows: ZOOMS.map((z) => ({ id: `${ZOOM_ID}${z.zoom}`, title: z.name, checked: z.zoom === zoom, checkable: true })) }];
   const rest = [...(p.onToday === null ? [] : [row("today", "Go to today")]), row("settings", "Settings"), ...(p.onPlan === null ? [] : [row("plan", "Plan")])];
-  const search: NativeMenuSection[] = p.onSearch === null ? [] : [{ title: null, rows: [row("search", SEARCH_ROW)] }];
-  const display: NativeMenuSection[] =
-    p.display === null ? [] : p.display.sections.map((s) => ({ title: s.title, rows: s.rows.map((r) => row(`${DISPLAY_ID}${r.id}`, r.title, r.checked)) }));
+  const search: PickSection[] = p.onSearch === null ? [] : [{ title: null, rows: [row("search", SEARCH_ROW)] }];
+  const display: PickSection[] =
+    p.display === null ? [] : p.display.sections.map((s) => ({ title: s.title, rows: s.rows.map((r) => ({ ...r, id: `${DISPLAY_ID}${r.id}` })) }));
   return [...search, ...display, ...zooms, { title: null, rows: rest }];
 }
 
 const present = <T,>(run: T | null, id: string): T => {
-  if (run === null) throw new Error(`MoreMenu: the native menu chose ${JSON.stringify(id)}, a row it no longer has`);
+  if (run === null) throw new Error(`MoreMenu: the menu chose ${JSON.stringify(id)}, a row it no longer has`);
   return run;
 };
 
@@ -78,38 +79,38 @@ function runRow(p: Props, id: string): void {
   else if (id === "settings") p.onSettings();
   else if (id === "plan") present(p.onPlan, id)();
   else if (id === "search") present(p.onSearch, id)();
-  else throw new Error(`MoreMenu: the native menu chose ${JSON.stringify(id)}, which is no row of the More menu`);
+  else throw new Error(`MoreMenu: the menu chose ${JSON.stringify(id)}, which is no row of the More menu`);
 }
 
-function NativeMoreMenu(p: Props) {
-  const menu = useNativeMenu("MoreMenu");
+export function MoreMenu(p: Props) {
+  const { os, idiom } = readPlatform(window);
+  if (idiom === null) throw new Error(`MoreMenu: rendered on ${os}, but only a tablet's toolbar folds into More`);
+  const menu = usePickMenu("More");
   const box = useRef<HTMLDivElement>(null);
-  const toggle = useRef<HTMLButtonElement>(null);
   const latest = useRef(p);
   useLayoutEffect(() => {
     latest.current = p;
   });
+  const open = menu.openFor !== null;
   useFocusReport(box, p);
-  useRowSetChange(p, menu.open, menu.dismiss);
+  useRowSetChange(p, open, menu.close);
   return (
     <div className="plan-menu" ref={box}>
       <button
-        ref={toggle}
         type="button"
         className="glyph-button"
         aria-label="More"
         title="More"
         aria-haspopup="menu"
-        aria-expanded={menu.open}
-        onClick={() => menu.show(toggle.current, moreSections(p), (id) => runRow(latest.current, id))}
+        aria-expanded={open}
+        onClick={(e) => {
+          const anchor = e.currentTarget;
+          menu.open("more", anchor, pointBelowEnd(anchor), moreSections(p), (id) => runRow(latest.current, id));
+        }}
       >
         ⋯
       </button>
+      {menu.node}
     </div>
   );
-}
-
-export function MoreMenu(p: Props) {
-  if (!usesNativeMenu()) throw new Error(`MoreMenu: rendered on ${readPlatform(window).os}, but only the iPad toolbar folds into More`);
-  return <NativeMoreMenu {...p} />;
 }

@@ -6,7 +6,8 @@ import { peopleOf } from "../../domain/people";
 import { stepModeOf, stepsOf } from "../../domain/steps";
 import { READ_ONLY, type PlanSession } from "../../store/session";
 import { SHARE_TEXT } from "../share/text";
-import { IPAD, MAC, setPlatform, stubVisualViewport } from "../../test/platform";
+import { ANDROID_TABLET, IPAD, MAC, setPlatform, stubVisualViewport } from "../../test/platform";
+import { setScreen } from "../../test/setup";
 import { TEST_PLAN, testSession, type SeedItem, type TestSession } from "../../test/session";
 import { shellFor } from "../../test/shell";
 import { emitFromRust, resetTauri, tauri } from "../../test/tauriMock";
@@ -1587,6 +1588,61 @@ describe("Board headers on iPad", () => {
     } finally {
       unstub();
     }
+  });
+
+  it("on an Android tablet holds a header and a card into the HTML menu, with the same haptic and Collapse in the header menu", async () => {
+    resetTauri({});
+    setPlatform(ANDROID_TABLET);
+    const unstub = stubVisualViewport();
+    const rows = (): (string | null)[] => all('.context-menu [role^="menuitem"]').map((r) => r.textContent);
+    try {
+      const t = await made(SEED);
+      render(withSync(shellFor(t, { device: { deviceId: "tablet", name: "Android tablet", platform: "android" } }).ui));
+      await settle();
+      fireEvent.click(screen.getByRole("tab", { name: "Board" }));
+      expect([document.querySelector(".col-collapse"), ...all("[data-card]").map((c) => c.getAttribute("draggable"))]).toEqual([null, ...all("[data-card]").map(() => "false")]);
+      touch("pointerDown", head("next"), 600, 20);
+      await wait(520);
+      touch("pointerUp", head("next"), 602, 21);
+      await settle();
+      expect([rows().includes("Collapse"), haptics()]).toEqual([true, [{ kind: "medium" }]]);
+      fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+      expect(rows()).toEqual([]);
+      touch("pointerDown", card("u"), 50, 50);
+      await wait(520);
+      touch("pointerUp", card("u"), 51, 50);
+      await settle();
+      expect([rows().includes("Open"), haptics().length, asks()]).toEqual([true, 2, []]);
+    } finally {
+      unstub();
+    }
+  });
+
+  it("on an Android tablet moves the Limit popover up when the keyboard makes the window shorter, and back when it goes away", async () => {
+    resetTauri({});
+    setPlatform(ANDROID_TABLET);
+    setScreen(1280, 800);
+    const resizedTo = (h: number): void => {
+      act(() => {
+        Object.defineProperty(window, "innerHeight", { configurable: true, writable: true, value: h });
+        window.dispatchEvent(new Event("resize"));
+      });
+    };
+    const t = await made(SEED);
+    render(withSync(shellFor(t, { device: { deviceId: "tablet", name: "Android tablet", platform: "android" } }).ui));
+    await settle();
+    fireEvent.click(screen.getByRole("tab", { name: "Board" }));
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return this.matches(".popover") ? new DOMRect(0, 0, 200, 120) : new DOMRect(300, 556, 280, 40);
+    });
+    openMenu("Next");
+    choose("Limit…");
+    const top = (): string => one(".board-float").style.top;
+    expect(top()).toBe("600px");
+    resizedTo(400);
+    expect([top(), document.activeElement]).toEqual([`${400 - 120 - 8}px`, screen.getByRole("textbox", { name: "Limit" })]);
+    resizedTo(800);
+    expect(top()).toBe("600px");
   });
 
   it("cards do not drag; a tap opens one, a hold plays one haptic and lifts it, and a move drops it on a column", async () => {

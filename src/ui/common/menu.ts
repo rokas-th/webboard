@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type RefObject } from "react";
 import { AppError } from "../../services/ipc";
 import { anchorOf, dismissNativeMenu, showNativeMenu, type NativeMenuSection } from "../../services/nativeMenu";
+import { useBackLayer } from "./dismiss";
 import { detailsOf } from "./errorText";
+import { openingFocus } from "./openingFocus";
 import { toast } from "../../design/ui/Toast";
 
 export function moved(key: string, at: number, n: number): number | null {
@@ -38,9 +40,10 @@ export function useMenu(name: string, rows: string, enabled: boolean): Menu {
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
-    const first = list.current?.querySelector<HTMLElement>(rows) ?? null;
-    if (first === null) throw new Error(`${name}: open without a row`);
-    first.focus();
+    const menu = list.current;
+    const first = menu?.querySelector<HTMLElement>(rows) ?? null;
+    if (menu === null || first === null) throw new Error(`${name}: open without a row`);
+    openingFocus(menu, first).focus();
   }, [open, name, rows]);
   useEffect(() => {
     if (!open) return;
@@ -55,6 +58,7 @@ export function useMenu(name: string, rows: string, enabled: boolean): Menu {
     setAsked(false);
     toggle.current?.focus();
   }, []);
+  useBackLayer(box, open, close);
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
     if (!open) return;
     if (e.key === "Escape") {

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { stampGlass } from "../platform";
-import { IPAD, IPHONE, LINUX, MAC, MAC_GLASS, WINDOWS, setPlatform } from "../test/platform";
+import { ANDROID_PHONE, ANDROID_TABLET, IPAD, IPHONE, LINUX, MAC, MAC_GLASS, WINDOWS, setPlatform } from "../test/platform";
 import { resetTauri, tauri, windowState } from "../test/tauriMock";
 import { setNativeScheme, usesNativeScheme } from "./appearance";
 import { AppError } from "./ipc";
@@ -24,6 +24,13 @@ describe("setNativeScheme", () => {
     setPlatform(IPAD);
     await setNativeScheme("dark");
     expect(tauri.calls.map((c) => c.cmd)).toEqual(["appearance_set"]);
+  });
+
+  it.each([ANDROID_PHONE, ANDROID_TABLET])("sends appearance_set on Android $idiom and never the window theme", async (p) => {
+    setPlatform(p);
+    await setNativeScheme("light");
+    expect(tauri.calls).toEqual([{ cmd: "appearance_set", args: { scheme: "light" }, options: undefined }]);
+    expect(windowState.themes).toEqual([]);
   });
 
   it("takes only light, dark or system at the call site", async () => {
@@ -53,7 +60,7 @@ describe("setNativeScheme", () => {
     setPlatform(p);
     await expect(setNativeScheme("light")).rejects.toMatchObject({
       code: "appearance.platform",
-      message: `The native appearance was set to light on ${p.os}, where only iOS, Windows and a Mac window with glass have one`,
+      message: `The native appearance was set to light on ${p.os}, where only iOS, Android, Windows and a Mac window with glass have one`,
     });
     expect(tauri.calls).toEqual([]);
     expect(windowState.themes).toEqual([]);
@@ -98,6 +105,8 @@ describe("usesNativeScheme", () => {
     [{ ...MAC, glass: "none" } as const, false],
     [LINUX, false],
     [WINDOWS, true],
+    [ANDROID_PHONE, true],
+    [ANDROID_TABLET, true],
   ] as const)("on %o is %s", (p, want) => {
     setPlatform(p);
     expect(usesNativeScheme()).toBe(want);

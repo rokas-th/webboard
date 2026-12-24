@@ -1,4 +1,4 @@
-import type { Platform, Updates } from "../../platform";
+import { isTouchOs, type Platform, type Updates } from "../../platform";
 import { textSizesOn } from "../device";
 import type { SettingsSection } from "../state";
 import { PANE_LABELS, PANE_ORDER } from "../sync/SyncPanes";
@@ -77,6 +77,7 @@ const STORE_UPDATES: Readonly<Record<Updates, string | null>> = {
   store: null,
   "snap-store": "Updates come from the Snap Store.",
   "microsoft-store": "Updates come from the Microsoft Store.",
+  website: "New versions are on rokass.org.",
 };
 
 export const storeUpdatesLine = (platform: Platform): string | null => STORE_UPDATES[platform.updates];
@@ -132,7 +133,7 @@ export const isPlanSection = (id: SettingsSection): boolean => PLAN_SECTIONS.inc
 
 export const sectionTitle = (id: SettingsSection): string => TITLES[id];
 
-export const cappedLookRows = (platform: Platform): readonly string[] => [...(platform.os === "ios" ? ["density"] : []), ...(textSizesOn(platform).length < 2 ? ["text-size"] : [])];
+export const cappedLookRows = (platform: Platform): readonly string[] => [...(isTouchOs(platform.os) ? ["density"] : []), ...(textSizesOn(platform).length < 2 ? ["text-size"] : [])];
 
 const droppedRows = (id: SettingsSection, hasUpdates: boolean, platform: Platform, hasSyncTabs: boolean): readonly string[] =>
   id === "general" ? (hasUpdates || storeUpdatesLine(platform) !== null ? [] : [UPDATES_ROW]) : id === "theme" ? cappedLookRows(platform) : id === "sync" && !hasSyncTabs ? PANE_ORDER : [];

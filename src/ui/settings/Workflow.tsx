@@ -31,6 +31,7 @@ import {
   workflowLimitLabel,
 } from "../board/text";
 import type { Point } from "../common/ContextMenu";
+import { useBackLayer } from "../common/dismiss";
 import { STALE_CONFIRM } from "../common/NativeConfirm";
 import { pointBelow } from "../common/pickMenu";
 import { toast } from "../../design/ui/Toast";
@@ -302,6 +303,7 @@ export function Workflow(p: { session: PlanSession; readOnly: boolean; form: Wor
   });
 
   const dragging = drag === null ? null : drag.step;
+  useBackLayer(list, dragging !== null, () => setDrag(null));
   useEffect(() => {
     if (dragging === null) return;
     const over: { current: StepId | null } = { current: null };

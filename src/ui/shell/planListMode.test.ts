@@ -1,13 +1,18 @@
 import { act, renderHook } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { paneDevice } from "../../design/ui/panes";
 import type { Platform } from "../../platform";
-import { IPAD, IPHONE, LINUX, MAC, WINDOWS, setPlatform } from "../../test/platform";
+import { ANDROID_PHONE, ANDROID_TABLET, IPAD, IPHONE, LINUX, MAC, WINDOWS, setPlatform } from "../../test/platform";
 import { setScreen } from "../../test/setup";
 import { formFactor } from "./formFactor";
 import { DESK_MIN_WIDTH, DESK_ROOMY_BELOW, MEDIUM_MIN, planListMode, REGULAR_MIN_WIDTH, ROOMY_MIN, toolbarTier, useShellShape, type PlanListMode, type ToolbarTier } from "./planListMode";
 
 const at = (platform: Platform, width: number, screenShort: number): PlanListMode =>
   planListMode({ form: formFactor({ width, screenShort }), width, platform });
+
+afterEach(() => {
+  delete document.documentElement.dataset.idiom;
+});
 
 describe("planListMode", () => {
   it("names 700 as the regular width", () => {
@@ -27,8 +32,8 @@ describe("planListMode", () => {
     [699, "sheet"],
   ];
 
-  it.each(ipad)("on an iPad at width %i → %s", (width, want) => {
-    expect(at(IPAD, width, 834)).toBe(want);
+  it.each(ipad)("on an iPad and an Android tablet at width %i → %s", (width, want) => {
+    expect([at(IPAD, width, 834), at(ANDROID_TABLET, width, 834)]).toEqual([want, want]);
   });
 
   it.each<readonly [string, Platform]>([
@@ -42,6 +47,8 @@ describe("planListMode", () => {
   it.each<readonly [string, Platform]>([
     ["an iPhone", IPHONE],
     ["an iPad", IPAD],
+    ["an Android phone", ANDROID_PHONE],
+    ["an Android tablet", ANDROID_TABLET],
     ["macOS", MAC],
     ["Linux", LINUX],
     ["Windows", WINDOWS],
@@ -60,7 +67,7 @@ describe("useShellShape().mode", () => {
   it("follows the window width across 700 on an iPad", () => {
     setPlatform(IPAD);
     setScreen(834, 1194);
-    const { result } = renderHook(() => useShellShape().mode);
+    const { result } = renderHook(() => useShellShape(() => undefined).mode);
     expect([result.current, document.documentElement.dataset.width]).toEqual(["overlay", "regular"]);
     act(() => {
       Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 699 });
@@ -77,14 +84,14 @@ describe("useShellShape().mode", () => {
   it("stamps the width class from the same 700 on every platform", () => {
     setPlatform(MAC);
     setScreen(834, 1194);
-    const { result } = renderHook(() => useShellShape().mode);
+    const { result } = renderHook(() => useShellShape(() => undefined).mode);
     expect([result.current, document.documentElement.dataset.width]).toEqual(["sheet", "regular"]);
   });
 
   it("turns into the column at the full form and stamps the form", () => {
     setPlatform(IPAD);
     setScreen(834, 1194);
-    const { result } = renderHook(() => useShellShape().mode);
+    const { result } = renderHook(() => useShellShape(() => undefined).mode);
     expect([result.current, document.documentElement.dataset.form]).toEqual(["overlay", "compact"]);
     act(() => setScreen(1194, 834));
     expect([result.current, document.documentElement.dataset.form]).toEqual(["column", "full"]);
@@ -118,8 +125,8 @@ describe("toolbarTier", () => {
     ["560", 560, "narrow"],
   ];
 
-  it.each(ipad)("on an iPad at %s → %s", (_, width, want) => {
-    expect(tierAt(IPAD, width, 834)).toBe(want);
+  it.each(ipad)("on an iPad and an Android tablet at %s → %s", (_, width, want) => {
+    expect([tierAt(IPAD, width, 834), tierAt(ANDROID_TABLET, width, 834)]).toEqual([want, want]);
   });
 
   it.each<readonly [string, Platform]>([
@@ -141,22 +148,31 @@ describe("toolbarTier", () => {
     ]);
   });
 
-  it.each<readonly [string, Platform]>([["an iPhone", IPHONE]])("has no tier on %s at any width", (_, platform) => {
+  it.each<readonly [string, Platform]>([
+    ["an iPhone", IPHONE],
+    ["an Android phone", ANDROID_PHONE],
+  ])("has no tier on %s at any width", (_, platform) => {
     expect([1179, ROOMY_MIN, ROOMY_MIN - 1, 834, MEDIUM_MIN, MEDIUM_MIN - 1, 700, 560, 390].map((w) => tierAt(platform, w, 834))).toEqual(Array.from({ length: 9 }, () => null));
     expect(tierAt(platform, 390, 390)).toBeNull();
   });
 
-  it("has no tier on an iPad's phone-sized screen or in the full form", () => {
-    expect(toolbarTier({ form: "phone", width: 834, platform: IPAD })).toBeNull();
-    expect(toolbarTier({ form: "full", width: 834, platform: IPAD })).toBeNull();
+  it.each<readonly [string, Platform]>([
+    ["an iPad's", IPAD],
+    ["an Android tablet's", ANDROID_TABLET],
+  ])("has no tier on %s phone-sized screen or in the full form", (_, platform) => {
+    expect(toolbarTier({ form: "phone", width: 834, platform })).toBeNull();
+    expect(toolbarTier({ form: "full", width: 834, platform })).toBeNull();
   });
 });
 
 describe("useShellShape", () => {
-  it("follows the window width on an iPad", () => {
-    setPlatform(IPAD);
+  it.each<readonly [string, Platform]>([
+    ["an iPad", IPAD],
+    ["an Android tablet", ANDROID_TABLET],
+  ])("follows the window width on %s", (_, platform) => {
+    setPlatform(platform);
     setScreen(834, 1194);
-    const { result } = renderHook(() => useShellShape().tier);
+    const { result } = renderHook(() => useShellShape(() => undefined).tier);
     expect(result.current).toBe("narrow");
     act(() => {
       Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: MEDIUM_MIN });
@@ -172,10 +188,45 @@ describe("useShellShape", () => {
     expect(result.current).toBeNull();
   });
 
+  it("tells of a switch between the phone and the wide shell once, before the new shell is shown, and of no other change", () => {
+    setPlatform(ANDROID_PHONE);
+    setScreen(412, 915);
+    const seen: string[] = [];
+    const { result } = renderHook(() => {
+      const shape = useShellShape((to) => seen.push(`to ${to}`));
+      if (seen[seen.length - 1] !== shape.mode) seen.push(shape.mode);
+      return shape;
+    });
+    act(() => setScreen(915, 412));
+    expect([seen, result.current.platform.idiom]).toEqual([["phone"], "phone"]);
+    act(() => setScreen(1812, 2176));
+    expect([seen, result.current.platform.idiom, document.documentElement.dataset.idiom]).toEqual([["phone", "to wide", "column"], "pad", "pad"]);
+    act(() => setScreen(1000, 2176));
+    act(() => setScreen(412, 915));
+    expect([seen, result.current.platform.idiom, document.documentElement.dataset.idiom]).toEqual([["phone", "to wide", "column", "overlay", "to phone", "phone"], "phone", "phone"]);
+  });
+
+  it("keeps the shell, the idiom and the pane record of an Android tablet while the keyboard takes most of the window", () => {
+    setPlatform(ANDROID_TABLET);
+    setScreen(800, 1280);
+    const onSwitch = vi.fn();
+    const { result } = renderHook(() => useShellShape(onSwitch));
+    const deviceNow = (): string => paneDevice(result.current.platform, result.current.window.w, result.current.window.h);
+    const before = [result.current.mode, deviceNow()];
+    expect(before).toEqual(["overlay", "padPortrait"]);
+    act(() => {
+      Object.defineProperty(window, "innerHeight", { configurable: true, writable: true, value: 500 });
+      window.dispatchEvent(new Event("resize"));
+    });
+    expect([result.current.mode, deviceNow(), onSwitch.mock.calls.length]).toEqual([...before, 0]);
+    act(() => setScreen(1280, 800));
+    expect([result.current.mode, deviceNow()]).toEqual(["column", "padLandscape"]);
+  });
+
   it("is null on macOS at the same width", () => {
     setPlatform(MAC);
     setScreen(834, 1194);
-    const { result } = renderHook(() => useShellShape().tier);
+    const { result } = renderHook(() => useShellShape(() => undefined).tier);
     expect(result.current).toBeNull();
   });
 });

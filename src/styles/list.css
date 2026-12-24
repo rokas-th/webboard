@@ -764,131 +764,131 @@ table.list tr[data-flash="back"] td {
   }
 }
 
-html[data-os="ios"] table.list th {
+html:is([data-os="ios"], [data-os="android"]) table.list th {
   height: var(--tap);
   padding-right: 22px;
 }
 
-html[data-os="ios"] table.list.rows-move th:first-child,
-html[data-os="ios"] table.list.rows-move tr[data-lrow] td.item {
+html:is([data-os="ios"], [data-os="android"]) table.list.rows-move th:first-child,
+html:is([data-os="ios"], [data-os="android"]) table.list.rows-move tr[data-lrow] td.item {
   padding-left: var(--tap);
 }
 
-html[data-os="ios"] .row-grip {
+html:is([data-os="ios"], [data-os="android"]) .row-grip {
   width: var(--tap);
   touch-action: pan-x pan-y;
 }
 
-html[data-os="ios"] .sorted-note-arrange {
+html:is([data-os="ios"], [data-os="android"]) .sorted-note-arrange {
   min-height: var(--tap);
 }
 
-html[data-os="ios"] .sorted-note-x {
+html:is([data-os="ios"], [data-os="android"]) .sorted-note-x {
   width: var(--tap);
   height: var(--tap);
 }
 
-html[data-os="ios"] table.list th:not(:first-child) {
+html:is([data-os="ios"], [data-os="android"]) table.list th:not(:first-child) {
   padding-left: 22px;
 }
 
-html[data-os="ios"] .th-in {
+html:is([data-os="ios"], [data-os="android"]) .th-in {
   overflow: visible;
 }
 
-html[data-os="ios"] table.list th.end .th-in {
+html:is([data-os="ios"], [data-os="android"]) table.list th.end .th-in {
   justify-content: safe flex-end;
 }
 
-html[data-os="ios"] .cols-gutter {
+html:is([data-os="ios"], [data-os="android"]) .cols-gutter {
   width: 52px;
 }
 
-html[data-os="ios"] .cols-head {
+html:is([data-os="ios"], [data-os="android"]) .cols-head {
   height: var(--tap);
 }
 
-html[data-os="ios"] .cols-head .cols-btn {
+html:is([data-os="ios"], [data-os="android"]) .cols-head .cols-btn {
   width: var(--tap);
   height: var(--tap);
 }
 
-html[data-os="ios"] .cols-row {
+html:is([data-os="ios"], [data-os="android"]) .cols-row {
   min-height: var(--tap);
 }
 
-html[data-os="ios"] .cols-handle,
-html[data-os="ios"] .cols-handle-gap {
+html:is([data-os="ios"], [data-os="android"]) .cols-handle,
+html:is([data-os="ios"], [data-os="android"]) .cols-handle-gap {
   width: var(--tap);
   height: var(--tap);
 }
 
-html[data-os="ios"] .cols-check {
+html:is([data-os="ios"], [data-os="android"]) .cols-check {
   min-height: var(--tap);
 }
 
-html[data-os="ios"] .cols-check input {
+html:is([data-os="ios"], [data-os="android"]) .cols-check input {
   width: 20px;
   height: 20px;
 }
 
-html[data-os="ios"] .cols-head-title {
+html:is([data-os="ios"], [data-os="android"]) .cols-head-title {
   min-height: var(--tap);
 }
 
-html[data-os="ios"] .th-sort {
+html:is([data-os="ios"], [data-os="android"]) .th-sort {
   min-width: var(--tap);
   min-height: var(--tap);
 }
 
-html[data-os="ios"] .th-in .th-sort {
+html:is([data-os="ios"], [data-os="android"]) .th-in .th-sort {
   flex-shrink: 0;
 }
 
-html[data-os="ios"] .th-edge {
+html:is([data-os="ios"], [data-os="android"]) .th-edge {
   right: -22px;
   width: var(--tap);
 }
 
-html[data-os="ios"] .th-edge::after {
+html:is([data-os="ios"], [data-os="android"]) .th-edge::after {
   right: 21px;
 }
 
-html[data-os="ios"] table.list th:last-child {
+html:is([data-os="ios"], [data-os="android"]) table.list th:last-child {
   padding-right: 44px;
 }
 
-html[data-os="ios"] table.list th:last-child .th-edge {
+html:is([data-os="ios"], [data-os="android"]) table.list th:last-child .th-edge {
   right: 0;
 }
 
-html[data-os="ios"] table.list th:last-child .th-edge::after {
+html:is([data-os="ios"], [data-os="android"]) table.list th:last-child .th-edge::after {
   right: 0;
 }
 
-html[data-os="ios"] .th-drop {
+html:is([data-os="ios"], [data-os="android"]) .th-drop {
   height: var(--tap);
 }
 
-html[data-os="ios"] .scope {
+html:is([data-os="ios"], [data-os="android"]) .scope {
   min-width: var(--tap);
   min-height: var(--tap);
 }
 
-html[data-os="ios"] .tool-btn {
+html:is([data-os="ios"], [data-os="android"]) .tool-btn {
   height: var(--tap);
 }
 
-html[data-os="ios"] .link-button {
+html:is([data-os="ios"], [data-os="android"]) .link-button {
   min-height: var(--tap);
 }
 
-html[data-os="ios"] .filter-chip {
+html:is([data-os="ios"], [data-os="android"]) .filter-chip {
   min-height: var(--tap);
   border-radius: var(--r-capsule);
 }
 
-html[data-os="ios"] .filter-chip .chip-x {
+html:is([data-os="ios"], [data-os="android"]) .filter-chip .chip-x {
   margin: -1px 0;
 }
 
@@ -896,6 +896,11 @@ html[data-os="ios"] .filter-chip .chip-x {
   position: fixed;
   z-index: var(--z-menu);
   width: 260px;
+}
+
+.cols-pop-host .popover {
+  position: relative;
+  z-index: var(--z-float);
 }
 
 .cols-body {

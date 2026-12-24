@@ -3,7 +3,7 @@ import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Platform } from "../../platform";
 import { setReducedMotion } from "../../test/matchMedia";
-import { IPAD, IPHONE, LINUX, MAC, WINDOWS, setPlatform } from "../../test/platform";
+import { ANDROID_PHONE, ANDROID_TABLET, IPAD, IPHONE, LINUX, MAC, WINDOWS, setPlatform } from "../../test/platform";
 import { resetTauri, tauri } from "../../test/tauriMock";
 import { TextField } from "../panel/TextField";
 import { Dialog } from "./Dialog";
@@ -81,7 +81,7 @@ const typed = (value: string): HTMLInputElement => {
 const stored = (): string | null => document.querySelector(".stored")?.textContent ?? null;
 
 describe("the sheet head", () => {
-  it.each<Platform>([IPHONE, IPAD])("on %o leads with a ✕ that closes, centres the title and balances it with an empty slot", (platform) => {
+  it.each<Platform>([IPHONE, IPAD, ANDROID_PHONE, ANDROID_TABLET])("on %o leads with a ✕ that closes, centres the title and balances it with an empty slot", (platform) => {
     setPlatform(platform);
     const onClose = vi.fn();
     render(
@@ -123,8 +123,8 @@ describe("the sheet head", () => {
 });
 
 describe("a tap outside the sheet", () => {
-  it("closes it on iOS when the press starts and ends on the dimmed area", () => {
-    setPlatform(IPHONE);
+  it.each<Platform>([IPHONE, ANDROID_PHONE])("closes it on %o when the press starts and ends on the dimmed area", (platform) => {
+    setPlatform(platform);
     const onClose = vi.fn();
     render(
       <Sheet open title="Plans" onClose={onClose}>
@@ -225,7 +225,7 @@ describe("a typed name survives closing the sheet", () => {
     expect([onRename.mock.calls, onClosed.mock.calls.length, stored(), screen.queryByRole("dialog")]).toEqual([[["Final review"]], 1, "Final review", null]);
   });
 
-  it.each<Platform>([IPHONE, MAC, LINUX, WINDOWS])("is committed when the Close button is pressed while the field keeps focus, on %o", (platform) => {
+  it.each<Platform>([IPHONE, ANDROID_PHONE, MAC, LINUX, WINDOWS])("is committed when the Close button is pressed while the field keeps focus, on %o", (platform) => {
     setPlatform(platform);
     const onRename = vi.fn();
     render(<Named onRename={onRename} onClosed={() => undefined} />);

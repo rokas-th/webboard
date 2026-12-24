@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import type { RegionRef } from "../../domain/calendar";
 import type { PersonId, PlanId, StepId } from "../../domain/model";
-import { readPlatform } from "../../platform";
-import { usesNativeAlert } from "../../services/alert";
+import { isTouchOs, readPlatform } from "../../platform";
 import { AppError } from "../../services/ipc";
 import { isGuestCopy, type PlanListing } from "../../store/registry";
 import type { Clock } from "../../services/clock";
@@ -13,11 +12,11 @@ import { chipText, type SyncState } from "../../sync/manager";
 import { docName, useSyncRegistry, useSyncState } from "../../sync/SyncProvider";
 import { DISCARDED, useTheme, type ThemeApi } from "../../design/theme/ThemeContext";
 import { STEP_TITLE } from "../board/text";
-import { CalendarBody, type CalendarStash } from "../calendar/CalendarDialog";
+import { CalendarBody, CALENDAR_DRAFT, type CalendarStash } from "../calendar/CalendarDialog";
 import { messageOf } from "../calendar/message";
 import { Dialog, focusables } from "../common/Dialog";
 import { PERSON_TITLE } from "../people/text";
-import { requestCloseOf, useCloseGuard, type AfterClose, type CloseReason, type DraftGuard } from "../common/dismiss";
+import { letGoOfFocus, requestCloseOf, useBackLayer, useCloseGuard, type AfterClose, type CloseReason, type DraftGuard } from "../common/dismiss";
 import { Sheet } from "../common/Sheet";
 import { toast } from "../../design/ui/Toast";
 import { Baselines } from "../panel/Baselines";
@@ -79,6 +78,7 @@ export interface SettingsProps {
   clock: Clock;
   hover: boolean;
   closer: RefObject<SettingsCloser | null>;
+  calendar: RefObject<CalendarStash | null>;
   files: PlanFiles;
   onSection(s: SettingsSection): void;
   syncPane: SyncPane | null;
@@ -307,7 +307,6 @@ export function SettingsView(p: SettingsProps & SettingsWorld) {
   const saved = useRef<SettingsSection | null>(null);
   const corrected = useRef<SettingsSection | null>(null);
   const previewed = useRef<SettingsSection>(shown);
-  const calendarStash = useRef<CalendarStash | null>(null);
   const navRef = useRef<HTMLElement>(null);
   const backRef = useRef<HTMLButtonElement>(null);
   const pushing = useRef(false);
@@ -503,6 +502,11 @@ export function SettingsView(p: SettingsProps & SettingsWorld) {
     setEdit(null);
     p.onRoot(true);
   };
+  const toDraft = (draft: DraftGuard): void => {
+    // A question about both drafts carries a guard of its own.
+    const held: [SettingsSection, ...SettingsSection[]] = draft === THEME_DRAFT ? ["theme"] : draft === CALENDAR_DRAFT ? ["working-time"] : ["theme", "working-time"];
+    if (atRoot || !held.includes(shown)) push(held[0]);
+  };
   const openDetail = (next: Detail): void => {
     const pages = body.current;
     if (pages === null) throw new Error(`Settings: asked to open ${next.kind} ${next.id} without the sheet pages`);
@@ -514,6 +518,12 @@ export function SettingsView(p: SettingsProps & SettingsWorld) {
     detailReturn.current = { section: detailSection(from), to, scroll: pageScroll.current };
     setDetail(null);
   };
+  useBackLayer(body, frame === "sheet" && !atRoot, () => {
+    if (!letGoOfFocus()) return;
+    if (detail !== null) leaveDetail(detail, detail);
+    else if (edit !== null) setEdit(null);
+    else goBack();
+  });
   const toPeople = (): void => {
     const add = SETTINGS_SECTIONS.flatMap((s) => (s.id === "people" ? s.rows : [])).find((r) => r.id === "add");
     if (add === undefined) throw new Error("Settings: People has no Add person row");
@@ -581,7 +591,7 @@ export function SettingsView(p: SettingsProps & SettingsWorld) {
       case "defaults":
         return <Defaults session={planSession(s.id)} readOnly={p.readOnly} onPeople={toPeople} />;
       case "working-time":
-        return <WorkingTimeSection session={planSession(s.id)} clock={p.clock} frame={p.frame} stash={calendarStash} />;
+        return <WorkingTimeSection session={planSession(s.id)} clock={p.clock} frame={p.frame} stash={p.calendar} />;
     }
   };
 
@@ -593,10 +603,10 @@ export function SettingsView(p: SettingsProps & SettingsWorld) {
     const editButton = editable === null ? undefined : <SheetEdit editing={edit === editable} disabled={p.readOnly} onToggle={() => setEdit(edit === null ? editable : null)} />;
     const detailTitle = detailName ?? (detail !== null && detail.kind === "step" ? STEP_TITLE : PERSON_TITLE);
     const title = atRoot ? SETTINGS_TITLE : detail !== null ? detailTitle : sectionTitle(shown);
-    const native = usesNativeAlert();
+    const asks = isTouchOs(readPlatform(window).os);
     return (
-      <Sheet open title={title} label={SETTINGS_TITLE} kind="settings" lead={back} actions={editButton} onClose={() => closeSettings(api, p.onClose, native)}>
-        {native && <ThemeDraftGuard />}
+      <Sheet open title={title} label={SETTINGS_TITLE} kind="settings" lead={back} actions={editButton} onClose={() => closeSettings(api, p.onClose, asks)} onKeep={toDraft}>
+        {asks && <ThemeDraftGuard />}
         <div ref={body} className="settings-pushed">
           <SettingsRoot sections={list} planName={planName} hidden={!atRoot} onOpen={(s) => push(s)} />
           {list

@@ -57,7 +57,7 @@
   margin: 0;
 }
 
-html[data-os="ios"] .settings-export .actions button {
+html:is([data-os="ios"], [data-os="android"]) .settings-export .actions button {
   min-height: var(--tap);
 }
 
@@ -69,7 +69,7 @@ html[data-os="ios"] .settings-export .actions button {
   white-space: nowrap;
 }
 
-html[data-os="ios"] .files-row button {
+html:is([data-os="ios"], [data-os="android"]) .files-row button {
   min-height: var(--tap);
 }
 
@@ -115,11 +115,11 @@ html[data-os="ios"] .files-row button {
   white-space: nowrap;
 }
 
-html[data-os="ios"] .settings-row .settings-control button {
+html:is([data-os="ios"], [data-os="android"]) .settings-row .settings-control button {
   position: relative;
 }
 
-html[data-os="ios"] .settings-row .settings-control button::before {
+html:is([data-os="ios"], [data-os="android"]) .settings-row .settings-control button::before {
   content: "";
   position: absolute;
   top: min(0px, calc(50% - 22px));
@@ -743,8 +743,8 @@ html[data-os="ios"] .settings-row .settings-control button::before {
   display: none;
 }
 
-html[data-os="ios"] .workflow-head,
-html[data-os="ios"] .workflow-row {
+html:is([data-os="ios"], [data-os="android"]) .workflow-head,
+html:is([data-os="ios"], [data-os="android"]) .workflow-row {
   grid-template-columns: var(--tap) var(--tap) minmax(0, 1fr) 60px 64px 76px 76px;
   gap: 6px;
 }
@@ -856,20 +856,20 @@ html[data-os="ios"] .workflow-row {
   border-bottom: 1px solid var(--line);
 }
 
-html[data-os="ios"] .workflow-grip,
-html[data-os="ios"] .workflow-swatch,
-html[data-os="ios"] .workflow-completes {
+html:is([data-os="ios"], [data-os="android"]) .workflow-grip,
+html:is([data-os="ios"], [data-os="android"]) .workflow-swatch,
+html:is([data-os="ios"], [data-os="android"]) .workflow-completes {
   width: var(--tap);
   height: var(--tap);
 }
 
-html[data-os="ios"] .workflow-delete,
-html[data-os="ios"] .workflow-none,
-html[data-os="ios"] .workflow-add {
+html:is([data-os="ios"], [data-os="android"]) .workflow-delete,
+html:is([data-os="ios"], [data-os="android"]) .workflow-none,
+html:is([data-os="ios"], [data-os="android"]) .workflow-add {
   min-height: var(--tap);
 }
 
-html[data-os="ios"] .workflow-limit {
+html:is([data-os="ios"], [data-os="android"]) .workflow-limit {
   width: 64px;
 }
 
@@ -992,26 +992,26 @@ html[data-os="ios"] .workflow-limit {
   border-bottom: 1px solid var(--line);
 }
 
-html[data-os="ios"] .people-head,
-html[data-os="ios"] .people-row {
+html:is([data-os="ios"], [data-os="android"]) .people-head,
+html:is([data-os="ios"], [data-os="android"]) .people-row {
   grid-template-columns: var(--tap) var(--tap) minmax(0, 1fr) 64px 60px 84px;
   gap: 6px;
 }
 
-html[data-os="ios"] .people-grip,
-html[data-os="ios"] .people-avatar,
-html[data-os="ios"] .people-grip-gap,
-html[data-os="ios"] .people-avatar-gap {
+html:is([data-os="ios"], [data-os="android"]) .people-grip,
+html:is([data-os="ios"], [data-os="android"]) .people-avatar,
+html:is([data-os="ios"], [data-os="android"]) .people-grip-gap,
+html:is([data-os="ios"], [data-os="android"]) .people-avatar-gap {
   width: var(--tap);
   height: var(--tap);
 }
 
-html[data-os="ios"] .people-remove,
-html[data-os="ios"] .people-add {
+html:is([data-os="ios"], [data-os="android"]) .people-remove,
+html:is([data-os="ios"], [data-os="android"]) .people-add {
   min-height: var(--tap);
 }
 
-html[data-os="ios"] .people-remove {
+html:is([data-os="ios"], [data-os="android"]) .people-remove {
   min-width: var(--tap);
 }
 
@@ -1109,16 +1109,16 @@ html[data-os="ios"] .people-remove {
   max-width: 100%;
 }
 
-html[data-os="ios"] .step-btn {
+html:is([data-os="ios"], [data-os="android"]) .step-btn {
   width: var(--tap);
   height: var(--tap);
 }
 
-html[data-os="ios"] .defaults-dur,
-html[data-os="ios"] .defaults-pick,
-html[data-os="ios"] .settings-pick,
-html[data-os="ios"] .settings-device-name,
-html[data-os="ios"] .defaults-seg button,
-html[data-os="ios"] .general-seg button {
+html:is([data-os="ios"], [data-os="android"]) .defaults-dur,
+html:is([data-os="ios"], [data-os="android"]) .defaults-pick,
+html:is([data-os="ios"], [data-os="android"]) .settings-pick,
+html:is([data-os="ios"], [data-os="android"]) .settings-device-name,
+html:is([data-os="ios"], [data-os="android"]) .defaults-seg button,
+html:is([data-os="ios"], [data-os="android"]) .general-seg button {
   min-height: var(--tap);
 }

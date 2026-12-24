@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { IPAD, IPHONE, LINUX, MAC, WINDOWS, setPlatform } from "../test/platform";
+import { ANDROID_PHONE, ANDROID_TABLET, IPAD, IPHONE, LINUX, MAC, WINDOWS, setPlatform } from "../test/platform";
 import { emitFromRust, failNextListen, hold, listenerCount, resetTauri, tauri } from "../test/tauriMock";
 import { AppError } from "./ipc";
 import {
@@ -47,7 +47,7 @@ describe("phoneTabs", () => {
 
 describe("usesNativeTabBar", () => {
   it("is true on the iPhone only", () => {
-    expect([IPHONE, IPAD, MAC, LINUX, WINDOWS].map((p) => (setPlatform(p), usesNativeTabBar()))).toEqual([true, false, false, false, false]);
+    expect([IPHONE, IPAD, MAC, LINUX, WINDOWS, ANDROID_PHONE, ANDROID_TABLET].map((p) => (setPlatform(p), usesNativeTabBar()))).toEqual([true, false, false, false, false, false, false]);
   });
 });
 
@@ -129,7 +129,7 @@ describe("installTabBar", () => {
     expect(tabBarStatus()).toEqual({ k: "installed", height: 83 });
   });
 
-  it.each([MAC, LINUX, WINDOWS, IPAD])("rejects tabbar.platform on $os $idiom without an invoke, and stays off", async (p) => {
+  it.each([MAC, LINUX, WINDOWS, IPAD, ANDROID_PHONE, ANDROID_TABLET])("rejects tabbar.platform on $os $idiom without an invoke, and stays off", async (p) => {
     setPlatform(p);
     await expect(installTabBar(STATE)).rejects.toMatchObject({ code: "tabbar.platform" });
     await expect(setTabBar(STATE)).rejects.toMatchObject({ code: "tabbar.platform" });

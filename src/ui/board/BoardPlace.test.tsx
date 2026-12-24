@@ -2,7 +2,7 @@ import { act, cleanup, createEvent, fireEvent, render, screen } from "@testing-l
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { projectBoard, stepModeOf, stepsOf } from "../../domain/steps";
 import type { PlanSession } from "../../store/session";
-import { IPAD, MAC, setPlatform, stubVisualViewport } from "../../test/platform";
+import { ANDROID_TABLET, IPAD, MAC, setPlatform, stubVisualViewport } from "../../test/platform";
 import { testSession, type SeedItem, type TestSession } from "../../test/session";
 import { shellFor } from "../../test/shell";
 import { resetTauri } from "../../test/tauriMock";
@@ -58,7 +58,7 @@ const wait = async (ms: number): Promise<void> => {
   });
 };
 
-const shownBoard = async (device?: { deviceId: string; name: string; platform: "ios" }, seed: readonly SeedItem[] = SEED): Promise<TestSession> => {
+const shownBoard = async (device?: { deviceId: string; name: string; platform: "ios" | "android" }, seed: readonly SeedItem[] = SEED): Promise<TestSession> => {
   const t = await testSession(seed);
   sessions.push(t.session);
   render(withSync(shellFor(t, device === undefined ? {} : { device }).ui));
@@ -201,12 +201,15 @@ describe("dropping a card at a place", () => {
     expect(projectBoard(plan, derived).columns[0].items.map((i) => i.id)).toEqual(["s0", "s1", "s3", "s2"]);
   });
 
-  it("holds and drags a card on iPad to a place, with the line", async () => {
+  it.each([
+    ["an iPad", IPAD, { deviceId: "ipad", name: "iPad", platform: "ios" }],
+    ["an Android tablet", ANDROID_TABLET, { deviceId: "tablet", name: "Android tablet", platform: "android" }],
+  ] as const)("holds and drags a card on %s to a place, with the line", async (_, platform, device) => {
     resetTauri({});
-    setPlatform(IPAD);
+    setPlatform(platform);
     const unstub = stubVisualViewport();
     try {
-      await shownBoard({ deviceId: "ipad", name: "iPad", platform: "ios" });
+      await shownBoard(device);
       const touch = (type: "pointerDown" | "pointerMove" | "pointerUp", y: number): void => {
         act(() => {
           fireEvent[type](card("c"), { pointerType: "touch", pointerId: 7, clientX: 50, clientY: y });

@@ -47,6 +47,7 @@ const settings = (frame: SettingsFrame, hover: boolean, onClose: () => void) =>
       clock={fixedClock("2026-11-09")}
       hover={hover}
       closer={createRef()}
+      calendar={createRef()}
       files={FILES}
       onSection={() => undefined}
       onClose={onClose}
@@ -164,6 +165,7 @@ describe("the Theme tab of Settings", () => {
     const region = getByRole("region", { name: "Theme" });
     expect(queryByLabelText("When dark")).toBeNull();
     const sw = getByRole("switch", { name: "Follow the system" });
+    expect(sw.getAttribute("aria-describedby")).toBe(within(region).getByText("Switch with the light and dark mode of macOS, Windows, Pop!_OS and iOS").id);
     expect([sw.getAttribute("aria-checked"), sw.className, sw.querySelectorAll(".switch-track[aria-hidden=true]").length]).toEqual(["false", "switch", 1]);
     fireEvent.click(sw);
     expect(sw.getAttribute("aria-checked")).toBe("true");

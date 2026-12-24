@@ -184,11 +184,13 @@ export function useTheme(): ThemeApi {
   return api;
 }
 
+const UNPAINTED: readonly string[] = ["ios", "android"];
+
 export function useNativeBackground(platform: Os): void {
   const ground = tokensOf(useTheme().shown).void;
   const failing = useRef(false);
   useEffect(() => {
-    if (platform === "ios") return;
+    if (UNPAINTED.includes(platform)) return;
     paintNative(ground).then(
       () => {
         failing.current = false;

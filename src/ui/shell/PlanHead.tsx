@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { sideText } from "../../plan/choices";
 import { NEWER_PLAN, usePlanView, type PlanSession } from "../../store/session";
 import { CalendarBanner } from "../choices/CalendarBanner";
+import { letGoOfFocus, useBackLayer } from "../common/dismiss";
 import { Popover } from "../common/Popover";
 import { HeadCounts } from "../choices/HeadCounts";
 import { orderedSides } from "../choices/order";
@@ -36,6 +37,8 @@ export function PlanHead(p: {
     input.focus();
     input.select();
   }, [naming, onNamed, readOnly]);
+  const [renaming, setRenaming] = useState(false);
+  useBackLayer(root, renaming && !readOnly, letGoOfFocus);
   const [popover, setPopover] = useState<HeadPopup>(null);
   const plan = view.plan;
   const none = view.choices.length === 0;
@@ -52,7 +55,7 @@ export function PlanHead(p: {
   return (
     <div className="plan-head" ref={root}>
       <div className="plan-head-main">
-        <h1>
+        <h1 onFocus={() => setRenaming(true)} onBlur={() => setRenaming(false)}>
           <TextField className="plan-name-input" label="Plan name" value={plan.name} readOnly={p.readOnly} onCommit={(next) => run.run({ t: "planName", name: next }) !== null} />
         </h1>
         {view.newer && (

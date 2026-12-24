@@ -8,6 +8,7 @@ import { Registry } from "./store/registry";
 import { createUpdates, type Updates } from "./store/updates";
 import { toast } from "./design/ui/Toast";
 import { stopSync, syncPending, SyncProvider } from "./sync/SyncProvider";
+import { followSystemBack } from "./ui/common/systemBack";
 import { Shell } from "./ui/shell/Shell";
 import { UpdatesContext } from "./ui/shell/UpdateLine";
 
@@ -99,6 +100,11 @@ export default function App() {
   useEffect(() => {
     if (started.current) return;
     started.current = true;
+    if (readPlatform(window).os === "android") {
+      followSystemBack(async () => {
+        if (live.current !== null) await live.current.flush();
+      });
+    }
     open();
   }, []);
 

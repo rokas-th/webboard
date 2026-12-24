@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { IPAD, IPHONE, LINUX, LINUX_BLUR, MAC, MAC_GLASS, MAC_STORE, MICROSOFT_STORE, setPlatform, SNAP, WINDOWS } from "../test/platform";
+import { ANDROID_PHONE, ANDROID_TABLET, IPAD, IPHONE, LINUX, LINUX_BLUR, MAC, MAC_GLASS, MAC_STORE, MICROSOFT_STORE, setPlatform, SNAP, WINDOWS } from "../test/platform";
 import { shareOffered } from "./offered";
 
 describe("shareOffered", () => {
@@ -14,6 +14,8 @@ describe("shareOffered", () => {
     ["the Mac App Store", MAC_STORE, false],
     ["the iPhone", IPHONE, false],
     ["the iPad", IPAD, false],
+    ["an Android phone", ANDROID_PHONE, false],
+    ["an Android tablet", ANDROID_TABLET, false],
   ] as const)("%s", (_, platform, expected) => {
     setPlatform(platform);
     expect(shareOffered()).toBe(expected);

@@ -311,6 +311,7 @@ describe("the iPhone settings sheet", () => {
             clock={t.clock}
             hover={false}
             closer={createRef()}
+            calendar={createRef()}
             files={{ creating: false, importing: false, newPlan: vi.fn(), newExample: vi.fn(), importPlan: vi.fn() }}
             onSection={vi.fn()}
             syncPane={null}

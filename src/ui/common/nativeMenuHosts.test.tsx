@@ -291,7 +291,7 @@ describe("the + menu on iOS", () => {
 describe("a row id the host does not know", () => {
   it.each([
     ["+ New", "epic", 'NewItemMenu: the native menu chose "epic", which is no item kind', async () => <NewItemMenu label="+ New" className="button-primary" disabled={false} onPick={() => undefined} />],
-    ["More", "zoom-X", 'MoreMenu: the native menu chose "zoom-X", which is no row of the More menu', async () => <MoreMenu {...zoomProps()} />],
+    ["More", "zoom-X", 'MoreMenu: the menu chose "zoom-X", which is no row of the More menu', async () => <MoreMenu {...zoomProps()} />],
     ["Plan menu", "print", 'PlanMenu: the native menu chose "print", which is no row of the Plan menu', async () => <PlanMenu {...(await planned())} open onOpenChange={() => undefined} onOpen={() => undefined} />],
   ] as const)("is a bad toast from the %s menu, never a silent no-op", async (name, id, message, host) => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -395,14 +395,14 @@ describe("the More menu on iOS", () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
     choose("today");
     expect(p.onToday).not.toHaveBeenCalled();
-    expect(info.mock.calls).toEqual([["MoreMenu: dropped the native choice today, the menu was withdrawn"]]);
+    expect(info.mock.calls).toEqual([["More: dropped the native choice today, the menu was withdrawn"]]);
     expect(errors).not.toHaveBeenCalled();
   });
 
-  it("refuses to render off iOS, where the toolbar never folds into More", () => {
+  it("refuses to render on a desktop, where the toolbar never folds into More", () => {
     setPlatform(MAC);
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    expect(() => render(<MoreMenu {...zoomProps()} />)).toThrow("MoreMenu: rendered on macos, but only the iPad toolbar folds into More");
+    expect(() => render(<MoreMenu {...zoomProps()} />)).toThrow("MoreMenu: rendered on macos, but only a tablet's toolbar folds into More");
   });
 });
 

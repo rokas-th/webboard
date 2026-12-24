@@ -1,6 +1,6 @@
 # WebBoard
 
-WebBoard is a project planner for macOS, Linux, Windows and iPhone/iPad, with a timeline, a board and a list over the same plan. You lay out tasks, milestones and groups on a working-day calendar, link them, and the app moves dependent work when something slips. It is built for one person, or a small trusted group, who plans on several devices and wants the same plans on all of them, offline included.
+WebBoard is a project planner for macOS, Linux, Windows, iPhone/iPad and Android, with a timeline, a board and a list over the same plan. You lay out tasks, milestones and groups on a working-day calendar, link them, and the app moves dependent work when something slips. It is built for one person, or a small trusted group, who plans on several devices and wants the same plans on all of them, offline included.
 
 ## What works
 
@@ -20,13 +20,14 @@ WebBoard is a project planner for macOS, Linux, Windows and iPhone/iPad, with a 
 - Files: export a plan as `.webboard`, the List as CSV (its current columns, sort, scope and filters), dated milestones as an ICS calendar, and all plans as one `.zip` of `.webboard` files. Import takes `.webboard` and `.gantt` files and always creates a new plan; to restore a backup, unzip it and import each file.
 - A plan holding changes from a newer build opens read-only instead of being damaged: it shows what this build understands, lists the changes it cannot read and refuses edits until the app is updated. Import refuses a file from a newer format.
 - Fifteen built-in themes, your own themes from five seed colours with a readability check, and following the system's light or dark mode. Printing of the plan as a table of items (start, end, days, status, dependencies) on macOS and Linux.
-- Desktop and iPad: the plan list, the timeline's outline and the inspector are resizable panes in a wide window (1024 px on desktop, 1180 px on iPad); a narrower iPad shows the plan list and inspector as drawers or sheets.
-- iPhone: its own layout with one view at a time. The Board pages through steps and moves a card through a touch-and-hold menu; the Timeline is read-only (tap to open, pinch to zoom); the List has search and one sort and group menu. Settings is a sheet of pushed pages. There is no command palette on the phone, and no printing on iPhone or iPad.
-- In-app updates for the macOS, Linux and Windows builds, each checked against the updater's signature before it installs; the iOS build has no updater, and neither has a macOS build made with the `store` feature.
+- Desktop and tablets: the plan list, the timeline's outline and the inspector are resizable panes in a wide window (1024 px on desktop, 1180 px on iPad and Android tablets); a narrower tablet shows the plan list and inspector as drawers or sheets.
+- Phones: their own layout with one view at a time. The Board pages through steps and moves a card through a touch-and-hold menu; the Timeline is read-only (tap to open, pinch to zoom); the List has search and one sort and group menu. Settings is a sheet of pushed pages. There is no command palette on the phone, and no printing on iPhone, iPad or Android.
+- In-app updates for the macOS, Linux and Windows builds, each checked against the updater's signature before it installs; the iOS and Android builds have no updater, and neither has a macOS build made with the `store` feature.
 - `npm run gantt:wbx -- <in.gantt> [<out.webboard>] [--name "<plan name>"]` converts a `.gantt` JSON file into a `.webboard` plan file.
 
 ## Not yet
 
+- The Android app is not released yet. It is for Android 10 or later and is planned as a download from rokass.org. Its first version has no sync; plans move between devices as `.webboard` files, and Android's own backup and phone-to-phone transfer include them where they are switched on.
 - No browser version; the interface runs only inside the native shell.
 - The Windows installer is built and started on a GitHub runner only (`.github/workflows/windows-installer.yml`, run by hand). It carries no Windows code signature, so Windows warns about an unknown publisher, and no Windows release is published yet.
 - The iPhone's native tab bar for Timeline, Board and List is built and compiles for iOS but has never run on a device; if it cannot be installed, the app says so and shows its own view switch.
@@ -38,7 +39,7 @@ WebBoard is a project planner for macOS, Linux, Windows and iPhone/iPad, with a 
 ## Architecture
 
 - `src/`: React and TypeScript interface. Each plan is a Yjs document holding a log of actions; the schedule, conflicts and the keep-which-version choices are derived from that log.
-- `src-tauri/`: Tauri 2 shell for macOS, Linux, Windows and iOS. Files, the local store, the app menu and native printing (macOS only; Linux and Windows print from the web view), and the device key (macOS/iOS Keychain, Linux Secret Service, in the snap a file whose key comes from the desktop's secret portal, Windows Credential Manager); on iOS also native alerts, pull-down menus, haptics, the light/dark appearance and the tab bar.
+- `src-tauri/`: Tauri 2 shell for macOS, Linux, Windows, iOS and Android. Files, the local store, the app menu and native printing (macOS only; Linux and Windows print from the web view), and the device key (macOS/iOS Keychain, Linux Secret Service, in the snap a file whose key comes from the desktop's secret portal, Windows Credential Manager); on iOS also native alerts, pull-down menus, haptics, the light/dark appearance and the tab bar. The Android build draws its menus, alerts and view switch in the page; haptics and the light/dark appearance are native there.
 - `crates/webboard-core/`: Rust library for the local store, holiday sources with an on-disk cache, and the sync client's HTTP calls.
 - `server/`: Cloudflare Worker. A `Space` Durable Object handles setup, pairing, device tickets and removal over HTTPS; one `Room` Durable Object per plan relays and stores Yjs updates over WebSockets (partyserver). Both use Durable Object SQLite storage.
 
@@ -46,12 +47,13 @@ Stack: TypeScript, React 19, Vite, Yjs, Rust, Tauri 2, Cloudflare Workers and Du
 
 ## Running it locally
 
-Needs Node.js 22.13, or 24 and newer, with npm (the server's wrangler needs 22 or newer), the Rust toolchain pinned in `rust-toolchain.toml`, and the system packages Tauri lists for your platform (https://tauri.app/start/prerequisites/; on Linux that includes WebKitGTK 4.1, and the Secret Service keyring needs libdbus). iOS also needs Xcode.
+Needs Node.js 22.13, or 24 and newer, with npm (the server's wrangler needs 22 or newer), the Rust toolchain pinned in `rust-toolchain.toml`, and the system packages Tauri lists for your platform (https://tauri.app/start/prerequisites/; on Linux that includes WebKitGTK 4.1, and the Secret Service keyring needs libdbus). iOS also needs Xcode. Android needs a JDK, the Android SDK and the NDK (`ANDROID_HOME` and `NDK_HOME`).
 
 ```sh
 npm ci
 npm run tauri dev            # desktop app with hot reload
 npm run tauri ios dev        # iOS, see below
+npm run tauri android dev    # Android, on a device or an emulator
 ```
 
 The iOS build is set up for the author's Apple team. To run it on your own device, set your own team id in `src-tauri/tauri.ios.conf.json` and in `src-tauri/gen/apple/project.yml` (then regenerate the Xcode project), and your own bundle identifier in `identifier` of `src-tauri/tauri.conf.json` and in `project.yml`. The bundle identifier is also the keychain service name in `src-tauri/src/keychain.rs`, which its test pins.

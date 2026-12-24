@@ -6,7 +6,7 @@ import { AppError } from "../../services/ipc";
 import type { PlanListing, Registry } from "../../store/registry";
 import type { PlanSession } from "../../store/session";
 import { seedPanesClosed } from "../../test/panes";
-import { IPAD, IPHONE, LINUX, MAC, WINDOWS, setPlatform } from "../../test/platform";
+import { ANDROID_PHONE, ANDROID_TABLET, IPAD, IPHONE, LINUX, MAC, WINDOWS, setPlatform } from "../../test/platform";
 import { MESA_SEED, testSession, type TestSession } from "../../test/session";
 import { setScreen } from "../../test/setup";
 import { shellFor } from "../../test/shell";
@@ -26,6 +26,7 @@ const DEVICES: Readonly<Record<Platform["os"], Partial<Registry>>> = {
   linux: { device: { deviceId: "pc", name: "PC", platform: "linux" } },
   windows: { device: { deviceId: "pc", name: "PC", platform: "windows" } },
   ios: { device: { deviceId: "ipad", name: "iPad", platform: "ios" } },
+  android: { device: { deviceId: "tablet", name: "Android tablet", platform: "android" } },
 };
 
 beforeEach(() => {
@@ -322,6 +323,15 @@ describe("the forms without edge buttons", () => {
   it("keeps Plans after the brand in the sheet form, with no edges", async () => {
     await shown({ size: [820, 760] });
     expect(startKids()).toEqual(["brand", "Plans", "sync"]);
+    expect(document.querySelectorAll(".pane-edge, .pane-edge-host")).toHaveLength(0);
+  });
+
+  it("shows no edges on an Android tablet or phone", async () => {
+    await shown({ platform: ANDROID_TABLET, size: [1280, 800] });
+    expect(within(bar()).getByRole("button", { name: "Plan list" }).className).toBe("icon-button sidebar-toggle");
+    expect(document.querySelectorAll(".pane-edge, .pane-edge-host")).toHaveLength(0);
+    cleanup();
+    await shown({ platform: ANDROID_PHONE, size: [412, 915] });
     expect(document.querySelectorAll(".pane-edge, .pane-edge-host")).toHaveLength(0);
   });
 

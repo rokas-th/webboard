@@ -1,6 +1,10 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { keyboardShrinks, readPlatform } from "../../platform";
 import type { NativeMenuRow, NativeMenuSection } from "../../services/nativeMenu";
+import { useBackLayer } from "./dismiss";
 import { moved } from "./menu";
+import { openingFocus } from "./openingFocus";
+import { systemBars } from "./systemBars";
 
 export interface Point {
   x: number;
@@ -25,35 +29,44 @@ const MARGIN = 8;
 const ROWS = '[role="menuitem"], [role="menuitemcheckbox"]';
 
 export function clampedAt(at: Point, size: { width: number; height: number }, view: { width: number; height: number }): Point {
-  const fit = (v: number, extent: number, room: number): number => Math.max(MARGIN, Math.min(v, room - extent - MARGIN));
-  return { x: fit(at.x, size.width, view.width), y: fit(at.y, size.height, view.height) };
+  const bars = systemBars();
+  const fit = (v: number, extent: number, from: number, to: number): number => Math.max(from + MARGIN, Math.min(v, to - extent - MARGIN));
+  return { x: fit(at.x, size.width, bars.left, view.width - bars.right), y: fit(at.y, size.height, bars.top, view.height - bars.bottom) };
 }
 
 export function ContextMenu(p: { label: string; at: Point; anchor: HTMLElement; sections: readonly PickSection[]; onChosen(id: string): void; onClose(): void }) {
   const box = useRef<HTMLDivElement>(null);
   const [placed, setPlaced] = useState<Point>(() => (p.at.edge === "end" ? { x: 0, y: p.at.y } : p.at));
+  const [drift, setDrift] = useState<{ at: Point; y: number } | null>(null);
   const [opener] = useState(() => document.activeElement);
   const onClose = useRef(p.onClose);
   const anchor = useRef(p.anchor);
+  const pressed = useRef(false);
+  const opened = useRef({ at: p.at, top: 0, width: 0, resized: false });
   useLayoutEffect(() => {
     onClose.current = p.onClose;
     anchor.current = p.anchor;
   });
+  useBackLayer(box, true, () => onClose.current());
+
+  useLayoutEffect(() => {
+    opened.current = { at: p.at, top: anchor.current.getBoundingClientRect().top, width: window.innerWidth, resized: false };
+  }, [p.at]);
 
   useLayoutEffect(() => {
     const root = box.current;
     if (root === null) throw new Error(`${p.label}: the menu rendered without its element`);
     const r = root.getBoundingClientRect();
-    const start = { x: p.at.edge === "end" ? p.at.x - r.width : p.at.x, y: p.at.y };
+    const start = { x: p.at.edge === "end" ? p.at.x - r.width : p.at.x, y: p.at.y + (drift !== null && drift.at === p.at ? drift.y : 0) };
     setPlaced(clampedAt(start, { width: r.width, height: r.height }, { width: window.innerWidth, height: window.innerHeight }));
-  }, [p.at, p.label]);
+  }, [p.at, p.label, drift]);
 
   useLayoutEffect(() => {
     const root = box.current;
     if (root === null) throw new Error(`${p.label}: the menu rendered without its element`);
     const first = root.querySelector<HTMLElement>(ROWS);
     if (first === null) throw new Error(`${p.label}: the menu has no row`);
-    first.focus({ preventScroll: true });
+    openingFocus(root, first).focus({ preventScroll: true });
     return () => {
       if (!root.contains(document.activeElement)) return;
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
@@ -67,11 +80,21 @@ export function ContextMenu(p: { label: string; at: Point; anchor: HTMLElement; 
       if (e.target instanceof Node && anchor.current.contains(e.target)) return;
       onClose.current();
     };
+    const follow = (): void => {
+      if (anchor.current.isConnected) setDrift({ at: opened.current.at, y: anchor.current.getBoundingClientRect().top - opened.current.top });
+      else onClose.current();
+    };
     const scrolled = (e: Event): void => {
       if (inMenu(e.target)) return;
-      onClose.current();
+      if (opened.current.resized) follow();
+      else onClose.current();
     };
-    const resized = (): void => onClose.current();
+    // Opening the menu can put the keyboard away, since it takes the focus from the field.
+    const resized = (): void => {
+      if (!keyboardShrinks(readPlatform(window).os) || window.innerWidth !== opened.current.width) return onClose.current();
+      opened.current.resized = true;
+      follow();
+    };
     document.addEventListener("pointerdown", away, true);
     document.addEventListener("scroll", scrolled, true);
     window.addEventListener("resize", resized);
@@ -104,7 +127,9 @@ export function ContextMenu(p: { label: string; at: Point; anchor: HTMLElement; 
   const loose = p.sections.flatMap((s) => s.rows).find((r) => r.checked && !r.checkable);
   if (loose !== undefined) throw new Error(`${p.label}: the row ${loose.id} is checked but cannot be`);
 
-  const choose = (id: string): void => {
+  const choose = (e: MouseEvent, id: string): void => {
+    // A hold opens the menu as the finger lifts; the tap Android may still send then lands on the row that came up under it.
+    if (e.detail > 0 && !pressed.current) return;
     onClose.current();
     p.onChosen(id);
   };
@@ -116,6 +141,12 @@ export function ContextMenu(p: { label: string; at: Point; anchor: HTMLElement; 
       role="menu"
       aria-label={p.label}
       style={{ left: `${placed.x}px`, top: `${placed.y}px` }}
+      onPointerDown={() => {
+        pressed.current = true;
+      }}
+      onMouseDown={(e) => {
+        if (!pressed.current) e.preventDefault();
+      }}
       onKeyDown={onKeyDown}
       onContextMenu={(e) => e.preventDefault()}
     >
@@ -137,7 +168,7 @@ export function ContextMenu(p: { label: string; at: Point; anchor: HTMLElement; 
                 aria-checked={r.checkable ? r.checked : undefined}
                 data-row={r.id}
                 tabIndex={-1}
-                onClick={() => choose(r.id)}
+                onClick={(e) => choose(e, r.id)}
               >
                 {r.title}
               </button>

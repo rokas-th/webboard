@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type TransitionEvent as ReactTransitionEvent } from "react";
+import { flushSync } from "react-dom";
 import { focusables } from "../common/Dialog";
-import { CLOSE_CONTROLS, CloseButton, useScrimPress } from "../common/dismiss";
+import { CLOSE_CONTROLS, CloseButton, commitFocus, useBackLayer, useScrimPress } from "../common/dismiss";
 import { OPEN_MENU } from "../common/menu";
 
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
@@ -133,6 +134,11 @@ export function PaneOverlay(p: PaneOverlayProps) {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [p.open, p.button]);
+
+  useBackLayer(panel, p.open, () => {
+    const root = mounted(panel.current, "closed by Back without its panel");
+    if (flushSync(() => commitFocus(root, `The ${p.label} drawer`))) onClose.current();
+  });
 
   const paired = useRef(false);
   const scrim = useScrimPress(

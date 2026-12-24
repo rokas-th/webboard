@@ -24,7 +24,6 @@ import { exportFlow, importFlow } from "../shell/fileFlows";
 import { DEFAULT_LIST_PREFS, writeListPrefs } from "../list/prefs";
 import { PLACE_KEY, useUi, type UiState, type ViewKind } from "../state";
 import { DEFAULT_DEVICE, saveDevice } from "../device";
-import { PhoneShell } from "./PhoneShell";
 import { orderedSides } from "../choices/order";
 import { sideText } from "../../plan/choices";
 import { version } from "../../../package.json";
@@ -138,7 +137,7 @@ const shown = async (t: TestSession, tab: ViewKind = "list"): Promise<void> => {
   saveDevice(window.localStorage, { ...DEFAULT_DEVICE, tab });
   const registry = await phoneRegistry(t);
   registries.push(registry);
-  render(withSync(<PhoneShell registry={registry} clock={t.clock} />));
+  render(withSync(<Shell registry={registry} clock={t.clock} />));
   await settle();
 };
 
@@ -539,7 +538,7 @@ const indexOpen = async (): Promise<{ registry: Registry; clock: Clock }> => {
 };
 
 const showIndex = async (r: { registry: Registry; clock: Clock }, connected = false): Promise<void> => {
-  render(withSync(<PhoneShell registry={r.registry} clock={r.clock} />, { connected }));
+  render(withSync(<Shell registry={r.registry} clock={r.clock} />, { connected }));
   await settle();
 };
 
@@ -2175,7 +2174,7 @@ describe("PhoneShell read-only plan sheet (Task 5.8 Step 3b)", () => {
     const registry = await phoneRegistry(t);
     registries.push(registry);
     const restorePlan = vi.spyOn(registry, "restorePlan");
-    render(withSync(<PhoneShell registry={registry} clock={t.clock} />));
+    render(withSync(<Shell registry={registry} clock={t.clock} />));
     await settle();
     openPlanSheet();
     expect(within(planSheet()).getAllByRole("button", { name: "Bring this action back" }).length).toBeGreaterThan(0);
@@ -2252,7 +2251,7 @@ describe("PhoneShell sync (Task 6.7 Step 2)", () => {
     const r = await Registry.open({ clock });
     registries.push(r);
     const f = fakeFactory();
-    const el = withSync(<PhoneShell registry={r} clock={clock} />, { factory: f });
+    const el = withSync(<Shell registry={r} clock={clock} />, { factory: f });
     tauri.answers.sync_status = () => w.status();
     render(el);
     await deep();
@@ -2474,7 +2473,7 @@ describe("PhoneShell sync (Task 6.7 Step 2)", () => {
         [3, "Offline — 3 changes waiting"],
       ] as const) {
         stubState({ kind: "offline", waiting });
-        render(withSync(<PhoneShell registry={registry} clock={t.clock} />));
+        render(withSync(<Shell registry={registry} clock={t.clock} />));
         await deep();
         expect(await lineTone(text)).toContain("amber");
         expect(sheetLines()[sheetLines().length - 1]).toBe(text);
@@ -2483,7 +2482,7 @@ describe("PhoneShell sync (Task 6.7 Step 2)", () => {
         vi.mocked(SyncManager.prototype.state).mockRestore();
       }
       stubState({ kind: "receiving" });
-      render(withSync(<PhoneShell registry={registry} clock={t.clock} />));
+      render(withSync(<Shell registry={registry} clock={t.clock} />));
       await deep();
       expect(await lineTone("Receiving…")).toContain("cyan");
       expect(sheetLines()[sheetLines().length - 1]).toBe("Receiving…");
@@ -2491,7 +2490,7 @@ describe("PhoneShell sync (Task 6.7 Step 2)", () => {
       cleanup();
       const v = t.session.view();
       vi.spyOn(t.session, "view").mockReturnValue({ ...v, pending: 2 });
-      render(withSync(<PhoneShell registry={registry} clock={t.clock} />));
+      render(withSync(<Shell registry={registry} clock={t.clock} />));
       await deep();
       await tap(strip());
       expect(sheetLines()).toContain("Receiving… · 2 changes waiting");

@@ -29,7 +29,7 @@
   margin-inline-end: 8px;
 }
 
-html[data-os="ios"] .palette-field .palette-close {
+html:is([data-os="ios"], [data-os="android"]) .palette-field .palette-close {
   margin-block-start: 1px;
   margin-inline-end: 2px;
 }

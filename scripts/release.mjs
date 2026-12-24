@@ -1,7 +1,7 @@
 import { realpathSync } from "node:fs";
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
-import { createHash, createPublicKey, verify } from "node:crypto";
+import { createHash, createPublicKey, verify, X509Certificate } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
 import { basename, join } from "node:path";
@@ -16,12 +16,20 @@ const MAC_DIR = join("target", "release", "bundle", "macos");
 const DEB_DIR = join("target", "release", "bundle", "deb");
 const WINDOWS_DIR = join("target", "release", "bundle", "nsis");
 const WINDOWS = "windows-x86_64";
+const APK_DIR = join("src-tauri", "gen", "android", "app", "build", "outputs", "apk", "universal", "release");
+const GRADLE = join("src-tauri", "gen", "android", "gradle.properties");
+const APK = "WebBoard.apk";
+const APK_INFO = "android.json";
+const APPLICATION_ID = "org.rokass.webboard";
+const MIN_SDK = 29;
 const RELEASES = join("server", "public", "releases");
 const CONF = join("src-tauri", "tauri.conf.json");
 const VERSION_TOOL = fileURLToPath(new URL("./version.mjs", import.meta.url));
-const USAGE = 'usage: node scripts/release.mjs tarball | manifest <major.minor.patch> --notes "<text>" | check [<major.minor.patch>]';
-const CHECK_USAGE = "usage: node scripts/release.mjs check [<major.minor.patch>]: the version this deploy publishes, or none for a deploy that publishes no release";
+const USAGE = 'usage: node scripts/release.mjs tarball | manifest <major.minor.patch> --notes "<text>" | android <major.minor.patch> | check [<major.minor.patch>]';
+const CHECK_USAGE = "usage: node scripts/release.mjs check [<major.minor.patch>]: the desktop version this deploy publishes, or none for a deploy that publishes no desktop release";
 const PUBLISH_HINT = "a deploy that publishes a release passes its version instead: node scripts/release.mjs check <major.minor.patch>";
+const ANDROID_HINT = "until it answers, nobody can tell whether this deploy would take the Android download offline";
+const BUILD_APK = "build it with npm run tauri -- android build --apk";
 const SIGN = (file) => `run npx tauri signer sign -f ~/.tauri/webboard.key ${file}`;
 
 class ReleaseError extends Error {}
@@ -53,7 +61,7 @@ function parse(argv) {
       else opts.live = value;
     } else if (a.startsWith("-")) fail(`unknown option ${a}`);
     else if (opts.command === null) opts.command = a;
-    else if ((opts.command === "manifest" || opts.command === "check") && opts.version === null) opts.version = a;
+    else if (["manifest", "android", "check"].includes(opts.command) && opts.version === null) opts.version = a;
     else fail(`unexpected argument ${a}`);
   }
   if (opts.live !== null && opts.command !== "check") fail("only check takes --live");
@@ -62,6 +70,9 @@ function parse(argv) {
     if (opts.notes === null || opts.notes.trim() === "") fail('manifest needs --notes "<text>": the release notes the update line and latest.json carry');
   } else if (opts.command === "tarball") {
     if (opts.notes !== null) fail("tarball takes no --notes");
+  } else if (opts.command === "android") {
+    if (opts.version === null || !SEMVER.test(opts.version)) fail("usage: node scripts/release.mjs android <major.minor.patch>");
+    if (opts.notes !== null) fail("android takes no --notes");
   } else if (opts.command === "check") {
     if (opts.version !== null && !SEMVER.test(opts.version)) fail(CHECK_USAGE);
     if (opts.notes !== null) fail("check takes no --notes");
@@ -263,11 +274,158 @@ async function checkSignature(text, sig, file, pubkey, fix) {
   }
 }
 
+const APK_SCHEMES = new Map([
+  [0x7109871a, "v2"],
+  [0xf05368c0, "v3"],
+  [0x1b93ad61, "v3.1"],
+]);
+const APK_HASHES = new Map([
+  [0x0103, "sha256"],
+  [0x0104, "sha512"],
+  [0x0201, "sha256"],
+  [0x0202, "sha512"],
+]);
+const APK_CHUNK = 1024 * 1024;
+
+/** @param {Buffer} buf @returns {[Buffer, Buffer]} the length-prefixed field buf starts with, and the rest */
+function cut(buf) {
+  const end = 4 + buf.readUInt32LE(0);
+  if (end > buf.length) throw new Error("a field of its signing block runs past the end");
+  return [buf.subarray(4, end), buf.subarray(end)];
+}
+
+/** @param {Buffer} buf */
+function cutAll(buf) {
+  const found = [];
+  let rest = buf;
+  while (rest.length > 0) {
+    const [one, after] = cut(rest);
+    found.push(one);
+    rest = after;
+  }
+  return found;
+}
+
+/** @param {Buffer} apk */
+function apkParts(apk) {
+  let end = apk.length - 22;
+  while (end >= 0 && (apk.readUInt32LE(end) !== 0x06054b50 || end + 22 + apk.readUInt16LE(end + 20) !== apk.length)) end -= 1;
+  if (end < 0) throw new Error("it is no zip file: it has no End of Central Directory");
+  const directory = apk.readUInt32LE(end + 16);
+  if (directory < 32 || apk.subarray(directory - 16, directory).toString("latin1") !== "APK Sig Block 42") return { signed: [], schemes: [] };
+  const size = apk.readBigUInt64LE(directory - 24);
+  const start = directory - Number(size) - 8;
+  if (apk.readBigUInt64LE(start) !== size) throw new Error("its signing block gives two sizes");
+  const schemes = [];
+  let at = start + 8;
+  while (at < directory - 24) {
+    const next = at + 8 + Number(apk.readBigUInt64LE(at));
+    const name = APK_SCHEMES.get(apk.readUInt32LE(at + 8));
+    if (name !== undefined) schemes.push({ name, block: apk.subarray(at + 12, next) });
+    at = next;
+  }
+  const tail = Buffer.from(apk.subarray(end));
+  tail.writeUInt32LE(start, 16);
+  return { signed: [apk.subarray(0, start), apk.subarray(directory, end), tail], schemes };
+}
+
+/** @param {string} hash @param {Buffer[]} signed */
+function apkDigest(hash, signed) {
+  const digest = (mark, count, data) => {
+    const head = Buffer.alloc(5, mark);
+    head.writeUInt32LE(count, 1);
+    return createHash(hash).update(head).update(data).digest();
+  };
+  const chunks = signed.flatMap((part) => Array.from({ length: Math.ceil(part.length / APK_CHUNK) }, (_, i) => part.subarray(i * APK_CHUNK, (i + 1) * APK_CHUNK)));
+  return digest(0x5a, chunks.length, Buffer.concat(chunks.map((c) => digest(0xa5, c.length, c))));
+}
+
+/** @param {Buffer} apk @returns {X509Certificate[]} the certificate behind every signature scheme block, each signature verified */
+export function apkSigners(apk) {
+  const { signed, schemes } = apkParts(apk);
+  return schemes.map(({ name, block }) => {
+    const signers = cutAll(cut(block)[0]);
+    if (signers.length !== 1) throw new Error(`its ${name} block holds ${signers.length} signers, not one`);
+    const [data, afterData] = cut(signers[0]);
+    const [digests, afterDigests] = cut(data);
+    const certificate = new X509Certificate(cutAll(cut(afterDigests)[0])[0]);
+    const signatures = cutAll(cut(name === "v2" ? afterData : afterData.subarray(8))[0]);
+    const signature = signatures.find((s) => APK_HASHES.has(s.readUInt32LE(0)));
+    if (signature === undefined) throw new Error(`its ${name} block holds no RSA or ECDSA signature with SHA-256 or SHA-512`);
+    const algorithm = signature.readUInt32LE(0);
+    const hash = APK_HASHES.get(algorithm);
+    if (!verify(hash, data, certificate.publicKey, cut(signature.subarray(4))[0])) throw new Error(`its ${name} signature was not made with its certificate's key`);
+    const digest = cutAll(digests).find((d) => d.readUInt32LE(0) === algorithm);
+    if (digest === undefined || !cut(digest.subarray(4))[0].equals(apkDigest(hash, signed))) throw new Error(`it was changed after its ${name} signature was made`);
+    return certificate;
+  });
+}
+
+/** @param {string} root @param {string} name */
+async function gradleProperty(root, name) {
+  const file = join(root, GRADLE);
+  const line = (await readFile(file, "utf8")).split(/\r?\n/).find((l) => l.startsWith(`${name}=`));
+  return line === undefined ? fail(`${file} has no ${name}`) : line.slice(name.length + 1).trim();
+}
+
+/** @param {string} text */
+const plainHex = (text) => text.replaceAll(":", "").toLowerCase();
+
+/** @param {string} root */
+async function pinnedCertificate(root) {
+  const pin = await gradleProperty(root, "webboard.certificate");
+  const how = "print the release key's certificate with keytool -list -v -keystore <keystore> -alias <alias>, put its SHA256 fingerprint there, and commit";
+  if (pin === "") fail(`webboard.certificate in ${join(root, GRADLE)} is empty: ${how}`);
+  if (!/^[0-9a-f]{64}$/.test(plainHex(pin))) fail(`webboard.certificate in ${join(root, GRADLE)} is ${JSON.stringify(pin)}, not a SHA-256 fingerprint: ${how}`);
+  return pin;
+}
+
+/** @param {string} file @param {Buffer} apk @param {string} pin */
+function checkApkSignature(file, apk, pin) {
+  const again = `sign with the release key (keystore.properties beside ${GRADLE}) and build again`;
+  const signers = (() => {
+    try {
+      return apkSigners(apk);
+    } catch (e) {
+      fail(`${file} fails the signature check: ${reason(e)}`);
+    }
+  })();
+  if (signers.length === 0) fail(`${file} has no APK Signature Scheme v2 or v3 block: ${again}`);
+  const other = signers.find((c) => plainHex(c.fingerprint256) !== plainHex(pin));
+  if (other !== undefined) fail(`${file} was signed with the certificate ${other.fingerprint256}, but webboard.certificate in ${GRADLE} is ${pin}: ${again}`);
+}
+
+/** @param {string} root @param {string} version */
+async function releaseApk(root, version) {
+  const dir = join(root, APK_DIR);
+  const file = await onlyFile(dir, (n) => n.endsWith(".apk"), ".apk", BUILD_APK);
+  const info = join(dir, "output-metadata.json");
+  if (!(await exists(info))) fail(`${info} is missing: ${BUILD_APK}`);
+  const data = parseJson(await readFile(info, "utf8"), info);
+  const elements = Array.isArray(data?.elements) ? data.elements : [];
+  if (elements.length !== 1 || elements[0].outputFile !== basename(file)) fail(`${info} does not describe ${file} alone: ${BUILD_APK}`);
+  if (data.applicationId !== APPLICATION_ID) fail(`${info} names the application ${JSON.stringify(data.applicationId)}, not ${APPLICATION_ID}`);
+  const { versionName, versionCode } = elements[0];
+  if (versionName !== version) fail(`${info} names version ${JSON.stringify(versionName)}, not ${version}: ${BUILD_APK} at ${version}`);
+  const build = await gradleProperty(root, "webboard.build");
+  if (!/^[1-9]\d?$/.test(build)) fail(`webboard.build in ${join(root, GRADLE)} is ${JSON.stringify(build)}, not a number from 1 to 99`);
+  const [major, minor, patch] = version.split(".").map(Number);
+  const wanted = (major * 1_000_000 + minor * 1000 + patch) * 100 + Number(build);
+  if (versionCode !== wanted) fail(`${info} gives the version code ${JSON.stringify(versionCode)}, not ${wanted}, which ${version} with webboard.build ${build} has: ${BUILD_APK}`);
+  if (basename(file).includes("unsigned")) fail(`${file} is unsigned: put the release key into keystore.properties beside ${GRADLE} and build again`);
+  return { file, versionCode };
+}
+
 /** @param {string} file */
 async function underLimit(file) {
   const size = (await stat(file)).size;
   if (size > LIMIT) fail(`${file} is ${size} bytes, over the 25 MiB (${LIMIT} bytes) a Workers static asset may be`);
 }
+
+const now = () => new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+
+/** @param {Buffer} bytes */
+const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 /** @param {string} root @param {string} version @param {string} notes */
 async function manifest(root, version, notes) {
@@ -309,7 +467,7 @@ async function manifest(root, version, notes) {
   const latest = {
     version,
     notes,
-    pub_date: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+    pub_date: now(),
     platforms: {
       "darwin-aarch64": { signature: macSig, url: `${BASE_URL}/${version}/${basename(tarball)}` },
       "linux-x86_64-deb": { signature: debSig, url: `${BASE_URL}/${version}/${basename(deb)}` },
@@ -328,19 +486,69 @@ async function manifest(root, version, notes) {
   process.stdout.write(`  kept ${[version, ...(previous === undefined ? [] : [previous])].join(", ")}${dropped.length === 0 ? "" : `; removed ${dropped.join(", ")}`}\n`);
 }
 
+/** @param {string} root @param {string} version */
+async function android(root, version) {
+  checkRepoVersion(root, version);
+  const pin = await pinnedCertificate(root);
+  const { file, versionCode } = await releaseApk(root, version);
+  await underLimit(file);
+  const apk = await readFile(file);
+  checkApkSignature(file, apk, pin);
+
+  const releases = join(root, RELEASES);
+  const info = join(releases, APK_INFO);
+  if (await exists(info)) {
+    const held = offeredAndroid(await readFile(info, "utf8"), info);
+    if (held.versionCode > versionCode) fail(`${info} already offers ${androidName(held)}, newer than ${versionCode}: publish a version above it, or the same one with a higher webboard.build in ${GRADLE}`);
+  }
+  const offer = {
+    version,
+    versionCode,
+    size: apk.length,
+    sha256: sha256(apk),
+    minSdk: MIN_SDK,
+    pub_date: now(),
+  };
+  await mkdir(releases, { recursive: true });
+  await writeFile(join(releases, `${APK}.tmp`), apk);
+  await writeFile(`${info}.tmp`, `${JSON.stringify(offer, null, 2)}\n`);
+  await rename(join(releases, `${APK}.tmp`), join(releases, APK));
+  await rename(`${info}.tmp`, info);
+
+  process.stdout.write(`release: ${info} offers ${androidName(offer)}\n`);
+  process.stdout.write("for the website:\n");
+  process.stdout.write(`  address  ${BASE_URL}/${APK}\n`);
+  process.stdout.write(`  version  ${version}\n`);
+  process.stdout.write(`  size     ${offer.size} bytes\n`);
+  process.stdout.write(`  SHA-256  ${offer.sha256}\n`);
+}
+
+/** @param {string} text @param {string} where */
+function parseJson(text, where) {
+  try {
+    return JSON.parse(text);
+  } catch (e) {
+    fail(`${where} is not JSON: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
 /** @param {string} text @param {string} where */
 function offered(text, where) {
-  const data = (() => {
-    try {
-      return JSON.parse(text);
-    } catch (e) {
-      fail(`${where} is not JSON: ${e instanceof Error ? e.message : String(e)}`);
-    }
-  })();
+  const data = parseJson(text, where);
   const version = data?.version;
   if (typeof version !== "string" || !SEMVER.test(version)) fail(`${where} carries no major.minor.patch version: ${JSON.stringify(version) ?? "none"}`);
-  return { version, platforms: data.platforms };
+  return data;
 }
+
+/** @param {string} text @param {string} where */
+function offeredAndroid(text, where) {
+  const data = offered(text, where);
+  if (!Number.isInteger(data.versionCode) || data.versionCode < 1) fail(`${where} carries no version code: ${JSON.stringify(data.versionCode) ?? "none"}`);
+  return data;
+}
+
+/** @param {{ version: string, versionCode: number }} offer */
+const androidName = (offer) => `Android ${offer.version} (version code ${offer.versionCode})`;
 
 /** @param {unknown} e */
 function reason(e) {
@@ -348,11 +556,61 @@ function reason(e) {
   return e.cause instanceof Error ? `${e.message} (${e.cause.message})` : e.message;
 }
 
+/** @param {string} url @param {string} hint */
+async function get(url, hint) {
+  return fetch(url, { signal: AbortSignal.timeout(20_000) }).catch((e) => fail(`could not read ${url}: ${reason(e)}; ${hint}`));
+}
+
 /** @param {string} url */
 async function liveVersion(url) {
-  const res = await fetch(url, { signal: AbortSignal.timeout(20_000) }).catch((e) => fail(`could not read ${url}: ${reason(e)}; ${PUBLISH_HINT}`));
+  const res = await get(url, PUBLISH_HINT);
   if (res.status !== 200) fail(`${url} answered ${res.status}, not 200; ${PUBLISH_HINT}`);
   return offered(await res.text(), url).version;
+}
+
+/** @param {string} url */
+async function liveAndroid(url) {
+  const res = await get(url, ANDROID_HINT);
+  if (res.status === 404) return null;
+  if (res.status !== 200) fail(`${url} answered ${res.status}, not 200 or 404; ${ANDROID_HINT}`);
+  return offeredAndroid(await res.text(), url);
+}
+
+/** @param {string} releases */
+async function heldAndroid(releases) {
+  const info = join(releases, APK_INFO);
+  const file = join(releases, APK);
+  if (!(await exists(info))) {
+    if (await exists(file)) fail(`${file} has no ${APK_INFO} beside it: run node scripts/release.mjs android <major.minor.patch> again in this checkout, or remove it`);
+    return null;
+  }
+  const held = offeredAndroid(await readFile(info, "utf8"), info);
+  const again = `run node scripts/release.mjs android ${held.version} again in this checkout`;
+  if (!(await exists(file))) fail(`${file} is missing, but ${info} offers it: ${again}`);
+  const apk = await readFile(file);
+  if (apk.length !== held.size || sha256(apk) !== held.sha256) {
+    fail(`${file} is ${apk.length} bytes with SHA-256 ${sha256(apk)}, but ${info} names ${held.size} bytes with ${held.sha256}: ${again}`);
+  }
+  return held;
+}
+
+/** @param {string} releases @param {{ version: string, versionCode: number, sha256: string } | null} held @param {string} url */
+async function checkLiveAndroid(releases, held, url) {
+  const live = await liveAndroid(url);
+  const info = join(releases, APK_INFO);
+  const take = `deploy from the checkout that holds it, or first put ${APK} and ${APK_INFO} from ${BASE_URL}/ into ${releases}`;
+  if (held === null) {
+    if (live !== null) fail(`${url} offers ${androidName(live)}, but ${info} is missing: a deploy from this checkout would take the Android download offline; ${take}`);
+    return;
+  }
+  if (live !== null && live.versionCode > held.versionCode) {
+    fail(`${info} offers ${androidName(held)}, but ${url} offers ${androidName(live)}: a deploy from this checkout would put the older app in its place; ${take}`);
+  }
+  if (live !== null && live.versionCode === held.versionCode && live.sha256 !== held.sha256) {
+    fail(`${info} and ${url} both offer ${androidName(held)}, but not the same file: raise webboard.build in ${GRADLE} to publish another build, or ${take}`);
+  }
+  const beside = live === null ? `the first at ${url}` : live.versionCode === held.versionCode ? `the same as ${url}` : `in place of ${androidName(live)} at ${url}`;
+  process.stdout.write(`release: ${info} offers ${androidName(held)}, ${beside}\n`);
 }
 
 /** @param {string} file @param {unknown} platforms */
@@ -392,6 +650,7 @@ async function check(root, version, liveUrl) {
   }
   const windows = latest.platforms[WINDOWS];
   if (windows !== undefined) await checkWindows(root, releases, file, latest.version, windows);
+  const apk = await heldAndroid(releases);
   if (version !== null) {
     if (latest.version !== version) {
       fail(`${file} offers ${latest.version}, not ${version}, the version being published: run node scripts/release.mjs manifest ${version} --notes "<text>" in this checkout first`);
@@ -404,7 +663,8 @@ async function check(root, version, liveUrl) {
     }
     process.stdout.write(`release: ${file} offers ${live}, the same as ${liveUrl}\n`);
   }
-  files.forEach((rel) => process.stdout.write(`  /releases/${rel}\n`));
+  await checkLiveAndroid(releases, apk, new URL(APK_INFO, liveUrl).href);
+  [...files, ...(apk === null ? [] : [APK, APK_INFO])].forEach((rel) => process.stdout.write(`  /releases/${rel}\n`));
 }
 
 /** @param {string} root */
@@ -440,6 +700,7 @@ async function main() {
     const opts = parse(process.argv.slice(2));
     const root = opts.root ?? fileURLToPath(new URL("..", import.meta.url));
     if (opts.command === "manifest") await manifest(root, opts.version ?? "", opts.notes ?? "");
+    else if (opts.command === "android") await android(root, opts.version ?? "");
     else if (opts.command === "check") await check(root, opts.version, opts.live ?? LIVE);
     else await tarball(root);
   } catch (e) {

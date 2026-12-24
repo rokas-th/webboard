@@ -236,7 +236,7 @@ html[data-form="compact"] .cal-grid > label {
   }
 }
 
-:where(html[data-os="ios"]) .line-button:active:not(:disabled) {
+:where(html:is([data-os="ios"], [data-os="android"])) .line-button:active:not(:disabled) {
   background: transparent;
   color: var(--heading);
 }

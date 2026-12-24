@@ -6,6 +6,7 @@ import type { PlanView } from "../../store/doc";
 import { usePlanView, type PlanSession } from "../../store/session";
 import { ColourPop } from "../board/StepPopovers";
 import type { Point } from "../common/ContextMenu";
+import { useBackFromEdit, useBackLayer } from "../common/dismiss";
 import { STALE_CONFIRM } from "../common/NativeConfirm";
 import { pointBelow } from "../common/pickMenu";
 import { toast } from "../../design/ui/Toast";
@@ -61,11 +62,16 @@ function Draft(p: { list: boolean; onAdd(name: string, by: DraftEnd): boolean; o
   const [name, setName] = useState("");
   const settled = useRef(false);
   const refused = useRef<string | null>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const discard = (): void => {
+    settled.current = true;
+    p.onDone();
+  };
+  useBackFromEdit(field, discard);
   const finish = (by: DraftEnd): void => {
     const typed = name.trim();
     if (typed === "") {
-      settled.current = true;
-      p.onDone();
+      discard();
       return;
     }
     if (p.onAdd(typed, by)) {
@@ -79,6 +85,7 @@ function Draft(p: { list: boolean; onAdd(name: string, by: DraftEnd): boolean; o
       {!p.list && <span className="people-grip-gap" aria-hidden="true" />}
       <span className={p.list ? "ios-draft-gap" : "people-avatar-gap"} aria-hidden="true" />
       <input
+        ref={field}
         type="text"
         className="people-draft-name"
         aria-label={NEW_PERSON_LABEL}
@@ -95,8 +102,7 @@ function Draft(p: { list: boolean; onAdd(name: string, by: DraftEnd): boolean; o
           if (e.key === "Escape") {
             e.preventDefault();
             e.stopPropagation();
-            settled.current = true;
-            p.onDone();
+            discard();
             return;
           }
           if (e.key !== "Enter") return;
@@ -281,6 +287,7 @@ export function People(p: { session: PlanSession; readOnly: boolean; form: Peopl
   });
 
   const dragging = drag === null ? null : drag.person;
+  useBackLayer(list, dragging !== null, () => setDrag(null));
   useEffect(() => {
     if (dragging === null) return;
     const over: { current: PersonId | null } = { current: null };

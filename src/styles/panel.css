@@ -548,14 +548,14 @@ circle.why-line.conflict {
   color: var(--cyan);
 }
 
-html[data-os="ios"] .link-add,
-html[data-os="ios"] .link-wait .step,
-html[data-os="ios"] .link-wait .num-input,
-html[data-os="ios"] .link-picker input {
+html:is([data-os="ios"], [data-os="android"]) .link-add,
+html:is([data-os="ios"], [data-os="android"]) .link-wait .step,
+html:is([data-os="ios"], [data-os="android"]) .link-wait .num-input,
+html:is([data-os="ios"], [data-os="android"]) .link-picker input {
   min-height: var(--tap);
 }
 
-html[data-os="ios"] .link-wait .step {
+html:is([data-os="ios"], [data-os="android"]) .link-wait .step {
   min-width: var(--tap);
 }
 
@@ -575,7 +575,7 @@ html[data-os="ios"] .link-wait .step {
   }
 }
 
-:where(html[data-os="ios"]) .x:active:not(:disabled) {
+:where(html:is([data-os="ios"], [data-os="android"])) .x:active:not(:disabled) {
   color: var(--magenta);
   background: rgba(var(--magenta-rgb), 0.06);
 }
@@ -705,6 +705,6 @@ html[data-os="ios"] .link-wait .step {
   color: var(--heading);
 }
 
-html[data-os="ios"] .panel .actions {
+html:is([data-os="ios"], [data-os="android"]) .panel .actions {
   row-gap: 24px;
 }

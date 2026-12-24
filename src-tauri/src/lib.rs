@@ -18,6 +18,8 @@ compile_error!(
 #[cfg(feature = "store-sync")]
 extern crate suite_store;
 
+#[cfg(target_os = "android")]
+mod android;
 mod commands;
 #[cfg(target_os = "macos")]
 mod glass;
@@ -25,11 +27,7 @@ mod glass;
 mod glass_linux;
 #[cfg(target_os = "linux")]
 use glass_linux as glass;
-#[cfg(any(
-    feature = "store-sync",
-    not(any(target_os = "ios", feature = "store")),
-    test
-))]
+#[cfg(any(feature = "store-sync", not(any(mobile, feature = "store")), test))]
 mod keychain;
 #[cfg(target_os = "macos")]
 pub mod menu;
@@ -90,7 +88,7 @@ fn close_every_window<R: tauri::Runtime>(
 struct Services {
     store: webboard_core::store::Store,
     holidays: webboard_core::holidays::Holidays,
-    #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
+    #[cfg(any(feature = "store-sync", not(any(mobile, feature = "store"))))]
     sync: commands::sync::SyncState,
     #[cfg(target_os = "ios")]
     staging: commands::file::Staging,
@@ -110,13 +108,13 @@ fn services(
     use webboard_core::holidays::{Holidays, Sources};
     let dir = data.map_err(no_folder)?;
     let holidays = Holidays::new(dir.join("holidays"), Sources::official())?;
-    #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
+    #[cfg(any(feature = "store-sync", not(any(mobile, feature = "store"))))]
     let client = webboard_core::sync::SyncClient::new(
         dir.clone(),
         std::sync::Arc::new(keychain::OsKeychain),
         webboard_core::sync::http_client()?,
     );
-    #[cfg(not(any(target_os = "ios", feature = "store")))]
+    #[cfg(not(any(mobile, feature = "store")))]
     let shares = webboard_core::share::ShareClient::new(
         dir.clone(),
         std::sync::Arc::new(keychain::OsKeychain),
@@ -130,11 +128,11 @@ fn services(
     Ok(Services {
         store: webboard_core::store::Store::new(dir.join("docs")),
         holidays,
-        #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
+        #[cfg(any(feature = "store-sync", not(any(mobile, feature = "store"))))]
         sync: commands::sync::SyncState::new(
             dir,
             client,
-            #[cfg(not(any(target_os = "ios", feature = "store")))]
+            #[cfg(not(any(mobile, feature = "store")))]
             shares,
         ),
         #[cfg(target_os = "ios")]
@@ -151,7 +149,7 @@ fn manage_services<R: tauri::Runtime, M: tauri::Manager<R>>(
         Ok(s) => {
             app.manage(Started::new(Ok(s.store)));
             app.manage(Started::new(Ok(s.holidays)));
-            #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
+            #[cfg(any(feature = "store-sync", not(any(mobile, feature = "store"))))]
             app.manage(Started::new(Ok(s.sync)));
             #[cfg(target_os = "ios")]
             app.manage(Started::new(Ok(s.staging)));
@@ -164,7 +162,7 @@ fn manage_services<R: tauri::Runtime, M: tauri::Manager<R>>(
             )));
             #[cfg(target_os = "ios")]
             app.manage(Started::<commands::file::Staging>::new(Err(e.clone())));
-            #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
+            #[cfg(any(feature = "store-sync", not(any(mobile, feature = "store"))))]
             app.manage(Started::<commands::sync::SyncState>::new(Err(e)));
         }
     }
@@ -203,7 +201,7 @@ pub fn probe_secret_store() -> i32 {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    #[cfg(any(target_os = "linux", target_os = "windows", target_os = "android"))]
     webboard_core::tls::install_default_provider()
         .expect("WebBoard could not set its TLS provider");
 
@@ -233,12 +231,17 @@ pub fn run() {
     ))]
     let builder = builder.plugin(tauri_plugin_process::init());
 
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(android::init());
+
+    #[cfg(not(target_os = "android"))]
+    let builder = builder.plugin(tauri_plugin_dialog::init());
+
     let glass = platform::glass();
     let stamp = platform::stamp(glass)
         .unwrap_or_else(|e| panic!("WebBoard could not tell which device it runs on: {e}"));
 
     builder
-        .plugin(tauri_plugin_dialog::init())
         .plugin(
             tauri_plugin_opener::Builder::new()
                 .open_js_links_on_click(false)
@@ -280,67 +283,67 @@ pub fn run() {
             commands::settings::settings_read,
             commands::settings::settings_write,
             commands::settings::settings_reset,
-            #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
+            #[cfg(any(feature = "store-sync", not(any(mobile, feature = "store"))))]
             commands::sync::sync_setup,
-            #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
+            #[cfg(any(feature = "store-sync", not(any(mobile, feature = "store"))))]
             commands::sync::sync_pair_code,
-            #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
+            #[cfg(any(feature = "store-sync", not(any(mobile, feature = "store"))))]
             commands::sync::sync_pair_join,
-            #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
+            #[cfg(any(feature = "store-sync", not(any(mobile, feature = "store"))))]
             commands::sync::sync_ticket,
-            #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
+            #[cfg(any(feature = "store-sync", not(any(mobile, feature = "store"))))]
             commands::sync::sync_devices,
-            #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
+            #[cfg(any(feature = "store-sync", not(any(mobile, feature = "store"))))]
             commands::sync::sync_remove_device,
-            #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
+            #[cfg(any(feature = "store-sync", not(any(mobile, feature = "store"))))]
             commands::sync::sync_status,
-            #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
+            #[cfg(any(feature = "store-sync", not(any(mobile, feature = "store"))))]
             commands::sync::sync_mark_revoked,
-            #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
+            #[cfg(any(feature = "store-sync", not(any(mobile, feature = "store"))))]
             commands::sync::sync_reset,
-            #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
+            #[cfg(any(feature = "store-sync", not(any(mobile, feature = "store"))))]
             commands::sync::sync_purge_plan,
-            #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
+            #[cfg(any(feature = "store-sync", not(any(mobile, feature = "store"))))]
             commands::sync::sync_create_account,
-            #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
+            #[cfg(any(feature = "store-sync", not(any(mobile, feature = "store"))))]
             commands::sync::sync_link_claim,
-            #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
+            #[cfg(any(feature = "store-sync", not(any(mobile, feature = "store"))))]
             commands::sync::sync_link_code,
-            #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
+            #[cfg(any(feature = "store-sync", not(any(mobile, feature = "store"))))]
             commands::sync::sync_entitlement,
-            #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
+            #[cfg(any(feature = "store-sync", not(any(mobile, feature = "store"))))]
             commands::sync::sync_delete_account,
-            #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
+            #[cfg(any(feature = "store-sync", not(any(mobile, feature = "store"))))]
             commands::sync::sync_turn_on,
-            #[cfg(not(any(target_os = "ios", feature = "store")))]
+            #[cfg(not(any(mobile, feature = "store")))]
             commands::sync::share_list,
-            #[cfg(not(any(target_os = "ios", feature = "store")))]
+            #[cfg(not(any(mobile, feature = "store")))]
             commands::sync::share_clear_ended_tokens,
-            #[cfg(not(any(target_os = "ios", feature = "store")))]
+            #[cfg(not(any(mobile, feature = "store")))]
             commands::sync::share_start,
-            #[cfg(not(any(target_os = "ios", feature = "store")))]
+            #[cfg(not(any(mobile, feature = "store")))]
             commands::sync::share_adopt,
-            #[cfg(not(any(target_os = "ios", feature = "store")))]
+            #[cfg(not(any(mobile, feature = "store")))]
             commands::sync::share_claim,
-            #[cfg(not(any(target_os = "ios", feature = "store")))]
+            #[cfg(not(any(mobile, feature = "store")))]
             commands::sync::share_ticket,
-            #[cfg(not(any(target_os = "ios", feature = "store")))]
+            #[cfg(not(any(mobile, feature = "store")))]
             commands::sync::share_view,
-            #[cfg(not(any(target_os = "ios", feature = "store")))]
+            #[cfg(not(any(mobile, feature = "store")))]
             commands::sync::share_invite,
-            #[cfg(not(any(target_os = "ios", feature = "store")))]
+            #[cfg(not(any(mobile, feature = "store")))]
             commands::sync::share_cancel_invite,
-            #[cfg(not(any(target_os = "ios", feature = "store")))]
+            #[cfg(not(any(mobile, feature = "store")))]
             commands::sync::share_edit_member,
-            #[cfg(not(any(target_os = "ios", feature = "store")))]
+            #[cfg(not(any(mobile, feature = "store")))]
             commands::sync::share_remove_member,
-            #[cfg(not(any(target_os = "ios", feature = "store")))]
+            #[cfg(not(any(mobile, feature = "store")))]
             commands::sync::share_remove_device,
-            #[cfg(not(any(target_os = "ios", feature = "store")))]
+            #[cfg(not(any(mobile, feature = "store")))]
             commands::sync::share_stage,
-            #[cfg(not(any(target_os = "ios", feature = "store")))]
+            #[cfg(not(any(mobile, feature = "store")))]
             commands::sync::share_end,
-            #[cfg(not(any(target_os = "ios", feature = "store")))]
+            #[cfg(not(any(mobile, feature = "store")))]
             commands::sync::share_forget,
             #[cfg(feature = "store-sync")]
             commands::licence::licence_products,
@@ -354,10 +357,12 @@ pub fn run() {
             commands::licence::licence_status,
             #[cfg(target_os = "ios")]
             commands::alert::alert_ask,
-            #[cfg(target_os = "ios")]
+            #[cfg(mobile)]
             commands::appearance::appearance_set,
-            #[cfg(target_os = "ios")]
+            #[cfg(mobile)]
             commands::haptic::haptic,
+            #[cfg(target_os = "android")]
+            commands::leave::leave_app,
             #[cfg(target_os = "ios")]
             commands::menu::menu_show,
             #[cfg(target_os = "ios")]
@@ -498,10 +503,7 @@ mod tests {
             .invoke_handler(tauri::generate_handler![
                 super::commands::store::store_list,
                 super::commands::holidays::holidays_countries,
-                #[cfg(any(
-                    feature = "store-sync",
-                    not(any(target_os = "ios", feature = "store"))
-                ))]
+                #[cfg(any(feature = "store-sync", not(any(mobile, feature = "store"))))]
                 super::commands::sync::sync_status
             ])
             .build(mock_context(noop_assets()))
@@ -529,7 +531,7 @@ mod tests {
         [
             "store_list",
             "holidays_countries",
-            #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
+            #[cfg(any(feature = "store-sync", not(any(mobile, feature = "store"))))]
             "sync_status",
         ]
         .into_iter()
@@ -562,7 +564,7 @@ mod tests {
         let tmp = tempfile::TempDir::new().expect("temp dir");
         let (_app, webview) = app_with(super::services(Ok(tmp.path().to_path_buf())));
         assert_eq!(invoke_on(&webview, "store_list"), Ok(serde_json::json!([])));
-        #[cfg(any(feature = "store-sync", not(any(target_os = "ios", feature = "store"))))]
+        #[cfg(any(feature = "store-sync", not(any(mobile, feature = "store"))))]
         assert_eq!(
             invoke_on(&webview, "sync_status"),
             Ok(serde_json::json!({ "space": null, "revoked": false }))
@@ -940,7 +942,7 @@ mod tests {
     }
 
     const SYNC_OFFERED: &str =
-        "#[cfg(any(feature = \"store-sync\", not(any(target_os = \"ios\", feature = \"store\"))))]";
+        "#[cfg(any(feature = \"store-sync\", not(any(mobile, feature = \"store\"))))]";
 
     #[test]
     fn run_offers_the_sync_commands_only_where_sync_is_offered() {
@@ -969,7 +971,7 @@ mod tests {
 
     #[test]
     fn run_offers_the_share_commands_only_in_direct_builds() {
-        const DIRECT: &str = "#[cfg(not(any(target_os = \"ios\", feature = \"store\")))]";
+        const DIRECT: &str = "#[cfg(not(any(mobile, feature = \"store\")))]";
         let body = run_body();
         let lines: Vec<&str> = body.lines().map(str::trim).collect();
         let named: Vec<&[&str]> = lines
@@ -980,7 +982,7 @@ mod tests {
         named.into_iter().for_each(|w| {
             assert_eq!(
                 w[0], DIRECT,
-                "{} is registered in an iOS or store build",
+                "{} is registered in a phone or store build",
                 w[1]
             )
         });
@@ -1026,7 +1028,7 @@ mod tests {
     }
 
     #[test]
-    fn every_capability_opens_the_privacy_page_and_the_subscriptions_and_nothing_else() {
+    fn every_capability_opens_the_privacy_page_and_apple_its_subscriptions_and_nothing_else() {
         let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/capabilities"));
         let mut files: Vec<String> = std::fs::read_dir(dir)
             .expect("capabilities/ can be listed")
@@ -1042,6 +1044,7 @@ mod tests {
         assert_eq!(
             files,
             [
+                "android.json",
                 "default.json",
                 "ios.json",
                 "packaged.json",
@@ -1052,6 +1055,14 @@ mod tests {
         files.iter().for_each(|file| {
             let text = std::fs::read_to_string(dir.join(file)).expect("a readable capability");
             let caps = json_file(&text, file);
+            let mut allowed = vec![serde_json::json!({
+                "url": "https://rokass.org/en/webboard/privacy/"
+            })];
+            if file != "android.json" {
+                allowed.push(serde_json::json!({
+                    "url": "https://apps.apple.com/account/subscriptions"
+                }));
+            }
             let opener: Vec<serde_json::Value> = caps["permissions"]
                 .as_array()
                 .expect("a permissions array")
@@ -1063,10 +1074,7 @@ mod tests {
                 opener,
                 [serde_json::json!({
                     "identifier": "opener:allow-open-url",
-                    "allow": [
-                        { "url": "https://rokass.org/en/webboard/privacy/" },
-                        { "url": "https://apps.apple.com/account/subscriptions" }
-                    ]
+                    "allow": allowed
                 })],
                 "capabilities/{file}"
             );
@@ -1098,7 +1106,7 @@ mod tests {
     }
 
     #[test]
-    fn run_offers_appearance_and_haptics_on_ios_only() {
+    fn run_offers_appearance_and_haptics_on_ios_and_android_only() {
         let body = run_body();
         let modules = include_str!("commands/mod.rs");
         [
@@ -1117,21 +1125,63 @@ mod tests {
                 .unwrap_or_default();
             assert_eq!(
                 attr.trim(),
-                "#[cfg(target_os = \"ios\")]",
-                "{command} is registered under {attr}, not the iOS cfg: UIKit exists only on iOS"
+                "#[cfg(mobile)]",
+                "{command} is registered under {attr}, not the mobile cfg: no desktop has a phone's bars or motor"
             );
             assert_eq!(body.matches(command).count(), 1);
             assert!(
                 modules.contains(&format!(
-                    "#[cfg(any(target_os = \"ios\", test))]\npub mod {module};"
+                    "#[cfg(any(mobile, test))]\npub mod {module};"
                 )),
-                "commands/mod.rs does not declare the {module} module under the iOS (and test) cfg"
+                "commands/mod.rs does not declare the {module} module under the mobile (and test) cfg"
             );
         });
         assert!(
             modules.contains("#[cfg(any(target_os = \"ios\", feature = \"store-sync\", test))]\npub(crate) mod main_thread {"),
             "commands/mod.rs does not declare the shared main-thread helper under the iOS, store-sync (and test) cfg"
         );
+    }
+
+    #[test]
+    fn run_offers_leave_app_and_the_native_plugin_on_android_only() {
+        const ANDROID: &str = "#[cfg(target_os = \"android\")]";
+        let body = run_body();
+        [
+            "commands::leave::leave_app,",
+            "let builder = builder.plugin(android::init());",
+        ]
+        .into_iter()
+        .for_each(|item| {
+            assert_eq!(body.matches(item).count(), 1, "{item}");
+            let at = body.find(item).expect("counted above");
+            assert_eq!(attribute_above(body, at, item), ANDROID);
+        });
+        assert!(source_above_these_tests().contains(&format!("{ANDROID}\nmod android;")));
+        assert!(include_str!("commands/mod.rs").contains(&format!("{ANDROID}\npub mod leave;")));
+    }
+
+    #[test]
+    fn android_picks_files_through_its_own_plugin_and_ships_no_dialog_or_fs_plugin() {
+        const ELSEWHERE: &str = "#[cfg(not(target_os = \"android\"))]";
+        const MANIFEST: &str = include_str!("../Cargo.toml");
+        let body = run_body();
+        let dialog = body
+            .find("builder.plugin(tauri_plugin_dialog::init())")
+            .expect("run() does not register the dialog plugin");
+        assert_eq!(
+            attribute_above(body, dialog, "the dialog plugin"),
+            ELSEWHERE
+        );
+        let headers: Vec<&str> = MANIFEST
+            .split("\n[")
+            .filter(|s| s.lines().any(|l| l.starts_with("tauri-plugin-dialog")))
+            .map(|s| s.lines().next().unwrap_or_default())
+            .collect();
+        assert_eq!(
+            headers,
+            ["target.'cfg(not(target_os = \"android\"))'.dependencies]"]
+        );
+        assert!(!MANIFEST.contains("tauri-plugin-fs"));
     }
 
     #[test]
@@ -1378,6 +1428,403 @@ mod tests {
     }
 
     #[test]
+    fn the_android_capability_grants_the_page_no_window_colour_and_no_zoom() {
+        const FILE: &str = include_str!("../capabilities/android.json");
+        assert_eq!(
+            plain_permissions(FILE, "android.json"),
+            ["core:default"],
+            "wry leaves the zoom and Bars.kt the colours to nobody on Android, so a grant would let a call pass that does nothing"
+        );
+        let caps = json_file(FILE, "capabilities/android.json");
+        assert_eq!(caps["platforms"], serde_json::json!(["android"]));
+        assert_eq!(caps["windows"], serde_json::json!(["main"]));
+    }
+
+    const ANDROID_CONF: &str = include_str!("../tauri.android.conf.json");
+    const GRADLE: &str = include_str!("../gen/android/app/build.gradle.kts");
+    const ANDROID_MANIFEST: &str = include_str!("../gen/android/app/src/main/AndroidManifest.xml");
+    const NATIVE_PLUGIN: &str =
+        include_str!("../gen/android/app/src/main/java/org/rokass/webboard/NativePlugin.kt");
+    const MAIN_ACTIVITY: &str =
+        include_str!("../gen/android/app/src/main/java/org/rokass/webboard/MainActivity.kt");
+    const BARS: &str = include_str!("../gen/android/app/src/main/java/org/rokass/webboard/Bars.kt");
+
+    fn kotlin_does_in_order(text: &str, function: &str, steps: &[&str]) {
+        let body = text
+            .split_once(&format!("fun {function}("))
+            .and_then(|(_, rest)| rest.split("\n\n").next())
+            .unwrap_or_else(|| panic!("no Kotlin function is called {function}"));
+        steps.iter().fold(body, |rest, step| {
+            rest.split_once(step)
+                .unwrap_or_else(|| panic!("{function} lacks {step}, or has it too early"))
+                .1
+        });
+    }
+
+    fn csp(conf: &serde_json::Value, file: &str) -> Vec<(String, Vec<String>)> {
+        conf["app"]["security"]["csp"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{file} has no app.security.csp"))
+            .split(';')
+            .map(|part| {
+                let mut words = part.split_whitespace().map(str::to_string);
+                let name = words
+                    .next()
+                    .unwrap_or_else(|| panic!("{file} has an empty directive"));
+                (name, words.collect())
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_android_page_is_served_over_https_and_may_fetch_only_its_own_answers() {
+        let base = json_file(include_str!("../tauri.conf.json"), "tauri.conf.json");
+        let android = json_file(ANDROID_CONF, "tauri.android.conf.json");
+        let window = main_window(ANDROID_CONF, "tauri.android.conf.json");
+        assert_eq!(window["useHttpsScheme"].as_bool(), Some(true));
+        assert_eq!(
+            window["backgroundColor"],
+            main_window(include_str!("../tauri.conf.json"), "tauri.conf.json")["backgroundColor"]
+        );
+        let expected: Vec<(String, Vec<String>)> = csp(&base, "tauri.conf.json")
+            .into_iter()
+            .map(|(name, sources)| match name.as_str() {
+                "connect-src" => (
+                    name,
+                    vec!["'self'".to_string(), "https://ipc.localhost".to_string()],
+                ),
+                _ => (name, sources),
+            })
+            .collect();
+        assert_eq!(
+            csp(&android, "tauri.android.conf.json"),
+            expected,
+            "tauri fetches every answer over 1 KB from https://ipc.localhost, and this build syncs with no server"
+        );
+    }
+
+    #[test]
+    fn android_ten_is_the_oldest_version_everywhere() {
+        let android = json_file(ANDROID_CONF, "tauri.android.conf.json");
+        assert_eq!(
+            android["bundle"],
+            serde_json::json!({ "android": { "minSdkVersion": 29 } }),
+            "the version code is made in app/build.gradle.kts, not in tauri.android.conf.json"
+        );
+        assert!(GRADLE.contains("        minSdk = 29\n"));
+    }
+
+    #[test]
+    fn the_android_version_code_grows_with_the_version_and_then_with_the_build() {
+        assert!(
+            GRADLE.contains(
+                "versionCode = tauriProperties.getProperty(\"tauri.android.versionCode\", \"1\").toInt() * 100 +\n            providers.gradleProperty(\"webboard.build\").get().toInt()\n"
+            ),
+            "app/build.gradle.kts makes the version code in another way"
+        );
+        let build = include_str!("../gen/android/gradle.properties")
+            .lines()
+            .find_map(|l| l.strip_prefix("webboard.build="))
+            .expect("gradle.properties has no webboard.build")
+            .parse::<u32>()
+            .expect("webboard.build is a number");
+        assert!(
+            (1..=99).contains(&build),
+            "webboard.build {build} would reach into the next patch version"
+        );
+    }
+
+    #[test]
+    fn a_release_is_signed_only_where_the_key_is_and_the_key_is_never_committed() {
+        [
+            "rootProject.file(\"keystore.properties\").takeIf { it.exists() }",
+            "        if (keystore != null) {\n            create(\"release\") {",
+            "signingConfig = signingConfigs.findByName(\"release\")",
+            "    ndkVersion = \"29.0.14206865\"\n",
+        ]
+        .into_iter()
+        .for_each(|line| assert!(GRADLE.contains(line), "app/build.gradle.kts lacks {line}"));
+        let ignored: Vec<&str> = include_str!("../gen/android/.gitignore").lines().collect();
+        ["keystore.properties", "*.jks", "*.keystore"]
+            .into_iter()
+            .for_each(|line| assert!(ignored.contains(&line), "git would take {line}"));
+    }
+
+    #[test]
+    fn only_a_debug_build_keeps_symbols_and_only_the_release_apk_compresses_its_libraries() {
+        assert!(
+            GRADLE.contains(
+                "    onVariants(selector().withBuildType(\"debug\")) { variant ->\n        variant.packaging.jniLibs.keepDebugSymbols.add(\"**/*.so\")\n    }\n"
+            ),
+            "app/build.gradle.kts keeps the symbols of a debug build in another way"
+        );
+        assert!(
+            GRADLE.contains(
+                "    onVariants(selector().withBuildType(\"release\")) { variant ->\n        variant.packaging.jniLibs.useLegacyPackaging.set(true)\n    }\n"
+            ),
+            "app/build.gradle.kts compresses the libraries of the release APK in another way"
+        );
+        assert_eq!(GRADLE.matches("keepDebugSymbols").count(), 1);
+        assert_eq!(GRADLE.matches("useLegacyPackaging").count(), 1);
+        assert!(!ANDROID_MANIFEST.contains("extractNativeLibs"));
+    }
+
+    #[test]
+    fn the_android_app_asks_for_the_internet_only_and_is_no_tv_app() {
+        let permissions: Vec<&str> = ANDROID_MANIFEST
+            .lines()
+            .map(str::trim)
+            .filter(|l| l.starts_with("<uses-"))
+            .collect();
+        assert_eq!(
+            permissions,
+            ["<uses-permission android:name=\"android.permission.INTERNET\" />"]
+        );
+        assert!(!ANDROID_MANIFEST.to_lowercase().contains("leanback"));
+        assert!(
+            GRADLE.contains("manifestPlaceholders[\"usesCleartextTraffic\"] = \"false\""),
+            "a release may load pages without TLS"
+        );
+    }
+
+    #[test]
+    fn no_change_of_screen_or_system_restarts_the_android_page() {
+        let handled = ANDROID_MANIFEST
+            .split_once("android:configChanges=\"")
+            .and_then(|(_, rest)| rest.split_once('"'))
+            .map(|(list, _)| list.split('|').collect::<Vec<_>>())
+            .expect("the activity names the changes it handles");
+        [
+            "orientation",
+            "screenSize",
+            "smallestScreenSize",
+            "screenLayout",
+            "density",
+            "fontScale",
+            "uiMode",
+            "locale",
+            "keyboard",
+            "keyboardHidden",
+            "assetsPaths",
+        ]
+        .into_iter()
+        .for_each(|change| {
+            assert!(
+                handled.contains(&change),
+                "{change} would recreate the activity and reload the page"
+            )
+        });
+        assert!(ANDROID_MANIFEST.contains("android:windowSoftInputMode=\"adjustResize\""));
+    }
+
+    #[test]
+    fn an_android_backup_holds_the_plans_and_settings_and_not_the_device_id() {
+        const LEGACY: &str = include_str!("../gen/android/app/src/main/res/xml/backup_rules.xml");
+        const RULES: &str =
+            include_str!("../gen/android/app/src/main/res/xml/data_extraction_rules.xml");
+        const KEPT: [&str; 2] = [
+            "<include domain=\"root\" path=\"docs\" />",
+            "<include domain=\"root\" path=\"settings.json\" />",
+        ];
+        let rules = |text: &str| -> Vec<String> {
+            text.lines()
+                .map(str::trim)
+                .filter(|l| l.starts_with("<include") || l.starts_with("<exclude"))
+                .map(str::to_string)
+                .collect()
+        };
+        assert_eq!(rules(LEGACY), KEPT);
+        let (cloud, transfer) = RULES
+            .split_once("</cloud-backup>")
+            .expect("data_extraction_rules.xml has cloud-backup");
+        assert!(transfer.contains("<device-transfer>"));
+        assert_eq!(rules(cloud), KEPT);
+        assert_eq!(rules(transfer), KEPT);
+        [
+            "android:dataExtractionRules=\"@xml/data_extraction_rules\"",
+            "android:fullBackupContent=\"@xml/backup_rules\"",
+        ]
+        .into_iter()
+        .for_each(|rule| assert!(ANDROID_MANIFEST.contains(rule), "{rule}"));
+    }
+
+    #[test]
+    fn every_native_call_has_its_kotlin_command() {
+        let asked = [
+            include_str!("commands/appearance.rs"),
+            include_str!("commands/haptic.rs"),
+            include_str!("commands/leave.rs"),
+            include_str!("commands/file.rs"),
+        ]
+        .into_iter()
+        .flat_map(|text| {
+            [".tell(\"", ".ask::<Picked>(\""]
+                .into_iter()
+                .flat_map(move |call| text.split(call).skip(1))
+        })
+        .map(|rest| rest.split('"').next().unwrap_or_default().to_string())
+        .collect::<std::collections::BTreeSet<_>>();
+        let offered = NATIVE_PLUGIN
+            .split("  @Command\n  fun ")
+            .skip(1)
+            .map(|rest| rest.split('(').next().unwrap_or_default().to_string())
+            .collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(asked, offered);
+        assert_eq!(asked.len(), 5);
+        assert!(NATIVE_PLUGIN.contains("package org.rokass.webboard\n"));
+        assert!(NATIVE_PLUGIN.contains("@TauriPlugin\nclass NativePlugin(activity: Activity)"));
+        assert!(include_str!("android.rs")
+            .contains("register_android_plugin(\"org.rokass.webboard\", \"NativePlugin\")"));
+    }
+
+    #[test]
+    fn an_android_export_opens_its_own_bytes_before_it_empties_the_picked_file() {
+        kotlin_does_in_order(
+            NATIVE_PLUGIN,
+            "write",
+            &[
+                "from.inputStream().use",
+                "touched = true",
+                "truncated(resolver, uri, empty).use",
+                "if (empty) deleted(resolver, uri) else !touched",
+            ],
+        );
+    }
+
+    #[test]
+    fn an_android_export_whose_copy_is_gone_says_what_an_interrupted_one_says() {
+        kotlin_does_in_order(
+            NATIVE_PLUGIN,
+            "saved",
+            &[
+                "val interrupted = shown.getString(R.string.export_interrupted)",
+                "write(resolver, uri, File(args.path), interrupted)",
+            ],
+        );
+        kotlin_does_in_order(
+            NATIVE_PLUGIN,
+            "write",
+            &[
+                "if (touched || from.exists()) \"Could not write",
+                "else interrupted",
+                "throw IOException(why + left, e)",
+            ],
+        );
+    }
+
+    #[test]
+    fn an_android_file_error_names_no_path_of_the_app() {
+        assert!(NATIVE_PLUGIN.contains(
+            "(e.cause as? ErrnoException)?.let { Os.strerror(it.errno) } ?: e.message ?:"
+        ));
+        assert_eq!(NATIVE_PLUGIN.matches("e.message").count(), 1);
+    }
+
+    #[test]
+    fn the_android_window_takes_the_ground_of_the_scheme_the_page_told() {
+        const COLOURS: &str = include_str!("../gen/android/app/src/main/res/values/colors.xml");
+        const PRESETS: &str = include_str!("../../src/design/theme/presets.ts");
+        let ground_of = |constant: &str| {
+            let id = PRESETS
+                .split_once(&format!("export const {constant} = \""))
+                .and_then(|(_, rest)| rest.split('"').next())
+                .unwrap_or_else(|| panic!("presets.ts has no {constant}"));
+            PRESETS
+                .split_once(&format!("id: \"{id}\""))
+                .and_then(|(_, rest)| rest.split_once("seeds(\"#"))
+                .and_then(|(_, rest)| rest.get(..6))
+                .unwrap_or_else(|| panic!("presets.ts has no seeds for {id}"))
+        };
+        [("ground", "DEFAULT_ID"), ("ground_light", "DEFAULT_LIGHT")]
+            .into_iter()
+            .for_each(|(name, theme)| {
+                let line = format!("<color name=\"{name}\">#FF{}</color>", ground_of(theme));
+                assert!(COLOURS.contains(&line), "colors.xml lacks {line}");
+            });
+        assert!(BARS.contains("private var scheme = \"dark\"\n"));
+        kotlin_does_in_order(
+            BARS,
+            "show",
+            &[
+                "\"light\" -> true",
+                "if (light) R.color.ground_light else R.color.ground)",
+                "activity.window.setBackgroundDrawable(ColorDrawable(ground))",
+            ],
+        );
+    }
+
+    #[test]
+    fn android_takes_a_file_without_a_size_as_one_of_unknown_size() {
+        kotlin_does_in_order(
+            NATIVE_PLUGIN,
+            "describe",
+            &[
+                "val name = row.getColumnIndex(OpenableColumns.DISPLAY_NAME)",
+                "val size = row.getColumnIndex(OpenableColumns.SIZE)",
+                "if (size < 0 || row.isNull(size)) null else row.getLong(size)",
+            ],
+        );
+    }
+
+    #[test]
+    fn an_android_export_that_outlived_its_process_says_so_and_leaves_no_empty_file() {
+        assert!(NATIVE_PLUGIN.contains("val saving: Boolean get() = asking?.command == \"save\"\n"));
+        [
+            (
+                "onSaveInstanceState",
+                &["outState.putBoolean(SAVING, NativePlugin.saving)"][..],
+            ),
+            (
+                "onCreate",
+                &[
+                    "super.onCreate(savedInstanceState)",
+                    "interrupted = savedInstanceState?.getBoolean(SAVING) == true",
+                ],
+            ),
+            (
+                "onActivityResult",
+                &[
+                    "val lost = interrupted && !NativePlugin.waiting",
+                    "super.onActivityResult(requestCode, resultCode, data)",
+                    "if (!lost || resultCode != RESULT_OK || uri == null) return",
+                    "removeEmpty(",
+                    "R.string.export_interrupted",
+                ],
+            ),
+            ("onResume", &["interrupted = false"]),
+        ]
+        .into_iter()
+        .for_each(|(function, steps)| kotlin_does_in_order(MAIN_ACTIVITY, function, steps));
+        kotlin_does_in_order(
+            NATIVE_PLUGIN,
+            "removeEmpty",
+            &[
+                "thread(",
+                "if (describe(resolver, uri).size == 0L) DocumentsContract.deleteDocument(resolver, uri)",
+            ],
+        );
+    }
+
+    #[test]
+    fn every_haptic_the_page_can_ask_for_has_an_android_one() {
+        [
+            "selection",
+            "light",
+            "medium",
+            "success",
+            "warning",
+            "error",
+        ]
+        .into_iter()
+        .for_each(|kind| {
+            assert!(
+                NATIVE_PLUGIN.contains(&format!("    \"{kind}\" -> ")),
+                "{kind}"
+            )
+        });
+    }
+
+    #[test]
     fn the_windows_build_carries_its_manifest_into_the_app_and_the_tests() {
         const BUILD: &str = include_str!("../build.rs");
         ["/MANIFEST:EMBED", "/MANIFESTINPUT:"]
@@ -1441,10 +1888,10 @@ mod tests {
         )));
         let names: Vec<&str> = files.iter().map(|(file, _)| file.as_str()).collect();
         assert!(
-            ["default.json", "ios.json", "store.json"]
+            ["android.json", "default.json", "ios.json", "store.json"]
                 .iter()
                 .all(|known| names.contains(known)),
-            "capabilities/ does not hold default.json, ios.json and store.json: {names:?}"
+            "capabilities/ does not hold android.json, default.json, ios.json and store.json: {names:?}"
         );
         files.iter().for_each(|(file, granted)| {
             assert!(
@@ -2093,7 +2540,7 @@ mod tests {
             .collect();
         assert_eq!(
             lines.first().copied(),
-            Some("#[cfg(any(target_os = \"linux\", target_os = \"windows\"))]"),
+            Some("#[cfg(any(target_os = \"linux\", target_os = \"windows\", target_os = \"android\"))]"),
             "run() does not open with the non-Apple TLS provider install: {:?}",
             lines.first()
         );

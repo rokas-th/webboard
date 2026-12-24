@@ -8,6 +8,7 @@ vi.mock("../design/theme/apply", async (importOriginal) => {
   return { ...real, paintNative: vi.fn(async () => undefined), zoomNative: vi.fn(async () => undefined) };
 });
 
+vi.mock("@tauri-apps/api/app", () => import("./tauriMock"));
 vi.mock("@tauri-apps/api/window", () => import("./tauriMock"));
 vi.mock("@tauri-apps/api/event", () => import("./tauriMock"));
 
@@ -73,13 +74,14 @@ beforeEach(async () => {
   scrollIntoView.mockClear();
   scrollTo.mockClear();
   document.documentElement.style.setProperty("--sidebar-w", "284px");
+  ["top", "right", "bottom", "left"].forEach((side) => document.documentElement.style.setProperty(`--safe-${side}`, "0px"));
   setScreen(1440, 900);
   resetMediaQueries();
 });
 
 afterEach(() => {
   const refused = takeRefusals();
-  if (refused.length > 0) throw new Error(`the Tauri mock refused UIKit calls the product must never send:\n${refused.join("\n")}`);
+  if (refused.length > 0) throw new Error(`the Tauri mock refused native calls the product must never send:\n${refused.join("\n")}`);
   window.localStorage.removeItem("webboard.theme");
   window.localStorage.removeItem("webboard.device");
   document.documentElement.removeAttribute("style");

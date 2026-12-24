@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { CloseButton, useScrimPress } from "./dismiss";
+import { CloseButton, useBackLayer, useScrimPress } from "./dismiss";
 
 export function Popover(p: { label: string; className: string; returnFocus?: HTMLElement; onClose(): void; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
@@ -9,6 +9,7 @@ export function Popover(p: { label: string; className: string; returnFocus?: HTM
   });
   const [opener] = useState(() => p.returnFocus ?? document.activeElement);
   const scrim = useScrimPress(() => onClose.current());
+  useBackLayer(box, true, () => onClose.current());
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {

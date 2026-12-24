@@ -12,5 +12,7 @@ export async function printNow(platform: DeviceInfo["platform"]): Promise<void> 
       return;
     case "ios":
       throw new Error("Print is not offered on iOS");
+    case "android":
+      throw new Error("Print is not offered on Android");
   }
 }

@@ -897,6 +897,7 @@ describe("People in the phone Settings sheet", () => {
                 clock={fixedClock("2026-11-09")}
                 hover={false}
                 closer={closer}
+                calendar={createRef()}
                 files={{ creating: false, importing: false, newPlan: vi.fn(), newExample: vi.fn(), importPlan: vi.fn() }}
                 onSection={vi.fn()}
                 syncPane={null}

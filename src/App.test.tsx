@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { useState } from "react";
+import { StrictMode, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App, { REBUILD_LIST_LINE, RESET_SETTINGS_LINE, foreignFolderLine } from "./App";
 import { AppError } from "./services/ipc";
@@ -9,11 +9,11 @@ import { SyncManager } from "./sync/manager";
 import { Registry } from "./store/registry";
 import { seededStore } from "./test/shell";
 import { themed } from "./test/theme";
-import { closeListenerCount, requestWindowClose, resetTauri, tauri, windowState } from "./test/tauriMock";
+import { backListenerCount, closeListenerCount, commandsSince, hold, pressBack, requestWindowClose, resetTauri, tauri, windowState } from "./test/tauriMock";
 import { Dialog } from "./ui/common/Dialog";
 import { clearToasts, Toasts } from "./design/ui/Toast";
 import { PLACE_KEY } from "./ui/state";
-import { IPAD, IPHONE, MAC_STORE, MICROSOFT_STORE, SNAP, WINDOWS, setPlatform } from "./test/platform";
+import { ANDROID_PHONE, IPAD, IPHONE, LINUX, MAC, MAC_STORE, MICROSOFT_STORE, SNAP, WINDOWS, setPlatform } from "./test/platform";
 import { setScreen } from "./test/setup";
 
 vi.mock("@tauri-apps/api/core", () => import("./test/tauriMock"));
@@ -358,6 +358,119 @@ describe("closing the window", () => {
     expect(closeListenerCount()).toBe(1);
     unmount();
     expect(closeListenerCount()).toBe(0);
+  });
+});
+
+describe("Back on Android", () => {
+  const left = (): number => commandsSince(0).filter((c) => c === "leave_app").length;
+
+  const back = async (): Promise<void> => {
+    act(() => pressBack());
+    await settle();
+  };
+
+  const seeded = async (): Promise<void> => {
+    const s = await seededStore(["Alpha"]);
+    resetTauri({ ...s.answers, device_info: () => ({ deviceId: "robot", platform: "android" }) });
+    setPlatform(ANDROID_PHONE);
+    setScreen(412, 915);
+    spyOpen();
+  };
+
+  const badToasts = (): (string | null)[] => [...document.querySelectorAll(".toast.bad")].map((t) => t.textContent);
+
+  it("has one listener, also where React runs effects twice", async () => {
+    await seeded();
+    render(
+      <StrictMode>
+        {themed(<App />)}
+      </StrictMode>,
+    );
+    await settle();
+    expect(backListenerCount()).toBe(1);
+  });
+
+  it.each([MAC, LINUX, WINDOWS, IPHONE, IPAD])("has no listener on %o", async (platform) => {
+    const s = await seededStore(["Alpha"]);
+    resetTauri({ ...s.answers, device_info: () => ({ deviceId: "d", platform: platform.os }) });
+    setPlatform(platform);
+    if (platform === IPHONE) setScreen(390, 844);
+    spyOpen();
+    render(themed(<App />));
+    await settle();
+    expect(backListenerCount()).toBe(0);
+  });
+
+  it("leaves while the app is still opening, and the app opens all the same", async () => {
+    await seeded();
+    const reading = hold("settings_read");
+    render(themed(<App />));
+    await back();
+    expect([left(), document.querySelector(".phone-head")]).toEqual([1, null]);
+    await act(async () => reading.resolve({ v: 1, lastRegion: null, names: {}, exampleOffered: true }));
+    await settle();
+    expect([left(), document.querySelector(".phone-head") !== null]).toEqual([1, true]);
+  });
+
+  it("leaves from the screen of a failed start", async () => {
+    await seeded();
+    logged();
+    spyOpen().mockRejectedValueOnce(new AppError("device.io", "Could not read the device id: permission denied."));
+    render(themed(<App />));
+    await settle();
+    expect(document.querySelector(".start-failed")).not.toBeNull();
+    await back();
+    expect(left()).toBe(1);
+  });
+
+  it("closes the sheet with the name being typed, and waits until that name is written before it leaves", async () => {
+    await seeded();
+    render(themed(<App />));
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Plan" }));
+    await settle();
+    const name = within(screen.getByRole("dialog", { name: "Plan" })).getByRole("textbox", { name: "Plan name" });
+    act(() => name.focus());
+    fireEvent.change(name, { target: { value: "Beta" } });
+    const append = tauri.answers.store_append;
+    let write = (): void => undefined;
+    const held = new Promise<void>((resolve) => {
+      write = resolve;
+    });
+    tauri.answers.store_append = async (args, options) => {
+      await held;
+      return append(args, options);
+    };
+    await back();
+    expect([screen.queryByRole("dialog"), document.querySelector(".phone-head")?.textContent?.includes("Beta"), left()]).toEqual([null, true, 0]);
+    await back();
+    await back();
+    expect(left()).toBe(0);
+    write();
+    await settle();
+    expect([left(), badToasts()]).toEqual([1, []]);
+  });
+
+  it("says so when a change could not be written, and leaves on the next press", async () => {
+    await seeded();
+    logged();
+    render(themed(<App />));
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Plan" }));
+    await settle();
+    const name = within(screen.getByRole("dialog", { name: "Plan" })).getByRole("textbox", { name: "Plan name" });
+    act(() => name.focus());
+    fireEvent.change(name, { target: { value: "Beta" } });
+    const append = tauri.answers.store_append;
+    tauri.answers.store_append = () => {
+      throw { code: "store.io", message: "The disk is full." };
+    };
+    await back();
+    await back();
+    expect([left(), badToasts().includes("WebBoard could not save everything: The disk is full. Press Back again to leave.")]).toEqual([0, true]);
+    await back();
+    expect(left()).toBe(1);
+    tauri.answers.store_append = append;
   });
 });
 

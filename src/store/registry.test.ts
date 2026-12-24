@@ -16,7 +16,7 @@ import { CH_ZH_2026, CH_ZH_2027, FETCHED_AT } from "../test/fixtures/calendars";
 import { encodeLoad, memoryStore, type MemoryStore } from "../test/fixtures/store";
 import { ctxOf } from "../test/planCtx";
 import { hold, offeredSettings, resetTauri, tauri, type Answer, type Call } from "../test/tauriMock";
-import { IPAD, IPHONE, LINUX, MAC, WINDOWS, setPlatform } from "../test/platform";
+import { ANDROID_PHONE, ANDROID_TABLET, IPAD, IPHONE, LINUX, MAC, WINDOWS, setPlatform } from "../test/platform";
 import type { Platform } from "../platform";
 import { VALID_WEBBOARD } from "../test/fixtures/webboard";
 import { SHARE_TEXT } from "../ui/share/text";
@@ -582,7 +582,26 @@ describe("Registry: sessions and devices", () => {
     expect(pad.device.name).toBe("iPad");
   });
 
+  it("names an Android device once from the screen it first starts on, and keeps the name when it unfolds", async () => {
+    env({ platform: ANDROID_PHONE });
+    setScreen(412, 915);
+    const r = await open();
+    expect(r.device).toEqual({ deviceId: "dev-A", name: "Android phone", platform: "android" });
+    await flush();
+    await r.close();
+    setScreen(1812, 2176);
+    const from = tauri.calls.length;
+    const again = await open();
+    await flush();
+    expect(appendsTo(from, "local")).toHaveLength(0);
+    expect(again.device.name).toBe("Android phone");
+    await closeAll();
+    env({ platform: ANDROID_TABLET });
+    expect((await open()).device.name).toBe("Android tablet");
+  });
+
   it("defaultDeviceName", () => {
+    expect([412, 599, 600, 800].map((short) => defaultDeviceName("android", short))).toEqual(["Android phone", "Android phone", "Android tablet", "Android tablet"]);
     expect(defaultDeviceName("ios", 430)).toBe("iPhone");
     expect(defaultDeviceName("ios", 599)).toBe("iPhone");
     expect(defaultDeviceName("ios", 600)).toBe("iPad");
@@ -1429,6 +1448,47 @@ describe("Registry: lifecycle and failures", () => {
     const err = await rejection(r.reloadFromServer("P"));
     expect(codeOf(err)).toBe("store.io");
     expect(callsOf(from, "store_set_aside")).toHaveLength(0);
+  });
+
+  it("flush waits for the edits and the settings being written, and leaves the plans open", async () => {
+    const e = env();
+    seedIndex(e.mem, "local", listing("P"));
+    seedPlan(e.mem, "P", "Alpha");
+    const r = await open();
+    const s = await r.session("P");
+    await flush();
+    const append = hold("store_append");
+    const settings = hold("settings_write");
+    s.apply({ t: "planName", name: "Beta" });
+    const writing = r.setSyncedHeads("P", ["h1"]);
+    const done = vi.fn();
+    const saving = r.flush().then(done);
+    await flush();
+    expect(done).not.toHaveBeenCalled();
+    append.resolve(null);
+    await flush();
+    expect(done).not.toHaveBeenCalled();
+    settings.resolve(null);
+    await Promise.all([saving, writing]);
+    expect(done).toHaveBeenCalledTimes(1);
+    s.apply({ t: "planName", name: "Gamma" });
+    await r.flush();
+    expect(s.view().plan.name).toBe("Gamma");
+  });
+
+  it("flush says which edit could not be written, each time it is asked", async () => {
+    const e = env();
+    seedIndex(e.mem, "local", listing("P"));
+    seedPlan(e.mem, "P", "Alpha");
+    const r = await open();
+    const s = await r.session("P");
+    e.mem.fail("store_append", "P", { code: "store.io", message: "Plan disk full." });
+    s.apply({ t: "planName", name: "Beta" });
+    expect(codeOf(await rejection(r.flush()))).toBe("store.io");
+    expect(await rejection(r.flush())).toMatchObject({ message: "Plan disk full." });
+    e.mem.recover("store_append", "P");
+    await r.retryPlan("P");
+    await r.flush();
   });
 
   it("close closes every document when a session close fails", async () => {

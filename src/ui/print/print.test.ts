@@ -45,4 +45,11 @@ describe("printNow (product-8)", () => {
     await expect(printNow("ios")).rejects.toThrow("Print is not offered on iOS");
     expect(print).not.toHaveBeenCalled();
   });
+
+  it("refuses Android", async () => {
+    resetTauri({});
+    const print = vi.spyOn(window, "print").mockImplementation(() => undefined);
+    await expect(printNow("android")).rejects.toThrow("Print is not offered on Android");
+    expect(print).not.toHaveBeenCalled();
+  });
 });

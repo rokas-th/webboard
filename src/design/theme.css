@@ -47,6 +47,8 @@
 .theme-card {
   display: flex;
   flex-direction: column;
+  /* An older WebView (113) puts what a button holds at its start, where the preview has no width. */
+  align-items: stretch;
   min-width: 0;
   padding: 0;
   overflow: hidden;

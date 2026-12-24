@@ -185,7 +185,7 @@ button.sync-chip {
   }
 }
 
-:where(html[data-os="ios"]) .sync-remove.danger:active:not(:disabled) {
+:where(html:is([data-os="ios"], [data-os="android"])) .sync-remove.danger:active:not(:disabled) {
   color: var(--magenta);
   border-color: var(--magenta);
   background: var(--danger-bg);
@@ -291,7 +291,7 @@ button.sync-chip.chip-compact {
   flex-basis: 100%;
 }
 
-html[data-os="ios"] .sync-tabs {
+html:is([data-os="ios"], [data-os="android"]) .sync-tabs {
   row-gap: 20px;
 }
 
@@ -369,11 +369,11 @@ html[data-os="ios"] .sync-tabs {
   min-height: var(--tap);
 }
 
-html[data-os="ios"] .sync-store input {
+html:is([data-os="ios"], [data-os="android"]) .sync-store input {
   min-height: var(--tap);
 }
 
-html[data-os="ios"] .sync-store button {
+html:is([data-os="ios"], [data-os="android"]) .sync-store button {
   min-width: var(--tap);
   min-height: var(--tap);
 }

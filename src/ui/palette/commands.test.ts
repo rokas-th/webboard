@@ -15,7 +15,7 @@ import { exportFlow, importFlow } from "../shell/fileFlows";
 import type { UiState } from "../state";
 import type { UpdateState, Updates } from "../../store/updates";
 import type { ThemeApi } from "../../design/theme/ThemeContext";
-import { LINUX, MAC, MAC_STORE, MAC_STORE_ABSENT, setPlatform, WINDOWS } from "../../test/platform";
+import { ANDROID_PHONE, LINUX, MAC, MAC_STORE, MAC_STORE_ABSENT, setPlatform, WINDOWS } from "../../test/platform";
 import { commands, createdItem, type CommandCtx } from "./commands";
 import { keyToCommand } from "./keymap";
 
@@ -197,6 +197,7 @@ describe("commands()", () => {
     ["direct Linux", LINUX, ["share-join"]],
     ["App Store Mac", MAC_STORE, []],
     ["Windows", WINDOWS, []],
+    ["Android", ANDROID_PHONE, []],
   ] as const)("has the shared plan command only in a direct build: %s", async (_name, platform, expected) => {
     const t = await made(SMALL);
     const h = harness(t);
@@ -966,12 +967,14 @@ describe("print (product-8)", () => {
     expect(find({ ...windows.ctx, command: false }, "print").keys).toBe("Ctrl P");
   });
 
-  it("is not offered without a plan, or on iOS", async () => {
+  it("is not offered without a plan, or on iOS and Android", async () => {
     const t = await made(SMALL);
     const h = harness(t);
     expect(ids({ ...h.ctx, session: null, run: null, undo: null, redo: null })).not.toContain("print");
     const ipad = harness(t, {}, [], { device: { deviceId: "ipad", name: "iPad", platform: "ios" } });
     expect(ids(ipad.ctx)).not.toContain("print");
+    const tablet = harness(t, {}, [], { device: { deviceId: "tablet", name: "Android tablet", platform: "android" } });
+    expect(ids(tablet.ctx)).not.toContain("print");
   });
 });
 

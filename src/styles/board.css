@@ -241,34 +241,34 @@
   color: var(--text);
 }
 
-html[data-os="ios"] .col-btn {
+html:is([data-os="ios"], [data-os="android"]) .col-btn {
   width: var(--tap);
   height: var(--tap);
 }
 
-html[data-os="ios"] .col-head > .col-btn + .col-btn {
+html:is([data-os="ios"], [data-os="android"]) .col-head > .col-btn + .col-btn {
   margin-left: 0;
 }
 
-html[data-os="ios"] .col-strip {
+html:is([data-os="ios"], [data-os="android"]) .col-strip {
   flex-basis: var(--tap);
   width: var(--tap);
 }
 
-html[data-os="ios"] .move-all {
+html:is([data-os="ios"], [data-os="android"]) .move-all {
   min-height: var(--tap);
 }
 
-html[data-os="ios"] .card:not(.card-draft),
-html[data-os="ios"] .col-head,
-html[data-os="ios"] .col-strip {
+html:is([data-os="ios"], [data-os="android"]) .card:not(.card-draft),
+html:is([data-os="ios"], [data-os="android"]) .col-head,
+html:is([data-os="ios"], [data-os="android"]) .col-strip {
   touch-action: pan-x pan-y;
   -webkit-touch-callout: none;
   -webkit-user-select: none;
   user-select: none;
 }
 
-html[data-os="ios"] .col-head .col-rename {
+html:is([data-os="ios"], [data-os="android"]) .col-head .col-rename {
   -webkit-touch-callout: default;
   -webkit-user-select: text;
   user-select: text;
@@ -553,19 +553,19 @@ html[data-os="ios"] .col-head .col-rename {
   color: var(--dim);
 }
 
-html[data-os="ios"] .step-pick-row {
+html:is([data-os="ios"], [data-os="android"]) .step-pick-row {
   min-height: var(--tap);
 }
 
-html[data-os="ios"] .colour-grid {
+html:is([data-os="ios"], [data-os="android"]) .colour-grid {
   grid-template-columns: repeat(4, var(--tap));
 }
 
-html[data-os="ios"] .colour-swatch {
+html:is([data-os="ios"], [data-os="android"]) .colour-swatch {
   width: var(--tap);
   height: var(--tap);
 }
 
-html[data-os="ios"] .colour-pop {
+html:is([data-os="ios"], [data-os="android"]) .colour-pop {
   width: 284px;
 }

@@ -1,12 +1,14 @@
 #[cfg(any(target_os = "ios", test))]
 pub mod alert;
-#[cfg(any(target_os = "ios", test))]
+#[cfg(any(mobile, test))]
 pub mod appearance;
 pub mod device;
 pub mod file;
-#[cfg(any(target_os = "ios", test))]
+#[cfg(any(mobile, test))]
 pub mod haptic;
 pub mod holidays;
+#[cfg(target_os = "android")]
+pub mod leave;
 #[cfg(any(feature = "store-sync", all(test, target_vendor = "apple")))]
 pub mod licence;
 #[cfg(any(target_os = "ios", test))]
@@ -15,13 +17,10 @@ pub mod menu;
 pub mod print;
 #[cfg(feature = "probe")]
 pub mod probe;
+pub(crate) mod sent;
 pub mod settings;
 pub mod store;
-#[cfg(any(
-    feature = "store-sync",
-    not(any(target_os = "ios", feature = "store")),
-    test
-))]
+#[cfg(any(feature = "store-sync", not(any(mobile, feature = "store")), test))]
 pub mod sync;
 #[cfg(any(target_os = "ios", test))]
 pub mod tabbar;

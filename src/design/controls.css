@@ -414,6 +414,27 @@ button.chip {
   color: var(--cyan);
 }
 
+html[data-os="android"] .context-menu {
+  max-width: min(320px, 100vw - 16px - env(safe-area-inset-left) - env(safe-area-inset-right));
+  max-height: calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  outline: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+html[data-os="android"] .context-menu-title {
+  padding: 10px 16px 4px;
+  font-size: var(--fs-body);
+}
+
+html[data-os="android"] .context-menu-row {
+  min-height: var(--tap);
+  padding: 8px 16px;
+  font-size: var(--fs-title);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .switch {
   display: inline-grid;
   flex: none;

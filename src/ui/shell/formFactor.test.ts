@@ -42,7 +42,7 @@ describe("the window measure behind useShellShape", () => {
     }
     vi.stubGlobal("ResizeObserver", Watch);
     expect(document.getElementById("root")).toBeNull();
-    const { result } = renderHook(() => useShellShape().mode);
+    const { result } = renderHook(() => useShellShape(() => undefined).mode);
     expect(result.current).toBe("column");
     expect(observed).toEqual([document.documentElement]);
     Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 820 });

@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import type { ItemId } from "../../domain/model";
-import { readPlatform } from "../../platform";
+import { isTouchOs, readPlatform } from "../../platform";
 import { haptic } from "../../services/haptics";
 import { HoldGesture, type HoldEvent } from "../board/hold";
+import { useBackLayer } from "../common/dismiss";
 import { scrollBy, scrollSpeed } from "../common/dragEdge";
 import { isClick } from "../timeline/gesture";
 import type { RowSpot } from "./rowDrop";
@@ -71,7 +72,7 @@ class RowDragger {
     e.stopPropagation();
     const { os } = readPlatform(window);
     if (this.press !== null || e.button !== 0 || (os === "macos" && e.ctrlKey)) return;
-    const touch = os === "ios" && e.pointerType !== "mouse";
+    const touch = isTouchOs(os) && e.pointerType !== "mouse";
     this.press = { item, pointer: e.pointerId, x: e.clientX, y: e.clientY, touch, mode: "press" };
     this.listen("pointermove", (m) => this.move(m));
     this.listen("pointerup", (u) => this.up(u));
@@ -233,7 +234,7 @@ class RowDragger {
     if (spot !== null) this.host.onDrop(item, spot);
   }
 
-  private abandon(): void {
+  abandon(): void {
     const p = this.press;
     this.hold.cancelAll();
     if (this.frame !== null) window.cancelAnimationFrame(this.frame);
@@ -261,5 +262,6 @@ export function useRowDrag(host: RowDragHost): { drag: RowDrag | null; label: Re
     dragger.refresh();
   });
   useEffect(() => () => dragger.stop(), [dragger]);
+  useBackLayer(label, drag !== null, () => dragger.abandon());
   return { drag, label, onGrip: (e, item) => dragger.down(e, item) };
 }

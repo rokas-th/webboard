@@ -44,6 +44,10 @@ const IPAD_WINDOWS = [
   { name: "1180x820-on-834x1194", size: [1180, 820], screen: [834, 1194], touch: true, form: "full" },
 ];
 const IPAD_OWNER = [touch(970, 1389, "compact"), { size: [1389, 970], screen: [970, 1389], touch: true, form: "full" }];
+const ANDROID_PHONES = [touch(412, 915, "phone"), touch(360, 800, "phone")];
+// What a phone held sideways keeps under its status bar while the keyboard is open.
+const ANDROID_KEYBOARD = [{ size: [914, 126], screen: [914, 411], touch: true, form: "phone" }, { size: [812, 83], screen: [812, 375], touch: true, form: "phone" }];
+const ANDROID_TABLETS = [touch(800, 1280, "compact"), { ...touch(1280, 800, "full"), name: "1280x800-tablet" }];
 const MAC_834 = [{ ...cdesk(834, 1194), name: "834x1194-desk" }];
 const SHEET_DESK = [cdesk(820, 760), ...MAC_834];
 const TIERS_TS = readFileSync(new URL("../src/ui/shell/planListMode.ts", import.meta.url), "utf8");
@@ -83,7 +87,7 @@ const sizesIn = (name) => {
 const TEXT_SIZES_ON = { desk: sizesIn("DESK_TEXT_SIZES"), pad: sizesIn("PAD_TEXT_SIZES"), phone: sizesIn("PHONE_TEXT_SIZES") };
 const zoomOn = (device, platform) => {
   if (device === null) return 1;
-  const shown = TEXT_SIZES_ON[platform.os === "ios" ? platform.idiom : "desk"];
+  const shown = TEXT_SIZES_ON[platform.idiom ?? "desk"];
   if (shown === undefined) throw new Error(`layout-probe: no text sizes for ${JSON.stringify(platform)}`);
   const zoom = TEXT_ZOOM[shown.includes(device.text) ? device.text : "default"];
   if (zoom === undefined) throw new Error(`layout-probe: no text size ${JSON.stringify(device.text)}`);
@@ -91,8 +95,8 @@ const zoomOn = (device, platform) => {
 };
 const padWindow = (w, h) => ({ size: [w, h], screen: [834, 1194], touch: true, form: "compact" });
 const IPAD_TIERS = [padWindow(560, 1000), padWindow(MEDIUM_MIN - 1, 1000), padWindow(MEDIUM_MIN, 1000), padWindow(ROOMY_MIN - 1, 820), padWindow(ROOMY_MIN, 820)];
-const VIEWPORTS = [...DESKTOP, ...BREAK_EDGE, ...ABOVE_BREAK, ...COMPACT_DESK, ...PHONE, ...PORTRAIT, ...LANDSCAPE, ...NARROW, ...IPAD_11, ...PHONE_LANDSCAPE, ...IPAD_WINDOWS, ...IPAD_TIERS, ...IPAD_OWNER, ...SHEET_DESK];
-const TOOLBAR = [...DESKTOP, ...BREAK_EDGE, ...ABOVE_BREAK, ...COMPACT_DESK, ...PORTRAIT, ...LANDSCAPE, ...NARROW, ...IPAD_11, ...IPAD_WINDOWS, ...IPAD_TIERS, ...IPAD_OWNER, ...SHEET_DESK];
+const VIEWPORTS = [...DESKTOP, ...BREAK_EDGE, ...ABOVE_BREAK, ...COMPACT_DESK, ...PHONE, ...PORTRAIT, ...LANDSCAPE, ...NARROW, ...IPAD_11, ...PHONE_LANDSCAPE, ...IPAD_WINDOWS, ...IPAD_TIERS, ...IPAD_OWNER, ...ANDROID_PHONES, ...ANDROID_KEYBOARD, ...ANDROID_TABLETS, ...SHEET_DESK];
+const TOOLBAR = [...DESKTOP, ...BREAK_EDGE, ...ABOVE_BREAK, ...COMPACT_DESK, ...PORTRAIT, ...LANDSCAPE, ...NARROW, ...IPAD_11, ...IPAD_WINDOWS, ...IPAD_TIERS, ...IPAD_OWNER, ...ANDROID_TABLETS, ...SHEET_DESK];
 const LOAD_MS = 2000;
 const PHONE_TABS = [
   { id: "timeline", title: "Timeline", image: "calendar.day.timeline.left" },
@@ -246,6 +250,7 @@ const paged = (page, o) => ({ paged: [page, o !== undefined && o.barMoved === tr
 const asked = (titles) => ({ nativeMenu: titles });
 const askedExactly = (byWidth) => ({ nativeMenu: [], byWidth });
 const chooseNative = (title) => ({ choose: title });
+const htmlMenu = (rows) => ({ htmlMenu: rows });
 const alerted = (asks) => ({ alerted: asks });
 const THEME_CYAN = "#24E0FF";
 const tabBar = (state, install = null) => ({ tabBar: { selected: state.selected, hidden: state.hidden, tint: THEME_CYAN, install } });
@@ -670,6 +675,8 @@ function states() {
     count(".cols-pop .popover-close", 1),
     expect(".cols-pop .cols-reset", "Reset columns"),
     inWindow(".popover.cols-pop"),
+    uncovered(".cols-pop .cols-reset"),
+    uncovered(".cols-pop .popover-close"),
   ];
   const LIST_WRAP = ".list-wrap";
   const listFills = [trailsIn("table.list", LIST_WRAP, 0, null), scrollsX(LIST_WRAP, false)];
@@ -1328,6 +1335,7 @@ function states() {
       uncovered('.context-menu [role="menuitemcheckbox"]'),
     ],
   });
+  const ME_ROWS = ["Nobody", "Mira Okafor ✓", "Ole Berg", "Ana Ruiz"];
   add("settings-general/pad-landscape", "mesa-people-ios-pad", {
     sizes: "ipad-11-landscape",
     dialog: true,
@@ -1342,7 +1350,7 @@ function states() {
       hitChrome("dialogHead", "generalRows"),
       click(ME_PICK),
       count(".context-menu", 0),
-      askedExactly([[0, ["Nobody", "Mira Okafor ✓", "Ole Berg", "Ana Ruiz"]]]),
+      askedExactly([[0, ME_ROWS]]),
       ...GENERAL_PULLS.flatMap(([field, rows]) => [click(`${SETTINGS_SHOWN} button.settings-pick[data-pick="${field}"]`), count(".context-menu", 0), askedExactly([[0, rows]])]),
     ],
   });
@@ -2221,6 +2229,7 @@ function states() {
       inWindow(".context-menu"),
     ],
   });
+  const CARD_ROWS = ["Open", "group Move to", "Now ✓", "Next", "Later", "Done", "Move down", "group Assign", "Mira Okafor ✓", "Ole Berg", "Ana Ruiz ✓", "Duplicate", "Delete"];
   add("board/ipad-card-menu", "mesa-people-ios-pad", {
     sizes: "ipad-11-landscape",
     place: boardPlace,
@@ -2228,7 +2237,7 @@ function states() {
     actions: [
       context(T2),
       count(".context-menu", 0),
-      askedExactly([[0, ["Open", "group Move to", "Now ✓", "Next", "Later", "Done", "Move down", "group Assign", "Mira Okafor ✓", "Ole Berg", "Ana Ruiz ✓", "Duplicate", "Delete"]]]),
+      askedExactly([[0, CARD_ROWS]]),
     ],
   });
   add("board/insert-line", "mesa", {
@@ -3021,7 +3030,7 @@ function states() {
       paged("now"),
       context(T2),
       count(".context-menu", 0),
-      askedExactly([[0, ["Open", "group Move to", "Now ✓", "Next", "Later", "Done", "Move down", "group Assign", "Mira Okafor ✓", "Ole Berg", "Ana Ruiz ✓", "Duplicate", "Delete"]]]),
+      askedExactly([[0, CARD_ROWS]]),
     ],
   });
   add("phone-board/insert-line", "mesa-ios-phone", {
@@ -3109,13 +3118,14 @@ function states() {
       count('.nnl > section.col[data-col="stepQa00001"]', 1),
     ],
   });
+  const STEP_ROWS = ["Rename", "Colour…", "Limit…", "Completes items", "Insert left", "Insert right", "Collapse", "Hide on this device", "Delete…"];
   add("board/ipad-header-menu", "mesa-steps-ios-pad", {
     sizes: "ipad-11-landscape",
     place: { view: "board", zoom: "W" },
     panes: { closed: ["list", "inspector"] },
     actions: [
       click('[data-col="next"] .col-head .col-more'),
-      askedExactly([[0, ["Rename", "Colour…", "Limit…", "Completes items", "Insert left", "Insert right", "Collapse", "Hide on this device", "Delete…"]]]),
+      askedExactly([[0, STEP_ROWS]]),
       count(".context-menu", 0),
       chooseNative("Collapse"),
       focusOn('.nnl > .col-strip[data-col="next"][data-strip="folded"]'),
@@ -3621,7 +3631,7 @@ function states() {
   add("search/glass/list-ipad", "mesa-ios-pad", { place: listPlace, sizes: "ipad-pro", actions: [...listGlass, nearCentre(".seg-modes"), hitChrome("toolbar")] });
   add("search/glass/timeline-centred", "mesa", { sizes: "widest", actions: [viewExpect("timeline"), count(SEARCH_GLASS, 1), count(SEARCH_FIELD, 0), centred(".seg-modes")] });
   const glassShown = [viewExpect("timeline"), count(SEARCH_GLASS, 1), count(SEARCH_FIELD, 0), oneLine(".toolbar")];
-  const glassPop = [click(SEARCH_GLASS), expect(`${SEARCH_POP} input[aria-label="Search this plan"]`), count(`${SEARCH_POP} .popover-close`, 1), inWindow(SEARCH_POP)];
+  const glassPop = [click(SEARCH_GLASS), expect(`${SEARCH_POP} input[aria-label="Search this plan"]`), count(`${SEARCH_POP} .popover-close`, 1), inWindow(SEARCH_POP), uncovered(`${SEARCH_POP} input`), uncovered(`${SEARCH_POP} .popover-close`)];
   add("search/glass/mac", "mesa", { sizes: "search-glass-desk", actions: glassShown });
   add("search/glass/linux", "mesa-linux", { sizes: "search-glass-desk", actions: glassShown });
   add("search/glass/ipad", "mesa-ios-pad", { sizes: "search-glass-ipad", actions: [...glassShown, count(MORE, 0), hitChrome("toolbar")] });
@@ -4139,6 +4149,238 @@ function states() {
     actions: [click(HISTORY_ROW), click(".slot-panel .history button", "Revert"), expect('[role="dialog"] h3', "Revert this action"), expect(".revert-text p")],
   });
 
+  const androidToo = (sizes, names, o = {}) =>
+    names.forEach((name) => {
+      const ios = out.find((s) => s.name === name);
+      if (ios === undefined || !ios.fixture.includes("-ios-")) throw new Error(`layout-probe: ${name} is no iOS state to repeat on Android`);
+      out.push({ ...ios, name: `${name}/android`, fixture: ios.fixture.replace("-ios-", "-android-"), sizes, ...o });
+    });
+  androidToo("android-phones", [
+    "ios44/phone/plans",
+    "ios44/phone/item",
+    "ios44/phone/item-end",
+    "ios44/phone/board",
+    "ios44/phone/settings",
+    "ios44/phone/plan-sheet",
+    "ios-fields/phone-item",
+    "phone/detent-medium",
+    "phone/detent-large",
+    "phone-list/row-drag",
+    "phone-list/row-moved",
+    "phone-list/sorted-refusal",
+    "phone-board/step-bar-scrolled",
+    "phone-board/no-step",
+    "phone-board/folded",
+    "phone-board/done-open",
+    "phone-board/hidden",
+    "phone-board/long-names",
+    "phone-board/insert-line",
+    "phone-settings/people-edit",
+    "phone-settings/person-page",
+    "phone-settings/workflow-edit",
+    "phone-settings/step-page",
+    "phone-settings/step-long-name",
+    "links/phone-lists",
+    "links/phone-why",
+    "links/phone-kinds",
+    "links/phone-picker",
+    "close/sheet-ios",
+  ]);
+  androidToo("android-tablet-portrait", [
+    "ios44/pad-portrait/plan",
+    "ios44/pad-portrait/plans",
+    "ios44/pad-portrait/item",
+    "ios44/pad-portrait/detail-head",
+    "ios44/pad-portrait/head-row/640",
+    "detail/pair-ipad-drawer",
+    "detail/ipad-form-sheet",
+    "ipad-form-sheet/item",
+    "ipad-overlay/open",
+    "ipad-overlay/hit44",
+    "ipad-overlay/closed",
+    "ipad-overlay/escape",
+    "ipad-toolbar/overlay-open",
+    "ipad-toolbar/inspector-over-overlay",
+    "close/drawer",
+    "list/scope-bar/ipad",
+    "list/heads/ipad",
+    "list/heads/ipad/sorted",
+    "list/columns-popover/ipad",
+    "list/row-drag/ipad",
+    "list/sorted-refusal/ipad",
+  ]);
+  androidToo("android-tablet-landscape", [
+    "ios44/pad-landscape/plan",
+    "ios44/pad-landscape/shut-panes",
+    "ios44/pad-landscape/board-head",
+    "ios44/pad-landscape/board-folded",
+    "ios44/pad-landscape/head-row/300",
+    "ios44/pad-landscape/head-row/360",
+    "ios44/pad-landscape/dialog",
+    "ios44/pad-landscape/modal-close-scrolled",
+    "ios44/pad-landscape/settings",
+    "detail/pair-ipad-bar",
+    "settings-theme-look/pad-landscape",
+    "list/fill-ipad",
+  ]);
+  androidToo("android-tablet-landscape", ["ios44/pad-landscape/assignees", "ios44/pad-landscape/detail-head"], { panes: panesFor(boardPlace, { closed: ["outline", "list"] }) });
+  const MENU_ROW = '[role="menu"] [role^="menuitem"]';
+  const touchMenu = (rows) => [htmlMenu(rows), inWindow('[role="menu"]'), inWindow(MENU_ROW), uncovered(MENU_ROW), fontMin(MENU_ROW, 14), { hit44: [MENU_ROW] }];
+  const NEVER_SYNCED = [count(".sync-chip", 0), count(SHARED, 0)];
+  const SCOPES = ".phone-list .scope-bar button";
+  add("android/phone/platform", "mesa-android-phone", {
+    sizes: "android-phones",
+    actions: [
+      expect('.phone-views [role="tab"][aria-selected="true"]', "Timeline"),
+      count('.phone-views [role="tab"]', 3),
+      ...stamped("android", "phone"),
+      ...NEVER_SYNCED,
+      hitChrome("phoneBars", "phoneViews"),
+    ],
+  });
+  add("android/phone/list", "mesa-android-phone", { place: listPlace, sizes: "android-phones", actions: [expect(".phone-list .prow .prow-meta"), hitChrome("phoneBars", "phoneViews"), { hit44: CHROME.phoneList.filter((c) => c !== SCOPES) }, { hit44: [`${SCOPES}:first-child`] }, reveal(`${SCOPES}:last-child`), { hit44: [`${SCOPES}:last-child`] }] });
+  add("android/phone/no-plan", "empty-android-phone", {
+    place: null,
+    sizes: "android-phones",
+    dialog: true,
+    actions: [expect(".phone-head > button:first-child", "Plans"), count(".phone-plan-name", 0), ...NEVER_SYNCED, count(".empty-actions button", 3), height(".empty-actions button", 44, 44), within_(".empty-actions button", ".empty-state", 3), hitChrome("phoneBars"), click(".phone-head button", "Plans"), still(), hitChrome("sheetHead", "planList")],
+  });
+  add("android/phone/assignees", "mesa-people-android-phone", {
+    place: listPlace,
+    sizes: "android-phones",
+    dialog: true,
+    actions: [
+      click(".phone-list .prow .prow-name", T2_NAME),
+      expect('.sheet [data-detail-item="t2"]'),
+      reveal('.sheet [data-detail-field="status"]'),
+      count(".sheet .assignees .chip-x", 2),
+      height(".sheet .assignees .who-chip", 44, 44),
+      hitChrome("assignees"),
+    ],
+  });
+  const typedIn = (selector) => [focus(selector), focusOn(selector), whole(selector)];
+  add("android/phone/keyboard-search", "mesa-android-phone", { place: listPlace, sizes: "android-keyboard", actions: typedIn(".plist-top input") });
+  add("android/phone/keyboard-item", "mesa-people-android-phone", {
+    place: listPlace,
+    sizes: "android-keyboard",
+    dialog: true,
+    actions: [
+      click(".phone-list .prow .prow-name", T2_NAME),
+      expect('.sheet[data-detent="medium"] [data-detail-item="t2"]'),
+      ...["name", "dur"].flatMap((f) => typedIn(`.sheet [data-detail-field="${f}"]`)),
+      whole(".sheet-close"),
+      hitChrome("sheetHead"),
+    ],
+  });
+  add("android/phone/new-menu", "mesa-android-phone", { sizes: "android-phones", actions: [click(".phone-head button.phone-add", "+"), ...touchMenu(NEW_ROWS), hitChrome("phoneBars")] });
+  add("android/phone/card-menu", "mesa-people-android-phone", { place: phoneBoardPlace, sizes: "android-phones", actions: [paged("now"), context(T2), ...touchMenu(CARD_ROWS)] });
+  add("android/phone/sort-menu", "mesa-android-phone", {
+    place: listPlace,
+    sizes: "android-phones",
+    actions: [click('.phone-list .plist-top button[data-list="sort"]'), inWindow('[role="menu"]'), uncovered(MENU_ROW), fontMin(MENU_ROW, 14), { hit44: [MENU_ROW] }],
+  });
+  add("android/phone/move-all-menu", "mesa-steps-android-phone", {
+    place: phoneBoardPlace,
+    sizes: "android-phones",
+    actions: [paged("no-step"), click(`${pageOf("no-step")} button.move-all`), ...touchMenu(["Now", "Review", "QA", "Later", "Done"])],
+  });
+  add("android/phone/settings-general", "mesa-people-android-phone", {
+    sizes: "android-phones",
+    dialog: true,
+    device: ME_MIRA,
+    actions: [
+      ...rootOpened(fromPlans),
+      count(`${ROOT_SHOWN} button.settings-root-row`, NO_SYNC_LABELS.length + PLAN_LABELS.length),
+      none(`${ROOT_SHOWN} .settings-root-name`, "Sync"),
+      ...pushPage("General"),
+      valued(`${sheetPage("general")} input.settings-device-name`, "Android phone"),
+      expect(`${sheetPage("general")} [data-settings-row="general.device"] .settings-hint`, "Shown in History."),
+      expect(`${sheetPage("general")} [data-settings-row="general.updates"] .settings-value`, "New versions are on rokass.org."),
+      reveal(`${sheetPage("general")} [data-settings-row="general.about"]`),
+      ...aboutChecks(sheetPage("general")),
+      reveal(`${sheetPage("general")} [data-settings-row="general.me"]`),
+      click(`${sheetPage("general")} button.settings-pick[data-pick="me"]`),
+      ...touchMenu(ME_ROWS),
+    ],
+  });
+  add("android/phone/settings-fields", "mesa-android-phone", {
+    sizes: "android-phones",
+    dialog: true,
+    actions: [...rootOpened(fromPlans), ...FIELD_PAGES.filter(([, slug]) => slug !== "sync").flatMap(([label, slug]) => [...pushPage(label), fontMin(pageFields(slug), 16), ...backToRoot(slug)])],
+  });
+  add("android/tablet/portrait", "mesa-android-pad", {
+    sizes: "android-tablet-portrait",
+    actions: [
+      viewExpect("timeline"),
+      ...stamped("android", "pad"),
+      ...NEVER_SYNCED,
+      count(`${TOGGLE}[aria-expanded="false"]`, 1),
+      count(".sidebar", 0),
+      count(MORE, 1),
+      count(".toolbar .seg-zoom", 0),
+      none(".toolbar button", "Today"),
+      count(SETTINGS_GEAR, 0),
+      expect(".toolbar .seg-modes button", "Board"),
+      ...oneRowBar,
+    ],
+  });
+  add("android/tablet/landscape", "mesa-android-pad", {
+    sizes: "android-tablet-landscape",
+    panes: OUTLINE_CLOSED,
+    actions: [...fullShell, ...stamped("android", "pad"), ...NEVER_SYNCED, count(MORE, 0), count(".toolbar .seg-zoom", 1), count(".pane-edge", 0), ...oneRowBar],
+  });
+  add("android/tablet/more-menu", "mesa-android-pad", { sizes: "android-tablet-portrait", actions: [viewExpect("timeline"), click(MORE), ...touchMenu(MORE_ROWS[0][1])] });
+  add("android/tablet/more-menu/list", "mesa-android-pad", {
+    place: listPlace,
+    sizes: "android-tablet-portrait",
+    actions: [viewExpect("list"), count(DISPLAY, 0), ...oneRowBar, click(MORE), ...touchMenu(["Search…", "group Group by", "Plan outline ✓", "Step", "Assignee", "None", "Columns…", "Reset columns", "Go to today", "Settings"])],
+  });
+  add("android/tablet/more-zoom", "mesa-android-pad", {
+    sizes: "android-tablet-portrait",
+    actions: [viewExpect("timeline"), click(MORE), click(MENU_ROW, "Month"), count('[role="menu"]', 0), click(MORE), expect(`${MENU_ROW}[aria-checked="true"]`, "Month"), count(`${MENU_ROW}[aria-checked="true"]`, 1)],
+  });
+  add("android/tablet/more-settings", "mesa-android-pad", {
+    sizes: "android-tablet-portrait",
+    dialog: true,
+    actions: [
+      viewExpect("timeline"),
+      click(MORE),
+      click(MENU_ROW, "Settings"),
+      count('[role="menu"]', 0),
+      ...sectionOn("General"),
+      count(`${SETTINGS_MODAL} .settings-nav-item`, NO_SYNC_LABELS.length + PLAN_LABELS.length),
+      inWindow(SETTINGS_MODAL),
+      centredIn(SETTINGS_MODAL),
+      ...navHit(),
+    ],
+  });
+  add("android/tablet/more-search", "mesa-android-pad", {
+    sizes: "android-tablet-portrait",
+    dialog: true,
+    actions: [viewExpect("timeline"), click(MORE), click(MENU_ROW, "Search…"), count('[role="menu"]', 0), expect(`${SEARCH_POP} input[aria-label="Search this plan"]`), count(`${SEARCH_POP} .popover-close`, 1), inWindow(SEARCH_POP)],
+  });
+  add("android/tablet/new-menu", "mesa-android-pad", { sizes: "android-tablets", actions: [viewExpect("timeline"), click(".toolbar button", "+ New"), ...touchMenu(NEW_ROWS), hitChrome("toolbar")] });
+  add("android/tablet/plan-menu", "mesa-android-pad", { sizes: "android-tablets", actions: [viewExpect("timeline"), click('.plan-head button[aria-label="Plan menu"]'), ...touchMenu(PLAN_ROWS)] });
+  add("android/tablet/card-menu", "mesa-people-android-pad", { place: boardPlace, sizes: "android-tablets", panes: { closed: ["list", "inspector"] }, actions: [viewExpect("board"), context(T2), ...touchMenu(CARD_ROWS)] });
+  add("android/tablet/header-menu", "mesa-steps-android-pad", {
+    place: boardPlace,
+    sizes: "android-tablet-landscape",
+    panes: { closed: ["list", "inspector"] },
+    actions: [click('[data-col="next"] .col-head .col-more'), ...touchMenu(STEP_ROWS)],
+  });
+  add("android/tablet/settings-general", "mesa-people-android-pad", {
+    sizes: "android-tablet-landscape",
+    dialog: true,
+    device: ME_MIRA,
+    actions: [
+      ...generalOpened,
+      valued(`${SETTINGS_SHOWN} input.settings-device-name`, "Android tablet"),
+      hitChrome("dialogHead", "generalRows"),
+      click(ME_PICK),
+      ...touchMenu(ME_ROWS),
+    ],
+  });
+
   const names = new Set();
   out.forEach((s) => {
     if (names.has(s.name)) throw new Error(`layout-probe: two states are named ${s.name}`);
@@ -4197,6 +4439,11 @@ const SIZES = {
   "ipad-roomy": namesOf([IPAD_TIERS[4], IPAD_OWNER[0], IPAD_WINDOWS[2]]),
   "ipad-medium": namesOf([IPAD_TIERS[2], IPAD_TIERS[3]]),
   "ipad-narrow": namesOf([IPAD_TIERS[0], IPAD_WINDOWS[1], IPAD_WINDOWS[0], IPAD_TIERS[1], IPAD_11[0]]),
+  "android-phones": namesOf(ANDROID_PHONES),
+  "android-keyboard": namesOf(ANDROID_KEYBOARD),
+  "android-tablet-portrait": namesOf([ANDROID_TABLETS[0]]),
+  "android-tablet-landscape": namesOf([ANDROID_TABLETS[1]]),
+  "android-tablets": namesOf(ANDROID_TABLETS),
   "mac-834": namesOf(MAC_834),
   "standard-only": ["1440x920"],
   "display-desk": ["1180x760", "1920x1080"],
@@ -5024,6 +5271,17 @@ window.__probeAct = function (a) {
     return "no " + selector + (text === undefined ? "" : " reading " + JSON.stringify(text)) +
       " (have: " + nodes.slice(0, 6).map(function (n) { return JSON.stringify(n.textContent.trim().slice(0, 40)); }).join(" | ") + ")";
   }
+  function holdersOf(el) {
+    var held = [];
+    var onWindow = getComputedStyle(el).position === "fixed";
+    for (var up = el.parentElement; up !== null && up !== document.documentElement; up = up.parentElement) {
+      var s = getComputedStyle(up);
+      if (onWindow && [s.transform, s.filter, s.backdropFilter, s.perspective, s.contain].every(function (v) { return v === "none"; })) continue;
+      onWindow = s.position === "fixed";
+      held.push(up);
+    }
+    return held;
+  }
   if (a.click !== undefined) {
     var c = matching(a.click[0], a.click[1]);
     if (c.hit === undefined) return { fail: missed(a.click[0], a.click[1], c.nodes) };
@@ -5121,11 +5379,11 @@ window.__probeAct = function (a) {
     }
     function clippedByAncestors(box, el) {
       var out = { box: { left: box.left, top: box.top, right: box.right, bottom: box.bottom }, by: null };
-      for (var up = el.parentElement; up !== null && up !== document.body && up !== document.documentElement; up = up.parentElement) {
+      holdersOf(el).filter(function (up) { return up !== document.body; }).forEach(function (up) {
         var next = clipped(out.box, up);
         if (out.by === null && !sameBox(next, out.box)) out.by = up;
         out.box = next;
-      }
+      });
       return out;
     }
     function translationOf(s, what) {
@@ -5297,6 +5555,16 @@ window.__probeAct = function (a) {
       });
     });
     return out;
+  }
+  if (a.htmlMenu !== undefined) {
+    var hmOpen = Array.prototype.slice.call(document.querySelectorAll('[role="menu"]')).filter(onScreen);
+    if (hmOpen.length !== 1) return { fail: hmOpen.length + " HTML menus are open, not one with " + JSON.stringify(a.htmlMenu) };
+    var hmLines = Array.prototype.map.call(hmOpen[0].querySelectorAll('[role="group"][aria-label], [role^="menuitem"]'), function (el) {
+      if (el.getAttribute("role") === "group") return "group " + el.getAttribute("aria-label");
+      return el.getAttribute("aria-checked") === "true" ? el.textContent.trim() + " ✓" : el.textContent.trim();
+    });
+    if (JSON.stringify(hmLines) !== JSON.stringify(a.htmlMenu)) return { fail: "the HTML menu shows " + JSON.stringify(hmLines) + ", not exactly " + JSON.stringify(a.htmlMenu) };
+    return { ok: true };
   }
   if (a.alerted !== undefined) {
     var alertsSent = window.__PROBE_ALERTS__;
@@ -5885,7 +6153,9 @@ window.__probeAct = function (a) {
         winBad.push(label + " lies at " + tenth(raw.left) + "," + tenth(raw.top) + " to " + tenth(raw.right) + "," + tenth(raw.bottom) + ", outside the window");
         return;
       }
-      for (var up = el.parentElement; up !== null && up !== document.documentElement; up = up.parentElement) {
+      var holders = holdersOf(el);
+      for (var hi = 0; hi < holders.length; hi++) {
+        var up = holders[hi];
         var us = getComputedStyle(up);
         if (us.overflowX === "visible" && us.overflowY === "visible") continue;
         var ub = up.getBoundingClientRect();

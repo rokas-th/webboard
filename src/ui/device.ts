@@ -1,6 +1,6 @@
 import { DATE_FORMATS, WEEK_STARTS, type DateFormat, type WeekStart } from "../domain/dates";
 import type { PersonId, PlanId } from "../domain/model";
-import type { Platform } from "../platform";
+import { isTouchOs, type Platform } from "../platform";
 import { isPlanId } from "../store/plan-id";
 import { toast } from "../design/ui/Toast";
 import type { ViewKind } from "./state";
@@ -140,7 +140,7 @@ export const DESK_TEXT_SIZES: readonly TextSize[] = ["small", "default"];
 export const PAD_TEXT_SIZES: readonly TextSize[] = ["default"];
 export const PHONE_TEXT_SIZES: readonly TextSize[] = ["default"];
 
-export const textSizesOn = (platform: Platform): readonly TextSize[] => (platform.os !== "ios" ? DESK_TEXT_SIZES : platform.idiom === "pad" ? PAD_TEXT_SIZES : PHONE_TEXT_SIZES);
+export const textSizesOn = (platform: Platform): readonly TextSize[] => (!isTouchOs(platform.os) ? DESK_TEXT_SIZES : platform.idiom === "pad" ? PAD_TEXT_SIZES : PHONE_TEXT_SIZES);
 
 export const meFor = (prefs: DevicePrefs, plan: PlanId): PersonId | null => Object.entries(prefs.me).find(([id]) => id === plan)?.[1] ?? null;
 
@@ -157,5 +157,5 @@ export function bootDevice(storage: Storage, platform: Platform, show: (look: Lo
 
 export function lookOf(prefs: DevicePrefs, platform: Platform): Look {
   const text: TextSize = textSizesOn(platform).includes(prefs.text) ? prefs.text : "default";
-  return { density: platform.os === "ios" ? "comfortable" : prefs.density, text, glow: prefs.glow };
+  return { density: isTouchOs(platform.os) ? "comfortable" : prefs.density, text, glow: prefs.glow };
 }

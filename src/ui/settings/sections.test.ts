@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { IPAD, IPAD_ABSENT, IPHONE, IPHONE_ABSENT, LINUX, MAC, MAC_STORE, MAC_STORE_ABSENT, MICROSOFT_STORE, SNAP, WINDOWS } from "../../test/platform";
+import { ANDROID_PHONE, ANDROID_TABLET, IPAD, IPAD_ABSENT, IPHONE, IPHONE_ABSENT, LINUX, MAC, MAC_STORE, MAC_STORE_ABSENT, MICROSOFT_STORE, SNAP, WINDOWS } from "../../test/platform";
 import type { SettingsSection } from "../state";
 import { filterSections, isPlanSection, sectionTitle, SETTINGS_SECTIONS, shownSections, storeUpdatesLine } from "./sections";
 
@@ -48,16 +48,18 @@ describe("the settings sections", () => {
     ]);
   });
 
-  it("drops the Theme rows each platform caps away: Density and Text size on iOS", () => {
+  it("drops the Theme rows each platform caps away: Density and Text size on iOS and Android", () => {
     const themeRows = (platform: typeof MAC): string[] => {
       const theme = shownSections(false, false, platform).find((s) => s.id === "theme");
       if (theme === undefined) throw new Error("no theme section");
       return theme.rows.filter((r) => r.anchor).map((r) => r.id);
     };
-    expect([themeRows(MAC), themeRows(LINUX), themeRows(WINDOWS), themeRows(IPAD), themeRows(IPHONE)]).toEqual([
+    expect([themeRows(MAC), themeRows(LINUX), themeRows(WINDOWS), themeRows(IPAD), themeRows(IPHONE), themeRows(ANDROID_PHONE), themeRows(ANDROID_TABLET)]).toEqual([
       ["density", "text-size", "glow"],
       ["density", "text-size", "glow"],
       ["density", "text-size", "glow"],
+      ["glow"],
+      ["glow"],
       ["glow"],
       ["glow"],
     ]);
@@ -83,10 +85,12 @@ describe("the settings sections", () => {
     expect([hasUpdatesRow(WINDOWS), hasUpdatesRow(MAC), hasUpdatesRow(MAC_STORE), hasUpdatesRow(LINUX), hasUpdatesRow(IPAD)]).toEqual([false, false, false, false, false]);
   });
 
-  it("keeps the Updates row without an update store where a store that is named there brings the updates", () => {
+  it("keeps the Updates row without an update store where a store that is named there brings the updates, or on Android the website", () => {
     const generalRows = (platform: typeof MAC): string[] | undefined => shownSections(false, false, platform).find((s) => s.id === "general")?.rows.map((r) => r.id);
     const rows = ["tab", "week", "dates", "me", "device", "updates", "about"];
     expect([generalRows(SNAP), generalRows(MICROSOFT_STORE)]).toEqual([rows, rows]);
+    expect([generalRows(ANDROID_PHONE), generalRows(ANDROID_TABLET)]).toEqual([rows, rows]);
+    expect([ANDROID_PHONE, ANDROID_TABLET].map(storeUpdatesLine)).toEqual(["New versions are on rokass.org.", "New versions are on rokass.org."]);
     expect([SNAP, MICROSOFT_STORE].map(storeUpdatesLine)).toEqual(["Updates come from the Snap Store.", "Updates come from the Microsoft Store."]);
     expect([MAC, MAC_STORE, LINUX, WINDOWS, IPAD, IPHONE].map(storeUpdatesLine)).toEqual([null, null, null, null, null, null]);
   });
@@ -94,12 +98,14 @@ describe("the settings sections", () => {
   it("finds the Look rows by label on every platform that shows them", () => {
     const ids = (platform: typeof MAC, q: string): string[] => filterSections(shownSections(false, false, platform), q).flatMap((m) => m.rows.map((r) => r.id));
     expect([ids(MAC, "density"), ids(MAC, "text size"), ids(MAC, "glow"), ids(IPAD, "density"), ids(IPHONE, "text size"), ids(IPHONE, "glow")]).toEqual([["density"], ["text-size"], ["glow"], [], [], ["glow"]]);
+    expect([ids(ANDROID_TABLET, "density"), ids(ANDROID_PHONE, "text size"), ids(ANDROID_PHONE, "glow")]).toEqual([[], [], ["glow"]]);
   });
 
   it("has no Sync section where the build has no sync", () => {
     const ids = (platform: typeof MAC): string[] => shownSections(false, false, platform).map((s) => s.id);
     expect([MAC_STORE, IPAD, IPHONE].map(ids)).toEqual([MAC_STORE, IPAD, IPHONE].map(() => ["general", "theme", "sync", "files"]));
-    expect([MAC_STORE_ABSENT, IPAD_ABSENT, IPHONE_ABSENT].map(ids)).toEqual([MAC_STORE, IPAD, IPHONE].map(() => ["general", "theme", "files"]));
+    const absent = [MAC_STORE_ABSENT, IPAD_ABSENT, IPHONE_ABSENT, ANDROID_PHONE, ANDROID_TABLET];
+    expect(absent.map(ids)).toEqual(absent.map(() => ["general", "theme", "files"]));
   });
 
   it("plan sections need a plan", () => {

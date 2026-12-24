@@ -164,6 +164,13 @@ test("hit44 passes a 44 x 44 button inside a larger overflow: hidden ancestor", 
   assert.deepEqual(await hit44(body, [".big"]), { ok: true });
 });
 
+test("hit44 measures a button in a fixed box whole over an ancestor's overflow, and clipped where a transformed ancestor holds the box", async () => {
+  const body = (outer) =>
+    `<div class="crop" style="position: absolute; left: 0; top: 0; width: 60px; height: 30px; overflow: hidden; ${outer}"><div style="position: fixed; left: 0; top: 0"><button class="row" style="margin: 0; width: 50px; height: 44px">Row</button></div></div>`;
+  assert.deepEqual(await hit44(body(""), [".row"]), { ok: true });
+  assert.equal((await hit44(body("transform: translateX(0)"), [".row"])).fail, '.row "Row" has a hit area of 50x30 px, under 44x44 (clipped by div.crop)');
+});
+
 test("hit44 ignores a small button its ancestor's overflow clips away entirely", async () => {
   const body =
     '<div style="width: 100px; height: 100px; overflow: hidden"><button class="b" style="width: 44px; height: 44px">Shown</button>' +
@@ -302,6 +309,15 @@ test("inWindow fails a row an ancestor's overflow clips, and passes one the ance
   assert.equal((await act(clip(60), { inWindow: ".r" })).fail, '.r: "Row" is clipped by div.c');
 });
 
+test("inWindow passes a fixed box over an ancestor's overflow, and fails it where a transformed ancestor holds it or its own box clips a row", async () => {
+  const menu = (outer, row) =>
+    `<div class="c" style="position: absolute; left: 10px; top: 10px; width: 50px; height: 50px; overflow: hidden; ${outer}"><div class="m" style="position: fixed; left: 40px; top: 40px; width: 120px; height: 80px; overflow: auto"><div class="r" style="height: ${row}px">Row</div></div></div>`;
+  assert.deepEqual(await act(menu("", 20), { inWindow: ".m" }), { ok: true });
+  assert.deepEqual(await act(menu("", 20), { inWindow: ".r" }), { ok: true });
+  assert.equal((await act(menu("transform: translateX(0)", 20), { inWindow: ".m" })).fail, '.m: "Row" is clipped by div.c');
+  assert.equal((await act(menu("", 90), { inWindow: ".r" })).fail, '.r: "Row" is clipped by div.m');
+});
+
 test("inWindow fails when nothing matches", async () => {
   assert.equal((await act("<p>x</p>", { inWindow: ".none" })).fail, "no .none on screen to measure");
 });
@@ -328,6 +344,19 @@ test("alerted passes the exact native discard asks sent and fails any other list
   assert.equal((await act(sent([]), { alerted: want })).fail, 'alert_ask sent [], not exactly [["Discard theme changes?","Your colour changes are not saved yet."]]');
   assert.equal((await act(sent([ask, ask]), { alerted: want })).fail, `alert_ask sent ${JSON.stringify([...want, ...want])}, not exactly ${JSON.stringify(want)}`);
   assert.equal((await act("<script>delete window.__PROBE_ALERTS__;</script>", { alerted: want })).fail, "the probe recorded no alert_ask list");
+});
+
+test("htmlMenu passes the exact groups, rows and checks of the one open HTML menu, and names what it shows otherwise", async () => {
+  const menu =
+    '<div role="menu"><div role="group" aria-label="Zoom"><div aria-hidden="true">Zoom</div><button role="menuitemcheckbox" aria-checked="true">Week</button><button role="menuitemcheckbox" aria-checked="false">Days</button></div>' +
+    '<div role="separator"></div><div role="group"><button role="menuitem">Settings</button></div></div>';
+  const rows = ["group Zoom", "Week ✓", "Days", "Settings"];
+  assert.deepEqual(await act(menu, { htmlMenu: rows }), { ok: true });
+  assert.equal((await act(menu, { htmlMenu: ["group Zoom", "Days", "Week ✓", "Settings"] })).fail, `the HTML menu shows ${JSON.stringify(rows)}, not exactly ["group Zoom","Days","Week ✓","Settings"]`);
+  assert.equal((await act(menu, { htmlMenu: ["Settings"] })).fail, `the HTML menu shows ${JSON.stringify(rows)}, not exactly ["Settings"]`);
+  assert.equal((await act("<p>x</p>", { htmlMenu: rows })).fail, `0 HTML menus are open, not one with ${JSON.stringify(rows)}`);
+  assert.equal((await act(menu + menu, { htmlMenu: rows })).fail, `2 HTML menus are open, not one with ${JSON.stringify(rows)}`);
+  assert.equal((await act(`<div style="display: none">${menu}</div>`, { htmlMenu: rows })).fail, `0 HTML menus are open, not one with ${JSON.stringify(rows)}`);
 });
 
 test("corner passes a control near its box's corner and fails one past the gap, out of the box or in no box", async () => {

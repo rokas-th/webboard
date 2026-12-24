@@ -31,6 +31,9 @@ function SlotSelect(p: { scheme: Scheme; label: string }) {
   );
 }
 
+const followHint = (): string =>
+  document.documentElement.dataset.os === "android" ? "Switch with Android's light and dark mode" : "Switch with the light and dark mode of macOS, Windows, Pop!_OS and iOS";
+
 function Follow() {
   const api = useTheme();
   const on = api.store.mode === "system";
@@ -41,7 +44,7 @@ function Follow() {
         <span>
           Follow the system
           <small id={hint} className="dim theme-hint">
-            Switch with the light and dark mode of macOS, Windows, Pop!_OS and iOS
+            {followHint()}
           </small>
         </span>
         <Switch label="Follow the system" checked={on} describedBy={hint} onToggle={() => api.setMode(on ? "fixed" : "system")} />

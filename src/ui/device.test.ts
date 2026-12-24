@@ -107,17 +107,22 @@ describe("device prefs", () => {
     const windows = { os: "windows", idiom: null, updates: "self", glass: "none", sync: "offered" } as const;
     const pad = { os: "ios", idiom: "pad", updates: "store", glass: "none", sync: "offered" } as const;
     const phone = { os: "ios", idiom: "phone", updates: "store", glass: "none", sync: "offered" } as const;
+    const androidPad = { os: "android", idiom: "pad", updates: "website", glass: "none", sync: "absent" } as const;
+    const androidPhone = { os: "android", idiom: "phone", updates: "website", glass: "none", sync: "absent" } as const;
     const small = { ...FULL, density: "compact", text: "small", glow: "reduced" } as const;
     expect([lookOf(small, mac), lookOf(small, linux), lookOf(small, windows)]).toEqual([
       { density: "compact", text: "small", glow: "reduced" },
       { density: "compact", text: "small", glow: "reduced" },
       { density: "compact", text: "small", glow: "reduced" },
     ]);
-    expect([lookOf(small, pad), lookOf(small, phone)]).toEqual([
+    expect([lookOf(small, pad), lookOf(small, phone), lookOf(small, androidPad), lookOf(small, androidPhone)]).toEqual([
+      { density: "comfortable", text: "default", glow: "reduced" },
+      { density: "comfortable", text: "default", glow: "reduced" },
       { density: "comfortable", text: "default", glow: "reduced" },
       { density: "comfortable", text: "default", glow: "reduced" },
     ]);
     expect([textSizesOn(mac), textSizesOn(linux), textSizesOn(windows), textSizesOn(pad), textSizesOn(phone)]).toEqual([["small", "default"], ["small", "default"], ["small", "default"], ["default"], ["default"]]);
+    expect([textSizesOn(androidPad), textSizesOn(androidPhone)]).toEqual([["default"], ["default"]]);
     expect([DESK_TEXT_SIZES, PAD_TEXT_SIZES, PHONE_TEXT_SIZES]).toEqual([["small", "default"], ["default"], ["default"]]);
   });
 });

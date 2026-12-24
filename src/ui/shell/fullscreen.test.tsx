@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Platform } from "../../platform";
 import type { Registry } from "../../store/registry";
 import type { PlanSession } from "../../store/session";
-import { IPAD, IPHONE, LINUX, MAC, WINDOWS, setPlatform } from "../../test/platform";
+import { ANDROID_PHONE, ANDROID_TABLET, IPAD, IPHONE, LINUX, MAC, WINDOWS, setPlatform } from "../../test/platform";
 import { MESA_SEED, testSession } from "../../test/session";
 import { setScreen } from "../../test/setup";
 import { shellFor } from "../../test/shell";
@@ -39,6 +39,7 @@ const DEVICES: Readonly<Record<Platform["os"], Partial<Registry>>> = {
   linux: { device: { deviceId: "pc", name: "PC", platform: "linux" } },
   windows: { device: { deviceId: "pc", name: "PC", platform: "windows" } },
   ios: { device: { deviceId: "ipad", name: "iPad", platform: "ios" } },
+  android: { device: { deviceId: "tablet", name: "Android tablet", platform: "android" } },
 };
 
 const shown = async (platform: Platform, size: readonly [number, number], state: Partial<typeof windowState>): Promise<void> => {
@@ -100,6 +101,8 @@ describe("the toolbar in macOS full screen", () => {
     ["Windows", WINDOWS, [1440, 900]],
     ["the iPad", IPAD, [1194, 834]],
     ["the iPhone", IPHONE, [390, 844]],
+    ["an Android tablet", ANDROID_TABLET, [1280, 800]],
+    ["an Android phone", ANDROID_PHONE, [412, 915]],
   ] as const)("never reads the full-screen state on %s", async (_name, platform, size) => {
     await shown(platform, size, { fullscreen: true });
     expect([windowState.fullscreenReads, resizeListenerCount()]).toEqual([0, 0]);

@@ -34,6 +34,7 @@ import {
   STEPS_BAR,
 } from "../board/text";
 import { useDetail } from "../detail/DetailContext";
+import { useBackLayer } from "../common/dismiss";
 import { STALE_CONFIRM } from "../common/NativeConfirm";
 import { pointBelow } from "../common/pickMenu";
 import { toast } from "../../design/ui/Toast";
@@ -388,6 +389,8 @@ export function PhoneBoard(p: { session: PlanSession }) {
       if (unblock !== null) unblock();
     };
   }, []);
+
+  useBackLayer(pager, lifted !== null, () => leaveRef.current());
 
   const onHold = (events: readonly HoldEvent[], h: Holding | null): void => {
     if (h === null) {

@@ -1,10 +1,13 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { attachedGlass, parsePlatform, readGlass, readPlatform, shortcutsUseCommand, stampGlass, stampPlatform, type Platform } from "./platform";
-import { setPlatform } from "./test/platform";
+import { attachedGlass, isTouchOs, keyboardShrinks, parsePlatform, readGlass, readPlatform, shortcutsUseCommand, stampGlass, stampPlatform, type Platform } from "./platform";
+import { ANDROID_PHONE, ANDROID_TABLET, IPAD, IPHONE, setPlatform } from "./test/platform";
+import { setScreen } from "./test/setup";
 
 const STAMP_SELECTOR = /\[\s*data-(?:os|idiom)\b[^\]]*\]/g;
-const ON_IOS = /^\[\s*data-(?:os\s*=\s*(["']?)ios\1|idiom\s*=\s*(["']?)(?:phone|pad)\2)\s*\]$/;
+const TOUCH_PAIR = /:is\(\[data-os="ios"\], \[data-os="android"\]\)/g;
+const AN_IDIOM = /^\[\s*data-idiom\s*=\s*(["']?)(?:phone|pad)\1\s*\]$/;
 const WINDOWS_SCROLLBAR = /:where\(html\[data-os="windows"\]\) (?=::-webkit-scrollbar)/g;
+const ANDROID_ALONE = /html\[data-os="android"\] (?=::selection\b|\.(?:context-menu|plan-menu-list|phone-head \.phone-more)\b)/g;
 const NOT_OPEN = /:not\(/g;
 const depth = (text: string): number => [...text].reduce((d, c) => d + (c === "(" ? 1 : c === ")" ? -1 : 0), 0);
 const negated = (css: string, at: number): boolean => {
@@ -12,7 +15,8 @@ const negated = (css: string, at: number): boolean => {
   return [...selector.matchAll(NOT_OPEN)].some((m) => depth(selector.slice(m.index + ":not".length)) > 0);
 };
 const stampSelectors = (css: string): string[] => [...css.matchAll(STAMP_SELECTOR)].map((m) => (negated(css, m.index) ? `:not(${m[0]})` : m[0]));
-const offIos = (css: string): string[] => stampSelectors(css).filter((sel) => !ON_IOS.test(sel));
+const withoutPair = (css: string): string => css.replace(TOUCH_PAIR, (pair, at: number) => (negated(css, at) ? pair : ""));
+const offTouch = (css: string): string[] => stampSelectors(withoutPair(css)).filter((sel) => !AN_IDIOM.test(sel));
 const STYLES = import.meta.glob<string>(["/src/design/*.css", "/src/styles/*.css"], { query: "?raw", import: "default", eager: true });
 
 describe("parsePlatform", () => {
@@ -31,6 +35,8 @@ describe("parsePlatform", () => {
     { os: "macos", idiom: null, updates: "store", glass: "none", sync: "absent" },
     { os: "ios", idiom: "phone", updates: "store", glass: "none", sync: "absent" },
     { os: "ios", idiom: "pad", updates: "store", glass: "none", sync: "absent" },
+    { os: "android", idiom: "phone", updates: "website", glass: "none", sync: "absent" },
+    { os: "android", idiom: "pad", updates: "website", glass: "none", sync: "absent" },
   ])("accepts %o", (value) => {
     expect(parsePlatform(Object.freeze({ ...value }))).toEqual(value);
   });
@@ -44,11 +50,11 @@ describe("parsePlatform", () => {
     ["without os", Object.freeze({ idiom: null }), "window.__WEBBOARD_PLATFORM__ has no os"],
     ["without idiom", Object.freeze({ os: "macos" }), "window.__WEBBOARD_PLATFORM__ has no idiom"],
     ["with an extra key", Object.freeze({ os: "macos", idiom: null, ua: "x" }), "window.__WEBBOARD_PLATFORM__ carries an unknown key: ua"],
-    ["an unknown os", Object.freeze({ os: "freebsd", idiom: null }), 'window.__WEBBOARD_PLATFORM__.os is "freebsd", not one of macos, linux, windows, ios'],
-    ["an os of the wrong type", Object.freeze({ os: 1, idiom: null }), "window.__WEBBOARD_PLATFORM__.os is 1, not one of macos, linux, windows, ios"],
+    ["an unknown os", Object.freeze({ os: "freebsd", idiom: null }), 'window.__WEBBOARD_PLATFORM__.os is "freebsd", not one of macos, linux, windows, ios, android'],
+    ["an os of the wrong type", Object.freeze({ os: 1, idiom: null }), "window.__WEBBOARD_PLATFORM__.os is 1, not one of macos, linux, windows, ios, android"],
     ["a bigint", 1n, "window.__WEBBOARD_PLATFORM__ is a bigint (1n), not an object"],
     ["a symbol", Symbol("macos"), "window.__WEBBOARD_PLATFORM__ is a symbol (Symbol(macos)), not an object"],
-    ["an os that is a bigint", Object.freeze({ os: 1n, idiom: null }), "window.__WEBBOARD_PLATFORM__.os is 1n, not one of macos, linux, windows, ios"],
+    ["an os that is a bigint", Object.freeze({ os: 1n, idiom: null }), "window.__WEBBOARD_PLATFORM__.os is 1n, not one of macos, linux, windows, ios, android"],
     ["ios with a symbol idiom", Object.freeze({ os: "ios", idiom: Symbol("pad") }), "window.__WEBBOARD_PLATFORM__.idiom is Symbol(pad) on ios, not phone or pad"],
     ["ios without an idiom", Object.freeze({ os: "ios", idiom: null }), "window.__WEBBOARD_PLATFORM__.idiom is null on ios, not phone or pad"],
     ["ios with an unknown idiom", Object.freeze({ os: "ios", idiom: "tv" }), 'window.__WEBBOARD_PLATFORM__.idiom is "tv" on ios, not phone or pad'],
@@ -58,8 +64,8 @@ describe("parsePlatform", () => {
     ["a Mac without glass", Object.freeze({ os: "macos", idiom: null, updates: "self" }), "window.__WEBBOARD_PLATFORM__ has no glass"],
     ["linux without glass", Object.freeze({ os: "linux", idiom: null, updates: "self" }), "window.__WEBBOARD_PLATFORM__ has no glass"],
     ["an iPhone without glass", Object.freeze({ os: "ios", idiom: "phone", updates: "store" }), "window.__WEBBOARD_PLATFORM__ has no glass"],
-    ["an unknown updates", Object.freeze({ os: "macos", idiom: null, updates: "never" }), 'window.__WEBBOARD_PLATFORM__.updates is "never", not one of self, store, snap-store, microsoft-store'],
-    ["an updates of the wrong type", Object.freeze({ os: "linux", idiom: null, updates: null }), "window.__WEBBOARD_PLATFORM__.updates is null, not one of self, store, snap-store, microsoft-store"],
+    ["an unknown updates", Object.freeze({ os: "macos", idiom: null, updates: "never" }), 'window.__WEBBOARD_PLATFORM__.updates is "never", not one of self, store, snap-store, microsoft-store, website'],
+    ["an updates of the wrong type", Object.freeze({ os: "linux", idiom: null, updates: null }), "window.__WEBBOARD_PLATFORM__.updates is null, not one of self, store, snap-store, microsoft-store, website"],
     ["ios that updates itself", Object.freeze({ os: "ios", idiom: "phone", updates: "self", glass: "none", sync: "offered" }), 'window.__WEBBOARD_PLATFORM__.updates is "self" on ios, where it must be store'],
     ["linux updated by a store", Object.freeze({ os: "linux", idiom: null, updates: "store", glass: "none", sync: "offered" }), 'window.__WEBBOARD_PLATFORM__.updates is "store" on linux, where it must be self or snap-store'],
     ["linux updated by the Microsoft Store", Object.freeze({ os: "linux", idiom: null, updates: "microsoft-store", glass: "none", sync: "offered" }), 'window.__WEBBOARD_PLATFORM__.updates is "microsoft-store" on linux, where it must be self or snap-store'],
@@ -69,13 +75,13 @@ describe("parsePlatform", () => {
     ["windows with an idiom", Object.freeze({ os: "windows", idiom: "pad", updates: "self", glass: "none", sync: "offered" }), 'window.__WEBBOARD_PLATFORM__.idiom is "pad" on windows, where it must be null'],
     ["windows without updates", Object.freeze({ os: "windows", idiom: null, glass: "none" }), "window.__WEBBOARD_PLATFORM__ has no updates"],
     ["windows without glass", Object.freeze({ os: "windows", idiom: null, updates: "self" }), "window.__WEBBOARD_PLATFORM__ has no glass"],
-    ["windows without updates of any kind", Object.freeze({ os: "windows", idiom: null, updates: "none", glass: "none", sync: "offered" }), 'window.__WEBBOARD_PLATFORM__.updates is "none", not one of self, store, snap-store, microsoft-store'],
+    ["windows without updates of any kind", Object.freeze({ os: "windows", idiom: null, updates: "none", glass: "none", sync: "offered" }), 'window.__WEBBOARD_PLATFORM__.updates is "none", not one of self, store, snap-store, microsoft-store, website'],
     ["windows updated by a store", Object.freeze({ os: "windows", idiom: null, updates: "store", glass: "none", sync: "offered" }), 'window.__WEBBOARD_PLATFORM__.updates is "store" on windows, where it must be self or microsoft-store'],
     ["windows with the Linux blur", Object.freeze({ os: "windows", idiom: null, updates: "self", glass: "blur", sync: "offered" }), 'window.__WEBBOARD_PLATFORM__.glass is "blur" on windows, where it must be none'],
     ["windows with a Mac material", Object.freeze({ os: "windows", idiom: null, updates: "self", glass: "liquid", sync: "offered" }), 'window.__WEBBOARD_PLATFORM__.glass is "liquid" on windows, where it must be none'],
-    ["a Mac without updates of any kind", Object.freeze({ os: "macos", idiom: null, updates: "none", glass: "none", sync: "offered" }), 'window.__WEBBOARD_PLATFORM__.updates is "none", not one of self, store, snap-store, microsoft-store'],
-    ["linux without updates of any kind", Object.freeze({ os: "linux", idiom: null, updates: "none", glass: "none", sync: "offered" }), 'window.__WEBBOARD_PLATFORM__.updates is "none", not one of self, store, snap-store, microsoft-store'],
-    ["ios without updates of any kind", Object.freeze({ os: "ios", idiom: "pad", updates: "none", glass: "none", sync: "offered" }), 'window.__WEBBOARD_PLATFORM__.updates is "none", not one of self, store, snap-store, microsoft-store'],
+    ["a Mac without updates of any kind", Object.freeze({ os: "macos", idiom: null, updates: "none", glass: "none", sync: "offered" }), 'window.__WEBBOARD_PLATFORM__.updates is "none", not one of self, store, snap-store, microsoft-store, website'],
+    ["linux without updates of any kind", Object.freeze({ os: "linux", idiom: null, updates: "none", glass: "none", sync: "offered" }), 'window.__WEBBOARD_PLATFORM__.updates is "none", not one of self, store, snap-store, microsoft-store, website'],
+    ["ios without updates of any kind", Object.freeze({ os: "ios", idiom: "pad", updates: "none", glass: "none", sync: "offered" }), 'window.__WEBBOARD_PLATFORM__.updates is "none", not one of self, store, snap-store, microsoft-store, website'],
     ["complete but with an extra key", Object.freeze({ os: "macos", idiom: null, updates: "store", store: "mac" }), "window.__WEBBOARD_PLATFORM__ carries an unknown key: store"],
     ["an unknown glass", Object.freeze({ os: "macos", idiom: null, updates: "self", glass: "frost", sync: "offered" }), 'window.__WEBBOARD_PLATFORM__.glass is "frost", not one of liquid, vibrancy, blur, none'],
     ["a glass of the wrong type", Object.freeze({ os: "macos", idiom: null, updates: "self", glass: null }), "window.__WEBBOARD_PLATFORM__.glass is null, not one of liquid, vibrancy, blur, none"],
@@ -94,6 +100,17 @@ describe("parsePlatform", () => {
     ["a direct Mac without the sync it always has", Object.freeze({ os: "macos", idiom: null, updates: "self", glass: "none", sync: "absent" }), 'window.__WEBBOARD_PLATFORM__.sync is "absent" on macos outside a store, where it must be offered'],
     ["linux with sync absent", Object.freeze({ os: "linux", idiom: null, updates: "self", glass: "none", sync: "absent" }), 'window.__WEBBOARD_PLATFORM__.sync is "absent" on linux outside a store, where it must be offered'],
     ["windows with sync absent", Object.freeze({ os: "windows", idiom: null, updates: "self", glass: "none", sync: "absent" }), 'window.__WEBBOARD_PLATFORM__.sync is "absent" on windows outside a store, where it must be offered'],
+    ["android without an idiom", Object.freeze({ os: "android", idiom: null }), "window.__WEBBOARD_PLATFORM__.idiom is null on android, not phone or pad"],
+    ["android with an unknown idiom", Object.freeze({ os: "android", idiom: "tablet" }), 'window.__WEBBOARD_PLATFORM__.idiom is "tablet" on android, not phone or pad'],
+    ["android without updates", Object.freeze({ os: "android", idiom: "phone" }), "window.__WEBBOARD_PLATFORM__ has no updates"],
+    ["android updated by a store", Object.freeze({ os: "android", idiom: "phone", updates: "store", glass: "none", sync: "absent" }), 'window.__WEBBOARD_PLATFORM__.updates is "store" on android, where it must be website'],
+    ["android that updates itself", Object.freeze({ os: "android", idiom: "pad", updates: "self", glass: "none", sync: "absent" }), 'window.__WEBBOARD_PLATFORM__.updates is "self" on android, where it must be website'],
+    ["android without glass", Object.freeze({ os: "android", idiom: "phone", updates: "website" }), "window.__WEBBOARD_PLATFORM__ has no glass"],
+    ["android with the blur", Object.freeze({ os: "android", idiom: "phone", updates: "website", glass: "blur", sync: "absent" }), 'window.__WEBBOARD_PLATFORM__.glass is "blur" on android, where it must be none'],
+    ["android without the sync key", Object.freeze({ os: "android", idiom: "phone", updates: "website", glass: "none" }), "window.__WEBBOARD_PLATFORM__ has no sync"],
+    ["android that offers sync", Object.freeze({ os: "android", idiom: "phone", updates: "website", glass: "none", sync: "offered" }), 'window.__WEBBOARD_PLATFORM__.sync is "offered" on android, which has no sync yet'],
+    ["ios updated from the website", Object.freeze({ os: "ios", idiom: "phone", updates: "website", glass: "none", sync: "absent" }), 'window.__WEBBOARD_PLATFORM__.updates is "website" on ios, where it must be store'],
+    ["a Mac updated from the website", Object.freeze({ os: "macos", idiom: null, updates: "website", glass: "none", sync: "offered" }), 'window.__WEBBOARD_PLATFORM__.updates is "website" on macos, where it must be self or store'],
   ])("refuses a global that is %s and names the fault", (_, raw, message) => {
     expect(() => parsePlatform(raw)).toThrow(message);
   });
@@ -105,8 +122,33 @@ describe("shortcutsUseCommand", () => {
     ["ios", true],
     ["linux", false],
     ["windows", false],
+    ["android", false],
   ] as const)("on %s is %s", (os, want) => {
     expect(shortcutsUseCommand(os)).toBe(want);
+  });
+});
+
+describe("isTouchOs", () => {
+  it.each([
+    ["ios", true],
+    ["android", true],
+    ["macos", false],
+    ["linux", false],
+    ["windows", false],
+  ] as const)("on %s is %s", (os, want) => {
+    expect(isTouchOs(os)).toBe(want);
+  });
+});
+
+describe("keyboardShrinks", () => {
+  it.each([
+    ["android", true],
+    ["ios", false],
+    ["macos", false],
+    ["linux", false],
+    ["windows", false],
+  ] as const)("on %s is %s", (os, want) => {
+    expect(keyboardShrinks(os)).toBe(want);
   });
 });
 
@@ -125,6 +167,33 @@ describe("readPlatform", () => {
   it("reads a Mac build a store updates", () => {
     setPlatform({ os: "macos", idiom: null, updates: "store", glass: "none", sync: "offered" });
     expect(readPlatform(window)).toEqual({ os: "macos", idiom: null, updates: "store", glass: "none", sync: "offered" });
+  });
+
+  it.each([
+    [ANDROID_PHONE, 412, 915, "phone"],
+    [ANDROID_PHONE, 915, 412, "phone"],
+    [ANDROID_PHONE, 1812, 2176, "pad"],
+    [ANDROID_TABLET, 800, 1280, "pad"],
+    [ANDROID_TABLET, 600, 960, "pad"],
+    [ANDROID_TABLET, 599, 960, "phone"],
+  ] as const)("on Android stamped %o the idiom follows a %d by %d screen: %s", (stamped, w, h, idiom) => {
+    setPlatform(stamped);
+    setScreen(w, h);
+    expect(readPlatform(window)).toEqual({ ...stamped, idiom });
+  });
+
+  it("on Android refuses a bad stamped idiom although it measures its own", () => {
+    Object.defineProperty(window, "__WEBBOARD_PLATFORM__", { configurable: true, writable: true, value: Object.freeze({ ...ANDROID_PHONE, idiom: "tablet" }) });
+    expect(() => readPlatform(window)).toThrow('window.__WEBBOARD_PLATFORM__.idiom is "tablet" on android, not phone or pad');
+  });
+
+  it.each([
+    [IPHONE, 1024, 1366],
+    [IPAD, 390, 844],
+  ] as const)("on iOS keeps the stamped idiom of %o on a %d by %d screen", (stamped, w, h) => {
+    setPlatform(stamped);
+    setScreen(w, h);
+    expect(readPlatform(window)).toEqual(stamped);
   });
 
   it("throws when the global is absent instead of guessing", () => {
@@ -216,6 +285,7 @@ describe("attachedGlass", () => {
     { os: "linux", idiom: null, updates: "self", glass: "none", sync: "offered" },
     { os: "windows", idiom: null, updates: "self", glass: "none", sync: "offered" },
     { os: "ios", idiom: "pad", updates: "store", glass: "none", sync: "offered" },
+    ANDROID_PHONE,
   ])("does not ask the shell on $os without glass", async (p) => {
     const shell = asked("liquid");
     await expect(attachedGlass(p, shell.ask)).resolves.toBe("none");
@@ -284,35 +354,56 @@ describe("stampPlatform", () => {
     stampPlatform(html, { os: "ios", idiom: "pad", updates: "store", glass: "none", sync: "offered" });
     expect(html.getAttribute("data-idiom")).toBe("pad");
   });
+
+  it.each([ANDROID_PHONE, ANDROID_TABLET])("stamps the os and the idiom $idiom on Android", (p) => {
+    stampPlatform(html, p);
+    expect([html.getAttribute("data-os"), html.getAttribute("data-idiom")]).toEqual(["android", p.idiom]);
+  });
 });
 
-describe("the stamp styles iOS and the Windows scrollbars only", () => {
+describe("the stamp styles iOS and Android together, the Windows scrollbars and the menus iOS draws itself", () => {
   it("finds the stylesheets it pins, and they select on the stamp", () => {
     expect(Object.keys(STYLES).length).toBeGreaterThan(10);
     expect(Object.values(STYLES).flatMap(stampSelectors).length).toBeGreaterThan(0);
+    expect(Object.values(STYLES).join("\n").match(TOUCH_PAIR)?.length).toBeGreaterThan(200);
   });
 
-  it("the pin reads every form of the selector and names the ones off iOS", () => {
-    expect(offIos('html[data-os="ios"] .toolbar, html[data-idiom=pad] .a, html[data-idiom=\'phone\'] .b { gap: 0; }')).toEqual([]);
-    expect(offIos('html[data-os="macos"] .toolbar { gap: 0; }')).toEqual(['[data-os="macos"]']);
-    expect(offIos("html[data-os=linux] .toolbar { gap: 0; }")).toEqual(["[data-os=linux]"]);
-    expect(offIos("html[data-os] .toolbar { gap: 0; }")).toEqual(["[data-os]"]);
-    expect(offIos('html[data-os^="i"] .toolbar { gap: 0; }')).toEqual(['[data-os^="i"]']);
-    expect(offIos('html[data-idiom="ios"] .toolbar { gap: 0; }')).toEqual(['[data-idiom="ios"]']);
-    expect(offIos('html[data-os="ios" i] .toolbar { gap: 0; }')).toEqual(['[data-os="ios" i]']);
-    expect(offIos("html[data-form='phone'] .toolbar { gap: 0; }")).toEqual([]);
-    expect(offIos('html:not([data-os="ios"]) .toolbar { gap: 0; }')).toEqual([':not([data-os="ios"])']);
-    expect(offIos('html:not(.x, [data-idiom=pad]) .toolbar { gap: 0; }')).toEqual([":not([data-idiom=pad])"]);
-    expect(offIos('html:not(.x) .a, html[data-os="ios"] .toolbar:not(:hover) { gap: 0; }')).toEqual([]);
+  it("the pin reads every form of the selector and names the ones that do not style both touch systems", () => {
+    const pair = ':is([data-os="ios"], [data-os="android"])';
+    expect(offTouch(`html${pair} .toolbar, html[data-idiom=pad] .a, html[data-idiom='phone'] .b { gap: 0; }`)).toEqual([]);
+    expect(offTouch('html[data-os="ios"] .toolbar { gap: 0; }')).toEqual(['[data-os="ios"]']);
+    expect(offTouch('html[data-os="android"] .toolbar { gap: 0; }')).toEqual(['[data-os="android"]']);
+    expect(offTouch('html:is([data-os="ios"], [data-os="linux"]) .toolbar { gap: 0; }')).toEqual(['[data-os="ios"]', '[data-os="linux"]']);
+    expect(offTouch('html:is([data-os="ios"], [data-os="android"], [data-os="macos"]) .a { gap: 0; }')).toEqual(['[data-os="ios"]', '[data-os="android"]', '[data-os="macos"]']);
+    expect(offTouch('html[data-os="macos"] .toolbar { gap: 0; }')).toEqual(['[data-os="macos"]']);
+    expect(offTouch("html[data-os=linux] .toolbar { gap: 0; }")).toEqual(["[data-os=linux]"]);
+    expect(offTouch("html[data-os] .toolbar { gap: 0; }")).toEqual(["[data-os]"]);
+    expect(offTouch('html[data-os^="i"] .toolbar { gap: 0; }')).toEqual(['[data-os^="i"]']);
+    expect(offTouch('html[data-idiom="ios"] .toolbar { gap: 0; }')).toEqual(['[data-idiom="ios"]']);
+    expect(offTouch('html[data-os="ios" i] .toolbar { gap: 0; }')).toEqual(['[data-os="ios" i]']);
+    expect(offTouch("html[data-form='phone'] .toolbar { gap: 0; }")).toEqual([]);
+    expect(offTouch(`html:not(${pair}) .toolbar { gap: 0; }`)).toEqual([':not([data-os="ios"])', ':not([data-os="android"])']);
+    expect(offTouch('html:not(.x, [data-idiom=pad]) .toolbar { gap: 0; }')).toEqual([":not([data-idiom=pad])"]);
+    expect(offTouch(`html:not(.x) .a, html${pair} .toolbar:not(:hover) { gap: 0; }`)).toEqual([]);
   });
 
-  it("every data-os or data-idiom selector names ios, phone or pad, or styles a Windows scrollbar", () => {
-    const off = Object.entries(STYLES).flatMap(([file, css]) => offIos(css.replace(WINDOWS_SCROLLBAR, "")).map((sel) => `${file}: ${sel}`));
+  it("every data-os selector names iOS and Android together, or styles a Windows scrollbar, an Android menu or the Android phone head without its sync chip, and every data-idiom one names phone or pad", () => {
+    const off = Object.entries(STYLES).flatMap(([file, css]) => offTouch(css.replace(WINDOWS_SCROLLBAR, "").replace(ANDROID_ALONE, "")).map((sel) => `${file}: ${sel}`));
     expect(off).toEqual([]);
   });
 
+  it("lets Android alone through for the HTML menus, which iOS never shows, and for the ⋯ that follows Redo where no sync chip stands between", () => {
+    const offAlone = (css: string): string[] => offTouch(css.replace(ANDROID_ALONE, ""));
+    expect(offAlone('html[data-os="android"] .context-menu-row, html[data-os="android"] .plan-menu-list .choice-row { width: 0; }')).toEqual([]);
+    expect(offAlone('html[data-os="android"] .phone-head .phone-more { margin-left: 0; }')).toEqual([]);
+    expect(offAlone('html[data-os="android"] .phone-head { gap: 0; }')).toEqual(['[data-os="android"]']);
+    expect(offAlone('html[data-os="android"] .choice-row { width: 0; }')).toEqual(['[data-os="android"]']);
+    expect(offAlone('html[data-os="ios"] .context-menu { width: 0; }')).toEqual(['[data-os="ios"]']);
+    expect(offAlone('html:not([data-os="android"]) .context-menu { width: 0; }')).toEqual([':not([data-os="android"])']);
+  });
+
   it("lets a Windows selector through for a scrollbar part only", () => {
-    const offWindows = (css: string): string[] => offIos(css.replace(WINDOWS_SCROLLBAR, ""));
+    const offWindows = (css: string): string[] => offTouch(css.replace(WINDOWS_SCROLLBAR, ""));
     expect(offWindows(':where(html[data-os="windows"]) ::-webkit-scrollbar-thumb { width: 0; }')).toEqual([]);
     expect(offWindows(':where(html[data-os="windows"]) .toolbar { gap: 0; }')).toEqual(['[data-os="windows"]']);
     expect(offWindows(':where(html[data-os="linux"]) ::-webkit-scrollbar { width: 0; }')).toEqual(['[data-os="linux"]']);

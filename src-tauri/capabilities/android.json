@@ -1,0 +1,14 @@
+{
+  "identifier": "android",
+  "platforms": ["android"],
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [
+        { "url": "https://rokass.org/en/webboard/privacy/" }
+      ]
+    }
+  ]
+}

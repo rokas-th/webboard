@@ -80,25 +80,25 @@
   height: 14px;
 }
 
-html[data-os="ios"] .detail-prev,
-html[data-os="ios"] .detail-next,
-html[data-os="ios"] .detail-expand {
+html:is([data-os="ios"], [data-os="android"]) .detail-prev,
+html:is([data-os="ios"], [data-os="android"]) .detail-next,
+html:is([data-os="ios"], [data-os="android"]) .detail-expand {
   width: var(--tap);
   height: var(--tap);
 }
 
-html[data-os="ios"] .detail-head {
+html:is([data-os="ios"], [data-os="android"]) .detail-head {
   flex-wrap: wrap;
   justify-content: flex-end;
   row-gap: 0;
 }
 
-html[data-os="ios"] .detail-head .kind {
+html:is([data-os="ios"], [data-os="android"]) .detail-head .kind {
   flex: 1 1 0;
   max-width: max-content;
 }
 
-html[data-os="ios"] .detail-head::after {
+html:is([data-os="ios"], [data-os="android"]) .detail-head::after {
   content: "";
   order: 1;
   flex: 0 0 clamp(0px, calc((257px - 100%) * 999), 100%);
@@ -106,18 +106,18 @@ html[data-os="ios"] .detail-head::after {
   margin-inline-start: clamp(-6px, calc((257px - 100%) * 999), 0px);
 }
 
-html[data-os="ios"] .detail-head:has(> .inspector-close, > .modal-close)::after {
+html:is([data-os="ios"], [data-os="android"]) .detail-head:has(> .inspector-close, > .modal-close)::after {
   flex-basis: clamp(0px, calc((313px - 100%) * 999), 100%);
   margin-inline-start: clamp(-6px, calc((313px - 100%) * 999), 0px);
 }
 
-html[data-os="ios"] .detail-head > button {
+html:is([data-os="ios"], [data-os="android"]) .detail-head > button {
   order: 2;
 }
 
-html[data-os="ios"] .detail-prev svg,
-html[data-os="ios"] .detail-next svg,
-html[data-os="ios"] .detail-expand svg {
+html:is([data-os="ios"], [data-os="android"]) .detail-prev svg,
+html:is([data-os="ios"], [data-os="android"]) .detail-next svg,
+html:is([data-os="ios"], [data-os="android"]) .detail-expand svg {
   width: 16px;
   height: 16px;
 }
@@ -210,7 +210,7 @@ html[data-os="ios"] .detail-expand svg {
   color: var(--dim);
 }
 
-html[data-os="ios"] .summary-row {
+html:is([data-os="ios"], [data-os="android"]) .summary-row {
   min-height: var(--tap);
 }
 
@@ -224,7 +224,7 @@ html[data-os="ios"] .summary-row {
   padding-inline: 10px;
 }
 
-html[data-os="ios"] .summary-back {
+html:is([data-os="ios"], [data-os="android"]) .summary-back {
   min-height: var(--tap);
 }
 
@@ -238,7 +238,7 @@ html[data-os="ios"] .summary-back {
   padding-bottom: 0;
 }
 
-html[data-os="ios"] .modal.modal-item {
+html:is([data-os="ios"], [data-os="android"]) .modal.modal-item {
   width: min(720px, 100% - 48px);
 }
 
@@ -251,7 +251,7 @@ html[data-os="ios"] .modal.modal-item {
   scroll-padding-top: 44px;
 }
 
-html[data-os="ios"] .modal-item-body {
+html:is([data-os="ios"], [data-os="android"]) .modal-item-body {
   scroll-padding-top: 62px;
 }
 

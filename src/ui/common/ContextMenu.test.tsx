@@ -1,5 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ANDROID_PHONE, setPlatform } from "../../test/platform";
+import { setScreen } from "../../test/setup";
 import { clampedAt, ContextMenu, nativeSections, type PickSection, type Point } from "./ContextMenu";
 import { pointBelowEnd } from "./pickMenu";
 
@@ -124,6 +126,53 @@ describe("ContextMenu", () => {
     expect(second.closed).toHaveBeenCalledTimes(1);
   });
 
+  describe("on Android, whose keyboard goes away when the menu takes the focus from a field", () => {
+    const topOf = (el: HTMLElement, top: number): void => {
+      vi.spyOn(el, "getBoundingClientRect").mockReturnValue(new DOMRect(0, top, 44, 44));
+    };
+    const top = (): string => screen.getByRole("menu").style.top;
+
+    it("stays open when only the height changes, and follows its opener through that resize and the scroll after it", () => {
+      setPlatform(ANDROID_PHONE);
+      setScreen(412, 560);
+      const { closed, anchor } = shown();
+      expect(top()).toBe("50px");
+      topOf(anchor, 120);
+      act(() => setScreen(412, 915));
+      expect([closed.mock.calls.length, top()]).toEqual([0, "170px"]);
+      topOf(anchor, 90);
+      fireEvent.scroll(screen.getByRole("button", { name: "outside" }));
+      expect([closed.mock.calls.length, top()]).toEqual([0, "140px"]);
+    });
+
+    it("comes back into a window that gets shorter", () => {
+      setPlatform(ANDROID_PHONE);
+      setScreen(412, 915);
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 200, 120));
+      const { closed } = shown({ x: 40, y: 700 });
+      expect(top()).toBe("700px");
+      act(() => setScreen(412, 560));
+      expect([closed.mock.calls.length, top()]).toEqual([0, `${560 - 120 - 8}px`]);
+    });
+
+    it("closes when the width changes, when its opener is gone, and on a scroll without the keyboard", () => {
+      setPlatform(ANDROID_PHONE);
+      setScreen(412, 915);
+      const turned = shown();
+      act(() => setScreen(915, 412));
+      expect(turned.closed).toHaveBeenCalledTimes(1);
+      cleanup();
+      const gone = shown();
+      gone.anchor.remove();
+      act(() => setScreen(915, 300));
+      expect(gone.closed).toHaveBeenCalledTimes(1);
+      cleanup();
+      const scrolled = shown();
+      fireEvent.scroll(screen.getByRole("button", { name: "outside" }));
+      expect(scrolled.closed).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it("throws for a checked row that is not checkable, and strips checkable for the native menu", () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     expect(() => shown({ x: 0, y: 0 }, [{ title: null, rows: [{ id: "x", title: "X", checked: true, checkable: false }] }])).toThrow("Now options: the row x is checked but cannot be");
@@ -169,11 +218,53 @@ describe("ContextMenu", () => {
     expect(screen.getByRole("menu").style.left).toBe("8px");
   });
 
+  it("focuses the menu itself under a finger on Android, lets the arrow keys into it, and gives the focus back", () => {
+    setPlatform(ANDROID_PHONE);
+    const opener = document.createElement("button");
+    document.body.append(opener);
+    opener.focus();
+    vi.spyOn(opener, "matches").mockReturnValue(false);
+    const { closed } = shown();
+    const menu = screen.getByRole("menu");
+    expect(document.activeElement).toBe(menu);
+    fireEvent.keyDown(menu, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(rows()[0]);
+    fireEvent.keyDown(rows()[0], { key: "Escape" });
+    expect(closed).toHaveBeenCalledTimes(1);
+    cleanup();
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it("takes no choice and no focus from the tap that ends the hold which opened it, only from a press that began on a row, and from a click without a pointer", () => {
+    const { closed, chosen } = shown();
+    const row = rows()[1];
+    expect(fireEvent.mouseDown(row, { detail: 1 })).toBe(false);
+    fireEvent.mouseUp(row, { detail: 1 });
+    fireEvent.click(row, { detail: 1 });
+    expect(chosen).not.toHaveBeenCalled();
+    expect(closed).not.toHaveBeenCalled();
+    fireEvent.pointerDown(row);
+    expect(fireEvent.mouseDown(row, { detail: 1 })).toBe(true);
+    fireEvent.click(row, { detail: 1 });
+    expect(chosen.mock.calls).toEqual([["completes"]]);
+    fireEvent.click(rows()[0], { detail: 0 });
+    expect(chosen).toHaveBeenCalledTimes(2);
+  });
+
   it("clampedAt keeps a point that fits and pulls one that does not back by the margin", () => {
     const view = { width: 1024, height: 700 };
     expect(clampedAt({ x: 40, y: 50 }, { width: 200, height: 120 }, view)).toEqual({ x: 40, y: 50 });
     expect(clampedAt({ x: 1000, y: 690 }, { width: 200, height: 120 }, view)).toEqual({ x: 816, y: 572 });
     expect(clampedAt({ x: -20, y: -5 }, { width: 200, height: 120 }, view)).toEqual({ x: 8, y: 8 });
     expect(clampedAt({ x: 500, y: 300 }, { width: 2000, height: 900 }, view)).toEqual({ x: 8, y: 8 });
+  });
+
+  it("clampedAt keeps the margin from Android's system bars too", () => {
+    setPlatform(ANDROID_PHONE);
+    Object.entries({ top: "30px", right: "48px", bottom: "24px", left: "12px" }).forEach(([side, px]) => document.documentElement.style.setProperty(`--safe-${side}`, px));
+    const view = { width: 1024, height: 700 };
+    expect(clampedAt({ x: 40, y: 50 }, { width: 200, height: 120 }, view)).toEqual({ x: 40, y: 50 });
+    expect(clampedAt({ x: 1000, y: 690 }, { width: 200, height: 120 }, view)).toEqual({ x: 768, y: 548 });
+    expect(clampedAt({ x: -20, y: -5 }, { width: 200, height: 120 }, view)).toEqual({ x: 20, y: 38 });
   });
 });

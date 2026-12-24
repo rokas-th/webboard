@@ -9,7 +9,7 @@ import { newId } from "../log/ids";
 import { LogState } from "../log/state";
 import type { Action, ActionId, DeviceId } from "../log/types";
 import { PlanIncomplete, projectPlan } from "../plan/project";
-import { isOs, readPlatform, type Os } from "../platform";
+import { isOs, PHONE_MAX_SCREEN_SHORT, readPlatform, screenShort, type Os } from "../platform";
 import { planRules } from "../plan/rules";
 import { region as regionCodec, validateWrite } from "../plan/units";
 import { collected, notifyEach, systemClock, type Clock } from "../services/clock";
@@ -100,13 +100,15 @@ const createdAsExample = (log: LogState): boolean =>
 export function defaultDeviceName(platform: DeviceInfo["platform"], shortSide: number): string {
   switch (platform) {
     case "ios":
-      return shortSide >= 600 ? "iPad" : "iPhone";
+      return shortSide < PHONE_MAX_SCREEN_SHORT ? "iPhone" : "iPad";
     case "macos":
       return "Mac";
     case "linux":
       return "Linux";
     case "windows":
       return "Windows";
+    case "android":
+      return shortSide < PHONE_MAX_SCREEN_SHORT ? "Android phone" : "Android tablet";
   }
 }
 
@@ -299,7 +301,7 @@ export class Registry {
     const local = await this.openIndex(LOCAL_INDEX);
     this.localIx = local;
     if (!local.devices().has(this.deviceId)) {
-      local.nameDevice(this.deviceId, defaultDeviceName(this.platform, Math.min(window.screen.width, window.screen.height)));
+      local.nameDevice(this.deviceId, defaultDeviceName(this.platform, screenShort(window)));
     }
     this.lastDevices = local.devices();
     this.offLocal = local.subscribe(() => this.onIndexChange());
@@ -1410,6 +1412,13 @@ export class Registry {
     if (!this.indexRepairPending) return null;
     this.indexRepairPending = false;
     return INDEX_REPAIRED;
+  }
+
+  async flush(): Promise<void> {
+    const docs = await Promise.allSettled([...this.loaded.values()].map((d) => d.flush()));
+    await this.settingsQueue;
+    const thrown = [...new Set(docs.flatMap((r) => (r.status === "rejected" ? [r.reason] : [])))];
+    if (thrown.length > 0) throw collected(thrown, "documents failed to save");
   }
 
   close(): Promise<void> {

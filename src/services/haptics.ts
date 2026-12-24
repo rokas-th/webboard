@@ -1,4 +1,4 @@
-import { readPlatform } from "../platform";
+import { isTouchOs, readPlatform } from "../platform";
 import { detailsOf } from "../ui/common/errorText";
 import { toastWithoutHaptic } from "../design/ui/Toast";
 import { AppError, callNull } from "./ipc";
@@ -9,7 +9,7 @@ export const HAPTICS_OFF = " Haptics are off until WebBoard restarts.";
 
 export async function sendHaptic(kind: HapticKind): Promise<void> {
   const { os } = readPlatform(window);
-  if (os !== "ios") throw new AppError("haptic.platform", `The ${kind} haptic was asked for on ${os}, where only iOS plays one`);
+  if (!isTouchOs(os)) throw new AppError("haptic.platform", `The ${kind} haptic was asked for on ${os}, where only iOS and Android play one`);
   await callNull("haptic", { kind });
 }
 
@@ -40,6 +40,6 @@ export async function playHaptic(kind: HapticKind): Promise<void> {
 }
 
 export function haptic(kind: HapticKind): void {
-  if (readPlatform(window).os !== "ios" || off) return;
+  if (!isTouchOs(readPlatform(window).os) || off) return;
   void playHaptic(kind);
 }

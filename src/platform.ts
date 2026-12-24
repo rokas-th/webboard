@@ -1,8 +1,8 @@
-export type Os = "macos" | "linux" | "windows" | "ios";
+export type Os = "macos" | "linux" | "windows" | "ios" | "android";
 export type Idiom = "phone" | "pad";
 export type LinuxUpdates = "self" | "snap-store";
 export type WindowsUpdates = "self" | "microsoft-store";
-export type Updates = "store" | LinuxUpdates | WindowsUpdates;
+export type Updates = "store" | "website" | LinuxUpdates | WindowsUpdates;
 export type MacGlass = "liquid" | "vibrancy" | "none";
 export type LinuxGlass = "blur" | "none";
 export type Glass = MacGlass | LinuxGlass;
@@ -14,7 +14,8 @@ export type Platform =
   | { os: "macos"; idiom: null; updates: "store"; glass: MacGlass; sync: Sync }
   | { os: "linux"; idiom: null; updates: LinuxUpdates; glass: LinuxGlass; sync: "offered" }
   | { os: "windows"; idiom: null; updates: WindowsUpdates; glass: "none"; sync: "offered" }
-  | { os: "ios"; idiom: Idiom; updates: "store"; glass: "none"; sync: Sync };
+  | { os: "ios"; idiom: Idiom; updates: "store"; glass: "none"; sync: Sync }
+  | { os: "android"; idiom: Idiom; updates: "website"; glass: "none"; sync: "absent" };
 
 declare global {
   interface Window {
@@ -22,12 +23,14 @@ declare global {
   }
 }
 
+export const PHONE_MAX_SCREEN_SHORT = 600;
+
 const GLOBAL = "window.__WEBBOARD_PLATFORM__";
-const OSES: readonly Os[] = ["macos", "linux", "windows", "ios"];
+const OSES: readonly Os[] = ["macos", "linux", "windows", "ios", "android"];
 const MAC_UPDATES: readonly ("self" | "store")[] = ["self", "store"];
 const LINUX_UPDATES: readonly LinuxUpdates[] = ["self", "snap-store"];
 const WINDOWS_UPDATES: readonly WindowsUpdates[] = ["self", "microsoft-store"];
-const UPDATES: readonly Updates[] = ["self", "store", "snap-store", "microsoft-store"];
+const UPDATES: readonly Updates[] = ["self", "store", "snap-store", "microsoft-store", "website"];
 const MAC_GLASSES: readonly MacGlass[] = ["liquid", "vibrancy", "none"];
 const LINUX_GLASSES: readonly LinuxGlass[] = ["blur", "none"];
 const GLASSES: readonly Glass[] = ["liquid", "vibrancy", "blur", "none"];
@@ -93,6 +96,12 @@ function directSync(raw: object, os: Os): "offered" {
   return sync;
 }
 
+function absentSync(raw: object, os: Os): "absent" {
+  const sync = syncOf(raw);
+  if (sync !== "absent") throw new Error(`${GLOBAL}.sync is ${shown(sync)} on ${os}, which has no sync yet`);
+  return sync;
+}
+
 const wrongUpdates = (updates: Updates, os: Os, must: string): Error => new Error(`${GLOBAL}.updates is ${shown(updates)} on ${os}, where it must be ${must}`);
 
 export function parsePlatform(raw: unknown): Platform {
@@ -105,9 +114,13 @@ export function parsePlatform(raw: unknown): Platform {
   if (!("idiom" in raw)) throw new Error(`${GLOBAL} has no idiom`);
   const { os, idiom } = raw;
   if (!isOs(os)) throw new Error(`${GLOBAL}.os is ${shown(os)}, not one of ${OSES.join(", ")}`);
-  if (os === "ios") {
-    if (idiom !== "phone" && idiom !== "pad") throw new Error(`${GLOBAL}.idiom is ${shown(idiom)} on ios, not phone or pad`);
+  if (os === "ios" || os === "android") {
+    if (idiom !== "phone" && idiom !== "pad") throw new Error(`${GLOBAL}.idiom is ${shown(idiom)} on ${os}, not phone or pad`);
     const updates = updatesOf(raw);
+    if (os === "android") {
+      if (updates !== "website") throw wrongUpdates(updates, os, "website");
+      return { os, idiom, updates, glass: glassOn(raw, os, ["none"], isNone), sync: absentSync(raw, os) };
+    }
     if (updates !== "store") throw wrongUpdates(updates, os, "store");
     return { os, idiom, updates, glass: glassOn(raw, os, ["none"], isNone), sync: syncOf(raw) };
   }
@@ -128,6 +141,18 @@ export function parsePlatform(raw: unknown): Platform {
   }
 }
 
+export function isTouchOs(os: Os): boolean {
+  switch (os) {
+    case "ios":
+    case "android":
+      return true;
+    case "macos":
+    case "linux":
+    case "windows":
+      return false;
+  }
+}
+
 export function shortcutsUseCommand(os: Os): boolean {
   switch (os) {
     case "macos":
@@ -135,12 +160,20 @@ export function shortcutsUseCommand(os: Os): boolean {
       return true;
     case "linux":
     case "windows":
+    case "android":
       return false;
   }
 }
 
+// Android's on-screen keyboard makes the window shorter, the others lay theirs over it.
+export const keyboardShrinks = (os: Os): boolean => os === "android";
+
+export const screenShort = (w: Window): number => Math.min(w.screen.width, w.screen.height);
+
+// A foldable changes between the two while the app runs, so Android's stamped idiom is checked but not used.
 export function readPlatform(w: Window): Platform {
-  return parsePlatform(w.__WEBBOARD_PLATFORM__);
+  const p = parsePlatform(w.__WEBBOARD_PLATFORM__);
+  return p.os === "android" ? { ...p, idiom: screenShort(w) < PHONE_MAX_SCREEN_SHORT ? "phone" : "pad" } : p;
 }
 
 export async function attachedGlass(p: Platform, ask: () => Promise<unknown>): Promise<Glass> {
@@ -158,10 +191,14 @@ export function readGlass(w: Window): Glass {
   return stamped;
 }
 
+export function stampIdiom(html: HTMLElement, idiom: Idiom | null): void {
+  if (idiom === null) delete html.dataset.idiom;
+  else html.dataset.idiom = idiom;
+}
+
 export function stampPlatform(html: HTMLElement, p: Platform): void {
   html.dataset.os = p.os;
-  if (p.idiom === null) delete html.dataset.idiom;
-  else html.dataset.idiom = p.idiom;
+  stampIdiom(html, p.idiom);
 }
 
 export function stampGlass(html: HTMLElement, glass: Glass): void {

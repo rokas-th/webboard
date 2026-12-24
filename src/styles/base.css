@@ -1,5 +1,17 @@
-html[data-os="ios"] {
+:root {
+  --safe-top: env(safe-area-inset-top);
+  --safe-right: env(safe-area-inset-right);
+  --safe-bottom: env(safe-area-inset-bottom);
+  --safe-left: env(safe-area-inset-left);
+}
+
+html:is([data-os="ios"], [data-os="android"]) {
   -webkit-tap-highlight-color: transparent;
+}
+
+html[data-os="android"] ::selection {
+  background: color-mix(in srgb, var(--cyan) 35%, transparent);
+  color: currentColor;
 }
 
 .app {
@@ -7,41 +19,41 @@ html[data-os="ios"] {
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 
-html[data-os="ios"] .toolbar button:not(.overlay *),
-html[data-os="ios"] .phone-head button:not(.overlay *),
-html[data-os="ios"] .phone-views button,
-html[data-os="ios"] .phone-status button,
-html[data-os="ios"] .sidebar button,
-html[data-os="ios"] .sheet-head button,
-html[data-os="ios"] .modal-actions button,
-html[data-os="ios"] .modal-head button,
-html[data-os="ios"] .drawer-head button,
-html[data-os="ios"] .popover-close,
-html[data-os="ios"] .palette-close,
-html[data-os="ios"] .panel .actions button,
-html[data-os="ios"] .sync-tabs button,
-html[data-os="ios"] .sync-buttons button,
-html[data-os="ios"] .banner button,
-html[data-os="ios"] .choice-banner button {
+html:is([data-os="ios"], [data-os="android"]) .toolbar button:not(.overlay *),
+html:is([data-os="ios"], [data-os="android"]) .phone-head button:not(.overlay *),
+html:is([data-os="ios"], [data-os="android"]) .phone-views button,
+html:is([data-os="ios"], [data-os="android"]) .phone-status button,
+html:is([data-os="ios"], [data-os="android"]) .sidebar button,
+html:is([data-os="ios"], [data-os="android"]) .sheet-head button,
+html:is([data-os="ios"], [data-os="android"]) .modal-actions button,
+html:is([data-os="ios"], [data-os="android"]) .modal-head button,
+html:is([data-os="ios"], [data-os="android"]) .drawer-head button,
+html:is([data-os="ios"], [data-os="android"]) .popover-close,
+html:is([data-os="ios"], [data-os="android"]) .palette-close,
+html:is([data-os="ios"], [data-os="android"]) .panel .actions button,
+html:is([data-os="ios"], [data-os="android"]) .sync-tabs button,
+html:is([data-os="ios"], [data-os="android"]) .sync-buttons button,
+html:is([data-os="ios"], [data-os="android"]) .banner button,
+html:is([data-os="ios"], [data-os="android"]) .choice-banner button {
   position: relative;
 }
 
-html[data-os="ios"] .toolbar button:not(.overlay *)::before,
-html[data-os="ios"] .phone-head button:not(.overlay *)::before,
-html[data-os="ios"] .phone-views button::before,
-html[data-os="ios"] .phone-status button::before,
-html[data-os="ios"] .sidebar button::before,
-html[data-os="ios"] .sheet-head button::before,
-html[data-os="ios"] .modal-actions button::before,
-html[data-os="ios"] .modal-head button::before,
-html[data-os="ios"] .drawer-head button::before,
-html[data-os="ios"] .popover-close::before,
-html[data-os="ios"] .palette-close::before,
-html[data-os="ios"] .panel .actions button::before,
-html[data-os="ios"] .sync-tabs button::before,
-html[data-os="ios"] .sync-buttons button::before,
-html[data-os="ios"] .banner button::before,
-html[data-os="ios"] .choice-banner button::before {
+html:is([data-os="ios"], [data-os="android"]) .toolbar button:not(.overlay *)::before,
+html:is([data-os="ios"], [data-os="android"]) .phone-head button:not(.overlay *)::before,
+html:is([data-os="ios"], [data-os="android"]) .phone-views button::before,
+html:is([data-os="ios"], [data-os="android"]) .phone-status button::before,
+html:is([data-os="ios"], [data-os="android"]) .sidebar button::before,
+html:is([data-os="ios"], [data-os="android"]) .sheet-head button::before,
+html:is([data-os="ios"], [data-os="android"]) .modal-actions button::before,
+html:is([data-os="ios"], [data-os="android"]) .modal-head button::before,
+html:is([data-os="ios"], [data-os="android"]) .drawer-head button::before,
+html:is([data-os="ios"], [data-os="android"]) .popover-close::before,
+html:is([data-os="ios"], [data-os="android"]) .palette-close::before,
+html:is([data-os="ios"], [data-os="android"]) .panel .actions button::before,
+html:is([data-os="ios"], [data-os="android"]) .sync-tabs button::before,
+html:is([data-os="ios"], [data-os="android"]) .sync-buttons button::before,
+html:is([data-os="ios"], [data-os="android"]) .banner button::before,
+html:is([data-os="ios"], [data-os="android"]) .choice-banner button::before {
   content: "";
   position: absolute;
   top: min(0px, calc(50% - 22px));

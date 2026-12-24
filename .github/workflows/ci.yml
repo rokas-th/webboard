@@ -86,6 +86,10 @@ jobs:
         run: cargo clippy -p webboard --all-targets --features packaged -- -D warnings
       - if: runner.os != 'macOS'
         run: cargo test -p webboard --features packaged --no-fail-fast
+      - if: runner.os == 'Linux'
+        run: rustup target add aarch64-linux-android
+      - if: runner.os == 'Linux'
+        run: NDK="$ANDROID_HOME/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64/bin" && CC_aarch64_linux_android="$NDK/aarch64-linux-android29-clang" AR_aarch64_linux_android="$NDK/llvm-ar" cargo clippy -p webboard --target aarch64-linux-android -- -D warnings
       - if: runner.os == 'macOS'
         run: cargo clippy -p webboard --all-targets --features store -- -D warnings
       - if: runner.os == 'macOS'

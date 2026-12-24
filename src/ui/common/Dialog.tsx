@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
-import { readPlatform } from "../../platform";
+import { isTouchOs, readPlatform } from "../../platform";
 import { CLOSE_CONTROLS, CloseButton, useOverlayEntry, useRequestClose, useScrimPress } from "./dismiss";
 
 const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])';
@@ -45,7 +45,7 @@ export function modalKeyDown(e: KeyboardEvent<HTMLElement>, onClose: () => void)
   }
   const first = all[0];
   const last = all[all.length - 1];
-  if (document.activeElement === e.currentTarget && readPlatform(window).os === "ios") {
+  if (document.activeElement === e.currentTarget && isTouchOs(readPlatform(window).os)) {
     e.preventDefault();
     (e.shiftKey ? last : first).focus();
   } else if (e.shiftKey && document.activeElement === first) {
@@ -61,7 +61,7 @@ type DialogBody = { closeIn?: "head"; children?: ReactNode } | { closeIn: "conte
 
 export function Dialog(p: { label: string; title?: string; wide?: boolean; size?: "item" | "settings"; onClose(): void; onKeyDown?(e: KeyboardEvent<HTMLDivElement>): void } & DialogBody) {
   const ref = useRef<HTMLDivElement>(null);
-  useModalFocus(ref, "Dialog", readPlatform(window).os === "ios");
+  useModalFocus(ref, "Dialog", isTouchOs(readPlatform(window).os));
   const { close, scope } = useRequestClose(ref, p.onClose, "Dialog");
   useOverlayEntry(ref, close);
   const scrim = useScrimPress(() => close("scrim"));

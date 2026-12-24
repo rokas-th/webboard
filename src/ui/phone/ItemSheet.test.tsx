@@ -15,7 +15,7 @@ import { DetailContext, type DetailApi } from "../detail/DetailContext";
 import { OpenChoice } from "../run";
 import { UiContext, useUi, type UiState } from "../state";
 import { ItemSheet } from "./ItemSheet";
-import { PhoneShell } from "./PhoneShell";
+import { Shell } from "../shell/Shell";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
 vi.mock("../state", async (importOriginal) => {
@@ -195,7 +195,7 @@ describe("ItemSheet in the phone shell", () => {
     startOnList();
     const registry = await phoneRegistry(t);
     registries.push(registry);
-    render(withSync(<PhoneShell registry={registry} clock={t.clock} />));
+    render(withSync(<Shell registry={registry} clock={t.clock} />));
     await settle();
     const list = document.querySelector(".phone-list");
     if (!(list instanceof HTMLElement)) throw new Error("no phone list");
@@ -215,7 +215,7 @@ describe("ItemSheet in the phone shell", () => {
     startOnList();
     const registry = await phoneRegistry(t);
     registries.push(registry);
-    render(withSync(<PhoneShell registry={registry} clock={t.clock} />));
+    render(withSync(<Shell registry={registry} clock={t.clock} />));
     await settle();
     const list = document.querySelector(".phone-list");
     if (!(list instanceof HTMLElement)) throw new Error("no phone list");
@@ -248,7 +248,7 @@ describe("ItemSheet in the phone shell", () => {
     setScreen(390, 844);
     const registry = await phoneRegistry(t);
     registries.push(registry);
-    render(withSync(<PhoneShell registry={registry} clock={t.clock} />));
+    render(withSync(<Shell registry={registry} clock={t.clock} />));
     await settle();
     const setUi = (patch: Partial<UiState>): void => act(() => uiNow()[1](patch));
     for (const item of ["A", "B"]) {
@@ -295,7 +295,7 @@ describe("ItemSheet in the phone shell", () => {
     startOnList();
     const registry = await phoneRegistry(t);
     registries.push(registry);
-    render(withSync(<PhoneShell registry={registry} clock={t.clock} />));
+    render(withSync(<Shell registry={registry} clock={t.clock} />));
     await settle();
     const list = document.querySelector(".phone-list");
     if (!(list instanceof HTMLElement)) throw new Error("no phone list");

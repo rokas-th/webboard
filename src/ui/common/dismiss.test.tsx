@@ -3,7 +3,26 @@ import { useRef, useState, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IPAD, IPHONE, LINUX, MAC, WINDOWS, setPlatform } from "../../test/platform";
 import { resetTauri, tauri } from "../../test/tauriMock";
-import { ASK_WAIT_MS, closeTopOverlay, commitFocus, GuardContext, pendingGuard, requestCloseOf, UNSAVED_TITLE, useCloseGuard, useOverlayEntry, useRequestClose, useScrimPress, type CloseReason, type DraftGuard, type GuardSlot } from "./dismiss";
+import {
+  ASK_WAIT_MS,
+  closeTopLayer,
+  closeTopOverlay,
+  commitFocus,
+  GuardContext,
+  letGoOfFocus,
+  pendingGuard,
+  requestCloseOf,
+  UNSAVED_TITLE,
+  useBackFromEdit,
+  useBackLayer,
+  useCloseGuard,
+  useOverlayEntry,
+  useRequestClose,
+  useScrimPress,
+  type CloseReason,
+  type DraftGuard,
+  type GuardSlot,
+} from "./dismiss";
 import { Sheet } from "./Sheet";
 import { clearToasts, Toasts } from "../../design/ui/Toast";
 
@@ -190,6 +209,112 @@ describe("the overlay stack", () => {
     const { unmount } = render(<Layer onClose={lower} />);
     unmount();
     expect([closeTopOverlay(), lower.mock.calls.length]).toEqual([false, 0]);
+  });
+});
+
+function Floating(p: { open?: boolean; onClose(): void; children?: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useBackLayer(ref, p.open ?? true, p.onClose);
+  return (
+    <div ref={ref} data-testid="floating">
+      {p.children}
+    </div>
+  );
+}
+
+describe("the layers Back closes", () => {
+  it("hold what only Back can close, which Escape and requestCloseOf pass by", () => {
+    const sheet = vi.fn();
+    const menu = vi.fn();
+    render(
+      <Layer onClose={sheet}>
+        <Floating onClose={menu} />
+      </Layer>,
+    );
+    expect([closeTopLayer(), sheet.mock.calls, menu.mock.calls.length]).toEqual([true, [], 1]);
+    expect([closeTopOverlay(), sheet.mock.calls, menu.mock.calls.length]).toEqual([true, [["escape"]], 1]);
+    expect(() => requestCloseOf(screen.getByTestId("floating"), "x")).toThrow("requestCloseOf: the element is no open overlay");
+  });
+
+  it("close an overlay with the reason back", () => {
+    const sheet = vi.fn();
+    render(<Layer onClose={sheet} />);
+    expect([closeTopLayer(), sheet.mock.calls]).toEqual([true, [["back"]]]);
+  });
+
+  it("count only while they are open, and the one opened last goes first", () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    const both = (a: boolean, b: boolean) => (
+      <>
+        <Floating open={a} onClose={first} />
+        <Floating open={b} onClose={second} />
+      </>
+    );
+    const { rerender } = render(both(false, false));
+    expect(closeTopLayer()).toBe(false);
+    rerender(both(false, true));
+    rerender(both(true, true));
+    expect([closeTopLayer(), first.mock.calls.length, second.mock.calls.length]).toEqual([true, 1, 0]);
+    rerender(both(false, true));
+    expect([closeTopLayer(), first.mock.calls.length, second.mock.calls.length]).toEqual([true, 1, 1]);
+  });
+
+  it("can share one element, and the one opened last still goes first", () => {
+    const outer = vi.fn();
+    const inner = vi.fn();
+    function Shared(p: { dragging: boolean }) {
+      const ref = useRef<HTMLDivElement>(null);
+      useBackLayer(ref, true, outer);
+      useBackLayer(ref, p.dragging, inner);
+      return <div ref={ref} />;
+    }
+    render(<Shared dragging />);
+    expect([closeTopLayer(), outer.mock.calls.length, inner.mock.calls.length]).toEqual([true, 0, 1]);
+  });
+
+  it("let go of an inline edit first, and cancel it once it has kept its field without the focus", () => {
+    const blurred = vi.fn();
+    const cancelled = vi.fn();
+    function Edit() {
+      const ref = useRef<HTMLInputElement>(null);
+      useBackFromEdit(ref, cancelled);
+      return <input ref={ref} aria-label="Name" onBlur={blurred} />;
+    }
+    render(<Edit />);
+    act(() => field().focus());
+    act(() => void closeTopLayer());
+    expect([blurred.mock.calls.length, cancelled.mock.calls.length, document.activeElement]).toEqual([1, 0, document.body]);
+    act(() => void closeTopLayer());
+    expect([blurred.mock.calls.length, cancelled.mock.calls.length]).toEqual([1, 1]);
+  });
+});
+
+describe("letGoOfFocus", () => {
+  it("commits the focused field and says whether that went through", () => {
+    const onBlur = vi.fn();
+    render(<Form onBlur={onBlur} />);
+    expect(letGoOfFocus()).toBe(true);
+    act(() => field().focus());
+    expect([letGoOfFocus(), onBlur.mock.calls.length, document.activeElement]).toEqual([true, 1, document.body]);
+  });
+
+  it("says so when the commit reported an error", () => {
+    const onError = (e: ErrorEvent): void => e.preventDefault();
+    render(
+      <Form
+        onBlur={() => {
+          throw new Error("the plan refused the name");
+        }}
+      />,
+    );
+    act(() => field().focus());
+    window.addEventListener("error", onError);
+    try {
+      expect(letGoOfFocus()).toBe(false);
+    } finally {
+      window.removeEventListener("error", onError);
+    }
   });
 });
 

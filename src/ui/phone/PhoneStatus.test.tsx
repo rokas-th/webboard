@@ -24,7 +24,7 @@ import { clearToasts } from "../../design/ui/Toast";
 import { RELOAD_LABEL, RELOAD_TEXT } from "../shell/ReloadConfirm";
 import { OpenChoice } from "../run";
 import { UiContext, useUi, type UiState } from "../state";
-import { PhoneShell } from "./PhoneShell";
+import { Shell } from "../shell/Shell";
 import { NO_REGION, PhoneStatus } from "./PhoneStatus";
 import { IPHONE, MAC, setPlatform } from "../../test/platform";
 
@@ -86,7 +86,7 @@ const shown = async (t: TestSession, opts?: { holidays?: HolidayService; device?
   setPlatform(opts?.device === "iphone" ? IPHONE : MAC);
   const registry = await phoneRegistry(t, { holidays: opts?.holidays });
   registries.push(registry);
-  render(withSync(<PhoneShell registry={registry} clock={t.clock} />));
+  render(withSync(<Shell registry={registry} clock={t.clock} />));
   await settle();
   return registry;
 };
@@ -102,7 +102,7 @@ const indexShown = async (names: readonly string[]): Promise<{ s: SeededStore; r
 };
 
 const renderIndex = async (r: { registry: Registry; clock: Clock }, connected = false): Promise<void> => {
-  render(withSync(<PhoneShell registry={r.registry} clock={r.clock} />, { connected }));
+  render(withSync(<Shell registry={r.registry} clock={r.clock} />, { connected }));
   await settle();
 };
 

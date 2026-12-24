@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { READ_ONLY, type PlanSession } from "../../store/session";
 import { SHARE_TEXT } from "../share/text";
 import { deleteClash } from "../../test/fixtures/deleteClash";
-import { IPAD, LINUX, MAC, WINDOWS, setPlatform, stubVisualViewport } from "../../test/platform";
+import { ANDROID_TABLET, IPAD, LINUX, MAC, WINDOWS, setPlatform, stubVisualViewport } from "../../test/platform";
 import { fs, TEST_PLAN, testSession, type SeedItem, type TestSession, type TestSessionOpts } from "../../test/session";
 import { shellFor } from "../../test/shell";
 import { emitFromRust, resetTauri, tauri } from "../../test/tauriMock";
@@ -1273,6 +1273,34 @@ describe("List columns on iPad", () => {
       ]);
       chooseNative("desc");
       expect([sorted(), haptics(), all("th.lifted")]).toEqual([[["status", "descending"]], [{ kind: "medium" }, { kind: "medium" }], []]);
+    } finally {
+      vi.useRealTimers();
+      unstub();
+    }
+  });
+
+  it("reorders on a hold-drag on an Android tablet and opens the HTML header menu on a still hold, never the native one", async () => {
+    resetTauri({});
+    setPlatform(ANDROID_TABLET);
+    const unstub = stubVisualViewport();
+    try {
+      const t = await made(STATUS_SEED);
+      render(withSync(shellFor(t, { device: { deviceId: "tablet", name: "Android tablet", platform: "android" } }).ui));
+      await settle();
+      fireEvent.click(screen.getByRole("tab", { name: "List" }));
+      stubHeads();
+      vi.useFakeTimers();
+      touch("pointerDown", head("end"), 410);
+      holdFor();
+      touch("pointerMove", head("end"), 140);
+      touch("pointerUp", head("end"), 140);
+      expect([headIds(), haptics()]).toEqual([["name", "end", "step", "assignees", "start", "status"], [{ kind: "medium" }]]);
+      touch("pointerDown", head("status"), 510);
+      holdFor();
+      touch("pointerUp", head("status"), 512);
+      vi.useRealTimers();
+      await settle();
+      expect([all('.context-menu [role^="menuitem"]').length > 0, asks()]).toEqual([true, []]);
     } finally {
       vi.useRealTimers();
       unstub();

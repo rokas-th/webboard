@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { Refused } from "../../actions/intents";
 import type { ItemId, PlanId } from "../../domain/model";
@@ -8,11 +8,12 @@ import { AppError } from "../../services/ipc";
 import { SPACE_PREFIX } from "../../store/plan-id";
 import { isGuestCopy, type PlanListing, type Registry } from "../../store/registry";
 import { useNotes, type PlanSession } from "../../store/session";
-import { readPlatform, shortcutsUseCommand } from "../../platform";
+import { isTouchOs, readPlatform, shortcutsUseCommand, type Platform } from "../../platform";
 import { openersFrom } from "../common/Dialog";
-import { closeTopOverlay, commitFocus } from "../common/dismiss";
+import { closeTopOverlay, commitFocus, letGoOfFocus, useBackLayer } from "../common/dismiss";
 import { Sheet } from "../common/Sheet";
 import { detailsOf } from "../common/errorText";
+import { useFieldAboveKeyboard } from "../common/keyboard";
 import { inFlight } from "../../design/ui/inFlight";
 import { takeHapticFault } from "../../services/haptics";
 import { toast, Toasts, toastWithoutHaptic, withdrawToastActions } from "../../design/ui/Toast";
@@ -25,8 +26,9 @@ import { OpenChoice, runWith } from "../run";
 import { meFor } from "../device";
 import { useDevice } from "../DeviceProvider";
 import { useAppliedLook } from "../settings/Look";
-import { UiContext, useUi, useUiValue, type SyncPane } from "../state";
+import { dialogIn, UiContext, useUi, useUiValue, type ShellKind, type SyncPane } from "../state";
 import { Board } from "../board/Board";
+import type { CalendarStash } from "../calendar/CalendarDialog";
 import { ChoiceDialog } from "../choices/ChoiceDialog";
 import { ghostIds } from "../ghosts";
 import { List } from "../list/List";
@@ -79,7 +81,7 @@ import { UpdatePreview } from "./UpdatePreview";
 import { PurgeConfirm } from "./PurgeConfirm";
 import { ReloadConfirm } from "./ReloadConfirm";
 import { moveAllToSpace } from "./moving";
-import { messageOf, restorePlan, usePlanFiles, usePlanSelection } from "./selection";
+import { messageOf, restorePlan, usePlanFiles, usePlanSelection, type PlanSelection } from "./selection";
 import { ExampleButton, NewPlanButton, Sidebar } from "./Sidebar";
 import { listAttention } from "./sidebarAttention";
 import { SyncStart } from "./SyncStart";
@@ -92,6 +94,15 @@ import { useNativeBackground, useNativeScheme, useTheme } from "../../design/the
 export interface ShellProps {
   registry: Registry;
   clock: Clock;
+}
+
+interface WideProps extends ShellProps {
+  selection: PlanSelection;
+  calendar: RefObject<CalendarStash | null>;
+  platform: Platform;
+  listMode: WideMode;
+  tier: ToolbarTier | null;
+  size: WindowSize;
 }
 
 type CompactSheet = "plans" | "plan" | null;
@@ -153,8 +164,8 @@ function stylesheetListWidth(): number {
   return Number(px[1]);
 }
 
-function wideDevice(size: WindowSize): PaneDevice {
-  const device = paneDevice(readPlatform(window), size.w, size.h);
+function wideDevice(platform: Platform, size: WindowSize): PaneDevice {
+  const device = paneDevice(platform, size.w, size.h);
   if (device === "phone") throw new Error("Shell: the wide shell has no pane record for a phone");
   return device;
 }
@@ -224,7 +235,7 @@ function ShownList(p: { children: ReactNode; onFocusOut(): void }) {
   return <>{p.children}</>;
 }
 
-function WideBody(p: ShellProps & { listMode: WideMode; tier: ToolbarTier | null; size: WindowSize }) {
+function WideShell(p: WideProps) {
   const registry = p.registry;
   const listMode = p.listMode;
   const sheetBase = listMode === "sheet";
@@ -239,11 +250,11 @@ function WideBody(p: ShellProps & { listMode: WideMode; tier: ToolbarTier | null
   const theme = useTheme();
   const size = p.size;
   const listDefault = useSyncExternalStore(subscribeResize, stylesheetListWidth);
-  const device = wideDevice(size);
+  const device = wideDevice(p.platform, size);
   const { panes, setPane } = usePanes(device);
   const [drawerAsked, setDrawerAsked] = useState<Drawer | null>(null);
   const closeDrawer = useCallback(() => setDrawerAsked(null), []);
-  const { main, open: selectPlan, trashOwn } = usePlanSelection(registry);
+  const { main, open: selectPlan, trashOwn } = p.selection;
   const openPlan = useCallback(
     (id: PlanId): void => {
       selectPlan(id);
@@ -260,6 +271,7 @@ function WideBody(p: ShellProps & { listMode: WideMode; tier: ToolbarTier | null
   const [sheet, setSheet] = useState<CompactSheet>(null);
   const [printing, setPrinting] = useState(false);
   const [purging, setPurging] = useState<PlanId | null>(null);
+  const root = useRef<HTMLDivElement>(null);
   const drawerDroppedFocus = useRef<Drawer | null>(null);
   const selectedItem = useRef<ItemId | null>(ui.selected);
 
@@ -340,7 +352,7 @@ function WideBody(p: ShellProps & { listMode: WideMode; tier: ToolbarTier | null
   const listOpen = layout.list.mode === "column" || listDrawer;
   const inspectorOpen = layout.inspector.mode === "column" || inspectorDrawer;
 
-  const seenSelection = useRef<ItemId | null>(ui.selected);
+  const seenSelection = useRef<ItemId | null>(ui.settings === null && ui.dialog === null ? null : ui.selected);
   const inspectorMode = layout.inspector.mode;
   const seenSettings = useRef(ui.settings);
   const revealForSelection = useRef<() => void>(() => undefined);
@@ -718,7 +730,7 @@ function WideBody(p: ShellProps & { listMode: WideMode; tier: ToolbarTier | null
               open={open}
               onOpenChange={setOpen}
               onOpen={(id) => openPlan(id)}
-              {...(platform === "ios" ? {} : { onPrint: print })}
+              {...(isTouchOs(platform) ? {} : { onPrint: print })}
               {...(ownPlan === undefined ? {} : { onShare: openPeople })}
             />
           )}
@@ -767,10 +779,13 @@ function WideBody(p: ShellProps & { listMode: WideMode; tier: ToolbarTier | null
     />
   );
 
-  const closeColumn = (): void => {
+  const commitColumn = (): boolean => {
     const column = document.querySelector<HTMLElement>(`#${INSPECTOR_ID} [data-detail="column"]`);
-    if (column === null) throw new Error("Shell: the column X was pressed, but the column's detail is not in the page");
-    if (!flushSync(() => commitFocus(column, "The inspector"))) return;
+    if (column === null) throw new Error("Shell: the inspector column was asked to close, but its detail is not in the page");
+    return flushSync(() => commitFocus(column, "The inspector"));
+  };
+  const closeColumn = (): void => {
+    if (!commitColumn()) return;
     const button = inspectorButton.current;
     if (button === null) throw new Error("Shell: the inspector column closed, but no Inspector button is in the page to take focus");
     commitPane("inspector", { open: false, w: panes.inspector.w });
@@ -821,9 +836,12 @@ function WideBody(p: ShellProps & { listMode: WideMode; tier: ToolbarTier | null
 
   const listColumn = layout.list.mode === "column" ? layout.list.w : null;
   const inspectorColumn = layout.inspector.mode === "column" && session !== null ? layout.inspector.w : null;
+  useBackLayer(root, inspectorColumn !== null && selectedItemShown !== null, () => {
+    if (commitColumn()) setUi({ selected: null });
+  });
   const listDrawerW = layout.list.mode === "overlay" ? layout.list.w : null;
   const inspectorDrawerW = layout.inspector.mode === "overlay" ? layout.inspector.w : null;
-  const listEdge = device !== "desk" && layout.list.mode === "overlay" && !drawerOpen;
+  const listEdge = platform === "ios" && layout.list.mode === "overlay" && !drawerOpen;
   const listShown = listColumn !== null;
   useLayoutEffect(() => {
     if (listShown || !focusLeftList.current) return;
@@ -889,7 +907,7 @@ function WideBody(p: ShellProps & { listMode: WideMode; tier: ToolbarTier | null
 
   const app = (
     <OpenChoice.Provider value={openChoice}>
-      <div className="app">
+      <div ref={root} className="app">
         <Toolbar
           session={session}
           readOnly={readOnly}
@@ -1030,6 +1048,7 @@ function WideBody(p: ShellProps & { listMode: WideMode; tier: ToolbarTier | null
             clock={p.clock}
             hover={hover}
             closer={settingsCloser}
+            calendar={p.calendar}
             files={files}
             onSection={(s) => setUi({ settings: s })}
             syncPane={ui.syncPane}
@@ -1089,22 +1108,37 @@ function WideBody(p: ShellProps & { listMode: WideMode; tier: ToolbarTier | null
   return <DetailContext.Provider value={detailApi}>{app}</DetailContext.Provider>;
 }
 
-function WideShell(p: ShellProps & { listMode: WideMode; tier: ToolbarTier | null; size: WindowSize }) {
-  const tab = useDevice().prefs.tab;
-  const [ui, setUi] = useUi(tab);
-  const uiValue = useMemo(() => ({ ui, setUi }), [ui, setUi]);
-  return (
-    <UiContext.Provider value={uiValue}>
-      <WideBody registry={p.registry} clock={p.clock} listMode={p.listMode} tier={p.tier} size={p.size} />
-    </UiContext.Provider>
-  );
+function ShownShell(p: ShellProps & { platform: Platform; listMode: PlanListMode; tier: ToolbarTier | null; size: WindowSize }) {
+  const selection = usePlanSelection(p.registry);
+  const settings = useUiValue().ui.settings;
+  const calendar = useRef<CalendarStash | null>(null);
+  useEffect(() => {
+    if (settings === null) calendar.current = null;
+  }, [settings]);
+  if (p.listMode === "phone") return <PhoneShell registry={p.registry} clock={p.clock} selection={selection} calendar={calendar} />;
+  return <WideShell registry={p.registry} clock={p.clock} selection={selection} calendar={calendar} platform={p.platform} listMode={p.listMode} tier={p.tier} size={p.size} />;
 }
 
 export function Shell(p: ShellProps) {
-  const { mode: listMode, tier, window: size } = useShellShape();
+  const [ui, setUi] = useUi(useDevice().prefs.tab);
+  const uiValue = useMemo(() => ({ ui, setUi }), [ui, setUi]);
+  const latest = useRef(ui);
+  useLayoutEffect(() => {
+    latest.current = ui;
+  }, [ui]);
+  const onSwitch = useCallback(
+    (to: ShellKind): void => {
+      flushSync(letGoOfFocus);
+      const { view, dialog } = latest.current;
+      setUi({ dialog: dialogIn(to, dialog), ...(to === "phone" && view === "timeline" ? { query: "" } : {}) });
+    },
+    [setUi],
+  );
+  const { platform, mode: listMode, tier, window: size } = useShellShape(onSwitch);
   useNativeBackground(p.registry.device.platform);
   useNativeScheme();
   useAppliedLook();
+  useFieldAboveKeyboard();
   useEffect(() => {
     const onError = (e: ErrorEvent): void => {
       const error: unknown = e.error;
@@ -1122,6 +1156,9 @@ export function Shell(p: ShellProps) {
       window.removeEventListener("unhandledrejection", onRejection);
     };
   }, []);
-  if (listMode === "phone") return <PhoneShell registry={p.registry} clock={p.clock} />;
-  return <WideShell registry={p.registry} clock={p.clock} listMode={listMode} tier={tier} size={size} />;
+  return (
+    <UiContext.Provider value={uiValue}>
+      <ShownShell registry={p.registry} clock={p.clock} platform={platform} listMode={listMode} tier={tier} size={size} />
+    </UiContext.Provider>
+  );
 }

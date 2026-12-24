@@ -1,4 +1,5 @@
 import type { InvokeArgs, InvokeOptions } from "@tauri-apps/api/core";
+import { readPlatform } from "../../platform";
 import type { Answer } from "../tauriMock";
 
 export function encodeLoad(l: { torn?: boolean; snapshot?: Uint8Array; records?: readonly Uint8Array[]; lastSeq: number }): ArrayBuffer {
@@ -37,13 +38,21 @@ const lastSeqOf = (d: MemoryDoc): number => d.records.length > 0 ? d.records[d.r
 
 const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
 
+const namedArg = (args: InvokeArgs | undefined, name: string): unknown =>
+  args !== undefined && !(args instanceof Uint8Array) && !(args instanceof ArrayBuffer) && !Array.isArray(args) ? args[name] : undefined;
+
 function docArg(args: InvokeArgs | undefined): string {
-  const doc = args !== undefined && !(args instanceof Uint8Array) && !(args instanceof ArrayBuffer) && !Array.isArray(args) ? args.doc : undefined;
+  const doc = namedArg(args, "doc");
   if (typeof doc !== "string") throw new Error(`memoryStore: expected { doc }, got ${String(args)}`);
   return doc;
 }
 
 function bodyArg(cmd: string, args: InvokeArgs | undefined): Uint8Array {
+  if (readPlatform(window).os === "android") {
+    const text = namedArg(args, "bytes");
+    if (typeof text !== "string") throw { code: "store.io", message: `${cmd} expects one argument, bytes, as base64 text` };
+    return Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+  }
   if (!(args instanceof Uint8Array)) throw { code: "store.io", message: `${cmd} expects raw bytes` };
   return args.slice();
 }

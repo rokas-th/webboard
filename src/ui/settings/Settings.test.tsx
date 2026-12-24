@@ -12,13 +12,13 @@ import { MESA_SEED, testSession, type TestSession } from "../../test/session";
 import { testRegistry } from "../../test/shell";
 import { deviced } from "../../test/theme";
 import { withSync } from "../../test/withSync";
-import { IPAD, IPAD_ABSENT, IPHONE, IPHONE_ABSENT, LINUX, MAC, MAC_STORE, MAC_STORE_ABSENT, setPlatform, WINDOWS } from "../../test/platform";
+import { ANDROID_PHONE, IPAD, IPAD_ABSENT, IPHONE, IPHONE_ABSENT, LINUX, MAC, MAC_STORE, MAC_STORE_ABSENT, setPlatform, WINDOWS } from "../../test/platform";
 import { resetTauri, tauri } from "../../test/tauriMock";
 import { DEFAULT_STORE } from "../../design/theme/store";
 import { ThemeProvider } from "../../design/theme/ThemeContext";
 import { HOLIDAY_LINES } from "../common/holidaySources";
-import { UNSAVED_TITLE, type CloseReason } from "../common/dismiss";
-import { CALENDAR_DRAFT } from "../calendar/CalendarDialog";
+import { closeTopLayer, UNSAVED_TITLE, type CloseReason } from "../common/dismiss";
+import { CALENDAR_DRAFT, type CalendarStash } from "../calendar/CalendarDialog";
 import { toast } from "../../design/ui/Toast";
 import { refusal } from "../../actions/copy";
 import { DEFAULT_DEVICE, DEVICE_KEY } from "../device";
@@ -107,6 +107,7 @@ function mount(o: Opts = {}) {
   const openChoice = vi.fn();
   const seen: { current: UiState | null } = { current: null };
   const closer = createRef<((r: CloseReason) => boolean) | null>();
+  const calendar = createRef<CalendarStash | null>();
   const files = fakeFiles();
   const backup = vi.fn<() => void>();
   const panes = (pane: SyncPane | null) => (
@@ -146,6 +147,7 @@ function mount(o: Opts = {}) {
               clock={clock}
               hover={o.hover ?? false}
               closer={closer}
+              calendar={calendar}
               files={files}
               onSection={onSection}
               syncPane={pane}
@@ -1880,6 +1882,15 @@ describe("Settings in the sheet frame", () => {
     });
   });
 
+  const draftOn = (sheet: HTMLElement): void => {
+    const field = within(pageEl(sheet, "theme")).getByRole("textbox", { name: "Background hex" });
+    fireEvent.change(field, { target: { value: "#222222" } });
+    fireEvent.blur(field);
+  };
+  const closeX = (sheet: HTMLElement): void => {
+    fireEvent.click(within(sheet).getByRole("button", { name: "Close" }));
+  };
+
   describe("an unsaved theme draft on iOS", () => {
     const SHEET_HEIGHT = 600;
     const settle = async (): Promise<void> => {
@@ -1888,14 +1899,6 @@ describe("Settings in the sheet frame", () => {
           await Promise.resolve();
         });
       }
-    };
-    const draftOn = (sheet: HTMLElement): void => {
-      const field = within(pageEl(sheet, "theme")).getByRole("textbox", { name: "Background hex" });
-      fireEvent.change(field, { target: { value: "#222222" } });
-      fireEvent.blur(field);
-    };
-    const closeX = (sheet: HTMLElement): void => {
-      fireEvent.click(within(sheet).getByRole("button", { name: "Close" }));
     };
     const swipeDown = (sheet: HTMLElement): void => {
       const head = sheet.querySelector<HTMLElement>(".sheet-head");
@@ -1957,6 +1960,17 @@ describe("Settings in the sheet frame", () => {
       expect([asks(), m.onClose.mock.calls.length, vi.mocked(toast).mock.calls, voidNow()]).toEqual([[theAsk(THEME_DRAFT)], 1, [], CYBERDECK_VOID]);
     });
 
+    it("Keep editing on the list returns to the Theme page", async () => {
+      resetTauri({ alert_ask: () => "cancel" });
+      const m = mount({ frame: "sheet", section: "theme" });
+      const sheet = sheetNow(m);
+      draftOn(sheet);
+      fireEvent.click(back(sheet));
+      closeX(sheet);
+      await settle();
+      expect([asks(), m.onClose.mock.calls.length, barTitle(sheet), shownPages(sheet), voidNow()]).toEqual([[theAsk(THEME_DRAFT)], 0, "Theme", ["theme"], "#222222"]);
+    });
+
     it("closes at once without a draft, asking nothing", async () => {
       resetTauri({ alert_ask: () => "confirm" });
       const m = mount({ frame: "sheet", section: "theme" });
@@ -2006,6 +2020,137 @@ describe("Settings in the sheet frame", () => {
       draftOn(sheet);
       closeX(sheet);
       expect([asks(), m.onClose.mock.calls.length, vi.mocked(toast).mock.calls]).toEqual([[], 1, [[DISCARDED]]]);
+    });
+  });
+
+  describe("an unsaved theme draft on Android", () => {
+    const pressBack = (): void => act(() => void closeTopLayer());
+    const pressBackTwice = (): void => {
+      pressBack();
+      pressBack();
+    };
+    const question = (): HTMLElement | null => within(document.body).queryByRole("alertdialog", { name: THEME_DRAFT.title });
+    const answer = (name: string): void => {
+      fireEvent.click(within(document.body).getByRole("button", { name }));
+    };
+    const drafted = (): ReturnType<typeof mount> => {
+      const m = mount({ frame: "sheet", section: "theme" });
+      draftOn(sheetNow(m));
+      return m;
+    };
+    const WAYS: readonly [string, (sheet: HTMLElement) => void][] = [
+      ["the X", closeX],
+      ["a second Back", pressBackTwice],
+    ];
+
+    beforeEach(() => {
+      setPlatform(ANDROID_PHONE);
+    });
+
+    it.each(WAYS)("%s asks first; Keep editing keeps Settings and the draft, Discard closes without the toast", (_how, close) => {
+      const m = drafted();
+      close(sheetNow(m));
+      expect([question()?.textContent, m.onClose.mock.calls.length, voidNow()]).toEqual([expect.stringContaining(THEME_DRAFT.message), 0, "#222222"]);
+      answer("Keep editing");
+      expect([question(), m.onClose.mock.calls.length, voidNow()]).toEqual([null, 0, "#222222"]);
+      closeX(sheetNow(m));
+      answer("Discard");
+      expect([question(), m.onClose.mock.calls.length, vi.mocked(toast).mock.calls, voidNow()]).toEqual([null, 1, [], CYBERDECK_VOID]);
+    });
+
+    it.each([
+      ["Back", pressBack],
+      ["the back arrow", (sheet: HTMLElement) => void fireEvent.click(back(sheet))],
+    ])("%s to the list, then the X: Keep editing returns to the Theme page and its draft", (_how, leave) => {
+      const m = drafted();
+      const sheet = sheetNow(m);
+      leave(sheet);
+      expect([barTitle(sheet), question(), voidNow()]).toEqual(["Settings", null, "#222222"]);
+      closeX(sheet);
+      answer("Keep editing");
+      expect([question(), m.onClose.mock.calls.length, barTitle(sheet), shownPages(sheet), document.activeElement === back(sheet), voidNow()]).toEqual([null, 0, "Theme", ["theme"], true, "#222222"]);
+    });
+
+    it("Keep editing returns to Working time when the calendar holds the draft", async () => {
+      const t = await testSession(MESA_SEED);
+      const m = mount({ frame: "sheet", t, section: "working-time" });
+      const sheet = sheetNow(m);
+      fireEvent.click(within(within(pageEl(sheet, "working-time")).getByRole("group", { name: "Working days" })).getByRole("button", { name: "Sat" }));
+      pressBackTwice();
+      answer("Keep editing");
+      expect([m.onClose.mock.calls.length, barTitle(sheet), shownPages(sheet)]).toEqual([0, "Working time", ["working-time"]]);
+      await t.session.close();
+    });
+
+    it("Keep editing on General returns to the Theme page, and the list keeps its place", () => {
+      const m = drafted();
+      const sheet = sheetNow(m);
+      pressBack();
+      sheetBody(sheet).scrollTop = 120;
+      fireEvent.click(rootRow(sheet, "general"));
+      sheetBody(sheet).scrollTop = 40;
+      closeX(sheet);
+      answer("Keep editing");
+      expect([question(), m.onClose.mock.calls.length, barTitle(sheet), shownPages(sheet), sheetBody(sheet).scrollTop, document.activeElement === back(sheet), voidNow()]).toEqual([null, 0, "Theme", ["theme"], 0, true, "#222222"]);
+      pressBack();
+      expect([barTitle(sheet), sheetBody(sheet).scrollTop, document.activeElement === rootRow(sheet, "theme")]).toEqual(["Settings", 120, true]);
+    });
+
+    it.each([
+      ["a person", "li.ios-row[data-person] button.ios-row-main"],
+      ["Edit", ".sheet-edit"],
+    ])("Keep editing with %s open on People returns to the Theme page and leaves the list plain", async (_what, opener) => {
+      const t = await testSession(MESA_SEED);
+      act(() => {
+        t.session.apply({ t: "person", op: "add", name: "Mira Okafor", initials: "MO", colour: "violet", after: null });
+      });
+      const m = mount({ frame: "sheet", t, section: "theme" });
+      const sheet = sheetNow(m);
+      draftOn(sheet);
+      pressBack();
+      fireEvent.click(rootRow(sheet, "people"));
+      const open = sheet.querySelector(opener);
+      if (open === null) throw new Error(`no ${opener}`);
+      fireEvent.click(open);
+      closeX(sheet);
+      answer("Keep editing");
+      expect([m.onClose.mock.calls.length, barTitle(sheet), shownPages(sheet), sheet.querySelector(".sheet-edit"), document.activeElement === back(sheet), voidNow()]).toEqual([0, "Theme", ["theme"], null, true, "#222222"]);
+      pressBack();
+      fireEvent.click(rootRow(sheet, "people"));
+      expect([barTitle(sheet), shownPages(sheet), sheet.querySelector(".sheet-edit")?.textContent]).toEqual(["People", ["people"], "Edit"]);
+      await t.session.close();
+    });
+
+    it.each<[string, SettingsSection, SettingsSection, string]>([
+      ["a calendar draft from General to Working time", "working-time", "general", "Working time"],
+      ["both drafts from General to Theme", "theme", "general", "Theme"],
+      ["both drafts from Working time nowhere", "theme", "working-time", "Working time"],
+    ])("Keep editing takes %s", async (_what, last, at, title) => {
+      const t = await testSession(MESA_SEED);
+      const m = mount({ frame: "sheet", t, section: "working-time" });
+      const sheet = sheetNow(m);
+      fireEvent.click(within(within(pageEl(sheet, "working-time")).getByRole("group", { name: "Working days" })).getByRole("button", { name: "Sat" }));
+      pressBack();
+      if (last === "theme") {
+        fireEvent.click(rootRow(sheet, "theme"));
+        draftOn(sheet);
+        pressBack();
+      }
+      fireEvent.click(rootRow(sheet, at));
+      closeX(sheet);
+      expect(within(document.body).getByRole("alertdialog", { name: last === "theme" ? UNSAVED_TITLE : CALENDAR_DRAFT.title })).not.toBeNull();
+      answer("Keep editing");
+      expect([m.onClose.mock.calls.length, barTitle(sheet)]).toEqual([0, title]);
+      await t.session.close();
+    });
+
+    it.each(WAYS)("Back closes only the question that %s asked", (_how, close) => {
+      const m = drafted();
+      close(sheetNow(m));
+      const page = barTitle(sheetNow(m));
+      expect(question()).not.toBeNull();
+      pressBack();
+      expect([question(), m.onClose.mock.calls.length, barTitle(sheetNow(m)), voidNow()]).toEqual([null, 0, page, "#222222"]);
     });
   });
 

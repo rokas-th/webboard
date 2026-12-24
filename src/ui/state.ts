@@ -19,6 +19,19 @@ export type DialogState =
   | { t: "share-join" }
   | { t: "share-people" };
 
+export type ShellKind = "phone" | "wide";
+
+const DIALOG_SHELLS: Readonly<Record<DialogState["t"], readonly ShellKind[]>> = {
+  choice: ["phone", "wide"],
+  revert: ["phone", "wide"],
+  palette: ["wide"],
+  item: ["wide"],
+  "share-join": ["wide"],
+  "share-people": ["wide"],
+};
+
+export const dialogIn = (shell: ShellKind, dialog: DialogState | null): DialogState | null => (dialog !== null && DIALOG_SHELLS[dialog.t].includes(shell) ? dialog : null);
+
 export interface RowAsk {
   item: ItemId;
   by: 1 | -1;

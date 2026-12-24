@@ -12,11 +12,12 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import type { ItemId } from "../../domain/model";
-import { readPlatform } from "../../platform";
+import { isTouchOs, readPlatform } from "../../platform";
 import { haptic } from "../../services/haptics";
 import { useNotes, usePlanView, type PlanSession } from "../../store/session";
 import { HoldGesture, type HoldEvent } from "../board/hold";
 import type { Point } from "../common/ContextMenu";
+import { useBackLayer } from "../common/dismiss";
 import { pointBelow, usePickMenu } from "../common/pickMenu";
 import { EMPTY_PLAN } from "../copy";
 import { useDetail } from "../detail/DetailContext";
@@ -297,7 +298,7 @@ export function List(p: { session: PlanSession }) {
   const lostRef = useRef<(e: PointerEvent) => void>(() => undefined);
   const stopScroll = useRef<(() => void) | null>(null);
   const os = readPlatform(window).os;
-  const ios = os === "ios";
+  const touchOs = isTouchOs(os);
   const session = p.session;
   const style = useDateStyle();
   const me = useMe(plan);
@@ -309,12 +310,12 @@ export function List(p: { session: PlanSession }) {
     const last = prefs.cols.length - 1;
     const slots = prefs.cols.map((c, i) => {
       const spec = columnById(c.id);
-      const min = minWidthOn(c.id, ios, style.format) + (ios && i === last ? TOUCH_EDGE_OVERHANG : 0);
+      const min = minWidthOn(c.id, touchOs, style.format) + (touchOs && i === last ? TOUCH_EDGE_OVERHANG : 0);
       return { spec, min, weight: spec.defaultWidth, fixed: live !== null && live.id === c.id ? live.w : c.w };
     });
     const ws = columnWidths(port.width, slots, MAX_WIDTH);
     return slots.map((s, i) => ({ spec: s.spec, w: ws[i], min: s.min }));
-  }, [prefs, live, ios, style.format, port.width]);
+  }, [prefs, live, touchOs, style.format, port.width]);
   const width = cols.reduce((sum, c) => sum + c.w, 0);
   const entries = useMemo(() => entriesOf(model.sections, ctx.ghosts), [model, ctx]);
   const rowH = rowPx(useLook().density);
@@ -351,19 +352,23 @@ export function List(p: { session: PlanSession }) {
     button.focus();
   }, [prefs]);
 
+  const dropPress = (): boolean => {
+    const h = headPress.current;
+    const edge = edgePress.current;
+    if ((h === null || h.mode !== "drag") && edge === null) return false;
+    if (h !== null) h.mode = "dead";
+    edgePress.current = null;
+    document.documentElement.classList.remove(RESIZING);
+    setDrop(null);
+    setLive(null);
+    return true;
+  };
+
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent): void => {
-      if (e.key !== "Escape") return;
-      const h = headPress.current;
-      const edge = edgePress.current;
-      if ((h === null || h.mode !== "drag") && edge === null) return;
+      if (e.key !== "Escape" || !dropPress()) return;
       e.preventDefault();
       e.stopPropagation();
-      if (h !== null) h.mode = "dead";
-      edgePress.current = null;
-      document.documentElement.classList.remove(RESIZING);
-      setDrop(null);
-      setLive(null);
     };
     window.addEventListener("keydown", onKey, true);
     return () => {
@@ -596,6 +601,12 @@ export function List(p: { session: PlanSession }) {
     onHold(events, h);
   };
 
+  useBackLayer(wrap, lifted !== null || drop !== null || live !== null, () => {
+    const h = holding.current;
+    if (h === null) dropPress();
+    else released(gestureOf().cancel(h.pointer));
+  });
+
   useLayoutEffect(() => {
     onHoldRef.current = (events) => onHold(events, holding.current);
     lostRef.current = (e) => {
@@ -607,14 +618,14 @@ export function List(p: { session: PlanSession }) {
 
   const sample = (e: ReactPointerEvent<HTMLElement>) => ({ pointer: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp });
 
-  const touchOnIos = (e: ReactPointerEvent<HTMLElement>): boolean => ios && e.pointerType !== "mouse";
+  const byTouch = (e: ReactPointerEvent<HTMLElement>): boolean => touchOs && e.pointerType !== "mouse";
 
   const notPrimary = (e: ReactPointerEvent<HTMLElement>): boolean => e.button !== 0 || (os === "macos" && e.ctrlKey);
 
   const handlers: HeadHandlers = {
     onSort,
     onDown: (e, id) => {
-      if (touchOnIos(e)) {
+      if (byTouch(e)) {
         headPress.current = null;
         if (holding.current === null) holding.current = { id, pointer: e.pointerId };
         onHold(gestureOf().down(sample(e)), holding.current);
@@ -628,7 +639,7 @@ export function List(p: { session: PlanSession }) {
       headPress.current = { id, pointer: e.pointerId, x: e.clientX, y: e.clientY, mode: "press", to: 0 };
     },
     onMove: (e) => {
-      if (touchOnIos(e)) {
+      if (byTouch(e)) {
         onHold(gestureOf().move(sample(e)), holding.current);
         return;
       }
@@ -647,7 +658,7 @@ export function List(p: { session: PlanSession }) {
       setDrop({ id: h.id, left: d.left, top: d.top });
     },
     onUp: (e) => {
-      if (touchOnIos(e)) {
+      if (byTouch(e)) {
         released(gestureOf().up(sample(e)));
         return;
       }
@@ -663,7 +674,7 @@ export function List(p: { session: PlanSession }) {
       if (h.mode === "press" && isClick(h, { x: e.clientX, y: e.clientY })) onSort(h.id, e.shiftKey);
     },
     onCancel: (e) => {
-      if (touchOnIos(e)) {
+      if (byTouch(e)) {
         released(gestureOf().cancel(e.pointerId));
         return;
       }
@@ -673,7 +684,7 @@ export function List(p: { session: PlanSession }) {
     },
     onMenu: (e, id) => {
       e.preventDefault();
-      if (ios && holding.current !== null) return;
+      if (touchOs && holding.current !== null) return;
       openMenu(id, e.currentTarget, { x: e.clientX, y: e.clientY });
     },
     onSortKey: (e, id) => {

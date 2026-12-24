@@ -5,6 +5,7 @@ import { fmtShort, toDay, toIso, type DateStyle, type Day } from "../../domain/d
 import { linkKey, type Item, type ItemId } from "../../domain/model";
 import { liveLinks } from "../../plan/project";
 import type { PlanView } from "../../store/doc";
+import { useBackLayer } from "../common/dismiss";
 import type { Matcher } from "../search/match";
 import type { SetUi, UiState, Zoom } from "../state";
 import { useDetail } from "../detail/DetailContext";
@@ -232,6 +233,8 @@ function useTouch(p: ChartProps): {
     const item = picked.current;
     if (item !== null && !touch.has(item)) reset.current(live());
   });
+
+  useBackLayer(root, p.dragging !== null || p.ghost !== null || p.temp !== null, () => reset.current(live()));
 
   useEffect(() => {
     const el = root.current;

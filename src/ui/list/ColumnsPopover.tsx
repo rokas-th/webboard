@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { readPlatform, shortcutsUseCommand } from "../../platform";
+import { useBackLayer } from "../common/dismiss";
 import { Popover } from "../common/Popover";
+import { systemBars } from "../common/systemBars";
 import { dropIndex, hideColumn, moveColumn, resetColumns, showColumn } from "./columnOps";
 import { COLUMNS, columnById } from "./columns";
 import type { ColumnId, ListPrefs } from "./prefs";
@@ -41,7 +43,7 @@ const FOCUS_PART: Readonly<Record<Refocus["part"], string>> = { handle: ".cols-h
 const placeBelow = (anchor: HTMLElement): Place => {
   const box = anchor.getBoundingClientRect();
   const top = box.bottom + POP_GAP;
-  return { top, right: Math.max(document.documentElement.clientWidth - box.right, 0), max: Math.max(window.innerHeight - top - EDGE_GAP, 0) };
+  return { top, right: Math.max(document.documentElement.clientWidth - box.right, 0), max: Math.max(window.innerHeight - systemBars().bottom - top - EDGE_GAP, 0) };
 };
 
 const rowClass = (shown: boolean, dragging: boolean, mark: "above" | "below" | null): string =>
@@ -80,6 +82,11 @@ export function ColumnsPopover(p: { prefs: ListPrefs; anchor: HTMLElement; onPre
     if (el === null || el === undefined) throw new Error(`Columns: no ${want.part} ${want.id} to focus`);
     el.focus();
   }, [p.prefs]);
+
+  useBackLayer(list, drag !== null, () => {
+    press.current = null;
+    setDrag(null);
+  });
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {

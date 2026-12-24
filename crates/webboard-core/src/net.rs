@@ -4,8 +4,25 @@ pub(crate) const USER_AGENT: &str = concat!(
     " (+https://webboard.rokass.org)"
 );
 
+#[cfg(not(target_os = "android"))]
 pub(crate) fn client_builder() -> reqwest::ClientBuilder {
     reqwest::Client::builder().user_agent(USER_AGENT)
+}
+
+#[cfg(target_os = "android")]
+pub(crate) fn client_builder() -> reqwest::ClientBuilder {
+    bundled_roots_builder()
+}
+
+// Reading Android's own roots takes a Java class of rustls-platform-verifier that this app does not hold.
+#[cfg(any(target_os = "android", all(test, not(target_vendor = "apple"))))]
+fn bundled_roots_builder() -> reqwest::ClientBuilder {
+    let roots = webpki_root_certs::TLS_SERVER_ROOT_CERTS
+        .iter()
+        .map(|der| reqwest::Certificate::from_der(der).expect("a bundled root certificate"));
+    reqwest::Client::builder()
+        .user_agent(USER_AGENT)
+        .tls_certs_only(roots)
 }
 
 pub(crate) fn token_client_builder() -> reqwest::ClientBuilder {
@@ -50,6 +67,35 @@ mod tests {
         );
         assert_eq!(innermost(&e), "root");
         assert_eq!(innermost(&Layer("alone", None)), "alone");
+    }
+
+    #[cfg(not(target_vendor = "apple"))]
+    #[test]
+    fn the_client_with_the_bundled_roots_builds_with_every_one_of_them() {
+        bundled_roots_builder()
+            .build()
+            .expect("reqwest refuses a bundled root");
+        // reqwest builds this one only while the client trusts no roots but the bundled ones.
+        bundled_roots_builder()
+            .tls_danger_accept_invalid_hostnames(true)
+            .build()
+            .expect("the client trusts other roots than the bundled ones");
+        let mut store = rustls::RootCertStore::empty();
+        let (added, ignored) =
+            store.add_parsable_certificates(webpki_root_certs::TLS_SERVER_ROOT_CERTS.to_vec());
+        assert_eq!((added, ignored), (store.len(), 0));
+        assert!(added > 100, "only {added} roots are bundled");
+    }
+
+    #[cfg(not(target_vendor = "apple"))]
+    #[test]
+    fn a_damaged_root_would_stop_the_client_and_not_be_left_out() {
+        let damaged = reqwest::Certificate::from_der(b"no certificate").unwrap();
+        let refused = bundled_roots_builder()
+            .tls_certs_only([damaged])
+            .build()
+            .unwrap_err();
+        assert!(refused.is_builder(), "{refused:?}");
     }
 
     #[test]

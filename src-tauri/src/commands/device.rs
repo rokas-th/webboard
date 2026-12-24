@@ -30,6 +30,8 @@ pub(crate) const PLATFORM: &str = "macos";
 pub(crate) const PLATFORM: &str = "linux";
 #[cfg(target_os = "windows")]
 pub(crate) const PLATFORM: &str = "windows";
+#[cfg(target_os = "android")]
+pub(crate) const PLATFORM: &str = "android";
 
 const FILE: &str = "device.json";
 

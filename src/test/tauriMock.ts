@@ -1,5 +1,5 @@
 import type { InvokeArgs, InvokeOptions } from "@tauri-apps/api/core";
-import { readPlatform } from "../platform";
+import { readPlatform, type Os } from "../platform";
 
 export interface Call {
   cmd: string;
@@ -16,7 +16,7 @@ export const offeredSettings = (): { v: 1; lastRegion: null; names: Record<strin
   exampleOffered: true,
 });
 
-const UIKIT_COMMANDS: readonly (readonly [cmd: string, key: string, allowed: readonly string[]])[] = [
+const TOUCH_COMMANDS: readonly (readonly [cmd: string, key: string, allowed: readonly string[]])[] = [
   ["appearance_set", "scheme", ["light", "dark", "system"]],
   ["haptic", "kind", ["selection", "light", "medium", "success", "warning", "error"]],
 ];
@@ -33,11 +33,17 @@ const refuse = (text: string): never => {
 const argOf = (args: InvokeArgs | undefined, key: string): unknown =>
   args !== undefined && !(args instanceof Uint8Array) && !(args instanceof ArrayBuffer) && !Array.isArray(args) ? args[key] : undefined;
 
-const iosOnly =
+const onlyOn = (cmd: string, allowed: readonly Os[], who: string): void => {
+  const { os } = readPlatform(window);
+  if (!allowed.includes(os)) refuse(`${cmd} was called on ${os}, where only ${who} it`);
+};
+
+const onIos = (cmd: string): void => onlyOn(cmd, ["ios"], "iOS has");
+
+const touchOnly =
   (cmd: string, key: string, allowed: readonly string[]): Answer =>
   (args) => {
-    const { os } = readPlatform(window);
-    if (os !== "ios") return refuse(`${cmd} was called on ${os}, where only iOS has it`);
+    onlyOn(cmd, ["ios", "android"], "iOS and Android have");
     const value = argOf(args, key);
     if (typeof value !== "string" || !allowed.includes(value)) return refuse(`${cmd} got ${JSON.stringify(args)}, not a ${key} of ${allowed.join(", ")}`);
     return null;
@@ -73,8 +79,7 @@ function goodMenu(m: unknown): boolean {
 const iosShaped =
   (cmd: string, key: string, good: (value: unknown) => boolean, shape: string): Answer =>
   (args) => {
-    const { os } = readPlatform(window);
-    if (os !== "ios") return refuse(`${cmd} was called on ${os}, where only iOS has it`);
+    onIos(cmd);
     if (!good(argOf(args, key))) return refuse(`${cmd} got ${JSON.stringify(args)}, not a ${key} that is ${shape}`);
     return null;
   };
@@ -115,11 +120,24 @@ const tabBarSet: Answer = (args) => {
   return null;
 };
 
+const alertAsk: Answer = () => {
+  onIos("alert_ask");
+  throw new Error("no fixture answers alert_ask");
+};
+
+const leaveApp: Answer = (args) => {
+  onlyOn("leave_app", ["android"], "Android has");
+  if (args !== undefined) return refuse(`leave_app got ${JSON.stringify(args)}, but takes no arguments`);
+  return null;
+};
+
 export const DEFAULT_ANSWERS: Readonly<Record<string, Answer>> = {
   sync_status: () => ({ space: null, revoked: false }),
   share_list: () => [],
   share_clear_ended_tokens: () => null,
-  ...Object.fromEntries(UIKIT_COMMANDS.map(([cmd, key, allowed]) => [cmd, iosOnly(cmd, key, allowed)])),
+  ...Object.fromEntries(TOUCH_COMMANDS.map(([cmd, key, allowed]) => [cmd, touchOnly(cmd, key, allowed)])),
+  leave_app: leaveApp,
+  alert_ask: alertAsk,
   menu_show: iosShaped("menu_show", "menu", goodMenu, "a menu menu.rs accepts"),
   menu_dismiss: iosShaped("menu_dismiss", "token", filled, "a non-empty string"),
   tabbar_install: tabBarInstall,
@@ -211,6 +229,39 @@ export function pickTab(id: string, again = false): void {
 
 export function listenerCount(name: string): number {
   return subscriptions.get(name)?.size ?? 0;
+}
+
+type BackHandler = (payload: { canGoBack: boolean }) => void;
+
+const backHandlers = new Set<BackHandler>();
+
+export function onBackButtonPress(handler: BackHandler): Promise<{ unregister(): Promise<void> }> {
+  onlyOn("onBackButtonPress", ["android"], "Android has");
+  if (listenFailures.has("back-button")) {
+    const e = listenFailures.get("back-button");
+    listenFailures.delete("back-button");
+    return Promise.reject(e);
+  }
+  backHandlers.add(handler);
+  return Promise.resolve({
+    unregister: async () => {
+      backHandlers.delete(handler);
+    },
+  });
+}
+
+export function backListenerCount(): number {
+  return backHandlers.size;
+}
+
+export function pressBack(): void {
+  const [handler] = backHandlers;
+  if (handler === undefined || backHandlers.size !== 1) throw new Error(`Back was pressed with ${backHandlers.size} listeners, not one`);
+  try {
+    handler({ canGoBack: false });
+  } catch (error) {
+    window.dispatchEvent(new ErrorEvent("error", { error, cancelable: true }));
+  }
 }
 
 type CloseHandler = (event: { preventDefault(): void }) => void | Promise<void>;
@@ -310,6 +361,7 @@ export async function requestWindowClose(): Promise<{ prevented: boolean }> {
 export function resetTauri(answers: Record<string, Answer>): void {
   subscriptions.clear();
   listenFailures.clear();
+  backHandlers.clear();
   closeHandlers.clear();
   windowState.destroyed = 0;
   windowState.destroyFailure = null;

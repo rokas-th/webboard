@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Registry } from "../../store/registry";
 import type { PlanSession } from "../../store/session";
-import { IPAD, MAC, setPlatform, stubVisualViewport } from "../../test/platform";
+import { ANDROID_TABLET, IPAD, MAC, setPlatform, stubVisualViewport } from "../../test/platform";
 import { MESA_SEED, testSession, type TestSession } from "../../test/session";
 import { setScreen } from "../../test/setup";
 import { shellFor } from "../../test/shell";
@@ -18,6 +18,7 @@ vi.mock("@tauri-apps/api/event", () => import("../../test/tauriMock"));
 const sessions: PlanSession[] = [];
 let unstub = (): void => undefined;
 const ON_IPAD: Partial<Registry> = { device: { deviceId: "ipad", name: "iPad", platform: "ios" } };
+const ON_ANDROID: Partial<Registry> = { device: { deviceId: "droid", name: "Tablet", platform: "android" } };
 const BOARD = "Board";
 
 beforeEach(() => {
@@ -398,5 +399,138 @@ describe("the sync dot", () => {
     expect([dot.classList.contains("chip-compact"), dot.querySelector(".sync-chip-text")]).toEqual([true, null]);
     fireEvent.click(dot);
     expect(screen.getByRole("dialog", { name: "Sync" })).toBeTruthy();
+  });
+});
+
+describe("the More menu on an Android tablet", () => {
+  type HtmlRow = [string | null, string | null];
+
+  const menu = (): HTMLElement => within(bar()).getByRole("menu", { name: "More" });
+  const htmlRows = (): HTMLElement[] => [...menu().querySelectorAll<HTMLElement>('[role^="menuitem"]')];
+  const shown = (): { title: string | null; rows: HtmlRow[] }[] =>
+    within(menu())
+      .getAllByRole("group")
+      .map((g) => ({ title: g.getAttribute("aria-label"), rows: [...g.querySelectorAll('[role^="menuitem"]')].map((r): HtmlRow => [r.textContent, r.getAttribute("aria-checked")]) }));
+  const open = (): void => {
+    more().focus();
+    fireEvent.click(more());
+  };
+  const pick = (title: string): void => {
+    const row = htmlRows().find((r) => r.textContent === title);
+    if (row === undefined) throw new Error(`More has no row ${title}`);
+    fireEvent.click(row);
+  };
+  const nativeAsks = (): string[] => tauri.calls.filter((c) => c.cmd.startsWith("menu_")).map((c) => c.cmd);
+  const onAndroid = (width: number, place: object = {}): Promise<TestSession> => {
+    setPlatform(ANDROID_TABLET);
+    return at(width, { place, over: ON_ANDROID });
+  };
+
+  it.each<[string, number, object]>([
+    ["the narrow Timeline", 800, {}],
+    ["the narrow Timeline below 700", 600, {}],
+    ["the medium Timeline", ROOMY_MIN - 1, {}],
+    ["the medium List", ROOMY_MIN - 1, { view: "list" }],
+    ["the narrow List", MEDIUM_MIN - 1, { view: "list" }],
+    ["the narrow Board", 760, { view: "board" }],
+  ])("shows the iPad's rows, groups and checks in the same order on %s", async (_, width, place) => {
+    await at(width, { place });
+    const asked = await opened();
+    const native = asked.sections.map((s) => ({ title: s.title, rows: s.rows.map((r) => [r.title, r.checked]) }));
+    cleanup();
+    window.localStorage.clear();
+    resetTauri({});
+    await onAndroid(width, place);
+    open();
+    expect(shown().map((s) => ({ title: s.title, rows: s.rows.map(([title, checked]) => [title, checked === "true"]) }))).toEqual(native);
+    expect(nativeAsks()).toEqual([]);
+  });
+
+  it("folds the toolbar as an iPad's, and marks only the rows that can be checked", async () => {
+    await onAndroid(800);
+    expect(inline()).toEqual(["Plan list", "[Views]", "Undo", "Redo", "+ New", "More", "Inspector"]);
+    open();
+    expect(more().getAttribute("aria-expanded")).toBe("true");
+    expect(shown().map((s) => s.rows.map(([, checked]) => checked))).toEqual([[null], ["false", "false", "false", "false", "false", "true", "false", "false"], [null, null]]);
+    expect(document.activeElement).toBe(htmlRows()[0]);
+  });
+
+  it("closes on a second tap, a tap outside and Escape, and gives the focus back to More", async () => {
+    await onAndroid(800);
+    open();
+    fireEvent.pointerDown(more());
+    fireEvent.click(more());
+    gone();
+    open();
+    fireEvent.pointerDown(tab(BOARD));
+    gone();
+    open();
+    fireEvent.keyDown(menu(), { key: "Escape" });
+    gone();
+    expect(document.activeElement).toBe(more());
+    expect(screen.queryAllByRole("dialog")).toEqual([]);
+  });
+
+  it("sets the zoom from a Zoom row, and the check follows", async () => {
+    await onAndroid(800);
+    open();
+    pick("Quarter");
+    gone();
+    open();
+    expect(shown()[1].rows.filter(([, checked]) => checked === "true")).toEqual([["Quarter", "true"]]);
+  });
+
+  it("runs Go to today, a Display row, and opens Settings once", async () => {
+    const t = await onAndroid(800, { view: "board" });
+    open();
+    pick("Later");
+    gone();
+    expect(JSON.parse(window.localStorage.getItem(`webboard.board.${t.session.view().plan.id}`) ?? "null").hidden).toEqual(["later"]);
+    open();
+    pick("Go to today");
+    gone();
+    expect(tab("Timeline").getAttribute("aria-selected")).toBe("true");
+    open();
+    pick("Settings");
+    gone();
+    expect(screen.getAllByRole("dialog").map((d) => [d.getAttribute("aria-label"), d.contains(document.activeElement)])).toEqual([["General", true]]);
+  });
+
+  it("opens Search with its field focused, which gives the focus back to More on close", async () => {
+    await onAndroid(800);
+    open();
+    pick("Search…");
+    gone();
+    await settle();
+    const pop = screen.getByRole("dialog", { name: "Search" });
+    expect(document.activeElement).toBe(within(pop).getByRole("searchbox", { name: "Search this plan" }));
+    fireEvent.click(within(pop).getByRole("button", { name: "Close" }));
+    expect(document.activeElement).toBe(more());
+  });
+
+  it("opens the Plan sheet from its row below 700", async () => {
+    await onAndroid(600);
+    open();
+    pick("Plan");
+    gone();
+    expect(screen.getAllByRole("dialog").map((d) => d.getAttribute("aria-label"))).toEqual(["Plan"]);
+  });
+
+  it("closes when a resize takes its zoom rows away", async () => {
+    await onAndroid(800);
+    open();
+    act(() => setScreen(900, 1194));
+    await settle();
+    gone();
+  });
+
+  it("hands the focus to the Settings button when a resize takes the open menu away", async () => {
+    await onAndroid(900);
+    open();
+    expect(menu().contains(document.activeElement)).toBe(true);
+    act(() => setScreen(ROOMY_MIN, 1194));
+    await settle();
+    expect([screen.queryByRole("menu"), within(bar()).queryByRole("button", { name: "More" })]).toEqual([null, null]);
+    expect(document.activeElement).toBe(within(bar()).getByRole("button", { name: "Settings" }));
   });
 });

@@ -1,6 +1,7 @@
 import type { Built, Intent } from "../../actions/intents";
 import { newItemIntent } from "../../actions/newItem";
 import type { Item, ItemId, ItemKind, PersonId, PlanId } from "../../domain/model";
+import { isTouchOs } from "../../platform";
 import type { Clock } from "../../services/clock";
 import type { Registry } from "../../store/registry";
 import { childrenOf } from "../../plan/project";
@@ -389,7 +390,7 @@ export function commands(ctx: CommandCtx): Command[] {
   const platform = ctx.registry.device.platform;
   const exportCommand: Command[] = session === null ? [] : [{ id: "export", group: "File", label: "Export plan…", run: () => void exportFlow(session) }];
   const printCommand: Command[] =
-    session === null || platform === "ios" ? [] : [{ id: "print", group: "File", label: "Print…", keys: ctx.command ? "⌘P" : "Ctrl P", run: () => ctx.print() }];
+    session === null || isTouchOs(platform) ? [] : [{ id: "print", group: "File", label: "Print…", keys: ctx.command ? "⌘P" : "Ctrl P", run: () => ctx.print() }];
   const planSettingsCommand: Command[] = session === null ? [] : [{ id: "plan-settings", group: "Plan", label: "Plan settings…", run: () => settingsAt(ctx, "overview") }];
   const syncAt = (pane: SyncPane): void => {
     ctx.theme.preview(null);

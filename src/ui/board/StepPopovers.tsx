@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEve
 import { STEP_COLOURS, type StepColour } from "../../domain/model";
 import type { Step } from "../../domain/steps";
 import { clampedAt, type Point } from "../common/ContextMenu";
+import { useKeyboardHeight } from "../common/keyboard";
 import { Popover } from "../common/Popover";
 import { APPLY, CLEAR, colourName, colourTitle, LIMIT_INPUT, LIMIT_NONE, LIMIT_NOTE, limitTitle } from "./text";
 
@@ -29,12 +30,13 @@ const swatchMove = (at: number, key: string, count: number): number | null => {
 function Floating(p: { at: Point; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   const [placed, setPlaced] = useState<Point>(p.at);
+  const above = useKeyboardHeight();
   useLayoutEffect(() => {
     const pop = box.current?.querySelector(".popover") ?? null;
     if (pop === null) throw new Error("Board: a step popover rendered without its element");
     const r = pop.getBoundingClientRect();
-    setPlaced(clampedAt(p.at, { width: r.width, height: r.height }, { width: window.innerWidth, height: window.innerHeight }));
-  }, [p.at]);
+    setPlaced(clampedAt(p.at, { width: r.width, height: r.height }, { width: window.innerWidth, height: above ?? window.innerHeight }));
+  }, [p.at, above]);
   return (
     <div ref={box} className="board-float" style={{ left: `${placed.x}px`, top: `${placed.y}px` }}>
       {p.children}

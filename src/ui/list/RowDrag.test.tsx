@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ItemId } from "../../domain/model";
 import type { PlanSession } from "../../store/session";
 import { deleteClash } from "../../test/fixtures/deleteClash";
-import { IPAD, MAC, setPlatform, stubVisualViewport } from "../../test/platform";
+import { ANDROID_TABLET, IPAD, MAC, setPlatform, stubVisualViewport } from "../../test/platform";
 import { TEST_PLAN, testSession, type SeedItem, type TestSession } from "../../test/session";
 import { shellFor } from "../../test/shell";
 import { withSync } from "../../test/withSync";
@@ -71,7 +71,7 @@ const store = (over: Partial<ListPrefs>): void => {
   window.localStorage.setItem(listKey(TEST_PLAN), JSON.stringify({ ...DEFAULT_LIST_PREFS, scope: "all", ...over }));
 };
 
-const listOf = async (t: TestSession, device?: { deviceId: string; name: string; platform: "ios" }): Promise<TestSession> => {
+const listOf = async (t: TestSession, device?: { deviceId: string; name: string; platform: "ios" | "android" }): Promise<TestSession> => {
   sessions.push(t.session);
   render(withSync(shellFor(t, device === undefined ? {} : { device }).ui));
   await settle();
@@ -81,11 +81,10 @@ const listOf = async (t: TestSession, device?: { deviceId: string; name: string;
 
 const list = async (seed: readonly SeedItem[] = SEED): Promise<TestSession> => listOf(await testSession(seed));
 
-const padList = async (): Promise<TestSession> => {
-  setPlatform(IPAD);
-  stubVisualViewport();
-  return listOf(await testSession(SEED), { deviceId: "ipad", name: "iPad", platform: "ios" });
-};
+const PADS = [
+  { on: "iPad", platform: IPAD, device: { deviceId: "ipad", name: "iPad", platform: "ios" } },
+  { on: "an Android tablet", platform: ANDROID_TABLET, device: { deviceId: "tablet", name: "Android tablet", platform: "android" } },
+] as const;
 
 const all = (sel: string): HTMLElement[] => [...document.querySelectorAll<HTMLElement>(sel)];
 
@@ -464,7 +463,13 @@ describe("rows that cannot be moved", () => {
   });
 });
 
-describe("the List on iPad", () => {
+describe.each(PADS)("the List on $on", ({ platform, device }) => {
+  const padList = async (): Promise<TestSession> => {
+    setPlatform(platform);
+    stubVisualViewport();
+    return listOf(await testSession(SEED), device);
+  };
+
   it("lifts after a hold and drops where the line is, and blocks page scrolling only while lifted", async () => {
     const t = await padList();
     const scrolls = (): boolean => fireEvent.touchMove(document.body);

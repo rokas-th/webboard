@@ -32,9 +32,13 @@ type Fixture = ReturnType<typeof buildFixtures>[string];
 
 const FIXTURES = buildFixtures();
 
-const UIKIT = {
+const TOUCH = {
   appearance_set: { __byArg: "scheme", map: { light: null, dark: null, system: null } },
   haptic: { __byArg: "kind", map: { selection: null, light: null, medium: null, success: null, warning: null, error: null } },
+};
+
+const UIKIT = {
+  ...TOUCH,
   menu_show: null,
   menu_dismiss: null,
   alert_ask: "cancel",
@@ -152,7 +156,17 @@ function decoded(f: Fixture, doc: string) {
   return { ydoc, actions, log, plan, cs, held: heldItems(cs, plan) };
 }
 
-const DEVICE_NAMES: Readonly<Record<string, string>> = { "mesa-linux": "Linux", "mesa-windows": "Windows", "mesa-ios-phone": "iPhone", "mesa-no-sync-ios-phone": "iPhone", "mesa-discard-ios-phone": "iPhone", "mesa-tabbar-failed-ios-phone": "iPhone", "mesa-ios-pad": "iPad", "mesa-steps-ios-pad": "iPad", "mesa-steps-ios-phone": "iPhone", "mesa-people-ios-pad": "iPad", "mesa-people-ios-phone": "iPhone", "mesa-defaults-ios-pad": "iPad", "mesa-defaults-ios-phone": "iPhone", "phone-status-ios": "iPhone", "phone-removed-banner-ios": "iPhone", "sync-removed-ios-pad": "iPad", "choices-ios-pad": "iPad", "unreadable-ios-pad": "iPad", "unreadable-ios-phone": "iPhone", "empty-ios-phone": "iPhone", "update-ios-pad": "iPad", "store-offer-ios-phone": "iPhone", "store-subscribed-ios-phone": "iPhone" };
+const ANDROID_STATES = {
+  "empty-android-phone": { of: "empty", idiom: "phone" },
+  "mesa-android-pad": { of: "mesa", idiom: "pad" },
+  "mesa-android-phone": { of: "mesa", idiom: "phone" },
+  "mesa-people-android-pad": { of: "mesa-people", idiom: "pad" },
+  "mesa-people-android-phone": { of: "mesa-people", idiom: "phone" },
+  "mesa-steps-android-pad": { of: "mesa-steps", idiom: "pad" },
+  "mesa-steps-android-phone": { of: "mesa-steps", idiom: "phone" },
+} as const;
+
+const DEVICE_NAMES: Readonly<Record<string, string>> = { "mesa-linux": "Linux", "mesa-windows": "Windows", "mesa-ios-phone": "iPhone", "mesa-no-sync-ios-phone": "iPhone", "mesa-discard-ios-phone": "iPhone", "mesa-tabbar-failed-ios-phone": "iPhone", "mesa-ios-pad": "iPad", "mesa-steps-ios-pad": "iPad", "mesa-steps-ios-phone": "iPhone", "mesa-people-ios-pad": "iPad", "mesa-people-ios-phone": "iPhone", "mesa-defaults-ios-pad": "iPad", "mesa-defaults-ios-phone": "iPhone", "phone-status-ios": "iPhone", "phone-removed-banner-ios": "iPhone", "sync-removed-ios-pad": "iPad", "choices-ios-pad": "iPad", "unreadable-ios-pad": "iPad", "unreadable-ios-phone": "iPhone", "empty-ios-phone": "iPhone", "update-ios-pad": "iPad", "store-offer-ios-phone": "iPhone", "store-subscribed-ios-phone": "iPhone", ...Object.fromEntries(Object.entries(ANDROID_STATES).map(([name, { idiom }]) => [name, idiom === "phone" ? "Android phone" : "Android tablet"])) };
 
 const openRegistries: Registry[] = [];
 
@@ -212,6 +226,7 @@ const linksOf = (plan: ReturnType<typeof projectPlan>): string[] => [...plan.lin
 const MAC_STORE_STATES = ["mesa-store", "mesa-store-no-sync", "empty-store-no-sync", "store-offer", "store-subscribed"];
 const EARLIER_STATES = ["mesa-store-no-sync", "mesa-no-sync-ios-phone"];
 const NO_SYNC_STATES = ["mesa-store-no-sync", "empty-store-no-sync", "mesa-no-sync-ios-phone"];
+const isAndroid = (name: string): boolean => name in ANDROID_STATES;
 
 describe("layout fixtures", () => {
   it("names the fixtures the probe states use", () => {
@@ -224,11 +239,14 @@ describe("layout fixtures", () => {
       "converted-people",
       "converted-trimmed",
       "empty",
+      "empty-android-phone",
       "empty-ios-phone",
       "empty-store-no-sync",
       "example",
       "long-names",
       "mesa",
+      "mesa-android-pad",
+      "mesa-android-phone",
       "mesa-defaults",
       "mesa-defaults-ios-pad",
       "mesa-defaults-ios-phone",
@@ -239,9 +257,13 @@ describe("layout fixtures", () => {
       "mesa-linux",
       "mesa-no-sync-ios-phone",
       "mesa-people",
+      "mesa-people-android-pad",
+      "mesa-people-android-phone",
       "mesa-people-ios-pad",
       "mesa-people-ios-phone",
       "mesa-steps",
+      "mesa-steps-android-pad",
+      "mesa-steps-android-phone",
       "mesa-steps-ios-pad",
       "mesa-steps-ios-phone",
       "mesa-store",
@@ -297,13 +319,15 @@ describe("layout fixtures", () => {
     const joined = { space: { server: "https://probe.invalid", spaceId: "sp000000000", deviceId: "mac", deviceName: "Mac" }, revoked: false };
     const account = { ...joined, space: { ...joined.space, account: "sp000000000", linkId: "6f1c2b3a-0d4e-4f5a-9b8c-7d6e5f4a3b2c" } };
     const expected: Record<string, unknown> = { "sync-space": joined, "share-owner": joined, "share-owner-refused": joined, "share-owner-stopping": joined, "sync-local": joined, "sync-receiving": joined, "sync-removed": { ...joined, revoked: true }, "sync-removed-ios-pad": { ...joined, revoked: true }, "phone-removed-banner": { ...joined, revoked: true }, "phone-removed-banner-ios": { ...joined, revoked: true }, "store-subscribed": account, "store-subscribed-ios-phone": account };
-    const synced = Object.entries(FIXTURES).filter(([name]) => !NO_SYNC_STATES.includes(name));
+    const synced = Object.entries(FIXTURES).filter(([name]) => !NO_SYNC_STATES.includes(name) && !isAndroid(name));
     synced.forEach(([name, f]) => expect(f.ipc.sync_status, name).toEqual(expected[name] ?? { space: null, revoked: false }));
   });
 
-  it("answers no sync or licence call in the store builds without sync", () => {
-    expect(Object.entries(FIXTURES).filter(([, f]) => f.platform.sync === "absent").map(([name]) => name)).toEqual(NO_SYNC_STATES);
-    NO_SYNC_STATES.forEach((name) => expect(Object.keys(fixture(name).ipc).filter((cmd) => /^(sync|licence)_/.test(cmd)), name).toEqual([]));
+  it("answers no sync or licence call in the store builds without sync and on Android", () => {
+    const absent = Object.entries(FIXTURES).filter(([, f]) => f.platform.sync === "absent").map(([name]) => name);
+    expect(absent.filter((name) => !isAndroid(name))).toEqual(NO_SYNC_STATES);
+    expect(absent.filter(isAndroid).sort()).toEqual(Object.keys(ANDROID_STATES));
+    absent.forEach((name) => expect(Object.keys(fixture(name).ipc).filter((cmd) => /^(sync|licence)_/.test(cmd)), name).toEqual([]));
     expect(fixture("mesa-store-no-sync").platform).toEqual({ os: "macos", idiom: null, updates: "store", glass: "none", sync: "absent" });
     expect(fixture("mesa-no-sync-ios-phone").platform).toEqual({ os: "ios", idiom: "phone", updates: "store", glass: "none", sync: "absent" });
     const { "ix-sp000000000": earlier, ...docs } = fixture("mesa-store-no-sync").docs;
@@ -316,10 +340,10 @@ describe("layout fixtures", () => {
     expect(Object.entries(FIXTURES).filter(([, f]) => f.ipc["plugin:webview|set_webview_zoom"] !== null).map(([name]) => name)).toEqual([]);
   });
 
-  it("answers the update check in every state with no update, except the update states, which are the mesa plan, Windows, whose platform the release lacks, and the Mac store states, which answer no updater call", () => {
+  it("answers the update check in every state with no update, except the update states, which are the mesa plan, Windows, whose platform the release lacks, and the Mac store states and Android, which answer no updater call", () => {
     const UPDATE_STATES = ["update-available", "update-check-failed", "update-downloading"];
     Object.entries(FIXTURES)
-      .filter(([name]) => !UPDATE_STATES.includes(name) && !MAC_STORE_STATES.includes(name) && name !== "mesa-windows")
+      .filter(([name]) => !UPDATE_STATES.includes(name) && !MAC_STORE_STATES.includes(name) && !isAndroid(name) && name !== "mesa-windows")
       .forEach(([name, f]) => {
         expect(f.ipc["plugin:updater|check"], name).toBeNull();
         expect("plugin:updater|download_and_install" in f.ipc, name).toBe(false);
@@ -467,10 +491,18 @@ describe("layout fixtures", () => {
     expect(TABBAR_NO_IMAGE).toEqual({ code: "tabbar.no_image", message: "The system image calendar.day.timeline.left does not exist." });
   });
 
-  it("exactly the iOS fixtures answer appearance_set, haptic, menu_show, menu_dismiss, alert_ask, tabbar_install and tabbar_set, so a desktop state that sends any is unreached", () => {
+  it.each(Object.entries(ANDROID_STATES))("%s is its plain fixture on Android, which has no sync, no updater, no native menu, alert or tab bar", (name, { of, idiom }) => {
+    const { "plugin:updater|check": _updater, sync_status: _sync, ...ipc } = offMac(fixture(of).ipc);
+    expect(fixture(name).docs).toEqual(fixture(of).docs);
+    expect(fixture(name).platform).toEqual({ os: "android", idiom, updates: "website", glass: "none", sync: "absent" });
+    expect(fixture(name).ipc).toEqual({ ...ipc, device_info: { deviceId: "android", platform: "android" }, "plugin:app|register_listener": null, ...TOUCH });
+  });
+
+  it("exactly the iOS fixtures answer appearance_set, haptic, menu_show, menu_dismiss, alert_ask, tabbar_install and tabbar_set, and Android the first two, so another state that sends one is unreached", () => {
+    const answers = { ios: Object.keys(UIKIT), android: Object.keys(TOUCH), macos: [], linux: [], windows: [] };
     Object.entries(FIXTURES).forEach(([name, f]) => {
       const answered = Object.keys(f.ipc).filter((cmd) => cmd in UIKIT);
-      expect([name, answered]).toEqual([name, f.platform.os === "ios" ? Object.keys(UIKIT) : []]);
+      expect([name, answered]).toEqual([name, answers[f.platform.os]]);
     });
     expect(Object.values(FIXTURES).filter((f) => f.platform.os === "ios")).toHaveLength(21);
   });
@@ -509,9 +541,9 @@ describe("layout fixtures", () => {
     });
   });
 
-  it("every fixture updates itself on macOS, Linux and Windows and through a store on iOS, except mesa-store and the store states, the mesa plan on a Mac a store updates", () => {
+  it("every fixture updates itself on macOS, Linux and Windows, through a store on iOS and from the website on Android, except mesa-store and the store states, the mesa plan on a Mac a store updates", () => {
     Object.entries(FIXTURES).forEach(([name, f]) => {
-      const want = f.platform.os === "ios" || MAC_STORE_STATES.includes(name) ? "store" : "self";
+      const want = isAndroid(name) ? "website" : f.platform.os === "ios" || MAC_STORE_STATES.includes(name) ? "store" : "self";
       expect([name, f.platform.updates]).toEqual([name, want]);
     });
     expect(Object.entries(FIXTURES).filter(([, f]) => f.platform.os === "macos" && f.platform.updates === "store").map(([name]) => name)).toEqual(MAC_STORE_STATES);
@@ -882,6 +914,8 @@ describe("layout fixtures", () => {
       setPlatform(f.platform);
       if (name === "mesa-ios-phone" || name === "mesa-steps-ios-phone" || name === "mesa-people-ios-phone" || name === "mesa-defaults-ios-phone") setScreen(390, 844);
       if (name === "mesa-ios-pad" || name === "mesa-steps-ios-pad" || name === "mesa-people-ios-pad" || name === "mesa-defaults-ios-pad") setScreen(834, 1194);
+      if (f.platform.os === "android" && f.platform.idiom === "phone") setScreen(412, 915);
+      if (f.platform.os === "android" && f.platform.idiom === "pad") setScreen(800, 1280);
       const registry = await Registry.open({ clock: fixedClock("2026-11-09") });
       try {
         expect(registry.device.name).toBe(DEVICE_NAMES[name] ?? "Mac");

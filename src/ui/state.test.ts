@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { clearToasts } from "../design/ui/Toast";
-import { forgetLastPlan, parsePlace, PLACE_KEY, useUi } from "./state";
+import { dialogIn, forgetLastPlan, parsePlace, PLACE_KEY, useUi, type DialogState } from "./state";
 
 beforeEach(() => window.localStorage.clear());
 
@@ -114,6 +114,23 @@ describe("the search query", () => {
     expect(result.current[0].query).toBe("dome");
     act(() => result.current[1]({ plan: "p2" }));
     expect([result.current[0].query, result.current[0].searchAsk]).toEqual(["", 2]);
+  });
+});
+
+describe("dialogIn", () => {
+  it.each<[DialogState, boolean]>([
+    [{ t: "choice", id: "c1", side: "a" }, true],
+    [{ t: "revert", id: "e1" }, true],
+    [{ t: "palette" }, false],
+    [{ t: "item" }, false],
+    [{ t: "share-join" }, false],
+    [{ t: "share-people" }, false],
+  ])("keeps %o in the wide shell, and in the phone's: %s", (dialog, onPhone) => {
+    expect([dialogIn("wide", dialog), dialogIn("phone", dialog)]).toEqual([dialog, onPhone ? dialog : null]);
+  });
+
+  it("leaves no dialog as no dialog", () => {
+    expect([dialogIn("wide", null), dialogIn("phone", null)]).toEqual([null, null]);
   });
 });
 

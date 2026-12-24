@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { readPlatform } from "../../platform";
+import { isTouchOs, readPlatform } from "../../platform";
 import { fromInnerModal, modalKeyDown, useModalFocus } from "./Dialog";
-import { CloseButton, useOverlayEntry, useRequestClose, useScrimPress, type CloseReason } from "./dismiss";
+import { CloseButton, useOverlayEntry, useRequestClose, useScrimPress, type CloseReason, type DraftGuard } from "./dismiss";
 
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 
@@ -88,7 +88,7 @@ function useSwipeDown(ref: { current: HTMLDivElement | null }, close: (reason: C
   };
   return {
     onPointerDown: (e: ReactPointerEvent<HTMLElement>): void => {
-      if (e.pointerType !== "touch" || readPlatform(window).os !== "ios" || drag.current !== null) return;
+      if (e.pointerType !== "touch" || !isTouchOs(readPlatform(window).os) || drag.current !== null) return;
       if (e.target instanceof Element && e.target.closest("button") !== null) return;
       drag.current = { id: e.pointerId, start: { y: e.clientY, at: performance.now() }, moves: [], moving: false };
     },
@@ -131,6 +131,7 @@ type SheetProps = {
   kind?: string;
   lead?: ReactNode;
   onClose: () => void;
+  onKeep?: (guard: DraftGuard) => void;
   actions?: ReactNode;
   onKeyDown?(e: ReactKeyboardEvent<HTMLDivElement>): void;
   children: ReactNode;
@@ -142,13 +143,13 @@ function SheetEnd(p: { actions: ReactNode }) {
 
 function OpenSheet(p: SheetProps) {
   const ref = useRef<HTMLDivElement>(null);
-  const ios = readPlatform(window).os === "ios";
+  const touchOs = isTouchOs(readPlatform(window).os);
   useLayoutEffect(() => {
     countSheets(1);
     return () => countSheets(-1);
   }, []);
-  useModalFocus(ref, "Sheet", ios);
-  const { close, scope } = useRequestClose(ref, p.onClose, "Sheet");
+  useModalFocus(ref, "Sheet", touchOs);
+  const { close, scope } = useRequestClose(ref, p.onClose, "Sheet", p.onKeep);
   useOverlayEntry(ref, close);
   const scrim = useScrimPress(() => close("scrim"));
   const swipe = useSwipeDown(ref, close, p.detent === undefined ? {} : { detent: p.detent, onDetent: p.onDetent });
@@ -171,7 +172,7 @@ function OpenSheet(p: SheetProps) {
           if (!e.defaultPrevented) modalKeyDown(e, () => close("escape"));
         }}
       >
-        {ios && <span className="sheet-grabber" aria-hidden="true" />}
+        {touchOs && <span className="sheet-grabber" aria-hidden="true" />}
         <div className={bar ? "sheet-head sheet-head-bar" : "sheet-head"} {...swipe}>
           {bar ? (
             <span className="sheet-start">
@@ -194,7 +195,7 @@ export function Sheet(p: { open: boolean } & SheetProps) {
   if (!p.open) return null;
   const detents: DetentProps = p.detent === undefined ? {} : { detent: p.detent, onDetent: p.onDetent };
   return (
-    <OpenSheet title={p.title} label={p.label} kind={p.kind} lead={p.lead} onClose={p.onClose} actions={p.actions} onKeyDown={p.onKeyDown} {...detents}>
+    <OpenSheet title={p.title} label={p.label} kind={p.kind} lead={p.lead} onClose={p.onClose} onKeep={p.onKeep} actions={p.actions} onKeyDown={p.onKeyDown} {...detents}>
       {p.children}
     </OpenSheet>
   );

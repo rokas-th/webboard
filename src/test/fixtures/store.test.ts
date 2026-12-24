@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import * as Y from "yjs";
 import { openPersisted } from "../../store/persist";
+import { ANDROID_PHONE, MAC, setPlatform } from "../platform";
 import { resetTauri } from "../tauriMock";
 import { encodeLoad, memoryStore, type MemoryDoc, type MemoryStore } from "./store";
 
@@ -37,6 +38,21 @@ describe("memoryStore", () => {
     third.ydoc.getMap("m").set("b", 2);
     await third.flush();
     expect(docIn(mem, "p1").records.map(([s]) => s)).toEqual([3]);
+  });
+
+  it("keeps the same bytes on Android, where they travel as text, and takes raw bytes only elsewhere", async () => {
+    const mem = memoryStore();
+    resetTauri({ ...mem.answers });
+    setPlatform(ANDROID_PHONE);
+    const first = await openPersisted("p1");
+    first.ydoc.getText("t").insert(0, "héllo ✓");
+    await first.flush();
+    await first.close();
+    expect((await openPersisted("p1")).ydoc.getText("t").toString()).toBe("héllo ✓");
+    const headers = { headers: { "x-doc": "p2", "x-seq": "1" } };
+    expect(() => mem.answers.store_append(new Uint8Array([1]), headers)).toThrow(expect.objectContaining({ message: "store_append expects one argument, bytes, as base64 text" }));
+    setPlatform(MAC);
+    expect(() => mem.answers.store_append({ bytes: "AQ==" }, headers)).toThrow(expect.objectContaining({ message: "store_append expects raw bytes" }));
   });
 
   it("fail then recover", async () => {

@@ -41,9 +41,13 @@ import {
   type SpaceInfo,
 } from "./ipc";
 import { resetTauri, commandsSince, hold, tauri } from "../test/tauriMock";
+import type { Platform } from "../platform";
+import vectors from "../test/fixtures/base64.json";
 import { IPAD_ABSENT, IPHONE, IPHONE_ABSENT, LINUX, MAC, MAC_STORE, MAC_STORE_ABSENT, WINDOWS, setPlatform } from "../test/platform";
 
 vi.mock("@tauri-apps/api/core", () => import("../test/tauriMock"));
+
+const ANDROID: Platform = { os: "android", idiom: "phone", updates: "website", glass: "none", sync: "absent" };
 
 const CORE_IMPORT = /from ['"]@tauri-apps\/api\/core['"]/;
 
@@ -90,6 +94,30 @@ describe("call", () => {
     expect(tauri.calls).toHaveLength(1);
     expect(tauri.calls[0].args).toBe(bytes);
     expect(tauri.calls[0].options).toEqual(options);
+  });
+
+  it.each(vectors)("bytes travel as base64 text on Android, where Tauri delivers no raw body: $base64", async ({ bytes, base64 }) => {
+    setPlatform(ANDROID);
+    resetTauri({ store_append: () => null });
+    const options = { headers: { "x-doc": "p1", "x-seq": "7" } };
+    await call("store_append", Uint8Array.from(bytes), options);
+    expect(tauri.calls).toEqual([{ cmd: "store_append", args: { bytes: base64 }, options }]);
+  });
+
+  it("arguments that are no bytes stay as they are on Android", async () => {
+    setPlatform(ANDROID);
+    resetTauri({ store_delete: () => null });
+    const args = { doc: "p1" };
+    await call("store_delete", args);
+    expect(tauri.calls[0].args).toBe(args);
+  });
+
+  it.each([MAC, LINUX, WINDOWS, IPHONE, IPAD_ABSENT])("bytes stay raw on $os $idiom", async (platform) => {
+    setPlatform(platform);
+    resetTauri({ store_compact: () => null });
+    const bytes = new Uint8Array([1, 2, 3]);
+    await call("store_compact", bytes);
+    expect(tauri.calls[0].args).toBe(bytes);
   });
 
   it("a held command settles only when the test does", async () => {
