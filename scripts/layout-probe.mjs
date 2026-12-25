@@ -1083,6 +1083,27 @@ function states() {
   const dateOpened = [viewExpect("list"), clickWith(CELL("t2", "start"), 0), ...editing("t2", "start", 34), widths(EDITOR, 140, 240)];
   add("list/edit/date", "mesa-people", { place: listPlace, sizes: "widest", list: byHand, actions: [...dateOpened, count(`${EDITOR}[type="date"]`, 1)] });
   add("list/edit/date/ipad", "mesa-people-ios-pad", { place: listPlace, sizes: "ipad-11-portrait", list: byHand, actions: [...dateOpened, fontMin(EDITOR, 16)] });
+  const SELECT = ".cell-edit select";
+  const stepOpened = [viewExpect("list"), clickWith(CELL("t2", "step"), 0), count(`${CELL("t2", "step")} > .cell-edit`, 1), height(ROW("t2"), 34, 34), height(SELECT, 33, 33), within_(SELECT, "td", 1), valued(SELECT, "now"), inWindow(SELECT), uncovered(SELECT)];
+  add("list/edit/step", "mesa-people", { place: listPlace, sizes: "standard-and-smallest", list: byHand, actions: stepOpened });
+  add("list/edit/step/ipad", "mesa-people-ios-pad", { place: listPlace, sizes: "ipad-11-portrait", list: byHand, actions: [...stepOpened, fontMin(SELECT, 16)] });
+  const PEOPLE_POP = '.filter-pop[role="dialog"][aria-label="Assignees"]';
+  const peopleCell = (id) => [
+    viewExpect("list"),
+    clickWith(CELL(id, "assignees"), 0),
+    height(ROW(id), 34, 34),
+    height(".cell-people", 33, 33),
+    within_(".cell-people", "td", 1),
+    count(PEOPLE_POP, 1),
+    count(`${PEOPLE_POP} .filter-row`, 3),
+    count(`${PEOPLE_POP} .popover-close`, 1),
+    inWindow(PEOPLE_POP),
+    uncovered(`${PEOPLE_POP} .filter-row`),
+    uncovered(`${PEOPLE_POP} .popover-close`),
+  ];
+  add("list/edit/people", "mesa-people", { place: listPlace, sizes: "standard-and-smallest", list: byHand, dialog: true, actions: [...peopleCell("t2"), count(`${PEOPLE_POP} input:checked`, 2)] });
+  add("list/edit/people/ipad", "mesa-people-ios-pad", { place: listPlace, sizes: "ipad-11-portrait", list: byHand, dialog: true, actions: [...peopleCell("t2"), { hit44: [`${PEOPLE_POP} .filter-row`, `${PEOPLE_POP} .popover-close`] }] });
+  add("list/edit/people/low", "mesa-people", { place: listPlace, sizes: "smallest", list: byHand, dialog: true, actions: [viewExpect("list"), reveal(ROW("t10")), still(), reveal(ROW("u5")), still(), ...peopleCell("u5"), endsAbove(PEOPLE_POP, ".cell-people")] });
   add("list/edit/refused", "mesa-people", {
     place: listPlace,
     sizes: "standard-and-smallest",

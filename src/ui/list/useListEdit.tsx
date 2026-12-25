@@ -3,21 +3,26 @@ import { flushSync } from "react-dom";
 import { refusal as REFUSAL } from "../../actions/copy";
 import { newItemsIntent, type AddAt } from "../../actions/newItem";
 import { goneSet } from "../../domain/derive";
-import type { ItemId, PlanId } from "../../domain/model";
+import { MAX_ASSIGNEES, type ItemId, type PersonId, type PlanId } from "../../domain/model";
+import { storedAssigneesOf } from "../../domain/people";
+import { isTouchOs, readPlatform } from "../../platform";
 import type { ActionId } from "../../log/types";
 import type { PlanSession } from "../../store/session";
+import { STALE_CONFIRM } from "../common/NativeConfirm";
 import { useReadOnly } from "../common/readOnly";
 import { DATE_UNREADABLE } from "../copy";
 import type { Filtered } from "../filter/useFiltered";
 import { useRun } from "../run";
+import { useUiValue } from "../state";
 import { AddField } from "./AddRow";
 import { addAtOf, lostText, withAddSections } from "./addPlaces";
-import { CellEditor } from "./CellEditor";
-import { canEdit, cellText, nextCell, readCell, type CellAt, type CellMove, type EditCol } from "./cells";
+import { CellEditor, ChoiceEditor } from "./CellEditor";
+import { canEdit, cellText, choiceGone, choicesFor, nextCell, peopleWith, personGone, readCell, readPeople, toggled, type CellAt, type CellMove, type CellRead, type ChoiceCol, type EditCol, type Ticks } from "./cells";
 import { columnById, rowContext, styleOf, type RowContext } from "./columns";
 import { holdSections } from "./held";
 import { ListNotice, NOTICE_MS, type Notice } from "./ListNotice";
 import { planOrder, type ListModel, type ListSection } from "./model";
+import { PeopleEditor } from "./PeopleEditor";
 import type { ColumnId, ListPrefs } from "./prefs";
 import { changedUnsavedText, editorLabel, goneUnsavedText, oldStaysText, savedHiddenManyText, savedHiddenText, tooManyLinesText } from "./text";
 import type { RowFlash } from "./useRowFlash";
@@ -43,6 +48,7 @@ interface OpenCell {
   name: string;
   base: string;
   text: string;
+  ticks: Ticks;
 }
 
 export interface Landing {
@@ -77,11 +83,13 @@ const STOPPED: Saved = { k: "stopped" };
 
 const LET_GO = "";
 
-const NOT_A_LEAVE = ".cell-edit, .list-notice, td[data-cell]";
+const NOT_A_LEAVE = ".cell-edit, .filter-pop-host, .list-notice, td[data-cell]";
 
 const NO_DRAFTS: ReadonlyMap<string, Draft> = new Map();
 
 const NOTHING_ADDED: ReadonlyMap<string, readonly ItemId[]> = new Map();
+
+const NO_TICKS: Ticks = new Map();
 
 const NONE_EDITED: ReadonlySet<ItemId> = new Set();
 
@@ -154,6 +162,7 @@ export function useListEdit(p: ListEditInput): ListEdit {
   const blank = p.filtered.match === null;
   const readOnly = useReadOnly(session);
   const run = useRun(session);
+  const { setUi } = useUiValue();
   const noticeId = useId();
   const [pressed, setPressed] = useState(false);
   const editing = !readOnly && !p.selecting;
@@ -290,7 +299,14 @@ export function useListEdit(p: ListEditInput): ListEdit {
 
   const badInput = (): boolean => field.current !== null && field.current.validity.badInput;
 
-  const typed = (c: OpenCell): boolean => c.text !== c.base || badInput();
+  const typed = (c: OpenCell): boolean => c.text !== c.base || c.ticks.size > 0 || badInput();
+
+  const chosenGone = (now: RowContext, c: OpenCell): boolean => (c.text !== c.base && choiceGone(now, c.at, c.text)) || personGone(now, c.at.item, c.ticks);
+
+  const readOpen = (now: RowContext, c: OpenCell): CellRead => {
+    const { item, col } = c.at;
+    return col === "assignees" ? readPeople(now, item, c.ticks) : readCell(now, { item, col }, c.base, c.text, styleOf(now));
+  };
 
   const lostCell = (now: RowContext, c: OpenCell): string | null => {
     const { item, col } = c.at;
@@ -307,9 +323,13 @@ export function useListEdit(p: ListEditInput): ListEdit {
       return STOPPED;
     }
     if (badInput()) return { k: "refused", message: DATE_UNREADABLE };
-    const read = readCell(now, c.at, c.base, c.text, styleOf(now));
+    const read = readOpen(now, c);
     if (read.k === "same") return OK;
     if (read.k === "refused") return read;
+    if (read.k === "gone") {
+      patch(() => ({ notice: refusal(STALE_CONFIRM, null, false) }));
+      return STOPPED;
+    }
     const got = run.attempt(read.intent);
     if (got.k === "refused") return got;
     if (got.k === "choice") {
@@ -328,24 +348,46 @@ export function useListEdit(p: ListEditInput): ListEdit {
     return OK;
   };
 
-  const leave = (): boolean => {
-    if (cell === null || left.current === cell.n) return true;
-    left.current = cell.n;
-    const got = save(cell);
+  const leaveWith = (c: OpenCell): boolean => {
+    if (left.current === c.n) return true;
+    left.current = c.n;
+    const got = save(c);
     patch((e) => ({
-      cell: e.cell?.n === cell.n ? null : e.cell,
+      cell: e.cell?.n === c.n ? null : e.cell,
       notice: got.k === "refused" ? refusal(got.message === REFUSAL.nothing ? got.message : oldStaysText(got.message), null, false) : calm(e.notice),
     }));
     return got.k !== "stopped";
+  };
+
+  const leave = (): boolean => cell === null || leaveWith(cell);
+
+  const shut = (c: OpenCell): void => {
+    leaveWith(c);
+    patch(() => ({ land: { item: c.at.item, focus: true } }));
+  };
+
+  const pick = (c: OpenCell, col: ChoiceCol, value: string): void => {
+    const chosen = { ...c, base: cellText(ctx, { item: c.at.item, col }), text: value };
+    if (isTouchOs(readPlatform(window).os)) leaveWith(chosen);
+    else patch((e) => ({ cell: e.cell?.n === c.n ? chosen : e.cell, notice: calm(e.notice) }));
+  };
+
+  const tick = (c: OpenCell, person: PersonId): void => {
+    const stored = storedAssigneesOf(ctx.view.plan, c.at.item);
+    const ticks = toggled(stored, c.ticks, person);
+    const next = peopleWith(stored, ticks);
+    if (next.includes(person) && next.length > MAX_ASSIGNEES) patch(() => ({ notice: refusal(REFUSAL.assigneesMax, null, false) }));
+    else patch((e) => ({ cell: e.cell?.n === c.n ? { ...c, ticks } : e.cell, notice: calm(e.notice) }));
   };
 
   const show = (now: RowContext, at: CellAt): void => {
     if (cells === null) throw new Error("List: this list has no cells to open");
     serial.current += 1;
     const n = serial.current;
-    const base = cellText(now, at);
-    const name = cellText(now, { item: at.item, col: "name" });
-    patch((e) => ({ cell: { n, at, name, base, text: base }, land: null, hold: holdRows(e.hold), notice: calm(e.notice), bring: e.bring + 1 }));
+    const { item, col } = at;
+    const base = col === "assignees" ? "" : cellText(now, { item, col });
+    const name = cellText(now, { item, col: "name" });
+    patch((e) => ({ cell: { n, at, name, base, text: base, ticks: NO_TICKS }, land: null, hold: holdRows(e.hold), notice: calm(e.notice), bring: e.bring + 1 }));
     cells.select(at.item);
   };
 
@@ -396,6 +438,7 @@ export function useListEdit(p: ListEditInput): ListEdit {
     }
     const lost = lostCell(ctx, cell);
     if (lost !== null) drop(cell, typed(cell) ? refusal(lost, null, false) : null);
+    else if (chosenGone(ctx, cell)) drop(cell, refusal(STALE_CONFIRM, null, false));
     else if (p.selecting || stale || cells?.cols.includes(cell.at.col) !== true) leave();
   });
 
@@ -491,18 +534,41 @@ export function useListEdit(p: ListEditInput): ListEdit {
 
   const editor = (): ReactNode => {
     if (cell === null) throw new Error("List: no open cell to draw");
+    const { item, col } = cell.at;
+    const spec = columnById(col);
+    const shared = {
+      label: editorLabel(spec.title, cell.name),
+      refusal: notice !== null && notice.invalid && notice.field === null ? noticeId : null,
+      onMove: (by: CellMove): void => move(cell, by),
+      onLeave: (): void => void leave(),
+      onCancel: (): void => close(cell),
+    };
+    if (col === "assignees")
+      return (
+        <PeopleEditor
+          key={cell.n}
+          {...shared}
+          people={ctx.view.people.people}
+          held={peopleWith(storedAssigneesOf(ctx.view.plan, item), cell.ticks)}
+          shown={spec.render(ctx, item, p.query)}
+          onTick={(person) => tick(cell, person)}
+          onClose={() => shut(cell)}
+          onSettings={() => {
+            drop(cell, null);
+            setUi({ settings: "people" });
+          }}
+        />
+      );
+    if (col === "step" || col === "group")
+      return <ChoiceEditor key={cell.n} {...shared} value={cell.text === cell.base ? cellText(ctx, { item, col }) : cell.text} options={choicesFor(ctx, item, col)} onPick={(value) => pick(cell, col, value)} />;
     return (
       <CellEditor
         key={cell.n}
-        col={cell.at.col}
-        label={editorLabel(columnById(cell.at.col).title, cell.name)}
+        {...shared}
+        col={col}
         text={cell.text}
-        refusal={notice !== null && notice.invalid && notice.field === null ? noticeId : null}
         field={field}
         onText={(text) => patch((e) => ({ cell: e.cell === null ? null : { ...e.cell, text }, notice: calm(e.notice) }))}
-        onMove={(by) => move(cell, by)}
-        onLeave={leave}
-        onCancel={() => close(cell)}
       />
     );
   };

@@ -462,7 +462,7 @@ td.item > .cell-open {
   padding-left: 4px;
 }
 
-.cell-edit input {
+table.list .cell-edit :is(input, select) {
   flex: 1 0 auto;
   box-sizing: border-box;
   width: 100%;
@@ -470,18 +470,28 @@ td.item > .cell-open {
   padding: 0 10px;
   border: 0;
   border-radius: 0;
+  outline-offset: -1px;
   background: var(--panel-2);
   box-shadow: inset 0 0 0 1px var(--cyan);
   font: inherit;
   text-align: inherit;
 }
 
-.cell-edit input[type="date"] {
+table.list .cell-edit input[type="date"] {
   min-width: 140px;
 }
 
-.cell-edit input[aria-invalid="true"] {
+table.list .cell-edit :is(input, select)[aria-invalid="true"] {
   box-shadow: inset 0 0 0 1px var(--magenta);
+}
+
+.cell-people {
+  align-items: center;
+  box-sizing: border-box;
+  padding: 0 10px;
+  overflow: hidden;
+  background: var(--panel-2);
+  box-shadow: inset 0 0 0 1px var(--cyan);
 }
 
 .list-name {

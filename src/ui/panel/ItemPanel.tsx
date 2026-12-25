@@ -21,14 +21,13 @@ import { useUiValue } from "../state";
 import { derivedStatus } from "../status";
 import { LinksEditor } from "./LinksEditor";
 import { placeStep } from "./placeStep";
+import { groupOptions, regroupIntent, TOP_LEVEL } from "./regroup";
 import { dateUnreadable, EndField, WholeField } from "./typed";
 import { DUR_NOT_WHOLE } from "../copy";
 import { bindTextarea, type NoteBinding } from "./noteBinding";
 import { TextField } from "./TextField";
 import { AssigneesField } from "../people/AssigneesField";
 import { ASSIGNEES } from "../people/text";
-
-export const TOP_LEVEL = "Top level";
 
 const STATUSES: readonly { v: Status; label: string }[] = [
   { v: "todo", label: "Not started" },
@@ -65,14 +64,6 @@ const statusLabel = (s: Status): string => {
   if (found === undefined) throw new Error(`ItemPanel: no status ${s}`);
   return found.label;
 };
-
-export function groupOptions(plan: PlanState, item: ItemId): { id: ItemId | null; label: string }[] {
-  const walk = (parent: ItemId | null): { id: ItemId | null; label: string }[] =>
-    childrenOf(plan, parent)
-      .filter((g) => g.kind === "group" && !g.trashed && g.id !== item)
-      .flatMap((g) => [{ id: g.id, label: planGroupPath(plan, g.id) }, ...walk(g.id)]);
-  return [{ id: null, label: TOP_LEVEL }, ...walk(null)];
-}
 
 const dayText = (m: ReadonlyMap<ItemId, Day>, it: Item, what: string, today: IsoDate, style: DateStyle): string => {
   const d = m.get(it.id);
@@ -333,14 +324,10 @@ export function PlaceFields(p: { plan: PlanState; item: Item; readOnly: boolean;
   const down = placeStep(plan, it, 1);
   const upButton = useRef<HTMLButtonElement>(null);
   const downButton = useRef<HTMLButtonElement>(null);
-  const place = (parent: ItemId | null, after: ItemId | null): void => {
-    p.run.run({ t: "place", item: it.id, parent, after });
-  };
   const regroup = (value: string): void => {
     const parent = value === "" ? null : value;
     if (parent === it.place.parent) return;
-    const rest = childrenOf(plan, parent).filter((c) => c.id !== it.id && !c.trashed);
-    place(parent, rest.length === 0 ? null : rest[rest.length - 1].id);
+    p.run.run(regroupIntent(plan, it.id, parent));
   };
   return (
     <>

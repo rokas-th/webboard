@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { refusal } from "../../actions/copy";
 import { HeldRefused } from "../../actions/intents";
 import type { ItemId } from "../../domain/model";
+import { stepsOf } from "../../domain/steps";
 import { READ_ONLY, type PlanSession } from "../../store/session";
 import { deleteClash } from "../../test/fixtures/deleteClash";
 import { ANDROID_TABLET, IPAD, LINUX, MAC, setPlatform } from "../../test/platform";
@@ -13,9 +14,11 @@ import { pressBack, resetTauri } from "../../test/tauriMock";
 import { withSync } from "../../test/withSync";
 import { clearToasts } from "../../design/ui/Toast";
 import { followSystemBack } from "../common/systemBack";
+import { STALE_CONFIRM } from "../common/NativeConfirm";
 import { DATE_UNREADABLE, DUR_NOT_WHOLE } from "../copy";
 import { BLANK_FILTER, type PlanFilter } from "../filter/filter";
 import { BLANK_RECORD, writeFilter } from "../filter/store";
+import { ADD_PEOPLE_IN_SETTINGS } from "../people/text";
 import { useUi, type UiState } from "../state";
 import type { EditCol } from "./cells";
 import { DEFAULT_LIST_PREFS, listKey, type ColumnId, type ListPrefs } from "./prefs";
@@ -762,5 +765,360 @@ describe("Android back from a cell", () => {
     act(() => pressBack());
     await settle();
     expect([nameOf(t, "a"), at()]).toEqual(["Land survey", null]);
+  });
+});
+
+const CHOICES: Partial<ListPrefs> = { cols: (["name", "step", "assignees", "group"] as const).map((id) => ({ id, w: null })) };
+
+const picker = (): HTMLSelectElement => {
+  const [el, more] = all(".cell-edit select");
+  if (!(el instanceof HTMLSelectElement) || more !== undefined) throw new Error("not one open select");
+  return el;
+};
+
+const openPick = (id: ItemId, col: EditCol): HTMLSelectElement => {
+  press(opener(id, col));
+  expect(at()).toBe(`${id}.${col}`);
+  return picker();
+};
+
+const choose = (value: string): void => {
+  fireEvent.change(picker(), { target: { value } });
+};
+
+const options = (): [string | null, boolean][] => [...picker().options].map((o) => [o.textContent, o.disabled]);
+
+const parentOf = (t: TestSession, id: ItemId): ItemId | null | undefined => t.session.view().plan.items.get(id)?.place.parent;
+
+describe("the step cell", () => {
+  it("offers the steps, saves on Enter and not on each change, and goes down", async () => {
+    const t = await list(CHOICES);
+    const before = t.session.nextUndo();
+    const el = openPick("a", "step");
+    expect([el === document.activeElement, el.getAttribute("aria-label"), options()]).toEqual([
+      true,
+      "Step of “Survey”",
+      [
+        ["Now", false],
+        ["Next", false],
+        ["Later", false],
+        ["Done", false],
+      ],
+    ]);
+    choose("next");
+    choose("later");
+    expect([t.session.nextUndo(), picker().value]).toEqual([before, "later"]);
+    key("Enter");
+    expect([cell("a", "step").textContent, at(), said()[0]?.includes("Survey")]).toEqual(["Later", "b.step", true]);
+    fireEvent.click(button("Undo"));
+    expect([cell("a", "step").textContent, t.session.nextUndo()]).toEqual(["Now", before]);
+  });
+
+  it("leaves the arrow keys to the select, and drops the choice on Escape", async () => {
+    const t = await list(CHOICES);
+    openPick("a", "step");
+    expect(key("ArrowDown")).toBe(true);
+    choose("later");
+    key("Escape");
+    expect([at(), cell("a", "step").textContent, document.activeElement === row("a"), t.session.nextUndo()]).toEqual([null, "Now", true, null]);
+  });
+
+  it("saves on Tab, and on leaving", async () => {
+    await list(CHOICES);
+    openPick("a", "step");
+    choose("next");
+    key("Tab");
+    expect([cell("a", "step").textContent, at()]).toEqual(["Next", "a.assignees"]);
+    key("Escape");
+    openPick("b", "step");
+    choose("later");
+    press(cell("a", "name"));
+    expect([cell("b", "step").textContent, at()]).toEqual(["Later", "a.name"]);
+  });
+
+  it("saves and closes on the change itself on a touch device", async () => {
+    setPlatform(IPAD);
+    await list(CHOICES);
+    tap(opener("a", "step"));
+    choose("later");
+    expect([cell("a", "step").textContent, at()]).toEqual(["Later", null]);
+  });
+
+  it("refuses a milestone what its predecessors decide, and says why", async () => {
+    await list(CHOICES, [
+      { id: "a", name: "Survey", start: "2026-11-10", dur: 2 },
+      { id: "m", name: "Dome set", kind: "milestone", start: "2026-11-27", deps: [{ from: "a", type: "FS", lag: 0 }] },
+    ]);
+    openPick("m", "step");
+    choose("done");
+    key("Enter");
+    expect([at(), picker().getAttribute("aria-invalid"), refused()[0] === ""]).toEqual(["m.step", "true", false]);
+    choose("later");
+    expect(picker().getAttribute("aria-invalid")).toBeNull();
+    key("Enter");
+    expect(cell("m", "step").textContent).toBe("Later");
+  });
+
+  it("follows a change from another device until something is chosen here", async () => {
+    const t = await testSession(SEED);
+    const p = await peerOf(t);
+    await show(t, CHOICES);
+    openPick("a", "step");
+    act(() => {
+      p.session.apply({ t: "toStep", items: ["a"], step: "later" });
+      p.sync();
+    });
+    expect(picker().value).toBe("later");
+    choose("now");
+    expect(picker().value).toBe("now");
+    key("Enter");
+    expect(cell("a", "step").textContent).toBe("Now");
+  });
+
+  it("closes with a notice when the chosen step was deleted on another device", async () => {
+    const t = await testSession(SEED);
+    t.session.apply({ t: "step", op: "add", name: "Review", colour: "cyan", after: "next" });
+    const review = stepsOf(t.session.view().plan).find((s) => s.name === "Review")?.id;
+    if (review === undefined) throw new Error("no Review step");
+    const p = await peerOf(t);
+    await show(t, CHOICES);
+    openPick("a", "step");
+    choose(review);
+    act(() => {
+      p.session.apply({ t: "step", op: "delete", step: review, to: "now" });
+      p.sync();
+    });
+    expect([at(), refused(), cell("a", "step").textContent]).toEqual([null, [STALE_CONFIRM], "Now"]);
+  });
+});
+
+describe("the group cell", () => {
+  it("puts the task at the end of the chosen group, and keeps its place on screen until it is left", async () => {
+    const t = await list(CHOICES);
+    openPick("a", "group");
+    expect([options().map(([label]) => label), picker().value]).toEqual([["Top level", "Site", "Dome"], "S"]);
+    choose("D");
+    key("Enter");
+    expect([parentOf(t, "a"), at(), rowIds()]).toEqual(["D", "b.group", ["a", "b", "d", "m"]]);
+    key("Escape");
+    await settle();
+    expect(rowIds()).toEqual(["b", "d", "m", "a"]);
+  });
+
+  it("takes a milestone out of its group", async () => {
+    const t = await list(CHOICES);
+    openPick("m", "group");
+    choose("");
+    key("Enter");
+    expect(parentOf(t, "m")).toBeNull();
+  });
+
+  it("lets a row be dragged right after it", async () => {
+    await list(CHOICES);
+    openPick("a", "group");
+    choose("D");
+    const grip = row("b").querySelector<HTMLElement>(".row-grip");
+    if (grip === null) throw new Error("no grip");
+    fireEvent.pointerDown(grip, MOUSE);
+    fireEvent.pointerMove(window, { ...MOUSE, clientY: 60 });
+    expect([at(), rowIds()]).toEqual([null, ["b", "d", "m", "a"]]);
+    fireEvent.pointerUp(window, { ...MOUSE, clientY: 60 });
+    await settle();
+    expect(rowIds()).toHaveLength(4);
+  });
+
+  it("closes with a notice when the chosen group went to the Trash", async () => {
+    const t = await testSession(SEED);
+    const p = await peerOf(t);
+    await show(t, CHOICES);
+    openPick("a", "group");
+    choose("D");
+    act(() => {
+      p.session.apply({ t: "trash", items: ["D"] });
+      p.sync();
+    });
+    expect([at(), refused(), parentOf(t, "a")]).toEqual([null, [STALE_CONFIRM], "S"]);
+  });
+});
+
+describe("the people cell", () => {
+  const CREW = ["Ada", "Bo", "Cy"];
+
+  const crewed = async (names: readonly string[] = CREW): Promise<{ t: TestSession; ids: Record<string, string> }> => {
+    const t = await testSession(SEED);
+    names.forEach((name) => {
+      const known = t.session.view().people.people;
+      t.session.apply({ t: "person", op: "add", name, initials: name.slice(0, 2), colour: "cyan", after: known.length === 0 ? null : known[known.length - 1].id });
+    });
+    return { t, ids: Object.fromEntries(t.session.view().people.people.map((p) => [p.name, p.id])) };
+  };
+
+  const held = (t: TestSession, id: ItemId): string[] => (t.session.view().people.assignees.get(id) ?? []).map((a) => (a.kind === "live" ? a.person.name : `former ${a.name}`)).sort();
+
+  const pop = (): HTMLElement => screen.getByRole("dialog", { name: "Assignees" });
+
+  const tick = (name: string): HTMLInputElement => within(pop()).getByRole<HTMLInputElement>("checkbox", { name });
+
+  const ticked = (): string[] =>
+    within(pop())
+      .getAllByRole<HTMLInputElement>("checkbox")
+      .filter((b) => b.checked)
+      .map((b) => b.closest("label")?.textContent ?? "");
+
+  const openPeople = (id: ItemId): void => {
+    press(opener(id, "assignees"));
+    expect(at()).toBe(`${id}.assignees`);
+  };
+
+  const pressScrim = (): void => {
+    const scrim = one(".popover-scrim");
+    vi.spyOn(document, "elementFromPoint").mockReturnValue(scrim);
+    fireEvent.pointerDown(scrim, MOUSE);
+    fireEvent.pointerUp(scrim, MOUSE);
+    fireEvent.click(scrim, { ...MOUSE, detail: 1 });
+  };
+
+  it("ticks people and writes them as one change on Enter", async () => {
+    const { t, ids } = await crewed();
+    t.session.apply({ t: "assignees", item: "a", people: [ids.Ada] });
+    const before = t.session.nextUndo();
+    await show(t, CHOICES);
+    openPeople("a");
+    expect([ticked(), document.activeElement === tick("Ada"), within(pop()).getByRole("list", { name: "Assignees of “Survey”" }) !== null]).toEqual([["Ada"], true, true]);
+    fireEvent.click(tick("Ada"));
+    fireEvent.click(tick("Bo"));
+    fireEvent.click(tick("Cy"));
+    expect([ticked(), t.session.nextUndo(), at()]).toEqual([["Bo", "Cy"], before, "a.assignees"]);
+    key("Enter");
+    expect([held(t, "a"), at()]).toEqual([["Bo", "Cy"], "b.assignees"]);
+    key("Escape");
+    act(() => void t.session.undo());
+    expect([held(t, "a"), t.session.nextUndo()]).toEqual([["Ada"], before]);
+  });
+
+  it("saves on Tab, the close button and a press outside, and not on Escape", async () => {
+    const { t } = await crewed();
+    await show(t, CHOICES);
+    openPeople("a");
+    fireEvent.click(tick("Ada"));
+    key("Tab");
+    expect([held(t, "a"), at()]).toEqual([["Ada"], "a.group"]);
+    key("Escape");
+    openPeople("a");
+    fireEvent.click(tick("Bo"));
+    fireEvent.click(within(pop()).getByRole("button", { name: "Close" }));
+    expect([held(t, "a"), at(), document.activeElement === row("a")]).toEqual([["Ada", "Bo"], null, true]);
+    openPeople("a");
+    fireEvent.click(tick("Cy"));
+    pressScrim();
+    expect([held(t, "a"), at()]).toEqual([["Ada", "Bo", "Cy"], null]);
+    openPeople("a");
+    fireEvent.click(tick("Cy"));
+    key("Escape");
+    expect([held(t, "a"), at(), uiNow().selected, document.activeElement === row("a")]).toEqual([["Ada", "Bo", "Cy"], null, "a", true]);
+  });
+
+  it("moves between the ticks with the arrows, Home and End", async () => {
+    const { t } = await crewed();
+    await show(t, CHOICES);
+    openPeople("a");
+    const active = (): string | null | undefined => document.activeElement?.closest("label")?.textContent;
+    const walked = ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowUp", "Home", "ArrowUp", "End"].map((k) => {
+      key(k);
+      return active();
+    });
+    expect(walked).toEqual(["Bo", "Cy", "Cy", "Bo", "Ada", "Ada", "Cy"]);
+  });
+
+  it("keeps every other key from the plan", async () => {
+    const { t } = await crewed();
+    await show(t, CHOICES);
+    openPeople("a");
+    const before = t.session.nextUndo();
+    const heard = vi.fn();
+    window.addEventListener("keydown", heard);
+    ["n", "1", "j", "Delete", "Backspace", " ", "ArrowDown"].forEach((k) => key(k));
+    expect(heard).not.toHaveBeenCalled();
+    key("k", { metaKey: true });
+    expect(heard).toHaveBeenCalledTimes(1);
+    window.removeEventListener("keydown", heard);
+    expect([t.session.nextUndo(), uiNow().selected, t.session.view().plan.items.get("a")?.trashed]).toEqual([before, "a", false]);
+  });
+
+  it("keeps a former person and what another device changed meanwhile", async () => {
+    const { t, ids } = await crewed();
+    const p = await peerOf(t);
+    act(() => {
+      p.session.apply({ t: "person", op: "remove", person: ids.Ada, to: null });
+      t.session.apply({ t: "assignees", item: "a", people: [ids.Ada] });
+      p.sync();
+    });
+    expect(held(t, "a")).toEqual(["former Ada"]);
+    await show(t, CHOICES);
+    openPeople("a");
+    fireEvent.click(tick("Cy"));
+    act(() => {
+      p.session.apply({ t: "assign", items: ["a"], person: ids.Bo });
+      p.sync();
+    });
+    expect(ticked()).toEqual(["Bo", "Cy"]);
+    key("Enter");
+    expect(held(t, "a")).toEqual(["Bo", "Cy", "former Ada"]);
+  });
+
+  it("closes with a notice when a person ticked here was removed on another device", async () => {
+    const { t, ids } = await crewed();
+    const p = await peerOf(t);
+    await show(t, CHOICES);
+    openPeople("a");
+    fireEvent.click(tick("Bo"));
+    act(() => {
+      p.session.apply({ t: "person", op: "remove", person: ids.Bo, to: null });
+      p.sync();
+    });
+    expect([at(), refused(), held(t, "a")]).toEqual([null, [STALE_CONFIRM], []]);
+  });
+
+  it("does not tick a ninth person, and says why", async () => {
+    const nine = Array.from({ length: 9 }, (_, i) => `P${i + 1}`);
+    const { t, ids } = await crewed(nine);
+    t.session.apply({ t: "assignees", item: "a", people: nine.slice(0, 8).map((n) => ids[n]) });
+    await show(t, CHOICES);
+    openPeople("a");
+    fireEvent.click(tick("P9"));
+    expect([tick("P9").checked, ticked().length, refused()]).toEqual([false, 8, [refusal.assigneesMax]]);
+    fireEvent.click(tick("P1"));
+    fireEvent.click(tick("P9"));
+    key("Enter");
+    expect(held(t, "a")).toEqual(nine.slice(1));
+  });
+
+  it("leads to the People settings while the plan has nobody", async () => {
+    await list(CHOICES);
+    openPeople("a");
+    const go = within(pop()).getByRole("button", { name: ADD_PEOPLE_IN_SETTINGS });
+    expect(document.activeElement).toBe(go);
+    key("Enter");
+    expect(at()).toBe("a.assignees");
+    fireEvent.click(go);
+    expect([uiNow().settings, screen.queryByRole("dialog", { name: "Assignees" })]).toEqual(["people", null]);
+  });
+
+  it("is saved by Android's Back", async () => {
+    resetTauri({});
+    setPlatform(ANDROID_TABLET);
+    setScreen(1280, 800);
+    const { t } = await crewed();
+    sessions.push(t.session);
+    store(CHOICES);
+    render(withSync(shellFor(t, { device: { deviceId: "robot", name: "Android", platform: "android" } }).ui));
+    followSystemBack(async () => undefined);
+    await settle();
+    fireEvent.click(screen.getByRole("tab", { name: "List" }));
+    tap(opener("a", "assignees"));
+    fireEvent.click(tick("Ada"));
+    act(() => pressBack());
+    await settle();
+    expect([held(t, "a"), at()]).toEqual([["Ada"], null]);
   });
 });
