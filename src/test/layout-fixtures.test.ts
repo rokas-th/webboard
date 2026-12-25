@@ -1,7 +1,7 @@
 import * as Y from "yjs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { InvokeArgs } from "@tauri-apps/api/core";
-import { buildFixtures, encodeTuple, LONG_NAMES, orderKey, OUT_OF_RANGE, STEP_GONE, STEP_QA, TABBAR_NO_IMAGE, UNREADABLE_ID, UNREADABLE_LINE, UPDATE_CHECK_FAILED, UPDATE_NO_ENTRY, UPDATE_VERSION } from "../../scripts/layout-fixtures.mjs";
+import { buildFixtures, encodeTuple, LONG_NAMES, orderKey, OUT_OF_RANGE, SHARE_GONE, SHARE_OLD_SERVER, STEP_GONE, STEP_QA, TABBAR_NO_IMAGE, UNREADABLE_ID, UNREADABLE_LINE, UPDATE_CHECK_FAILED, UPDATE_NO_ENTRY, UPDATE_VERSION } from "../../scripts/layout-fixtures.mjs";
 import { normalizeName } from "../actions/build";
 import { projectDefaults } from "../domain/defaults";
 import { derive } from "../domain/derive";
@@ -20,6 +20,7 @@ import { decodeAction, encodeAction, PlanDoc } from "../store/doc";
 import { indexRules } from "../store/index-doc";
 import { SPACE_PREFIX } from "../store/plan-id";
 import { Registry } from "../store/registry";
+import { AuthorBook, parseAuthors } from "../sync/authors";
 import { chipText, SyncManager } from "../sync/manager";
 import { fakeFactory } from "./fakeProvider";
 import { encodeLoad } from "./fixtures/store";
@@ -289,6 +290,11 @@ describe("layout fixtures", () => {
       "scale-print",
       "share-beside-own",
       "share-editor",
+      "share-history",
+      "share-history-offline",
+      "share-history-old-server",
+      "share-history-owner",
+      "share-history-removed",
       "share-lapsed",
       "share-owner",
       "share-owner-refused",
@@ -328,7 +334,7 @@ describe("layout fixtures", () => {
   it("answers sync_status in every state with sync, local only unless the state joins a space", () => {
     const joined = { space: { server: "https://probe.invalid", spaceId: "sp000000000", deviceId: "mac", deviceName: "Mac" }, revoked: false };
     const account = { ...joined, space: { ...joined.space, account: "sp000000000", linkId: "6f1c2b3a-0d4e-4f5a-9b8c-7d6e5f4a3b2c" } };
-    const expected: Record<string, unknown> = { "sync-space": joined, "sync-space-note": joined, "share-owner": joined, "share-owner-refused": joined, "share-owner-stopping": joined, "sync-local": joined, "sync-receiving": joined, "sync-removed": { ...joined, revoked: true }, "sync-removed-ios-pad": { ...joined, revoked: true }, "phone-removed-banner": { ...joined, revoked: true }, "phone-removed-banner-ios": { ...joined, revoked: true }, "store-subscribed": account, "store-subscribed-ios-phone": account };
+    const expected: Record<string, unknown> = { "sync-space": joined, "sync-space-note": joined, "share-owner": joined, "share-history-owner": joined, "share-owner-refused": joined, "share-owner-stopping": joined, "sync-local": joined, "sync-receiving": joined, "sync-removed": { ...joined, revoked: true }, "sync-removed-ios-pad": { ...joined, revoked: true }, "phone-removed-banner": { ...joined, revoked: true }, "phone-removed-banner-ios": { ...joined, revoked: true }, "store-subscribed": account, "store-subscribed-ios-phone": account };
     const synced = Object.entries(FIXTURES).filter(([name]) => !NO_SYNC_STATES.includes(name) && !isAndroid(name));
     synced.forEach(([name, f]) => expect(f.ipc.sync_status, name).toEqual(expected[name] ?? { space: null, revoked: false }));
   });
@@ -378,7 +384,7 @@ describe("layout fixtures", () => {
 
   it("gives every space state its index doc and a ticket, and no other state either", () => {
     Object.entries(FIXTURES).forEach(([name, f]) => {
-      const space = ["sync-space", "sync-space-note", "share-owner", "share-owner-refused", "share-owner-stopping", "sync-local", "sync-receiving", "sync-removed", "sync-removed-ios-pad", "phone-removed-banner", "phone-removed-banner-ios", "store-subscribed", "store-subscribed-ios-phone"].includes(name);
+      const space = ["sync-space", "sync-space-note", "share-owner", "share-history-owner", "share-owner-refused", "share-owner-stopping", "sync-local", "sync-receiving", "sync-removed", "sync-removed-ios-pad", "phone-removed-banner", "phone-removed-banner-ios", "store-subscribed", "store-subscribed-ios-phone"].includes(name);
       expect("ix-sp000000000" in f.docs, name).toBe(space || EARLIER_STATES.includes(name));
       expect(f.ipc.sync_ticket, name).toEqual(space ? { ticket: "tk_probe", expiresAt: new Date(2026, 10, 9, 10, 0, 0, 0).getTime() } : undefined);
     });
@@ -468,6 +474,24 @@ describe("layout fixtures", () => {
     ]);
     expect(set.changed.flatMap((c) => c.fields.map((x) => `${c.name} ${x.field}`))).toEqual(["Build name", "Build start", "Build note", "Handover start"]);
     expect([set.replaced.length, set.notInFile.length]).toEqual([2, 0]);
+  });
+
+  it.each([
+    ["share-history", "s-shareAAAAAA", "share_authors"],
+    ["share-history-owner", "planLong001", "share_authors"],
+    ["share-history-offline", "s-shareAAAAAA", "share_authors_held"],
+    ["share-history-removed", "s-shareAAAAAA", "share_authors_held"],
+  ])("%s names the people of its own changes and leaves one change without a record", (name, doc, cmd) => {
+    const f = fixture(name);
+    const planDoc = new PlanDoc(ydocOf(f, doc));
+    const book = new AuthorBook(parseAuthors(ipcOf(f, cmd), cmd));
+    const by = [...planDoc.actions()].sort((a, b) => a.at - b.at).map((a) => book.memberAt(planDoc.placeOf(a.id))?.name ?? null);
+    expect(by.slice(-5)).toEqual([SHARE_GONE, "Ilse", null, "Noor", "Ilse"]);
+    expect(new Set(by.slice(0, -5))).toEqual(new Set(["Ada"]));
+  });
+
+  it("share-history-old-server is a server that does not send names", () => {
+    expect([ipcOf(fixture("share-history-old-server"), "share_authors"), ipcOf(fixture("share-history-old-server"), "share_authors_held")]).toEqual([{ __reject: SHARE_OLD_SERVER }, null]);
   });
 
   it("shares no ipc answers object between states", () => {

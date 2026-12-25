@@ -872,14 +872,63 @@ export const SHARE_ADOPT_REFUSED = { code: "share.rejected", message: "The serve
 export const SHARE_END_REFUSED = { code: "share.rejected", message: "The server refused to end the sharing for now." };
 export const SHARE_KEY_KEPT = { code: "keychain.io", message: "The keychain is locked." };
 
-function sharedPlan({ role, state, own = false, answers = {} }) {
+export const SHARE_GONE = "Dana from the workshop beside the old observatory tower on the northern ridge";
+export const SHARE_OLD_SERVER = { code: "share.old_server", message: "The sync server does not send names yet." };
+
+const HISTORY_CHANGES = [
+  { by: "memberDDDDD", dev: "dev-dana", lbl: `Renamed the plan to ${q("MESA 1.1")}`, name: "MESA 1.1" },
+  { by: "memberCCCCC", dev: "dev-ilse", lbl: `Renamed the plan to ${q("MESA 1.2")}`, name: "MESA 1.2" },
+  { by: null, dev: "dev-older", lbl: `Renamed the plan to ${q("MESA 1.3")}`, name: "MESA 1.3" },
+  { by: "memberBBBBB", dev: "dev-noor", lbl: `Renamed the plan to ${q("MESA 1.4")}`, name: "MESA 1.4" },
+  { by: "memberCCCCC", dev: "dev-ilse", lbl: `Renamed the plan to ${q("MESA 1.0")}`, name: "MESA 1.0" },
+];
+
+function historyDoc() {
+  const log = mesaLog("mesaH");
+  const by = Object.fromEntries(log.entries.map(([id]) => [id, "memberAAAAA"]));
+  HISTORY_CHANGES.forEach((c) => {
+    by[log.act({ dev: c.dev, ses: `ses-${c.dev}`, lbl: c.lbl, w: [own("pn", c.name)] })] = c.by;
+  });
+  const doc = log.doc();
+  const actions = doc.getMap("actions");
+  const spansOf = (member) =>
+    Object.keys(by)
+      .filter((id) => by[id] === member)
+      .map((id) => {
+        const { client, clock } = actions._map.get(id).id;
+        return [client, clock, 1];
+      });
+  const members = [
+    { id: "memberAAAAA", name: "Ada", removed: false },
+    { id: "memberBBBBB", name: "Noor", removed: false },
+    { id: "memberCCCCC", name: "Ilse", removed: false },
+    { id: "memberDDDDD", name: SHARE_GONE, removed: true },
+  ];
+  return { doc, names: { members, authors: members.map((m) => ({ member: m.id, spans: spansOf(m.id) })) } };
+}
+
+const HISTORY_ROLES = { memberAAAAA: "owner", memberBBBBB: "editor", memberCCCCC: "editor", memberDDDDD: "editor" };
+
+function historyPlan({ kind = "guest", state = "live", answers = () => ({}) } = {}) {
+  const { doc, names } = historyDoc();
+  const plan = { doc, name: "MESA 1.0", people: names.members.map((m) => ({ id: m.id, name: m.name, role: HISTORY_ROLES[m.id], devices: [], removed: m.removed })) };
+  const said = { share_authors: names, ...answers(names) };
+  return kind === "owner" ? ownedPlan({ ...plan, answers: said }) : sharedPlan({ ...plan, role: "editor", state, answers: said });
+}
+
+function sharedPlan({ role, state, own = false, doc = longLog().doc(), name = LONG.plan, people = null, answers = {} }) {
   const f = fixtureOf(own ? [mesa(mesaLog("mesaO"))] : []);
-  const docs = { ...f.docs, [SHARE_ID]: frame(longLog().doc()) };
+  const docs = { ...f.docs, [SHARE_ID]: frame(doc) };
   const seen = new Date(2026, 10, 8, 9, 0, 0, 0).getTime();
   const devices = [
     { id: "deviceAAAAA", name: "Mac", lastSeenAt: seen },
     { id: "deviceAAAAB", name: "The workshop computer next to the big telescope", lastSeenAt: seen },
     { id: "deviceAAAAC", name: "Linux desktop in the observatory basement", lastSeenAt: seen },
+  ];
+  const members = people ?? [
+    { id: "memberAAAAA", name: SHARE_OWNER, role: "owner", devices, removed: false },
+    { id: "memberBBBBB", name: "Ben", role, devices: [{ id: "deviceBBBBB", name: "Mac", lastSeenAt: seen }], removed: false },
+    { id: "memberCCCCC", name: "Dana", role: "viewer", devices: [], removed: false },
   ];
   return {
     ...f,
@@ -887,26 +936,24 @@ function sharedPlan({ role, state, own = false, answers = {} }) {
     ipc: {
       ...f.ipc,
       store_list: Object.keys(docs),
-      settings_read: { ...f.ipc.settings_read, names: { ...f.ipc.settings_read.names, [SHARE_ID]: LONG.plan } },
+      settings_read: { ...f.ipc.settings_read, names: { ...f.ipc.settings_read.names, [SHARE_ID]: name } },
       share_list: [{ server: "https://probe.invalid", shareId: SHARE_ID, plan: "planShared1", memberId: "memberBBBBB", deviceId: "deviceBBBBB", kind: "guest", role, state }],
       share_ticket: { ...PROBE_TICKET },
       share_view: {
         plan: "planShared1",
         role,
-        members: [
-          { id: "memberAAAAA", name: SHARE_OWNER, role: "owner", devices, removed: false },
-          { id: "memberBBBBB", name: "Ben", role, devices: [{ id: "deviceBBBBB", name: "Mac", lastSeenAt: seen }], removed: false },
-          { id: "memberCCCCC", name: "Dana", role: "viewer", devices: [], removed: false },
-        ],
+        members,
       },
+      share_authors: { members: members.map(({ id, name, removed }) => ({ id, name, removed })), authors: [] },
+      share_authors_held: null,
       share_invite: { id: "inviteAAAAA", code: SHARE_CODE, expiresAt: new Date(2026, 10, 9, 10, 0, 0, 0).getTime() },
       ...answers,
     },
   };
 }
 
-function ownedPlan({ stage = "shared", answers = {} } = {}) {
-  const f = sharedPlan({ role: "editor", state: "live" });
+function ownedPlan({ stage = "shared", answers = {}, ...shared } = {}) {
+  const f = sharedPlan({ role: "editor", state: "live", ...shared });
   const plan = PLAN_IDS.long;
   const { [SHARE_ID]: doc, ...rest } = f.docs;
   const { [SHARE_ID]: name, ...names } = f.ipc.settings_read.names;
@@ -921,7 +968,7 @@ function ownedPlan({ stage = "shared", answers = {} } = {}) {
         ...f.ipc.share_view,
         plan,
         role: "owner",
-        members: f.ipc.share_view.members.map((m) => (m.id === "memberCCCCC" ? { ...m, name: SHARE_GUEST } : m)),
+        members: shared.people ?? f.ipc.share_view.members.map((m) => (m.id === "memberCCCCC" ? { ...m, name: SHARE_GUEST } : m)),
         invites: [
           { id: "inviteBBBBB", kind: "person", role: "viewer", name: SHARE_GUEST, member: null, expiresAt },
           { id: "inviteCCCCC", kind: "device", role: null, name: null, member: "memberBBBBB", expiresAt },
@@ -1014,6 +1061,11 @@ export function buildFixtures() {
     "sync-local": syncLocal(),
     "share-editor": sharedPlan({ role: "editor", state: "live" }),
     "share-beside-own": sharedPlan({ role: "editor", state: "live", own: true, answers: { share_clear_ended_tokens: { __reject: { ...SHARE_KEY_KEPT } } } }),
+    "share-history": historyPlan(),
+    "share-history-offline": historyPlan({ answers: (names) => ({ share_authors_held: names }) }),
+    "share-history-old-server": historyPlan({ answers: () => ({ share_authors: { __reject: { ...SHARE_OLD_SERVER } } }) }),
+    "share-history-owner": historyPlan({ kind: "owner" }),
+    "share-history-removed": historyPlan({ state: "removed", answers: (names) => ({ share_authors_held: names }) }),
     "share-lapsed": sharedPlan({ role: "editor", state: "live", answers: { share_ticket: { __once: { ...PROBE_TICKET }, __then: { __reject: { ...SHARE_LAPSED } } } } }),
     "share-owner": ownedPlan(),
     "share-owner-refused": ownedPlan({ answers: { share_list: [], share_adopt: { __reject: { ...SHARE_ADOPT_REFUSED } } } }),

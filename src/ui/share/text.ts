@@ -133,6 +133,17 @@ export const SHARE_TEXT = {
   noName: "Without a name",
   rolesTitle: "What a role may do",
   chipFault: "Sharing needs attention",
+  changesBy: "Show changes by",
+  everyone: "All",
+  unknownPerson: "Unknown person",
+  nameComing: "Name not loaded yet",
+  goneName: (name: string): string => `${name} (removed)`,
+  noChangesByYou: "None of the changes here is recorded as yours.",
+  namesOldServer: "Names are not available yet. The sync server has to be updated first.",
+  namesOffline: "This computer is offline. Names of newer changes appear when it is connected again.",
+  namesOfflineNone: "This computer is offline and has no names saved for this plan yet.",
+  namesOver: "This copy no longer updates. The names are the last ones it received.",
+  namesFailed: (error: string): string => `The names could not be loaded. ${error}`,
   countUnknown: (error: string): string => `The number of people could not be read: ${error}`,
 } as const;
 

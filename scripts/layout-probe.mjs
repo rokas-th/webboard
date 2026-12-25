@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { extname, join, normalize } from "node:path";
-import { buildFixtures, CONVERTED_FILE, LONG_NAMES, PLAN_IDS, SHARE_ADOPT_REFUSED, SHARE_CODE, SHARE_END_REFUSED, SHARE_GUEST, SHARE_KEY_KEPT, SHARE_LAPSED, SHARE_OWNER, STEP_QA, UNREADABLE_LINE, UPDATE_CHECK_FAILED, UPDATE_FILE, UPDATE_VERSION } from "./layout-fixtures.mjs";
+import { buildFixtures, CONVERTED_FILE, LONG_NAMES, PLAN_IDS, SHARE_ADOPT_REFUSED, SHARE_CODE, SHARE_END_REFUSED, SHARE_GONE, SHARE_GUEST, SHARE_KEY_KEPT, SHARE_LAPSED, SHARE_OWNER, STEP_QA, UNREADABLE_LINE, UPDATE_CHECK_FAILED, UPDATE_FILE, UPDATE_VERSION } from "./layout-fixtures.mjs";
 
 const DIST = fileURLToPath(new URL("../dist", import.meta.url));
 
@@ -2132,6 +2132,52 @@ function states() {
     clip: shareClip,
     actions: [viewExpect("timeline"), click(".share-banner button", "Remove from this computer"), count('[role="dialog"] .modal-close', 1), inWindow('[role="dialog"]')],
   });
+  const H = '[data-summary-page="history"]';
+  const PILLS = `${H} .history-who`;
+  const NAME = `${H} .history li .who`;
+  const NOTE = `${H} .history-note`;
+  const GONE = `${SHARE_GONE} (removed)`;
+  const HISTORY_ROWS = 45;
+  const deskHistory = [viewExpect("timeline"), click(HISTORY_ROW), reveal(`${H} h2`, "History")];
+  const narrowHistory = [viewExpect("timeline"), click(".toolbar button", "Plan"), click('.sheet .panel button.summary-row[data-summary-row="history"]'), reveal(`${H} h2`, "History"), count('.sheet[role="dialog"] .sheet-close', 1)];
+  const historyAt = (sizes, o) => ({ ...o, sizes, dialog: sizes === "narrow", actions: [...(sizes === "narrow" ? narrowHistory : deskHistory), ...o.actions] });
+  const pressed = (text) => [count(`${PILLS} button[aria-pressed="true"]`, 1), expect(`${PILLS} button[aria-pressed="true"]`, text)];
+  const noSideways = [scrollsX(`${H} .history`, false), scrollsX(PILLS, false)];
+  const named = [
+    count(`${PILLS} button`, 5),
+    ...pressed("All"),
+    ...["You", "Ada", "Ilse", GONE].map((text) => expect(`${PILLS} button`, text)),
+    ellipsed(`${PILLS} button:last-child`),
+    ...["You", "Ada", "Ilse", GONE, "Unknown person"].map((text) => expect(NAME, text)),
+    expect(`${H} .history li .what`, "Renamed the plan to “MESA 1.2”"),
+    count(NOTE, 0),
+    ...noSideways,
+  ];
+  ["standard", "narrow", "widest"].forEach((sizes) => add(`share/history/${sizes}`, "share-history", historyAt(sizes, { net: { ws: "sync" }, actions: named })));
+  ["standard", "narrow"].forEach((sizes) => {
+    add(`share/history-person/${sizes}`, "share-history", historyAt(sizes, { net: { ws: "sync" }, actions: [click(`${PILLS} button`, "Ilse"), ...pressed("Ilse"), count(`${H} .history li`, 2), count(NAME, 2), none(NAME, "You"), ...noSideways] }));
+    add(
+      `share/history-old-server/${sizes}`,
+      "share-history-old-server",
+      historyAt(sizes, { net: { ws: "sync" }, actions: [expect(NOTE, "Names are not available yet. The sync server has to be updated first."), count(NOTE, 1), count(PILLS, 0), count(NAME, 0), count(`${H} .history li`, HISTORY_ROWS), scrollsX(`${H} .history`, false)] }),
+    );
+  });
+  add("share/history-owner", "share-history-owner", historyAt("standard", { net: { ws: "sync" }, actions: [count(`${PILLS} button`, 5), ...pressed("All"), expect(NAME, "You"), expect(NAME, "Noor"), none(NAME, "Ada"), none(NAME, "You on Mac"), count(NOTE, 0), ...noSideways] }));
+  add(
+    "share/history-offline",
+    "share-history-offline",
+    historyAt("standard", {
+      net: { ws: "silent", online: false },
+      actions: [expect(NOTE, "This computer is offline. Names of newer changes appear when it is connected again."), count(NOTE, 1), count(`${PILLS} button`, 5), expect(NAME, "Ilse"), expect(NAME, "Name not loaded yet"), ...noSideways],
+    }),
+  );
+  add(
+    "share/history-removed",
+    "share-history-removed",
+    historyAt("standard", {
+      actions: [expect(NOTE, "This copy no longer updates. The names are the last ones it received."), count(NOTE, 1), count(`${PILLS} button`, 5), expect(NAME, "Ilse"), expect(NAME, "Unknown person"), count(`${H} .history li button`, 0), ...noSideways],
+    }),
+  );
   add("share/join", "empty", { place: null, dialog: true, actions: [click(`${SHARED} button`, OPEN_SHARED), ...joinForm] });
   add("share/join-narrow", "empty", { place: null, sizes: "narrow", dialog: true, actions: [click(".empty-state button", OPEN_SHARED), ...joinForm] });
   add("share/people", "share-editor", { ...live, dialog: true, actions: [viewExpect("timeline"), ...sharedPeople] });

@@ -701,6 +701,47 @@ html:is([data-os="ios"], [data-os="android"]) .link-wait .step {
   flex-shrink: 0;
 }
 
+.history .who {
+  color: var(--person);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.history .what {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.history-who {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 10px;
+}
+
+.history-who button {
+  max-width: 100%;
+  padding: 4px 10px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--r-capsule);
+  color: var(--dim);
+  font-size: var(--fs-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.history-who button[aria-pressed="true"] {
+  color: var(--cyan);
+  border-color: var(--cyan-dim);
+  background: rgba(var(--cyan-rgb), 0.08);
+}
+
+.history-note {
+  margin: 0 0 10px;
+  font-size: var(--fs-small);
+}
+
 .revert-text p:first-child {
   color: var(--heading);
 }
