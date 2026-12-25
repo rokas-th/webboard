@@ -23,7 +23,7 @@ import type { PersistedDoc } from "../store/persist";
 import { isPlanId, isShareId } from "../store/plan-id";
 import { PlanGone, RegistryClosed, type Registry } from "../store/registry";
 import { SHARE_TEXT } from "../ui/share/text";
-import { backOffMs, LATER_MS, Links, rateWait, ticketOf, type Link } from "./link";
+import { backOffMs, LATER_MS, Links, rateWait, ticketOf, type Asked, type Link } from "./link";
 import { graver, outranksOffline, type ErrorCode, type Fault, type OwnRooms, type SyncState } from "./manager";
 import { LIST, OwnShares, type OwnStart, type OwnWork, type ShareFault, type StopRisk, type StopRiskKind } from "./owned";
 import type { ProviderFactory, ProviderStatus } from "./provider";
@@ -36,6 +36,7 @@ export interface ShareManagerDeps {
   own: OwnRooms;
   online: () => boolean;
   onlineChange: (cb: () => void) => () => void;
+  awake: (cb: () => void) => () => void;
   now: () => number;
 }
 
@@ -242,6 +243,7 @@ export class ShareManager {
       ready: () => this.running && this.asked && this.unread === null,
       owned: () => this.shares.filter((s) => s.kind === "owner"),
       link: (shareId) => this.links.get(shareId),
+      settled: (link) => this.links.settled(link),
       relink: (shareId) => this.retry(shareId),
       roomOf,
       parse: parseOwner,
@@ -252,11 +254,12 @@ export class ShareManager {
     });
     this.links = new Links<Fault>({
       factory: deps.factory,
-      online: () => deps.online(),
+      now: () => deps.now(),
       ticketCommand: "share_ticket",
       ticket: (shareId) => shareTicket(shareId),
       ticketFailed: (link, e) => this.ticketFailed(link, e),
-      delivered: (link) => this.recordHeads(link),
+      confirmed: (link, asked) => this.confirmed(link, asked),
+      silent: (link) => this.unreachable(link),
       changed: () => this.emit(),
       onStatus: (link, status) => this.onStatus(link, status),
       onSynced: (link, on) => this.onSynced(link, on),
@@ -302,6 +305,7 @@ export class ShareManager {
     const gen = this.gen;
     this.running = true;
     this.offs.push(this.deps.onlineChange(() => this.emit()));
+    this.offs.push(this.deps.awake(() => this.links.wake()));
     this.offs.push(this.deps.own.subscribe(() => this.emit()));
     this.offs.push(
       this.registry.subscribe(() => {
@@ -567,7 +571,7 @@ export class ShareManager {
     const link = this.links.get(shareId);
     if (m === undefined || link === undefined || this.uncertain.has(shareId)) return "unknown";
     if (m.kind === "guest" && m.role === "viewer") return this.measured.get(shareId) ?? "unknown";
-    return link.waiting.count;
+    return this.links.unsent(link);
   }
 
   state(shareId: string): ShareSyncState {
@@ -589,7 +593,7 @@ export class ShareManager {
     if (!this.deps.online()) return { kind: "offline", waiting };
     if (fault !== null) return { kind: "error", ...fault, waiting };
     if (this.registry.openSessions().some((s) => s.view().plan.id === this.docOf(m) && s.view().pending > 0)) return { kind: "receiving" };
-    return link.synced ? { kind: "synced" } : { kind: "syncing" };
+    return this.links.settled(link) ? { kind: "synced" } : { kind: "syncing" };
   }
 
   private docOf(m: Membership): string {
@@ -664,6 +668,7 @@ export class ShareManager {
       persisted,
       device: this.registry.device.deviceId,
       heads: this.registry.syncedHeads(room) ?? [],
+      notes: this.registry.noteLedger(this.docOf(m), room),
       fault: null,
     });
   }
@@ -764,12 +769,15 @@ export class ShareManager {
     return run;
   }
 
-  private recordHeads(link: ShareLink): void {
+  private confirmed(link: ShareLink, asked: Asked): void {
     const m = this.membership(link);
     if (m.kind === "guest" && (m.role === "viewer" || this.connections.get(link)?.confirmed !== true)) return;
-    const heads = link.waiting.heads();
-    link.waiting.cover(heads);
-    void this.registry.setSyncedHeads(roomOf(m), heads);
+    link.waiting.cover(asked.heads);
+    void this.registry.setSynced(roomOf(m), asked);
+  }
+
+  private unreachable(link: ShareLink): void {
+    if (link.fault?.code !== "unreachable") link.fault = graver(link.fault, this.fault(link, "unreachable", null, null));
   }
 
   private onStatus(link: ShareLink, status: ProviderStatus): void {
@@ -816,7 +824,7 @@ export class ShareManager {
       this.uncertain.delete(link.doc);
       if (role === "editor") this.measured.delete(link.doc);
       this.take(this.shares.map((s) => (s.shareId === link.doc && s.kind === "guest" ? { ...s, role } : s)));
-      if (link.synced) this.recordHeads(link);
+      this.links.confirm(link);
       if (role === "viewer" && !this.measured.has(link.doc)) void this.measure(link, connection);
       this.publish();
     });
@@ -851,10 +859,7 @@ export class ShareManager {
   }
 
   private onSynced(link: ShareLink, on: boolean): void {
-    if (on) {
-      if (link.fault?.code === "store-failed") link.fault = null;
-      this.recordHeads(link);
-    }
+    if (on && link.fault?.code === "store-failed") link.fault = null;
     this.emit();
   }
 
@@ -881,7 +886,7 @@ export class ShareManager {
         return;
       default:
         if (link.status === "connected") return;
-        if (link.fault?.code !== "unreachable") link.fault = graver(link.fault, this.fault(link, "unreachable", null, null));
+        this.unreachable(link);
         this.emit();
     }
   }

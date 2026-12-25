@@ -3,6 +3,7 @@ import * as Y from "yjs";
 import type { SpaceInfo } from "../services/ipc";
 import { IndexDoc } from "../store/index-doc";
 import type { Registry } from "../store/registry";
+import type { Asked } from "../sync/link";
 import type { ProviderFactory } from "../sync/provider";
 import { SyncProvider } from "../sync/SyncProvider";
 import { fakeFactory } from "./fakeProvider";
@@ -61,9 +62,10 @@ export function connectedStubs(t: TestSession): Partial<Registry> {
       return ix;
     },
     syncedHeads: () => heads,
-    setSyncedHeads: async (_doc: string, h: readonly string[]) => {
-      heads = h;
+    setSynced: async (_room: string, asked: Asked) => {
+      heads = asked.heads;
     },
+    noteLedger: () => ({ unsent: () => 0, close: () => 0 }),
     nameThisDevice: (name: string) => name,
   };
 }

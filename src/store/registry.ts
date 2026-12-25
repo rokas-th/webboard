@@ -21,16 +21,24 @@ import { IndexDoc } from "./index-doc";
 import { openPersisted, type PersistedDoc } from "./persist";
 import { isShareId, newPlanId, SPACE_PREFIX } from "./plan-id";
 import { readActions } from "./read-actions";
+import type { Asked, NoteLedger } from "../sync/link";
 import { movePlan } from "../sync/move";
 import { shareOffered, syncOffered } from "../sync/offered";
 import { SHARE_TEXT } from "../ui/share/text";
 import { PlanSession, READ_ONLY, type SessionDeps } from "./session";
+
+export interface NoteEdits {
+  at: number;
+  items: Readonly<Record<ItemId, number>>;
+}
 
 export interface Settings {
   v: 1;
   lastRegion: RegionRef | null;
   names: Record<PlanId, string>;
   syncedHeads?: Record<string, readonly ActionId[]>;
+  noteEdits?: Readonly<Record<PlanId, NoteEdits>>;
+  syncedNotes?: Readonly<Record<string, number>>;
   exampleOffered?: boolean;
   deviceName?: string;
 }
@@ -135,18 +143,58 @@ function parseSettings(raw: unknown): Settings {
   }
   if ("exampleOffered" in raw && typeof raw.exampleOffered !== "boolean") throw bad("exampleOffered is not true or false");
   if ("deviceName" in raw && !isDeviceName(raw.deviceName)) throw bad("deviceName is not a device name");
-  const base: Settings = { ...raw, v: 1, lastRegion, names };
-  if (!("syncedHeads" in raw)) return base;
-  const heads = raw.syncedHeads;
-  if (typeof heads !== "object" || heads === null || Array.isArray(heads)) throw bad("syncedHeads is not an object");
-  const syncedHeads = Object.fromEntries(
-    Object.entries(heads).map(([doc, ids]): [string, readonly ActionId[]] => {
-      if (!Array.isArray(ids) || !ids.every((x): x is string => typeof x === "string")) throw bad(`the synced heads of ${doc} are not a list of ids`);
-      return [doc, ids];
-    }),
-  );
-  return { ...base, syncedHeads };
+  const entriesOf = (value: unknown, what: string): [string, unknown][] => {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) throw bad(`${what} not an object`);
+    return Object.entries(value);
+  };
+  const roundOf = (value: unknown, what: string): number => {
+    if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1) throw bad(`${what} is not a whole number above 0`);
+    return value;
+  };
+  const headsIn = (value: unknown): Record<string, readonly ActionId[]> =>
+    Object.fromEntries(
+      entriesOf(value, "syncedHeads is").map(([doc, ids]): [string, readonly ActionId[]] => {
+        if (!Array.isArray(ids) || !ids.every((x): x is string => typeof x === "string")) throw bad(`the synced heads of ${doc} are not a list of ids`);
+        return [doc, ids];
+      }),
+    );
+  const noteEditsIn = (plan: PlanId, value: unknown): NoteEdits => {
+    const fields = new Map(entriesOf(value, `the note edits of ${plan} are`));
+    const at = roundOf(fields.get("at"), `the note round of ${plan}`);
+    const items = Object.fromEntries(
+      entriesOf(fields.get("items"), `the edited notes of ${plan} are`).map(([item, value]): [ItemId, number] => {
+        const round = roundOf(value, `the note round of item ${item} in ${plan}`);
+        if (round > at) throw bad(`the note round of item ${item} in ${plan} is later than the round of the plan`);
+        return [item, round];
+      }),
+    );
+    return { at, items };
+  };
+  return {
+    ...raw,
+    v: 1,
+    lastRegion,
+    names,
+    ...("syncedHeads" in raw ? { syncedHeads: headsIn(raw.syncedHeads) } : {}),
+    ...("noteEdits" in raw
+      ? { noteEdits: Object.fromEntries(entriesOf(raw.noteEdits, "noteEdits is").map(([plan, value]): [PlanId, NoteEdits] => [plan, noteEditsIn(plan, value)])) }
+      : {}),
+    ...("syncedNotes" in raw
+      ? { syncedNotes: Object.fromEntries(entriesOf(raw.syncedNotes, "syncedNotes is").map(([room, value]): [string, number] => [room, roundOf(value, `the synced note round of ${room}`)])) }
+      : {}),
+  };
 }
+
+const omit = <T>(from: Readonly<Record<string, T>>, drop: (key: string) => boolean): Record<string, T> =>
+  Object.fromEntries(Object.entries(from).filter(([key]) => !drop(key)));
+
+const withoutPlan = (s: Settings, id: PlanId, ofPlan: (room: string) => boolean): Settings => ({
+  ...s,
+  names: omit(s.names, (x) => x === id),
+  ...(s.syncedHeads === undefined ? {} : { syncedHeads: omit(s.syncedHeads, ofPlan) }),
+  ...(s.noteEdits === undefined ? {} : { noteEdits: omit(s.noteEdits, (x) => x === id) }),
+  ...(s.syncedNotes === undefined ? {} : { syncedNotes: omit(s.syncedNotes, ofPlan) }),
+});
 
 function parseDevice(raw: unknown): { deviceId: DeviceId; platform: DeviceInfo["platform"] } {
   if (
@@ -169,6 +217,8 @@ function parseList(raw: unknown): string[] {
 
 const sameDevices = (a: ReadonlyMap<DeviceId, string>, b: ReadonlyMap<DeviceId, string>): boolean =>
   a.size === b.size && [...a].every(([id, name]) => b.get(id) === name);
+
+const sameIds = (a: readonly string[] | undefined, b: readonly string[]): boolean => a !== undefined && a.length === b.length && a.every((id, i) => id === b[i]);
 
 const afterEither = (): void => undefined;
 
@@ -457,6 +507,16 @@ export class Registry {
       this.project(id, tracker);
     };
     const observer = (event: Y.YMapEvent<unknown>): void => feed([...event.keysChanged]);
+    const notes = d.ydoc.getMap("notes");
+    const noted = (events: readonly Y.YEvent<Y.AbstractType<unknown>>[], tr: Y.Transaction): void => {
+      if (!tr.local || tr.origin === LOCAL) return;
+      this.markNotes(
+        id,
+        events.flatMap((e) => (e.path.length === 0 ? [...e.changes.keys.keys()] : [String(e.path[0])])),
+      );
+    };
+    notes.observeDeep(noted);
+    offs.push(() => notes.unobserveDeep(noted));
     this.trackers.set(id, tracker);
     map.observe(observer);
     offs.push(() => {
@@ -464,6 +524,32 @@ export class Registry {
       if (this.trackers.get(id) === tracker) this.trackers.delete(id);
     });
     feed([...map.keys()]);
+  }
+
+  private markNotes(id: PlanId, items: readonly ItemId[]): void {
+    const { at, items: marked } = this.settings.noteEdits?.[id] ?? { at: 1, items: {} };
+    const fresh = items.filter((item) => marked[item] !== at);
+    if (fresh.length === 0) return;
+    const edits: NoteEdits = { at, items: { ...marked, ...Object.fromEntries(fresh.map((item) => [item, at])) } };
+    this.settings = { ...this.settings, noteEdits: { ...this.settings.noteEdits, [id]: edits } };
+    this.saveSettings();
+  }
+
+  noteLedger(doc: PlanId, room: string): NoteLedger {
+    return {
+      unsent: () => {
+        const synced = this.settings.syncedNotes?.[room] ?? 0;
+        return Object.values(this.settings.noteEdits?.[doc]?.items ?? {}).filter((at) => at > synced).length;
+      },
+      close: () => {
+        const edits = this.settings.noteEdits?.[doc];
+        if (edits === undefined) return 0;
+        const { at, items } = edits;
+        if (!Object.values(items).includes(at)) return at - 1;
+        this.settings = { ...this.settings, noteEdits: { ...this.settings.noteEdits, [doc]: { at: at + 1, items } } };
+        return at;
+      },
+    };
   }
 
   private project(id: PlanId, tracker: Tracker): void {
@@ -747,13 +833,7 @@ export class Registry {
       }
       this.stored = this.stored.filter((x) => x !== id);
       this.failed.delete(id);
-      const { names, syncedHeads } = this.settings;
-      const rooms = `${id}.`;
-      this.settings = {
-        ...this.settings,
-        names: Object.fromEntries(Object.entries(names).filter(([x]) => x !== id)),
-        ...(syncedHeads === undefined ? {} : { syncedHeads: Object.fromEntries(Object.entries(syncedHeads).filter(([x]) => !x.startsWith(rooms))) }),
-      };
+      this.settings = withoutPlan(this.settings, id, (room) => room.startsWith(`${id}.`));
       this.saveSettings();
       if (unsynced !== null) throw unsynced;
     } finally {
@@ -1029,7 +1109,8 @@ export class Registry {
   }
 
   private held(id: PlanId): boolean {
-    return this.stored.includes(id) || this.loaded.has(id) || this.memo.has(id) || this.settings.names[id] !== undefined || this.settings.syncedHeads?.[id] !== undefined;
+    const { names, syncedHeads, noteEdits, syncedNotes } = this.settings;
+    return this.stored.includes(id) || this.loaded.has(id) || this.memo.has(id) || [names, syncedHeads, noteEdits, syncedNotes].some((kept) => kept?.[id] !== undefined);
   }
 
   private async sweepOnce(): Promise<void> {
@@ -1084,12 +1165,7 @@ export class Registry {
     }
     this.stored = this.stored.filter((x) => x !== id);
     this.failed.delete(id);
-    const heads = this.settings.syncedHeads;
-    this.settings = {
-      ...this.settings,
-      names: Object.fromEntries(Object.entries(this.settings.names).filter(([x]) => x !== id)),
-      ...(heads === undefined ? {} : { syncedHeads: Object.fromEntries(Object.entries(heads).filter(([x]) => x !== id)) }),
-    };
+    this.settings = withoutPlan(this.settings, id, (room) => room === id);
     const removal = unsyncedRemoval;
     if (told) {
       const kept = removal === null ? "" : ` ${removal.message}`;
@@ -1126,6 +1202,7 @@ export class Registry {
   }
 
   private async unsynced(id: PlanId): Promise<boolean | AppError> {
+    if (this.noteLedger(id, id).unsent() > 0) return true;
     if (!this.trackers.has(id) && (this.stored.includes(id) || this.memo.has(id))) {
       try {
         await this.load(id, false, true);
@@ -1291,9 +1368,16 @@ export class Registry {
     return this.settings.syncedHeads?.[doc] ?? null;
   }
 
-  async setSyncedHeads(doc: string, heads: readonly ActionId[]): Promise<void> {
+  async setSynced(room: string, asked: Asked): Promise<void> {
     this.usable();
-    this.settings = { ...this.settings, syncedHeads: { ...this.settings.syncedHeads, [doc]: [...heads] } };
+    const { syncedHeads, syncedNotes } = this.settings;
+    const sameNotes = asked.notes === 0 || syncedNotes?.[room] === asked.notes;
+    if (this.settingsFailure === null && sameNotes && sameIds(syncedHeads?.[room], asked.heads)) return;
+    this.settings = {
+      ...this.settings,
+      syncedHeads: { ...syncedHeads, [room]: [...asked.heads] },
+      ...(sameNotes ? {} : { syncedNotes: { ...syncedNotes, [room]: asked.notes } }),
+    };
     try {
       await this.writeSettings();
     } catch (e) {

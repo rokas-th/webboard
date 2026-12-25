@@ -7,6 +7,7 @@ import { HOME_PLAN, HOME_ROOM, HOME_SHARE, ShareHome, type Run } from "../test/s
 import { IPAD, IPHONE, MAC_STORE, setPlatform, WINDOWS } from "../test/platform";
 import { tauri } from "../test/tauriMock";
 import { SHARE_TEXT } from "../ui/share/text";
+import { CONFIRM_AFTER_MS, LATE_MS } from "./link";
 
 vi.mock("@tauri-apps/api/core", () => import("../test/tauriMock"));
 
@@ -367,6 +368,19 @@ describe("stopping is always possible", () => {
     [IX, HOME_PLAN].forEach((room) => home.hangUp(room, 4402));
     await settle();
   };
+
+  it("a share link that does not answer for a change counts as behind until it does", async () => {
+    const { home, run } = await shared();
+    const link = home.made.filter((p) => p.doc === HOME_ROOM && !p.calls.includes("destroy"))[0];
+    link.answers = false;
+    (await run.r.session(HOME_PLAN)).apply(create("Late"));
+    await advance(CONFIRM_AFTER_MS);
+    expect([run.m.stopRisks(HOME_SHARE), run.m.state(HOME_SHARE)]).toEqual([[], { kind: "synced" }]);
+    await advance(LATE_MS);
+    expect([run.m.stopRisks(HOME_SHARE), run.m.state(HOME_SHARE)]).toEqual([[{ kind: "behind", text: SHARE_TEXT.stopBehind }], { kind: "syncing" }]);
+    link.answer();
+    expect([run.m.stopRisks(HOME_SHARE), run.m.state(HOME_SHARE)]).toEqual([[], { kind: "synced" }]);
+  });
 
   it("with the share link halted it asks first, then reads the own room and stops", async () => {
     const { home, run } = await shared();

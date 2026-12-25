@@ -1,12 +1,13 @@
 import { env, evictDurableObject, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
 import { getServerByName } from 'partyserver';
+import * as decoding from 'lib0/decoding';
 import * as encoding from 'lib0/encoding';
 import { describe, expect, it, vi } from 'vitest';
 import * as syncProtocol from 'y-protocols/sync';
 import * as Y from 'yjs';
 import { CHUNK_BYTES, DEVICE_HEADER, MAX_MESSAGE_BYTES } from '../src/limits';
 import type { Room } from '../src/room';
-import { int } from '../src/sql';
+import { blob, int } from '../src/sql';
 import { connectDoc, type TestClient } from './client';
 
 const DEV_A = 'devA0000000';
@@ -87,6 +88,45 @@ function emptyStep1(): Uint8Array {
 
 function isStep2(frame: Uint8Array): boolean {
   return frame[0] === 0 && frame[1] === syncProtocol.messageYjsSyncStep2;
+}
+
+function updateFrame(update: Uint8Array): Uint8Array {
+  const encoder = encoding.createEncoder();
+  encoding.writeVarUint(encoder, 0);
+  syncProtocol.writeUpdate(encoder, update);
+  return encoding.toUint8Array(encoder);
+}
+
+function nextStep2(ws: WebSocket): Promise<Uint8Array> {
+  ws.binaryType = 'arraybuffer';
+  return new Promise((resolve) => {
+    const read = (event: MessageEvent): void => {
+      if (typeof event.data === 'string') {
+        return;
+      }
+      const frame = new Uint8Array(event.data);
+      if (!isStep2(frame)) {
+        return;
+      }
+      ws.removeEventListener('message', read);
+      const decoder = decoding.createDecoder(frame);
+      decoding.readVarUint(decoder);
+      decoding.readVarUint(decoder);
+      resolve(decoding.readVarUint8Array(decoder));
+    };
+    ws.addEventListener('message', read);
+  });
+}
+
+async function storedActions(doc: string): Promise<Record<string, unknown>> {
+  return runInDurableObject(stubOf(doc), (_room, state) => {
+    const stored = new Y.Doc();
+    state.storage.sql
+      .exec('SELECT data FROM updates ORDER BY id, part')
+      .toArray()
+      .forEach((row) => Y.applyUpdate(stored, blob(row.data)));
+    return stored.getMap('actions').toJSON();
+  });
 }
 
 function isEmptyStep2(frame: Uint8Array): boolean {
@@ -215,6 +255,41 @@ describe('Room', () => {
     socket.ws.send(new Uint8Array([0, 2, 3, 255, 255, 255]));
     expect(await socket.closed).toEqual({ code: 1007, reason: 'Malformed update' });
     expect(await count(doc, 'updates')).toBe(0);
+  });
+
+  it.each([
+    ['open', 'answer-open', false],
+    ['just woken from hibernation', 'answer-woken', true],
+  ])('answers a question only after storing the update sent before it, %s', async (_what, doc, evicted) => {
+    const socket = await raw(doc, DEV_A);
+    await socket.greeted;
+    if (evicted) {
+      await evictDurableObject(stubOf(doc));
+    }
+    const edit = new Y.Doc();
+    edit.getMap('actions').set('a1', { lbl: 'one' });
+    const answered = nextStep2(socket.ws);
+    socket.ws.send(updateFrame(Y.encodeStateAsUpdate(edit)));
+    socket.ws.send(emptyStep1());
+    const answer = new Y.Doc();
+    Y.applyUpdate(answer, await within(answered, 5000, 'the answer to the question'));
+    expect(answer.getMap('actions').get('a1')).toEqual({ lbl: 'one' });
+    expect(await storedActions(doc)).toEqual({ a1: { lbl: 'one' } });
+    expect(await runInDurableObject(stubOf(doc), (room: Room) => room.document.getMap('actions').toJSON())).toEqual({ a1: { lbl: 'one' } });
+    socket.ws.close(1000, 'done');
+    await socket.closed;
+  });
+
+  it('does not answer a question that follows a refused update', async () => {
+    const socket = await raw('answer-refused', DEV_A);
+    await socket.greeted;
+    const answers: Uint8Array[] = [];
+    void nextStep2(socket.ws).then((update) => answers.push(update));
+    socket.ws.send(new Uint8Array([0, 2, 3, 255, 255, 255]));
+    socket.ws.send(emptyStep1());
+    expect(await socket.closed).toEqual({ code: 1007, reason: 'Malformed update' });
+    await sleep(200);
+    expect(answers).toEqual([]);
   });
 
   it.each([

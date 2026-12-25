@@ -4,7 +4,7 @@ import type { PersistedDoc } from "../store/persist";
 import { isShareId, SPACE_PREFIX } from "../store/plan-id";
 import { PlanGone, RegistryClosed, type Registry } from "../store/registry";
 import type { PlanSession } from "../store/session";
-import { Links, rateWait, type Link } from "./link";
+import { Links, rateWait, type Asked, type Link } from "./link";
 import type { ProviderFactory, ProviderStatus } from "./provider";
 
 export type ErrorCode =
@@ -62,6 +62,7 @@ export interface SyncManagerDeps {
   sessions: () => Iterable<PlanSession>;
   online: () => boolean;
   onlineChange: (cb: () => void) => () => void;
+  awake: (cb: () => void) => () => void;
   now: () => number;
 }
 
@@ -234,11 +235,12 @@ export class SyncManager implements OwnRooms {
     this.deps = deps;
     this.links = new Links<Fault>({
       factory: deps.factory,
-      online: () => deps.online(),
+      now: () => deps.now(),
       ticketCommand: "sync_ticket",
       ticket: (doc) => syncTicket(doc),
       ticketFailed: (link, e) => this.ticketFailed(link, e),
-      delivered: (link) => this.recordHeads(link),
+      confirmed: (link, asked) => this.confirmed(link, asked),
+      silent: (link) => this.unreachable(link),
       changed: () => this.emit(),
       onStatus: (link, status) => this.onStatus(link, status),
       onSynced: (link, on) => this.onSynced(link, on),
@@ -285,6 +287,7 @@ export class SyncManager implements OwnRooms {
     this.running = true;
     this.revokedLatch = false;
     this.offs.push(this.deps.onlineChange(() => this.emit()));
+    this.offs.push(this.deps.awake(() => this.links.wake()));
     this.offs.push(this.registry.subscribe(() => this.onRegistry(gen)));
     let status: { space: SpaceInfo | null; revoked: boolean };
     try {
@@ -377,13 +380,13 @@ export class SyncManager implements OwnRooms {
     const links = this.links.all();
     const faults = [this.global, this.indexFault, ...links.map((l) => l.fault)].filter((f): f is Fault => f !== null);
     if (this.space === null && faults.length === 0) return { kind: "off" };
-    const waiting = links.reduce((n, l) => n + l.waiting.count, 0);
+    const waiting = links.reduce((n, l) => n + this.links.unsent(l), 0);
     const top = [...faults].sort((a, b) => rank(a.code) - rank(b.code) || a.since - b.since)[0];
     if (top !== undefined && outranksOffline(top.code)) return { kind: "error", ...top, waiting };
     if (!this.deps.online()) return { kind: "offline", waiting };
     if (top !== undefined) return { kind: "error", ...top, waiting };
     if ([...this.deps.sessions()].some((s) => !isShareId(s.view().plan.id) && s.view().pending > 0)) return { kind: "receiving" };
-    if (links.length === 0 || links.some((l) => !l.synced)) return { kind: "syncing" };
+    if (links.length === 0 || links.some((l) => !this.links.settled(l))) return { kind: "syncing" };
     return { kind: "synced" };
   }
 
@@ -535,7 +538,16 @@ export class SyncManager implements OwnRooms {
   private makeLink(doc: string, persisted: PersistedDoc): void {
     const fault = this.carried.get(doc) ?? null;
     this.carried.delete(doc);
-    this.links.make({ doc, host: this.host, room: this.room(doc), persisted, device: this.registry.device.deviceId, heads: this.registry.syncedHeads(doc) ?? [], fault });
+    this.links.make({
+      doc,
+      host: this.host,
+      room: this.room(doc),
+      persisted,
+      device: this.registry.device.deviceId,
+      heads: this.registry.syncedHeads(doc) ?? [],
+      notes: isIndex(doc) ? null : this.registry.noteLedger(doc, doc),
+      fault,
+    });
   }
 
   private ticketFailed(link: SyncLink, e: AppError): void {
@@ -593,10 +605,13 @@ export class SyncManager implements OwnRooms {
     link.fault = graver(link.fault, fault);
   }
 
-  private recordHeads(link: SyncLink): void {
-    const heads = link.waiting.heads();
-    link.waiting.cover(heads);
-    void this.registry.setSyncedHeads(link.doc, heads);
+  private confirmed(link: SyncLink, asked: Asked): void {
+    link.waiting.cover(asked.heads);
+    void this.registry.setSynced(link.doc, asked);
+  }
+
+  private unreachable(link: SyncLink): void {
+    if (link.fault?.code !== "unreachable") this.setFault(link, this.fault("unreachable", link.doc, null, null));
   }
 
   private warm(): void {
@@ -626,7 +641,6 @@ export class SyncManager implements OwnRooms {
   private onSynced(link: SyncLink, on: boolean): void {
     if (on) {
       if (link.fault?.code === "store-failed" || link.fault?.code === "unreachable" || link.fault?.code === "limited") link.fault = null;
-      this.recordHeads(link);
       if (!isIndex(link.doc)) this.warm();
     }
     this.emit();
@@ -656,7 +670,7 @@ export class SyncManager implements OwnRooms {
         return;
       default:
         if (link.status === "connected") return;
-        if (link.fault?.code !== "unreachable") this.setFault(link, this.fault("unreachable", link.doc, null, null));
+        this.unreachable(link);
         this.emit();
     }
   }
@@ -705,7 +719,7 @@ export class SyncManager implements OwnRooms {
   ownRoom(doc: string): OwnRoom | null {
     const link = this.links.get(doc);
     if (this.space === null) return null;
-    const synced = link !== undefined && link.synced && !link.stopped && this.global === null && this.deps.online();
+    const synced = link !== undefined && this.links.settled(link) && !link.stopped && this.global === null && this.deps.online();
     const fault = this.global ?? link?.fault ?? null;
     return { host: this.host, room: this.room(doc), synced, message: fault?.message ?? null, fault: fault?.code ?? null, halted: this.global === null && link?.stopped === true };
   }

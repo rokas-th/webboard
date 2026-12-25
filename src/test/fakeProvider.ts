@@ -10,7 +10,9 @@ export class FakeProvider implements ProviderLike {
   readonly calls: Call[] = [];
   readonly sent: Uint8Array[] = [];
   synced = false;
+  answers = true;
   lastParams: Record<string, string> | null = null;
+  private asks: (() => void)[] = [];
   private readonly params: () => Promise<Record<string, string>>;
   private readonly syncOnConnect: boolean;
   private readonly statusCbs = new Set<(s: { status: ProviderStatus }) => void>();
@@ -69,7 +71,24 @@ export class FakeProvider implements ProviderLike {
     else this.closeCbs.add(cb as (ev: { code: number; reason: string }) => void);
   }
 
+  confirm(answered: () => void): void {
+    if (!this.synced) throw new Error(`Nothing can be confirmed for ${this.doc} before it is synced`);
+    if (this.answers) answered();
+    else this.asks.push(answered);
+  }
+
+  asked(): number {
+    return this.asks.length;
+  }
+
+  answer(): void {
+    const next = this.asks.shift();
+    if (next === undefined) throw new Error(`No question is open for ${this.doc}`);
+    next();
+  }
+
   emitStatus(status: ProviderStatus): void {
+    if (status === "disconnected") this.asks = [];
     [...this.statusCbs].forEach((cb) => cb({ status }));
   }
 

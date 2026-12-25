@@ -31,6 +31,7 @@ import { requestWindowClose, tauri } from "../test/tauriMock";
 import { themed } from "../test/theme";
 import { clearToasts } from "../design/ui/Toast";
 import { useUi, type UiState } from "../ui/state";
+import { WAKE_GAP_MS } from "./link";
 import { SyncManager } from "./manager";
 import type { ProviderFactory } from "./provider";
 import { stopSync, syncPending, SyncProvider, useSyncState } from "./SyncProvider";
@@ -484,6 +485,42 @@ describe("SyncProvider", () => {
     );
     await settle();
     expect(calls("share_list")).toBe(reads);
+  });
+
+  it("a window that is shown, focused or online again asks the rooms whether they still answer", async () => {
+    const w = syncWorld({ names: { P: "Plan P" } });
+    spaceStore(w, [["P", "Plan P"]]);
+    const r = await Registry.open({ clock: fixedClock("2026-11-08", NOW) });
+    opened.push(Promise.resolve(r));
+    const { unmount } = render(
+      <SyncProvider registry={r} factory={f}>
+        <p>on</p>
+      </SyncProvider>,
+    );
+    await settle();
+    const p = prov("P");
+    act(() => {
+      p.emitStatus("connected");
+      p.emitSynced(true);
+    });
+    await settle();
+    p.answers = false;
+    const shown = vi.spyOn(document, "visibilityState", "get");
+    const after = (event: () => void): number => {
+      vi.setSystemTime(Date.now() + WAKE_GAP_MS + 1);
+      act(event);
+      const asked = p.asked();
+      if (asked > 0) act(() => p.answer());
+      return asked;
+    };
+    shown.mockReturnValue("hidden");
+    expect(after(() => document.dispatchEvent(new Event("visibilitychange")))).toBe(0);
+    shown.mockReturnValue("visible");
+    expect(after(() => document.dispatchEvent(new Event("visibilitychange")))).toBe(1);
+    expect(after(() => window.dispatchEvent(new Event("focus")))).toBe(1);
+    expect(after(() => window.dispatchEvent(new Event("online")))).toBe(1);
+    unmount();
+    expect(after(() => window.dispatchEvent(new Event("focus")))).toBe(0);
   });
 
   it("stopSync closes the rooms of shared plans too", async () => {

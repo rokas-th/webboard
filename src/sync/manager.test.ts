@@ -17,6 +17,8 @@ import { fakeFactory, type FakeFactory, type FakeProvider } from "../test/fakePr
 import { memoryStore, type MemoryStore } from "../test/fixtures/store";
 import { ctxOf } from "../test/planCtx";
 import { commandsWith, hold, offeredSettings, resetTauri, tauri, type Call } from "../test/tauriMock";
+import { bindTextarea } from "../ui/panel/noteBinding";
+import { CONFIRM_AFTER_MS, CONFIRM_LATEST_MS, LATE_MS, SILENT_MS, WAKE_GAP_MS } from "./link";
 import { chipText, holdsPlan, SyncManager, type SyncState } from "./manager";
 
 vi.mock("@tauri-apps/api/core", () => import("../test/tauriMock"));
@@ -43,6 +45,8 @@ interface World {
   ticket: (doc: string) => unknown;
   mark: () => unknown;
   net: { online: boolean; cbs: Set<() => void>; removed: number };
+  woken: Set<() => void>;
+  now: number;
   issued: number;
 }
 
@@ -65,6 +69,8 @@ function world(): World {
     },
     mark: () => null,
     net: { online: true, cbs: new Set(), removed: 0 },
+    woken: new Set(),
+    now: NOW,
     issued: 0,
   };
   resetTauri({
@@ -188,7 +194,13 @@ function managerOf(w: World, r: Registry, f: FakeFactory): SyncManager {
         w.net.removed += 1;
       };
     },
-    now: () => NOW,
+    awake: (cb) => {
+      w.woken.add(cb);
+      return () => {
+        w.woken.delete(cb);
+      };
+    },
+    now: () => w.now,
   });
   managers.push(m);
   return m;
@@ -1228,14 +1240,14 @@ describe("SyncManager: sent changes", () => {
     [...w.net.cbs].forEach((cb) => cb());
   };
 
-  it("a change made while connected and synced counts as sent", async () => {
+  it("a change made while connected and synced counts as sent once the server has answered for it", async () => {
     const { w, r, f, m, seeded } = await started();
     if (seeded === null) throw new Error("no seed");
     syncAll(f);
     await settle();
     const a = itemNamed(seeded, "A");
     renames(await r.session("P"), a, ["One", "Two", "Three"]);
-    await settle();
+    await advance(CONFIRM_AFTER_MS);
     w.net.online = false;
     prov(f, "P").emitStatus("disconnected");
     expect(m.state()).toEqual({ kind: "offline", waiting: 0 });
@@ -1273,6 +1285,270 @@ describe("SyncManager: sent changes", () => {
     await settle();
     fire(w, false);
     expect(chipText(m.state(), NAME(r))).toBe("Offline");
+  });
+
+  const synced = async () => {
+    const s = await started();
+    if (s.seeded === null) throw new Error("no seed");
+    syncAll(s.f);
+    await settle();
+    const session = await s.r.session("P");
+    const item = itemNamed(s.seeded, "A");
+    return { ...s, p: prov(s.f, "P"), rename: (...names: string[]) => renames(session, item, names) };
+  };
+
+  it("a change the server has not answered for still waits after the connection drops", async () => {
+    const { w, r, m, p, rename } = await synced();
+    p.answers = false;
+    rename("One");
+    await advance(CONFIRM_AFTER_MS);
+    expect(p.asked()).toBe(1);
+    fire(w, false);
+    p.emitStatus("disconnected");
+    expect(chipText(m.state(), NAME(r))).toBe("Offline — 1 change waiting");
+  });
+
+  it("a change the server refused is not recorded as synced", async () => {
+    const { r, m, p, rename } = await synced();
+    const before = r.syncedHeads("P");
+    p.answers = false;
+    rename("One");
+    await advance(CONFIRM_AFTER_MS);
+    p.closeWith(1007, "Malformed update");
+    await settle();
+    expect(errorOf(m.state())).toMatchObject({ code: "rejected", waiting: 1 });
+    expect(r.syncedHeads("P")).toEqual(before);
+    expect(r.syncedHeads("P")).not.toEqual(headsOf(p.ydoc));
+  });
+
+  it("changes made offline are not recorded as synced by the first sync alone", async () => {
+    const { w, r, f, m } = await started();
+    [...f.providers.values()].forEach((p) => (p.answers = false));
+    syncAll(f);
+    await settle();
+    expect(m.state()).toEqual({ kind: "synced" });
+    expect(r.syncedHeads("P")).toBeNull();
+    fire(w, false);
+    expect(m.state()).toEqual({ kind: "offline", waiting: 6 });
+    fire(w, true);
+    prov(f, "P").answer();
+    expect(r.syncedHeads("P")).toEqual(headsOf(prov(f, "P").ydoc));
+    [IX, "P2"].forEach((doc) => prov(f, doc).answer());
+    fire(w, false);
+    expect(m.state()).toEqual({ kind: "offline", waiting: 0 });
+  });
+
+  it("without an answer the chip leaves Synced after five seconds, and the connection is replaced after fifteen", async () => {
+    const { w, r, f, m, p, rename } = await synced();
+    p.answers = false;
+    rename("One");
+    await advance(CONFIRM_AFTER_MS);
+    await advance(4_000);
+    expect(chipText(m.state(), NAME(r))).toBe("Synced");
+    await advance(LATE_MS - 4_000);
+    expect(chipText(m.state(), NAME(r))).toBe("Syncing");
+    expect(p.calls).toEqual(["connect"]);
+    await advance(SILENT_MS - LATE_MS);
+    expect(chipText(m.state(), NAME(r))).toBe("Server unreachable since 14:02");
+    expect(errorOf(m.state())).toMatchObject({ doc: "P", waiting: 1 });
+    expect(p.calls).toEqual(["connect", "destroy"]);
+    const second = prov(f, "P");
+    expect(second).not.toBe(p);
+    expect([second.host, second.doc, second.ydoc === p.ydoc, second.connects()]).toEqual([p.host, p.doc, true, 1]);
+    second.answers = false;
+    second.emitStatus("connected");
+    second.emitSynced(true);
+    await advance(SILENT_MS);
+    expect(second.calls).toEqual(["connect"]);
+    await advance(SILENT_MS);
+    expect(second.calls).toEqual(["connect", "destroy"]);
+    const third = prov(f, "P");
+    third.emitStatus("connected");
+    third.emitSynced(true);
+    await settle();
+    expect(chipText(m.state(), NAME(r))).toBe("Synced");
+    expect(r.syncedHeads("P")).toEqual(headsOf(p.ydoc));
+    fire(w, false);
+    expect(chipText(m.state(), NAME(r))).toBe("Offline");
+  });
+
+  it("an answer in time after a silence starts the waits from fifteen seconds again", async () => {
+    const { f, p, rename } = await synced();
+    p.answers = false;
+    rename("One");
+    await advance(CONFIRM_AFTER_MS + SILENT_MS);
+    const second = prov(f, "P");
+    second.emitStatus("connected");
+    second.emitSynced(true);
+    second.answers = false;
+    rename("Two");
+    await advance(CONFIRM_AFTER_MS + SILENT_MS);
+    expect(second.calls).toEqual(["connect", "destroy"]);
+  });
+
+  it("nothing the replaced connection still reports is heard", async () => {
+    const { r, f, m, p, rename } = await synced();
+    p.answers = false;
+    rename("One");
+    await advance(CONFIRM_AFTER_MS + SILENT_MS);
+    const second = prov(f, "P");
+    second.emitStatus("connected");
+    second.emitSynced(true);
+    await settle();
+    expect(m.state()).toEqual({ kind: "synced" });
+    p.closeWith(4410, "Plan deleted");
+    p.emitStatus("disconnected");
+    p.emitSynced(false);
+    await settle();
+    expect(m.state()).toEqual({ kind: "synced" });
+    expect(r.isGone("P")).toBe(false);
+  });
+
+  it("a change made while a question is open is not covered by its answer, and a second question follows", async () => {
+    const { r, m, p, rename } = await synced();
+    p.answers = false;
+    rename("One");
+    await advance(CONFIRM_AFTER_MS);
+    const first = headsOf(p.ydoc);
+    rename("Two");
+    await advance(CONFIRM_AFTER_MS);
+    expect(p.asked()).toBe(1);
+    p.answer();
+    expect(r.syncedHeads("P")).toEqual(first);
+    expect(p.asked()).toBe(0);
+    await advance(CONFIRM_AFTER_MS);
+    expect(p.asked()).toBe(1);
+    p.answer();
+    expect(r.syncedHeads("P")).toEqual(headsOf(p.ydoc));
+    expect(m.state()).toEqual({ kind: "synced" });
+    await advance(60_000);
+    expect(p.asked()).toBe(0);
+  });
+
+  it("changes that never pause are asked for after ten seconds", async () => {
+    const { p, rename } = await synced();
+    p.answers = false;
+    const step = CONFIRM_AFTER_MS / 2;
+    for (let t = 0; t < CONFIRM_LATEST_MS - step; t += step) {
+      rename(`At ${t}`);
+      await advance(step);
+    }
+    expect(p.asked()).toBe(0);
+    rename("Last");
+    await advance(step);
+    expect(p.asked()).toBe(1);
+  });
+
+  it("a change from another device asks nothing", async () => {
+    const { p } = await synced();
+    p.answers = false;
+    p.deliver(remoteUpdate(p.ydoc, "rm-1", encodeAction(act("rm-1", headsOf(p.ydoc), [own("pn", "Theirs")], { dev: "dev-B", lbl: "Rename plan" }))));
+    await advance(CONFIRM_LATEST_MS);
+    expect(p.asked()).toBe(0);
+  });
+
+  it("waking asks every room that has not answered for a minute, once", async () => {
+    const { w, f, m } = await synced();
+    const all = [...f.providers.values()];
+    all.forEach((p) => (p.answers = false));
+    const wake = (): void => [...w.woken].forEach((cb) => cb());
+    wake();
+    expect(all.map((p) => p.asked())).toEqual([0, 0, 0]);
+    w.now += WAKE_GAP_MS + 1;
+    wake();
+    wake();
+    expect(all.map((p) => p.asked())).toEqual([1, 1, 1]);
+    all.forEach((p) => p.answer());
+    await advance(CONFIRM_LATEST_MS);
+    expect(all.map((p) => p.asked())).toEqual([0, 0, 0]);
+    m.stop();
+    expect(w.woken.size).toBe(0);
+  });
+
+  it.each([
+    ["not answered for", false, ", including changes that had not synced"],
+    ["answered for", true, ""],
+  ])("a plan deleted elsewhere after a change the server had %s", async (_, answers, lost) => {
+    const { r, f, p, rename } = await synced();
+    const ix = prov(f, IX);
+    ix.deliver(remoteUpdate(ix.ydoc, "r-n", encodeAction(act("r-n", headsOf(ix.ydoc), [own("dn:dev-B", "iPhone")], { dev: "dev-B", lbl: "Name device" }))));
+    await settle();
+    p.answers = answers;
+    rename("One");
+    await advance(CONFIRM_AFTER_MS);
+    ix.deliver(remoteUpdate(ix.ydoc, "r-g", encodeAction(act("r-g", headsOf(ix.ydoc), [own("ip:P", { gone: true })], { dev: "dev-B", lbl: "Delete plan forever" }))));
+    await settle();
+    expect(r.takeGoneNotices().map((n) => n.text)).toEqual([`“Launch” was deleted forever on iPhone. It is erased from this device too${lost}.`]);
+  });
+
+  const noted = async () => {
+    const s = await synced();
+    (await s.r.session("P")).apply({ t: "create", kind: "task", name: "B", parent: null, after: null, start: "2026-11-09", dur: 1 });
+    await advance(CONFIRM_AFTER_MS);
+    const text = (name: string): Y.Text => new PlanDoc(s.p.ydoc).note(itemNamed(s.p.ydoc, name));
+    return { ...s, text };
+  };
+
+  it("every note edited offline waits as one change, also after a restart, until the server has answered", async () => {
+    const { w, r, m, p, text } = await noted();
+    fire(w, false);
+    p.emitStatus("disconnected");
+    expect(m.state()).toEqual({ kind: "offline", waiting: 0 });
+    ["a", "b", "c"].forEach((x) => text("A").insert(0, x));
+    text("B").insert(0, "d");
+    expect(chipText(m.state(), NAME(r))).toBe("Offline — 2 changes waiting");
+    await settle();
+    m.stop();
+    await r.close();
+    const again = await openRegistry();
+    const f = fakeFactory();
+    const second = managerOf(w, again, f);
+    await second.start();
+    await settle();
+    expect(second.state()).toEqual({ kind: "offline", waiting: 2 });
+    fire(w, true);
+    syncAll(f);
+    await settle();
+    fire(w, false);
+    expect(second.state()).toEqual({ kind: "offline", waiting: 0 });
+  });
+
+  it("a note typed while connected waits until the server has answered for it", async () => {
+    const { w, m, p, text } = await noted();
+    p.answers = false;
+    text("A").insert(0, "a");
+    await advance(CONFIRM_AFTER_MS);
+    expect(p.asked()).toBe(1);
+    text("A").insert(1, "b");
+    text("B").insert(0, "c");
+    fire(w, false);
+    expect(m.state()).toEqual({ kind: "offline", waiting: 2 });
+    p.answer();
+    expect(m.state()).toEqual({ kind: "offline", waiting: 2 });
+    await advance(CONFIRM_AFTER_MS);
+    p.answer();
+    expect(m.state()).toEqual({ kind: "offline", waiting: 0 });
+  });
+
+  it("undoing a note change counts, and another device's note does not", async () => {
+    const { w, m, p, text } = await noted();
+    const el = document.createElement("textarea");
+    const binding = bindTextarea(el, text("A"), () => null);
+    el.value = "typed";
+    el.dispatchEvent(new Event("input"));
+    await advance(CONFIRM_AFTER_MS);
+    fire(w, false);
+    expect(m.state()).toEqual({ kind: "offline", waiting: 0 });
+    const other = new Y.Doc();
+    Y.applyUpdate(other, Y.encodeStateAsUpdate(p.ydoc));
+    new PlanDoc(other).note(itemNamed(other, "B")).insert(0, "theirs");
+    p.deliver(Y.encodeStateAsUpdate(other, Y.encodeStateVector(p.ydoc)));
+    expect(text("B").toString()).toBe("theirs");
+    expect(m.state()).toEqual({ kind: "offline", waiting: 0 });
+    expect(binding.undo()).toBe(true);
+    expect(text("A").toString()).toBe("");
+    expect(m.state()).toEqual({ kind: "offline", waiting: 1 });
+    binding.dispose();
   });
 
   it("an unreadable action by this device always waits", async () => {

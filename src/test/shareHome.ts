@@ -260,7 +260,7 @@ export class ShareHome {
     this.crash = null;
     this.crashed = false;
     const r = await Registry.open({ clock: fixedClock(TODAY, NOW) });
-    const deps = { factory: this.factory, registry: r, online: () => this.online, onlineChange: () => () => undefined, now: () => Date.now() };
+    const deps = { factory: this.factory, registry: r, online: () => this.online, onlineChange: () => () => undefined, awake: () => () => undefined, now: () => Date.now() };
     const mine = new SyncManager({ ...deps, sessions: () => r.openSessions() });
     await mine.start();
     const m = new ShareManager({ ...deps, own: mine });

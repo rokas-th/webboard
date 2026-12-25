@@ -29,7 +29,8 @@ const STUBBED = [
   "nameThisDevice",
   "renameDevice",
   "syncedHeads",
-  "setSyncedHeads",
+  "setSynced",
+  "noteLedger",
   "setSpaceReadOnly",
 ] as const;
 

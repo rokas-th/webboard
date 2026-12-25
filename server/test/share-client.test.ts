@@ -83,6 +83,9 @@ const workerFactory: ProviderFactory = (host, room, ydoc, params) => {
     on,
     disconnect: hangUp,
     destroy: hangUp,
+    confirm: () => {
+      throw new Error('This client asks no questions');
+    },
     connect: async () => {
       const { ticket } = await params();
       client = await connectDoc(() => upgrade(room, ticket), ydoc);

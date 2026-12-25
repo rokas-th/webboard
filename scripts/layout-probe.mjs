@@ -1807,6 +1807,10 @@ function states() {
   });
   add("sync-chip/receiving", "sync-receiving", { net: { ws: "sync" }, actions: [viewExpect("timeline"), expect(".toolbar button.sync-chip.chip-cyan", "Receiving…")] });
   add("sync-chip/offline", "sync-space", { net: { ws: "silent", online: false }, actions: [viewExpect("timeline"), expect(".toolbar button.sync-chip.chip-amber", "Offline — 1 change waiting")] });
+  add("sync-chip/offline-note", "sync-space-note", {
+    net: { ws: "silent", online: false },
+    actions: [viewExpect("timeline"), expect(".toolbar button.sync-chip.chip-amber", "Offline — 2 changes waiting")],
+  });
   add("sync-chip/error", "sync-removed", { actions: [viewExpect("timeline"), expect(".toolbar button.sync-chip.chip-magenta", "Device removed")] });
   add("removed-banner", "sync-removed", {
     actions: [

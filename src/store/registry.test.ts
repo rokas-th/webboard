@@ -153,7 +153,7 @@ function bodyActions(c: Call): Action[] {
 
 const writesOf = (c: Call): Write[] => bodyActions(c).flatMap((a) => [...a.w]);
 
-function settingsOf(c: Call): { v: number; lastRegion: unknown; names: Record<string, string>; syncedHeads?: unknown; exampleOffered?: unknown } {
+function settingsOf(c: Call): { v: number; lastRegion: unknown; names: Record<string, string>; syncedHeads?: unknown; noteEdits?: unknown; syncedNotes?: unknown; exampleOffered?: unknown } {
   const s = c.args !== undefined && !(c.args instanceof Uint8Array) && !(c.args instanceof ArrayBuffer) && !Array.isArray(c.args) ? c.args.settings : undefined;
   if (typeof s !== "object" || s === null) throw new Error("settings_write without settings");
   return s as { v: number; lastRegion: unknown; names: Record<string, string> };
@@ -1460,7 +1460,7 @@ describe("Registry: lifecycle and failures", () => {
     const append = hold("store_append");
     const settings = hold("settings_write");
     s.apply({ t: "planName", name: "Beta" });
-    const writing = r.setSyncedHeads("P", ["h1"]);
+    const writing = r.setSynced("P", { heads: ["h1"], notes: 0 });
     const done = vi.fn();
     const saving = r.flush().then(done);
     await flush();
@@ -1535,7 +1535,7 @@ describe("Registry: lifecycle and failures", () => {
     await flush();
     const from = tauri.calls.length;
     const held = hold("settings_write");
-    const writing = r.setSyncedHeads("P", ["h1"]);
+    const writing = r.setSynced("P", { heads: ["h1"], notes: 0 });
     await flush();
     expect(callsOf(from, "settings_write")).toHaveLength(1);
     const done: string[] = [];
@@ -2564,16 +2564,103 @@ describe("Registry: spaces", () => {
     const r = await open();
     expect(r.syncedHeads("P")).toBeNull();
     const from = tauri.calls.length;
-    await r.setSyncedHeads("P", ["a1", "a2"]);
+    await r.setSynced("P", { heads: ["a1", "a2"], notes: 0 });
     expect(r.syncedHeads("P")).toEqual(["a1", "a2"]);
     expect(settingsWrites(from).map((s) => s.syncedHeads)).toEqual([{ P: ["a1", "a2"] }]);
     e.state.writeFail = { code: "settings.io", message: "Could not save settings.json: disk full" };
     const cb = vi.fn();
     r.subscribe(cb);
-    await r.setSyncedHeads(IX, ["b1"]);
+    await r.setSynced(IX, { heads: ["b1"], notes: 0 });
     expect(r.settingsError()?.code).toBe("settings.io");
     expect(cb).toHaveBeenCalled();
     expect(r.syncedHeads(IX)).toEqual(["b1"]);
+  });
+
+  it("a note counts once per round, and a closed round is settled only by its own answer", async () => {
+    const e = spaceEnv();
+    seedPlan(e.mem, "P", "Alpha", { items: ["A", "B"] });
+    const r = await open();
+    const { ydoc } = await r.doc("P");
+    const [a, b] = ["A", "B"].map((name) => itemNamed(ydoc, name));
+    const notes = new PlanDoc(ydoc);
+    const own = r.noteLedger("P", "P");
+    const shared = r.noteLedger("P", "s-x.P");
+    expect([own.unsent(), own.close()]).toEqual([0, 0]);
+    const from = tauri.calls.length;
+    notes.note(a).insert(0, "one");
+    notes.note(a).insert(0, "two");
+    await flush();
+    expect(settingsWrites(from).map((s) => s.noteEdits)).toEqual([{ P: { at: 1, items: { [a]: 1 } } }]);
+    expect([own.unsent(), shared.unsent()]).toEqual([1, 1]);
+    const first = own.close();
+    expect([first, own.close(), shared.close()]).toEqual([1, 1, 1]);
+    notes.note(b).insert(0, "three");
+    await r.setSynced("P", { heads: ["h"], notes: first });
+    expect([own.unsent(), shared.unsent()]).toEqual([1, 2]);
+    expect(own.close()).toBe(2);
+    await r.setSynced("P", { heads: ["h"], notes: 2 });
+    expect([own.unsent(), shared.unsent()]).toEqual([0, 2]);
+    const writes = settingsWrites(from);
+    expect(writes[writes.length - 1]).toMatchObject({ syncedNotes: { P: 2 }, syncedHeads: { P: ["h"] } });
+    const before = tauri.calls.length;
+    await r.setSynced("P", { heads: ["h"], notes: 2 });
+    await r.setSynced("P", { heads: ["h"], notes: 0 });
+    expect(settingsWrites(before)).toEqual([]);
+  });
+
+  it("creating a task adds no note edit, only text typed into its note does", async () => {
+    const e = spaceEnv();
+    seedPlan(e.mem, "P", "Alpha");
+    const r = await open();
+    const s = await r.session("P");
+    s.apply({ t: "create", kind: "task", name: "New", parent: null, after: null, start: "2026-11-10", dur: 1 });
+    expect(r.noteLedger("P", "P").unsent()).toBe(0);
+    const { ydoc } = await r.doc("P");
+    new PlanDoc(ydoc).note(itemNamed(ydoc, "New")).insert(0, "x");
+    expect(r.noteLedger("P", "P").unsent()).toBe(1);
+  });
+
+  it("keeps the note edits of settings, and removes those of a guest copy with it", async () => {
+    const noteEdits = { "s-shareAAAAAA": { at: 3, items: { i1: 3, i2: 1 } }, P: { at: 1, items: { i3: 1 } } };
+    const syncedNotes = { "s-shareAAAAAA.planAAAAAAA": 2, Q: 4 };
+    spaceEnv({ settings: { ...SPACE_SETTINGS, noteEdits, syncedNotes } });
+    const r = await open();
+    expect(r.noteLedger("s-shareAAAAAA", "s-shareAAAAAA.planAAAAAAA").unsent()).toBe(1);
+    const from = tauri.calls.length;
+    await r.removeGuestCopy("s-shareAAAAAA");
+    await flush();
+    expect(settingsWrites(from).map((s) => [s.noteEdits, s.syncedNotes])).toEqual([[{ P: noteEdits.P }, { Q: 4 }]]);
+  });
+
+  it.each([
+    ["noteEdits", [], "noteEdits is not an object"],
+    ["noteEdits", { P: null }, "the note edits of P are not an object"],
+    ["noteEdits", { P: { at: 0, items: {} } }, "the note round of P is not a whole number above 0"],
+    ["noteEdits", { P: { at: 1 } }, "the edited notes of P are not an object"],
+    ["noteEdits", { P: { at: 1, items: { i1: "1" } } }, "the note round of item i1 in P is not a whole number above 0"],
+    ["noteEdits", { P: { at: 1, items: { i1: 2 } } }, "the note round of item i1 in P is later than the round of the plan"],
+    ["syncedNotes", 3, "syncedNotes is not an object"],
+    ["syncedNotes", { P: 1.5 }, "the synced note round of P is not a whole number above 0"],
+  ])("refuses settings whose %s is %j", async (key, value, says) => {
+    env({ settings: { ...SPACE_SETTINGS, [key]: value } });
+    const err = appErrorOf(await rejection(Registry.open()));
+    expect([err.code, err.message]).toEqual(["settings.corrupt", `settings.json does not hold WebBoard settings: ${says}.`]);
+  });
+
+  it("the same synced heads are written once, and again only when the last write failed", async () => {
+    const e = spaceEnv();
+    const r = await open();
+    const from = tauri.calls.length;
+    await r.setSynced("P", { heads: ["a1", "a2"], notes: 0 });
+    await r.setSynced("P", { heads: ["a1", "a2"], notes: 0 });
+    expect(settingsWrites(from)).toHaveLength(1);
+    e.state.writeFail = { code: "settings.io", message: "Could not save settings.json: disk full" };
+    await r.setSynced("P", { heads: ["a3"], notes: 0 });
+    expect(r.settingsError()?.code).toBe("settings.io");
+    e.state.writeFail = null;
+    await r.setSynced("P", { heads: ["a3"], notes: 0 });
+    expect(r.settingsError()).toBeNull();
+    expect(settingsWrites(from).map((s) => s.syncedHeads)).toEqual([{ P: ["a1", "a2"] }, { P: ["a3"] }, { P: ["a3"] }]);
   });
 });
 

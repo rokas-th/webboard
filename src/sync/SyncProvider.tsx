@@ -34,6 +34,20 @@ const onlineChange = (cb: () => void): (() => void) => {
   };
 };
 
+const awake = (cb: () => void): (() => void) => {
+  const shown = (): void => {
+    if (document.visibilityState === "visible") cb();
+  };
+  document.addEventListener("visibilitychange", shown);
+  window.addEventListener("focus", cb);
+  window.addEventListener("online", cb);
+  return () => {
+    document.removeEventListener("visibilitychange", shown);
+    window.removeEventListener("focus", cb);
+    window.removeEventListener("online", cb);
+  };
+};
+
 export function docName(registry: Registry): (doc: string) => string | null {
   return (doc) => registry.plans().find((p) => p.id === doc)?.name ?? null;
 }
@@ -61,11 +75,12 @@ export function SyncProvider(props: { registry: Registry; factory?: ProviderFact
         sessions: () => registry.openSessions(),
         online: () => navigator.onLine,
         onlineChange,
+        awake,
         now: Date.now,
       }),
     [registry, factory],
   );
-  const shares = useMemo(() => new ShareManager({ factory, registry, own: manager, online: () => navigator.onLine, onlineChange, now: Date.now }), [registry, factory, manager]);
+  const shares = useMemo(() => new ShareManager({ factory, registry, own: manager, online: () => navigator.onLine, onlineChange, awake, now: Date.now }), [registry, factory, manager]);
   const licence = useMemo(() => new Licence(manager), [manager]);
   useEffect(() => {
     if (!syncOffered()) {

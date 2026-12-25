@@ -9,6 +9,8 @@ import { actionsOf, argsOf, fail, headsOf, ip, IX, itemNamed, ixAct, NOW, own, r
 import { commandsWith, hold, tauri } from "../test/tauriMock";
 import { PlanDoc } from "../store/doc";
 import { SHARE_TEXT } from "../ui/share/text";
+import { shareNotice } from "../ui/share/text";
+import { CONFIRM_AFTER_MS, SILENT_MS } from "./link";
 import { SyncManager, type OwnRooms } from "./manager";
 import { ShareManager, type ShareSyncState } from "./shares";
 
@@ -91,7 +93,7 @@ async function start(w: World, o: { own?: boolean; damaged?: boolean } = {}): Pr
   const r = await Registry.open({ clock: fixedClock(TODAY, NOW) });
   registries.push(r);
   const f = fakeFactory();
-  const deps = { factory: f, registry: r, online: () => w.online, onlineChange: () => () => undefined, now: () => NOW };
+  const deps = { factory: f, registry: r, online: () => w.online, onlineChange: () => () => undefined, awake: () => () => undefined, now: () => NOW };
   const mine = o.own === true ? new SyncManager({ ...deps, sessions: () => r.openSessions() }) : null;
   if (mine !== null) {
     managers.push(mine);
@@ -199,6 +201,82 @@ describe("ShareManager: a guest copy", () => {
     expect(m.waiting(S)).toBe(0);
   });
 
+  it("an answer before the role is known records nothing, and knowing the role asks again", async () => {
+    const w = world([guest("editor")]);
+    seedPlan(w.sync.mem, S, "Harbour", { items: ["A"] });
+    const { r, f, m } = await start(w);
+    const view = hold("share_view");
+    const p = prov(f);
+    p.answers = false;
+    await up(p);
+    expect(p.asked()).toBe(1);
+    p.answer();
+    expect(r.syncedHeads(ROOM)).toBeNull();
+    view.resolve(viewOf("editor"));
+    await settle();
+    expect(p.asked()).toBe(1);
+    expect(m.waiting(S)).toBe(2);
+    p.answer();
+    expect(r.syncedHeads(ROOM)).toEqual(headsOf(p.ydoc));
+    expect(m.waiting(S)).toBe(0);
+  });
+
+  it("a note that never reached the server is named when an editor's access ends", async () => {
+    const w = world([guest("editor")]);
+    seedPlan(w.sync.mem, S, "Harbour", { items: ["A"] });
+    const { r, f, m } = await start(w);
+    const p = prov(f);
+    await up(p);
+    expect(m.waiting(S)).toBe(0);
+    p.answers = false;
+    new PlanDoc(p.ydoc).note(itemNamed(p.ydoc, "A")).insert(0, "Bring the charts");
+    expect(m.waiting(S)).toBe(1);
+    w.ticket = fail({ code: "share.access_ended", message: "m" });
+    p.closeWith(4403, "");
+    await reconnect(p);
+    expect(copyIn(r).share?.state).toBe("removed");
+    expect(m.waiting(S)).toBe(1);
+    expect(shareNotice({ id: S, kind: "guest", role: "editor", state: "removed" }, m.state(S), m.waiting(S), null)?.lines).toContain(SHARE_TEXT.unsent(1));
+  });
+
+  it("an answer to a viewer records nothing", async () => {
+    const w = world([guest("viewer")], "viewer");
+    seedPlan(w.sync.mem, S, "Harbour", { items: ["A"] });
+    const { r, f } = await start(w);
+    const p = prov(f);
+    p.answers = false;
+    await up(p);
+    p.answer();
+    await advance(CONFIRM_AFTER_MS);
+    p.answer();
+    await settle();
+    expect(p.asked()).toBe(0);
+    expect(r.syncedHeads(ROOM)).toBeNull();
+  });
+
+  it("a silent room gets a new connection, which learns the role again before it records anything", async () => {
+    const w = world([guest("editor")]);
+    seedPlan(w.sync.mem, S, "Harbour");
+    const { r, f, m } = await start(w);
+    const p = prov(f);
+    await up(p);
+    const synced = r.syncedHeads(ROOM);
+    p.answers = false;
+    (await r.session(S)).apply(create("Unsent"));
+    await advance(CONFIRM_AFTER_MS + SILENT_MS);
+    expect(errorOf(m.state(S))).toMatchObject({ code: "unreachable", waiting: 1 });
+    expect(p.calls).toEqual(["connect", "destroy"]);
+    const second = prov(f);
+    expect(second).not.toBe(p);
+    const view = hold("share_view");
+    await up(second);
+    expect(r.syncedHeads(ROOM)).toEqual(synced);
+    view.resolve(viewOf("editor"));
+    await settle();
+    expect(r.syncedHeads(ROOM)).toEqual(headsOf(p.ydoc));
+    expect([m.state(S), m.waiting(S)]).toEqual([{ kind: "synced" }, 0]);
+  });
+
   it("a viewer's plan opens read-only and refuses every write", async () => {
     const w = world([guest("viewer")], "viewer");
     seedPlan(w.sync.mem, S, "Harbour", { items: ["A"] });
@@ -257,11 +335,12 @@ describe("ShareManager: a guest copy", () => {
     await up(p);
     const s = await r.session(S);
     const room = Y.encodeStateAsUpdate(p.ydoc);
+    const sent = headsOf(p.ydoc);
     s.apply(create("One"));
     s.apply(create("Two"));
     new PlanDoc(p.ydoc).note(itemNamed(p.ydoc, "A")).insert(0, "Bring the charts");
-    expect(r.syncedHeads(ROOM)).toEqual(headsOf(p.ydoc));
-    expect(m.waiting(S)).toBe(0);
+    expect(r.syncedHeads(ROOM)).toEqual(sent);
+    expect(m.waiting(S)).toBe(3);
     w.view = () => viewOf("viewer");
     p.closeWith(4409, "Role changed");
     await reconnect(p);
@@ -312,7 +391,7 @@ describe("ShareManager: a guest copy", () => {
     w.list = () => [guest("editor", { state: "ended" })];
     await m.refresh();
     expect(m.waiting(S)).toBe(1);
-    const again = new ShareManager({ factory: f, registry: r, own: NO_SYNC, online: () => true, onlineChange: () => () => undefined, now: () => NOW });
+    const again = new ShareManager({ factory: f, registry: r, own: NO_SYNC, online: () => true, onlineChange: () => () => undefined, awake: () => () => undefined, now: () => NOW });
     managers.push(again);
     await again.start();
     expect(again.waiting(S)).toBe("unknown");
@@ -796,13 +875,27 @@ describe("ShareManager: the owner's plan", () => {
     expect(r.plans().find((l) => l.id === PLAN)?.share).toEqual({ id: S, kind: "owner", role: "owner", state: "live", stage: "shared" });
     const [a, b] = [mine.sent.length, shared.sent.length];
     remotePlan(shared, "r-1", [own("pn", "Renamed")]);
-    await settle();
+    await advance(CONFIRM_AFTER_MS);
     expect([mine.sent.length - a, shared.sent.length - b]).toEqual([1, 0]);
     remotePlan(mine, "r-2", [own("pn", "Again")]);
-    await settle();
+    await advance(CONFIRM_AFTER_MS);
     expect([mine.sent.length - a, shared.sent.length - b]).toEqual([1, 1]);
     expect(r.syncedHeads(ROOM)).toEqual(headsOf(mine.ydoc));
     expect(r.syncedHeads(PLAN)).toEqual(["r-1"]);
+  });
+
+  it("a note waits in each of the two rooms until that room has answered", async () => {
+    const w = ownWorld([owner()]);
+    const { r, f, m } = await start(w, { own: true });
+    const [mine, shared] = [prov(f, PLAN), prov(f)];
+    await up(mine);
+    await up(shared);
+    shared.answers = false;
+    new PlanDoc(mine.ydoc).note(itemNamed(mine.ydoc, "A")).insert(0, "Bring the charts");
+    await advance(CONFIRM_AFTER_MS);
+    expect([r.noteLedger(PLAN, PLAN).unsent(), m.waiting(S)]).toEqual([0, 1]);
+    shared.answer();
+    expect([r.noteLedger(PLAN, PLAN).unsent(), m.waiting(S)]).toEqual([0, 0]);
   });
 
   it("reads the people once per connection, and an ended share leaves the plan alone", async () => {

@@ -843,6 +843,17 @@ function inSpace(f, revoked, plans = [], marks = {}) {
   };
 }
 
+function spaceWithNote() {
+  const log = mesaLog("mesaM");
+  const f = inSpace(fixtureOf([mesa(log)]), false, [PLAN_IDS.mesa]);
+  const settings = {
+    ...f.ipc.settings_read,
+    syncedHeads: { [SPACE_INDEX]: [idOf("ixSpc", 0)], [PLAN_IDS.mesa]: [log.head()] },
+    noteEdits: { [PLAN_IDS.mesa]: { at: 1, items: { t2: 1 } } },
+  };
+  return { ...f, ipc: { ...f.ipc, settings_read: settings } };
+}
+
 const SHARE_ID = "s-shareAAAAAA";
 export const SHARE_OWNER = "Mira of the harbour office with a long family name";
 export const SHARE_GUEST = "Dana from the workshop beside the old observatory tower";
@@ -990,6 +1001,7 @@ export function buildFixtures() {
     ),
     "sync-dialog": copyOf(mesaOnMac),
     "sync-space": inSpace(mesaOnMac, false),
+    "sync-space-note": spaceWithNote(),
     "sync-local": syncLocal(),
     "share-editor": sharedPlan({ role: "editor", state: "live" }),
     "share-beside-own": sharedPlan({ role: "editor", state: "live", own: true, answers: { share_clear_ended_tokens: { __reject: { ...SHARE_KEY_KEPT } } } }),

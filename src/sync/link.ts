@@ -7,6 +7,12 @@ import type { ProviderFactory, ProviderLike, ProviderStatus } from "./provider";
 
 const MAX_BACKOFF_MS = 30_000;
 export const LATER_MS = 300_000;
+export const CONFIRM_AFTER_MS = 1_000;
+export const CONFIRM_LATEST_MS = 10_000;
+export const LATE_MS = 5_000;
+export const SILENT_MS = 15_000;
+export const SILENT_MOST_MS = 480_000;
+export const WAKE_GAP_MS = 60_000;
 const MINUTES = /Try again in (\d+) minutes?\.$/;
 const LATER = /Try again later\.$/;
 
@@ -72,10 +78,33 @@ class Waiting {
   }
 }
 
+type Timer = ReturnType<typeof setTimeout>;
+
+interface Waits {
+  pause: Timer | null;
+  latest: Timer | null;
+  late: Timer | null;
+  silent: Timer | null;
+}
+
+export interface Asked {
+  heads: readonly ActionId[];
+  notes: number;
+}
+
+export interface NoteLedger {
+  unsent(): number;
+  close(): number;
+}
+
 export interface Link<F> {
   readonly doc: string;
+  readonly host: string;
+  readonly room: string;
   readonly persisted: PersistedDoc;
   readonly waiting: Waiting;
+  readonly notes: NoteLedger | null;
+  notesTold: number;
   provider: ProviderLike | null;
   status: ProviderStatus;
   synced: boolean;
@@ -83,17 +112,24 @@ export interface Link<F> {
   dead: boolean;
   fault: F | null;
   attempt: number;
-  timer: ReturnType<typeof setTimeout> | null;
+  timer: Timer | null;
+  asked: Asked | null;
+  again: boolean;
+  late: boolean;
+  answeredAt: number;
+  silences: number;
+  readonly waits: Waits;
   off: () => void;
 }
 
 export interface LinkOwner<F> {
   factory: ProviderFactory;
-  online(): boolean;
+  now(): number;
   ticketCommand: string;
   ticket(doc: string): Promise<unknown>;
   ticketFailed(link: Link<F>, e: AppError): void;
-  delivered(link: Link<F>): void;
+  confirmed(link: Link<F>, asked: Asked): void;
+  silent(link: Link<F>): void;
   changed(): void;
   onStatus(link: Link<F>, status: ProviderStatus): void;
   onSynced(link: Link<F>, on: boolean): void;
@@ -107,6 +143,7 @@ export interface LinkTarget<F> {
   persisted: PersistedDoc;
   device: DeviceId;
   heads: readonly ActionId[];
+  notes: NoteLedger | null;
   fault: F | null;
 }
 
@@ -144,10 +181,15 @@ export class Links<F> {
 
   make(t: LinkTarget<F>): Link<F> {
     const map = t.persisted.ydoc.getMap("actions");
+    const notes = t.persisted.ydoc.getMap("notes");
     const link: Link<F> = {
       doc: t.doc,
+      host: t.host,
+      room: t.room,
       persisted: t.persisted,
       waiting: new Waiting(map, t.device, t.heads),
+      notes: t.notes,
+      notesTold: t.notes?.unsent() ?? 0,
       provider: null,
       status: "connecting",
       synced: false,
@@ -156,24 +198,131 @@ export class Links<F> {
       fault: t.fault,
       attempt: 0,
       timer: null,
-      off: () => map.unobserve(observer),
+      asked: null,
+      again: false,
+      late: false,
+      answeredAt: 0,
+      silences: 0,
+      waits: { pause: null, latest: null, late: null, silent: null },
+      off: () => {
+        map.unobserve(observer);
+        if (t.notes !== null) notes.unobserveDeep(noted);
+      },
     };
     const observer = (event: Y.YMapEvent<unknown>): void => {
       link.waiting.add([...event.keysChanged]);
-      if (event.transaction.origin !== link.provider && link.status === "connected" && link.synced && this.owner.online()) this.owner.delivered(link);
+      if (event.transaction.origin !== link.provider) this.edited(link);
+      this.owner.changed();
+    };
+    const noted = (_events: unknown, transaction: Y.Transaction): void => {
+      if (transaction.origin !== link.provider) this.edited(link);
+      const unsent = link.notes?.unsent() ?? 0;
+      if (unsent === link.notesTold) return;
+      link.notesTold = unsent;
       this.owner.changed();
     };
     map.observe(observer);
-    const provider = this.owner.factory(t.host, t.room, t.persisted.ydoc, () => this.params(link));
-    link.provider = provider;
-    provider.on("status", (s) => this.onStatus(link, s.status));
-    provider.on("synced", (on) => this.onSynced(link, on));
-    provider.on("connection-close", (ev) => {
-      if (!link.dead && !link.stopped) this.owner.onClose(link, ev);
-    });
+    if (t.notes !== null) notes.observeDeep(noted);
+    this.provide(link);
     this.open.set(t.doc, link);
     this.connect(link);
     return link;
+  }
+
+  private provide(link: Link<F>): void {
+    const provider: ProviderLike = this.owner.factory(link.host, link.room, link.persisted.ydoc, () => this.params(link, provider));
+    link.provider = provider;
+    provider.on("status", (s) => {
+      if (link.provider === provider) this.onStatus(link, s.status);
+    });
+    provider.on("synced", (on) => {
+      if (link.provider === provider) this.onSynced(link, on);
+    });
+    provider.on("connection-close", (ev) => {
+      if (link.provider === provider && !link.dead && !link.stopped) this.owner.onClose(link, ev);
+    });
+  }
+
+  unsent(link: Link<F>): number {
+    return link.waiting.count + (link.notes?.unsent() ?? 0);
+  }
+
+  settled(link: Link<F>): boolean {
+    return link.synced && !link.late;
+  }
+
+  private edited(link: Link<F>): void {
+    if (link.dead || link.stopped || !link.synced) return;
+    const ask = (): void => this.confirm(link);
+    if (link.waits.pause !== null) clearTimeout(link.waits.pause);
+    link.waits.pause = setTimeout(ask, CONFIRM_AFTER_MS);
+    link.waits.latest ??= setTimeout(ask, CONFIRM_LATEST_MS);
+  }
+
+  confirm(link: Link<F>): void {
+    this.calm(link, ["pause", "latest"]);
+    if (link.dead || link.stopped || !link.synced) return;
+    if (link.asked !== null) {
+      link.again = true;
+      return;
+    }
+    const asked: Asked = { heads: link.waiting.heads(), notes: link.notes?.close() ?? 0 };
+    link.asked = asked;
+    link.waits.late = setTimeout(() => {
+      link.waits.late = null;
+      link.late = true;
+      this.owner.changed();
+    }, LATE_MS);
+    link.waits.silent = setTimeout(() => this.renew(link), Math.min(SILENT_MS * 2 ** link.silences, SILENT_MOST_MS));
+    this.providerOf(link).confirm(() => this.answered(link, asked));
+  }
+
+  wake(): void {
+    const before = this.owner.now() - WAKE_GAP_MS;
+    this.all()
+      .filter((l) => this.settled(l) && l.asked === null && l.answeredAt < before)
+      .forEach((l) => this.confirm(l));
+  }
+
+  private answered(link: Link<F>, asked: Asked): void {
+    if (link.asked !== asked) return;
+    const { again } = link;
+    this.calm(link, ["late", "silent"]);
+    link.asked = null;
+    link.again = false;
+    link.late = false;
+    link.silences = 0;
+    link.answeredAt = this.owner.now();
+    this.owner.confirmed(link, asked);
+    link.notesTold = link.notes?.unsent() ?? 0;
+    this.owner.changed();
+    if (again) this.edited(link);
+  }
+
+  private renew(link: Link<F>): void {
+    link.silences += 1;
+    this.owner.silent(link);
+    if (link.timer !== null) clearTimeout(link.timer);
+    const old = this.providerOf(link);
+    this.provide(link);
+    old.destroy();
+    this.onStatus(link, "disconnected");
+    this.connect(link);
+  }
+
+  private calm(link: Link<F>, which: readonly (keyof Waits)[]): void {
+    which.forEach((w) => {
+      const timer = link.waits[w];
+      if (timer !== null) clearTimeout(timer);
+      link.waits[w] = null;
+    });
+  }
+
+  private forget(link: Link<F>): void {
+    this.calm(link, ["pause", "latest", "late", "silent"]);
+    link.asked = null;
+    link.again = false;
+    link.late = false;
   }
 
   connect(link: Link<F>): void {
@@ -199,6 +348,7 @@ export class Links<F> {
 
   halt(link: Link<F>): void {
     link.stopped = true;
+    this.forget(link);
     if (link.timer !== null) clearTimeout(link.timer);
     link.timer = null;
     this.providerOf(link).disconnect();
@@ -206,6 +356,7 @@ export class Links<F> {
 
   drop(link: Link<F>): void {
     link.dead = true;
+    this.forget(link);
     if (link.timer !== null) clearTimeout(link.timer);
     link.timer = null;
     link.off();
@@ -218,19 +369,19 @@ export class Links<F> {
     return link.provider;
   }
 
-  private async params(link: Link<F>): Promise<Record<string, string>> {
+  private async params(link: Link<F>, provider: ProviderLike): Promise<Record<string, string>> {
     let ticket: string;
     try {
       ticket = ticketOf(await this.owner.ticket(link.doc), this.owner.ticketCommand);
     } catch (e) {
-      this.providerOf(link).disconnect();
+      provider.disconnect();
       if (e instanceof AppError) {
         this.handled.add(e);
-        if (!link.dead) this.owner.ticketFailed(link, e);
+        if (!link.dead && link.provider === provider) this.owner.ticketFailed(link, e);
       }
       throw e;
     }
-    if (link.dead || link.stopped) {
+    if (link.dead || link.stopped || link.provider !== provider) {
       const stop = new StoppedWhileConnecting(link.doc);
       this.handled.add(stop);
       throw stop;
@@ -242,13 +393,18 @@ export class Links<F> {
     if (link.dead) return;
     link.status = status;
     if (status === "connected") link.attempt = 0;
-    if (status === "disconnected") link.synced = false;
+    if (status === "disconnected") {
+      link.synced = false;
+      this.forget(link);
+    }
     this.owner.onStatus(link, status);
   }
 
   private onSynced(link: Link<F>, on: boolean): void {
     if (link.dead) return;
     link.synced = on;
+    if (on) this.confirm(link);
+    else this.forget(link);
     this.owner.onSynced(link, on);
   }
 }

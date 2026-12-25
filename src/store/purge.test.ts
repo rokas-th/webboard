@@ -5,9 +5,9 @@ import type { ActionId, DeviceId, Write } from "../log/types";
 import { fixedClock } from "../services/clock";
 import { AppError } from "../services/ipc";
 import { act } from "../test/act";
-import { argsOf, fail, headsOf, IX, ixAct, NOW, own, ip, remoteUpdate, seedIndex, seedPlan, SP, syncWorld, TODAY, type SyncWorld } from "../test/syncWorld";
+import { argsOf, fail, headsOf, itemNamed, IX, ixAct, NOW, own, ip, remoteUpdate, seedIndex, seedPlan, SP, syncWorld, TODAY, type SyncWorld } from "../test/syncWorld";
 import { hold, tauri, type Answer, type Call } from "../test/tauriMock";
-import { decodeAction, encodeAction } from "./doc";
+import { decodeAction, encodeAction, PlanDoc } from "./doc";
 import { IndexDoc } from "./index-doc";
 import { openPersisted } from "./persist";
 import { PlanGone, Registry, type Timer } from "./registry";
@@ -550,6 +550,34 @@ describe("Registry: delete forever", () => {
     expect(r.takeGoneNotices()).toEqual([
       { text: "“Launch” was deleted forever on iPhone. It is erased from this device too, including changes that had not synced.", bad: true },
     ]);
+  });
+
+  it("a note that had not synced counts as a change that had not synced, and its record goes with the plan", async () => {
+    const w = purgeWorld({ synced: true });
+    const r = await spaceOpen(w);
+    const { ydoc } = await r.doc("P");
+    new PlanDoc(ydoc).note(itemNamed(ydoc, "A")).insert(0, "Bring the charts");
+    await flush();
+    expect(w.settings.value).toMatchObject({ noteEdits: { P: { at: 1, items: { [itemNamed(ydoc, "A")]: 1 } } } });
+    await r.setSynced("P", { heads: headsOf(ydoc), notes: r.noteLedger("P", "P").close() });
+    new PlanDoc(ydoc).note(itemNamed(ydoc, "A")).insert(0, "Again. ");
+    await remoteGone(r, "P");
+    expect(r.takeGoneNotices()).toEqual([
+      { text: "“Launch” was deleted forever on iPhone. It is erased from this device too, including changes that had not synced.", bad: true },
+    ]);
+    expect(w.settings.value).toMatchObject({ syncedHeads: {}, noteEdits: {}, syncedNotes: {} });
+    expect(w.settings.value).not.toHaveProperty("noteEdits.P");
+    expect(w.settings.value).not.toHaveProperty("syncedNotes.P");
+  });
+
+  it("a note the server has answered for is not told as lost", async () => {
+    const w = purgeWorld({ synced: true });
+    const r = await spaceOpen(w);
+    const { ydoc } = await r.doc("P");
+    new PlanDoc(ydoc).note(itemNamed(ydoc, "A")).insert(0, "Bring the charts");
+    await r.setSynced("P", { heads: headsOf(ydoc), notes: r.noteLedger("P", "P").close() });
+    await remoteGone(r, "P");
+    expect(r.takeGoneNotices()).toEqual([{ text: "“Launch” was deleted forever on iPhone. It is erased from this device too.", bad: false }]);
   });
 
   it("a 4410 or 410 before any tombstone erases the plan and says another device deleted it", async () => {

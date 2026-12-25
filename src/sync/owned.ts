@@ -43,6 +43,7 @@ export interface OwnHost {
   ready(): boolean;
   owned(): readonly OwnerMembership[];
   link(shareId: string): Link<Fault> | undefined;
+  settled(link: Link<Fault>): boolean;
   relink(shareId: string): void;
   roomOf(m: OwnerMembership): string;
   parse(raw: unknown, cmd: string): OwnerMembership;
@@ -232,8 +233,13 @@ export class OwnShares {
       ...(own?.fault === "lapsed" ? [{ kind: "lapsed" as const, text: SHARE_TEXT.stopLapsed }] : []),
       ...(own?.halted === true ? [{ kind: "unchecked" as const, text: SHARE_TEXT.stopUnchecked(own.message) }] : []),
       ...(this.damaged(m.plan) ? [{ kind: "damaged" as const, text: SHARE_TEXT.stopDamaged }] : []),
-      ...(this.host.link(shareId)?.synced === true ? [] : [{ kind: "behind" as const, text: SHARE_TEXT.stopBehind }]),
+      ...(this.answers(shareId) ? [] : [{ kind: "behind" as const, text: SHARE_TEXT.stopBehind }]),
     ];
+  }
+
+  private answers(shareId: string): boolean {
+    const link = this.host.link(shareId);
+    return link !== undefined && this.host.settled(link);
   }
 
   async share(plan: PlanId, ownerName: string): Promise<void> {
@@ -604,7 +610,7 @@ export class OwnShares {
         if (link.fault !== null && (link.stopped || link.fault.code === "lapsed")) {
           throw new AppError(link.fault.cause ?? link.fault.code, link.fault.code === "lapsed" ? SHARE_TEXT.ownLapsed : (link.fault.message ?? SHARE_TEXT.connectToShare));
         }
-        return link.synced;
+        return this.host.settled(link);
       },
       HOLD_MS,
       () => new AppError("share.http", this.host.link(id)?.fault?.message ?? SHARE_TEXT.connectToShare),
@@ -687,7 +693,7 @@ export class OwnShares {
 
   private linkSettled(m: OwnerMembership): boolean {
     const link = this.host.link(m.shareId);
-    return m.state !== "live" || this.damaged(m.plan) || (link !== undefined && (link.synced || link.stopped || link.fault !== null));
+    return m.state !== "live" || this.damaged(m.plan) || (link !== undefined && (this.host.settled(link) || link.stopped || link.fault !== null));
   }
 
   private settle(m: OwnerMembership, mark: string | null): void {
