@@ -141,6 +141,7 @@ fn write_file(path: &Path, bytes: &[u8]) -> Result<()> {
             path,
             |staged| fill(&mut fs::File::create_new(staged)?),
             swapped,
+            synced,
         )
     } else {
         write_new(path, fill)
@@ -172,6 +173,7 @@ fn replace_item(
     path: &Path,
     stage: impl FnOnce(&Path) -> std::io::Result<()>,
     swap: impl FnOnce(&Path, &Path) -> std::result::Result<(), Refused>,
+    sync: impl FnOnce(&Path) -> std::io::Result<()>,
 ) -> Result<()> {
     let failed = |said: &str| format!("Could not write {}: {said}.", path.display());
     let unchanged = |said: &str| format!("{} The earlier file was not changed.", failed(said));
@@ -185,7 +187,12 @@ fn replace_item(
     let outcome = match stage(&staged) {
         Err(e) => Err(unchanged(&e.to_string())),
         Ok(()) => match swap(path, &staged) {
-            Ok(()) => Ok(()),
+            Ok(()) => sync(path).map_err(|e| {
+                format!(
+                    "{} was replaced, but the new file may not be safely on the disk yet: {e}.",
+                    path.display()
+                )
+            }),
             Err(refused) if is_still(path, &earlier) => Err(unchanged(&refused.said)),
             Err(refused) => {
                 return Err(io(format!(
@@ -261,6 +268,11 @@ fn swapped(path: &Path, staged: &Path) -> std::result::Result<(), Refused> {
                 earlier: earlier_place(&e),
             })
     })
+}
+
+#[cfg(feature = "store")]
+fn synced(path: &Path) -> std::io::Result<()> {
+    fs::File::open(path)?.sync_all()
 }
 
 #[cfg(feature = "store")]
@@ -1193,6 +1205,7 @@ mod tests {
                 fs::write(staged, b"new plan")
             },
             swapped,
+            synced,
         );
         assert_eq!(result, Ok(()));
         assert_eq!(fs::read(&path).unwrap(), b"new plan");
@@ -1204,6 +1217,65 @@ mod tests {
         let folder = folder.unwrap();
         assert_ne!(folder, tmp.path());
         assert!(!folder.exists(), "{} is left", folder.display());
+    }
+
+    #[cfg(feature = "store")]
+    fn never_synced(path: &Path) -> std::io::Result<()> {
+        panic!("synced {}, which was not replaced", path.display())
+    }
+
+    #[cfg(feature = "store")]
+    #[test]
+    fn a_replaced_file_that_cannot_be_synced_is_told_as_replaced() {
+        let tmp = TempDir::new().unwrap();
+        let path = tmp.path().join("Plan.webboard");
+        fs::write(&path, b"old plan").unwrap();
+        let mut folder = None;
+        let mut seen = None;
+        let result = replace_item(
+            &path,
+            |staged| {
+                folder = staged.parent().map(Path::to_path_buf);
+                fs::write(staged, b"new plan")
+            },
+            swapped,
+            |synced| {
+                seen = Some((synced.to_path_buf(), fs::read(synced)?));
+                Err(std::io::Error::other("the drive is gone"))
+            },
+        );
+        assert_eq!(
+            result,
+            Err(io(format!(
+                "{} was replaced, but the new file may not be safely on the disk yet: the drive is gone.",
+                path.display()
+            )))
+        );
+        assert_eq!(seen, Some((path.clone(), b"new plan".to_vec())));
+        assert_eq!(fs::read(&path).unwrap(), b"new plan");
+        assert_eq!(names(tmp.path()), ["Plan.webboard"]);
+        assert!(!folder.unwrap().exists());
+    }
+
+    #[cfg(feature = "store")]
+    #[test]
+    fn a_sync_needs_only_the_file_and_names_a_missing_one() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = TempDir::new().unwrap();
+        let path = tmp.path().join("Plan.webboard");
+        fs::write(&path, b"new plan").unwrap();
+        fs::set_permissions(tmp.path(), fs::Permissions::from_mode(0o111)).unwrap();
+        let folder = fs::File::open(tmp.path());
+        let done = synced(&path);
+        writable(tmp.path());
+        folder.expect_err("a folder that cannot be opened");
+        done.unwrap();
+        assert_eq!(
+            synced(&tmp.path().join("Gone.webboard"))
+                .unwrap_err()
+                .kind(),
+            std::io::ErrorKind::NotFound
+        );
     }
 
     #[cfg(feature = "store")]
@@ -1221,6 +1293,7 @@ mod tests {
                 Err(std::io::Error::other("no space left"))
             },
             |_, _| panic!("swapped in an incomplete file"),
+            never_synced,
         )
         .unwrap_err();
         assert_eq!(e.code, "file.io");
@@ -1296,6 +1369,7 @@ mod tests {
                         earlier: told.then_some(place),
                     })
                 },
+                never_synced,
             )
             .unwrap_err();
             let moved = moved.unwrap();
@@ -1340,6 +1414,7 @@ mod tests {
                         earlier: None,
                     })
                 },
+                synced,
             )
             .unwrap_err();
             let folder = folder.unwrap();
