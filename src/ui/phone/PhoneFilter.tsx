@@ -1,15 +1,17 @@
 import { useRef, useState } from "react";
 import { Sheet } from "../common/Sheet";
 import { FilterNotes } from "../filter/FilterNotes";
-import { MoreParts, ValueTicks, WhenRadios } from "../filter/FilterParts";
+import { MoreParts, OthersRadios, ValueTicks, WhenRadios } from "../filter/FilterParts";
 import { NoneFits } from "../filter/NoneFits";
-import { ALL_TASKS, ALL_TASKS_CHANGED, CLEAR, DATES, FILTER, filterButton, PERSON, STEP, tasksText } from "../filter/text";
+import { ALL_TASKS, ALL_TASKS_CHANGED, CLEAR, DATES, FILTER, filterButton, OTHER_TASKS, PERSON, STEP, tasksText } from "../filter/text";
 import { useFilterEdit, type Filtered } from "../filter/useFiltered";
 import { partsInUse } from "../filter/values";
+import { useUiValue } from "../state";
 
 export function PhoneFilter({ filtered }: { filtered: Filtered }) {
   const [open, setOpen] = useState(false);
   const parts = useRef<HTMLDivElement>(null);
+  const { ui } = useUiValue();
   const edit = useFilterEdit(filtered);
   const { ctx, record, match, count } = filtered;
   if (count.total === 0) return null;
@@ -50,6 +52,12 @@ export function PhoneFilter({ filtered }: { filtered: Filtered }) {
             <WhenRadios filtered={filtered} edit={edit} />
           </fieldset>
           <MoreParts filtered={filtered} edit={edit} />
+          {ui.view === "timeline" && (
+            <fieldset className="filter-part">
+              <legend>{OTHER_TASKS}</legend>
+              <OthersRadios filtered={filtered} edit={edit} />
+            </fieldset>
+          )}
           {match !== null && (
             <div className="actions">
               <button type="button" className="button-small" data-filter="clear" onClick={clear}>

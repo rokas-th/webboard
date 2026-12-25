@@ -2,6 +2,8 @@ import { useContext } from "react";
 import type { ItemId } from "../../domain/model";
 import type { Conflict } from "../../domain/schedule";
 import type { PlanView } from "../../store/doc";
+import { showItem, type Viewer } from "../filter/show";
+import { useViewer } from "../filter/useFiltered";
 import { UiContext, type UiState } from "../state";
 import { revealPatch } from "../timeline/open";
 import { HeldChip } from "./HeldChip";
@@ -17,21 +19,22 @@ export function conflictSuccessor(view: PlanView, c: Broken): ItemId {
   return link.to;
 }
 
-export function goToFirstPatch(view: PlanView, collapsed: ReadonlySet<ItemId>): Pick<UiState, "selected" | "view" | "collapsed" | "reveal"> {
+export function goToFirstPatch(view: PlanView, collapsed: ReadonlySet<ItemId>, viewer: Viewer): Pick<UiState, "selected" | "kept" | "view" | "collapsed" | "reveal"> {
   const first = countedConflicts(view)[0];
   if (first === undefined) throw new Error("Go to first conflict: there is no conflict");
   const succ = conflictSuccessor(view, first);
-  return { selected: succ, ...revealPatch(view, collapsed, succ) };
+  return { ...showItem(view, "timeline", viewer, succ), ...revealPatch(view, collapsed, succ) };
 }
 
 export function HeadCounts(p: { view: PlanView; onChoose(choice: string): void }) {
   const view = p.view;
   const uiValue = useContext(UiContext);
+  const viewer = useViewer(view.plan.id);
   const conflicts = countedConflicts(view);
 
   const goToFirst = (): void => {
     if (uiValue === null) throw new Error("Go to first conflict needs a UiContext provider");
-    uiValue.setUi(goToFirstPatch(view, uiValue.ui.collapsed));
+    uiValue.setUi(goToFirstPatch(view, uiValue.ui.collapsed, viewer));
   };
 
   return (

@@ -21,6 +21,7 @@ import { readBoardPrefs } from "../board/prefs";
 import { readListPrefs } from "../list/prefs";
 import { stepPatch, tabSearch, unfoldOnBoard } from "../detail/order";
 import { savedMatcher, showItem } from "../filter/show";
+import { readFilter } from "../filter/store";
 import { SEARCH_THIS_PLAN } from "../search/text";
 import { STALE_CONFIRM } from "../common/NativeConfirm";
 import { toast } from "../../design/ui/Toast";
@@ -278,7 +279,7 @@ function planCommands(ctx: CommandCtx, session: PlanSession): Command[] {
   const conflict: Command[] =
     countedConflicts(view).length === 0
       ? []
-      : [{ id: "go-first-conflict", group: "Plan", label: "Go to first conflict", run: () => ctx.setUi(goToFirstPatch(session.view(), ctx.ui.collapsed)) }];
+      : [{ id: "go-first-conflict", group: "Plan", label: "Go to first conflict", run: () => ctx.setUi(goToFirstPatch(session.view(), ctx.ui.collapsed, ctx)) }];
   const tree = (parent: ItemId | null): Item[] =>
     childrenOf(view.plan, parent)
       .filter((it) => !it.trashed)
@@ -289,7 +290,7 @@ function planCommands(ctx: CommandCtx, session: PlanSession): Command[] {
         group: "Go to",
         label: it.name,
         run: () => {
-          ctx.setUi({ selected: it.id });
+          ctx.setUi(showItem(session.view(), "timeline", ctx, it.id));
           ctx.reveal(it.id);
         },
       }),
@@ -309,7 +310,8 @@ function planCommands(ctx: CommandCtx, session: PlanSession): Command[] {
         ui: ctx.ui,
         board: boardPrefs,
         list: readListPrefs(window.localStorage, plan),
-        filter: savedMatcher(view, ctx.ui.view, ctx),
+        filter: savedMatcher(view, ctx),
+        others: readFilter(window.localStorage, plan).others,
         notes,
         me: ctx.me,
         surface: "desk",

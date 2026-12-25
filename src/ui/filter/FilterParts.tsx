@@ -1,8 +1,8 @@
 import { useId, useRef } from "react";
 import type { MeState } from "../../domain/me";
 import { mineTitle } from "../people/text";
-import { ONLIES, sameValue, WHENS, type FilterField, type Only } from "./filter";
-import { MORE_TITLES, ONLY_HINTS, ONLY_LABELS, SHOW, WHEN_LABELS } from "./text";
+import { ONLIES, OTHERS, sameValue, WHENS, type FilterField, type Only } from "./filter";
+import { MORE_TITLES, ONLY_HINTS, ONLY_LABELS, OTHERS_ARE, OTHERS_ENDINGS, OTHERS_IN_TIMELINE, OTHERS_LABELS, SHOW, WHEN_LABELS } from "./text";
 import type { Filtered, FilterEdit } from "./useFiltered";
 import { choicesOf, type Choice } from "./values";
 
@@ -69,6 +69,40 @@ export function WhenRadios({ filtered, edit }: PartProps) {
         </li>
       ))}
     </ul>
+  );
+}
+
+export function OthersRadios({ filtered, edit }: PartProps) {
+  const name = useId();
+  return (
+    <ul className="filter-list">
+      {OTHERS.map((others) => (
+        <li key={others}>
+          <label className="filter-row">
+            <input type="radio" name={name} checked={filtered.record.others === others} onChange={() => edit.others(others)} />
+            <span className="filter-row-text">{OTHERS_LABELS[others]}</span>
+          </label>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function OthersSwitch({ filtered, edit }: PartProps) {
+  return (
+    <div className="filter-others">
+      <span>{OTHERS_ARE}</span>
+      <div className="seg" role="group" aria-label={OTHERS_IN_TIMELINE}>
+        {OTHERS.map((others) => {
+          const on = filtered.record.others === others;
+          return (
+            <button key={others} type="button" className={on ? "active" : undefined} aria-pressed={on} data-others={others} onClick={() => edit.others(others)}>
+              {OTHERS_ENDINGS[others]}
+            </button>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 

@@ -41,7 +41,7 @@ const made = async (...a: Parameters<typeof testSession>): Promise<TestSession> 
 };
 
 function Phone(p: { session: PlanSession; onOpen: (item: string) => void }) {
-  const [ui, setUi] = useUi("timeline");
+  const [ui, setUi] = useUi("list");
   const value = useMemo(() => ({ ui, setUi }), [ui, setUi]);
   return deviced(
     <UiContext.Provider value={value}>
@@ -300,7 +300,7 @@ describe("PhoneList", () => {
   it("marks the row of the selected item", async () => {
     const t = await made(SPRINT);
     function Selected(p: { session: PlanSession }) {
-      const [ui, setUi] = useUi("timeline");
+      const [ui, setUi] = useUi("list");
       const value = useMemo(() => ({ ui: { ...ui, selected: "Ship" }, setUi }), [ui, setUi]);
       return (
         <UiContext.Provider value={value}>

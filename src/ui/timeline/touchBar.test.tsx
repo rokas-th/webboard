@@ -7,10 +7,12 @@ import { READ_ONLY, type PlanSession } from "../../store/session";
 import { IPAD, MAC, setPlatform } from "../../test/platform";
 import { setScreen } from "../../test/setup";
 import { tauri } from "../../test/tauriMock";
-import { fs, testSession, type SeedItem, type TestSession } from "../../test/session";
+import { fs, TEST_PLAN, testSession, type SeedItem, type TestSession } from "../../test/session";
 import { shellFor } from "../../test/shell";
 import { withSync } from "../../test/withSync";
 import { clearToasts } from "../../design/ui/Toast";
+import { BLANK_FILTER } from "../filter/filter";
+import { BLANK_RECORD, writeFilter } from "../filter/store";
 import { useUi, type UiState, type Zoom } from "../state";
 import { geometry } from "./geometry";
 
@@ -474,6 +476,50 @@ describe("touch on the timeline bars", () => {
       fireEvent.pointerUp(barOf("Review"), { ...init, clientX: 80, clientY: 0 });
     });
     expect(apply.mock.calls).toEqual([[{ t: "move", items: ["Review"], days: 2 }]]);
+  });
+});
+
+describe("touch on tasks a filter sets aside", () => {
+  const dimShip = (): void =>
+    act(() => writeFilter(window.localStorage, TEST_PLAN, { ...BLANK_RECORD, filter: { ...BLANK_FILTER, only: "soon" }, others: "dim" }));
+  const FAR: readonly SeedItem[] = [
+    { id: "Review", name: "Review", start: "2026-11-09", dur: 3 },
+    { id: "Ship", name: "Ship", start: "2026-12-14", dur: 1 },
+  ];
+  const aside = (): HTMLElement => one('.bar[data-aside="Ship"]');
+  const at = (el: HTMLElement): { x: number; y: number } => ({ x: parseFloat(el.style.left), y: parseFloat(el.style.top) + 9 });
+
+  it("a tap on such a bar, or just beside it, keeps the selection, and one on empty ground lets go", async () => {
+    await shown(FAR);
+    dimShip();
+    act(() => uiNow()[1]({ selected: "Review" }));
+    const { x, y } = at(aside());
+    touch(aside(), "down", x + 2, y);
+    touch(aside(), "up", x + 2, y);
+    expect(uiNow()[0].selected).toBe("Review");
+    touch(chart(), "down", x - 12, y);
+    touch(chart(), "up", x - 12, y);
+    expect(uiNow()[0].selected).toBe("Review");
+    touch(chart(), "down", x - 200, y);
+    touch(chart(), "up", x - 200, y);
+    expect(uiNow()[0].selected).toBeNull();
+  });
+
+  it("a hold lifts nothing, and a link let go on its row links nothing", async () => {
+    const t = await shown(FAR);
+    dimShip();
+    const { x, y } = at(aside());
+    touch(aside(), "down", x + 2, y);
+    wait(800);
+    touch(aside(), "move", x + 90, y);
+    expect(document.querySelector(".drop-ghost")).toBeNull();
+    touch(aside(), "up", x + 90, y);
+    const apply = vi.spyOn(t.session, "apply");
+    const nub = one(".nub", barOf("Review"));
+    touch(nub, "down", 300, rowY("Review"));
+    touch(chart(), "move", 340, y);
+    touch(chart(), "up", x + 2, y);
+    expect(apply).not.toHaveBeenCalled();
   });
 });
 

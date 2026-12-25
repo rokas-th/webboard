@@ -30,6 +30,7 @@ import { closeConverted, CONVERTED_TITLE, OPEN_PLAN, showConverted, shownConvert
 import { exportFlow, importFlow, updateFlow } from "./fileFlows";
 import { printNow } from "../print/print";
 import { OpenChoice } from "../run";
+import { deviced } from "../../test/theme";
 import { PlanHead } from "./PlanHead";
 import { Shell } from "./Shell";
 import { connectedStubs, withSync } from "../../test/withSync";
@@ -836,10 +837,10 @@ describe("Shell on testSession(MESA_SEED)", () => {
 });
 
 function Head(p: { session: PlanSession; onChoose(choice: string): void }) {
-  return (
+  return deviced(
     <OpenChoice.Provider value={vi.fn()}>
       <PlanHead session={p.session} local="Mac" readOnly={false} naming={false} onNamed={vi.fn()} onChoose={p.onChoose} />
-    </OpenChoice.Provider>
+    </OpenChoice.Provider>,
   );
 }
 

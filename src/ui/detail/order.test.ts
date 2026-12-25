@@ -49,6 +49,7 @@ const search = ({ v, notes }: { v: PlanView; notes: NoteText }, { view = "timeli
     board: EMPTY_BOARD_PREFS,
     list: DEFAULT_LIST_PREFS,
     filter: only === undefined ? null : filterMatcher(rowContext(v, notes, null, null), { ...BLANK_FILTER, ...only }, 1),
+    others: "hide",
     notes,
     me: null,
     surface: "desk",
@@ -111,6 +112,23 @@ describe("the order of a tab", () => {
     expect(order(m, { view: "board", board, only: { only: "open" }, query: "g", surface })).toEqual(["a", "b"]);
   });
 
+  it("is the Timeline's rows the filter leaves, hidden or dimmed, with a kept one, and never a row set aside", async () => {
+    const m = await made();
+    const now: Over = { view: "timeline", only: { only: "done" } };
+    expect(order(m, now)).toEqual(["d"]);
+    expect(order(m, { ...now, others: "dim" })).toEqual(["g", "d"]);
+    expect(order(m, { ...now, kept: "n" })).toEqual(["n", "d"]);
+    expect(order(m, { ...now, kept: "n", others: "dim" })).toEqual(["g", "n", "d"]);
+    expect(order(m, { ...now, kept: "b" })).toEqual(["g", "b", "d"]);
+  });
+
+  it("is empty on a Timeline in which nothing fits, though dimmed rows would stay", async () => {
+    const m = await made();
+    const none: Over = { view: "timeline", only: { values: [{ f: "kind", v: "milestone" }] } };
+    expect([order(m, none), order(m, { ...none, others: "dim" })]).toEqual([[], []]);
+    expect(order(m, { ...none, others: "dim", kept: "n" })).toEqual(["g", "n"]);
+  });
+
   it("matches without a function when neither a filter nor a search is on", async () => {
     expect(search(await made(), { view: "list" }).match).toBeNull();
   });
@@ -145,6 +163,12 @@ describe("tabSearch", () => {
   it("counts the Board's matches among the tasks the filter fits, and Return skips a kept one", async () => {
     expect(await firstOf("board", "g", { only: { only: "open" } })).toEqual({ first: "a", count: { shown: 2, total: 4 } });
     expect(await firstOf("board", "d", { only: { only: "open" }, kept: "d" })).toEqual({ first: null, count: { shown: 0, total: 4 } });
+  });
+
+  it("counts the Timeline's matches among the tasks the filter fits, and reaches one in a collapsed group or without dates", async () => {
+    expect(await firstOf("timeline", "g", { only: { only: "open" } })).toEqual({ first: "a", count: { shown: 2, total: 4 } });
+    expect(await firstOf("timeline", "u", { only: { only: "open" } })).toEqual({ first: "u", count: { shown: 1, total: 4 } });
+    expect(await firstOf("timeline", "d", { only: { only: "open" }, kept: "d" })).toEqual({ first: null, count: { shown: 0, total: 4 } });
   });
 
   it("reaches nothing on the Board when every match is in a hidden step, but counts it", async () => {

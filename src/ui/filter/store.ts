@@ -3,7 +3,7 @@ import { toast } from "../../design/ui/Toast";
 import type { PlanId } from "../../domain/model";
 import { listKey, readListRecord, useListPrefs, type OldListFilter, type OldScope } from "../list/prefs";
 import { recordText } from "../list/text";
-import { BLANK_FILTER, FILTER_FIELDS, isBlank, MAX_VALUES, ONLIES, sameValue, WHENS, type FilterField, type FilterValue, type Others, type PlanFilter } from "./filter";
+import { BLANK_FILTER, FILTER_FIELDS, isBlank, MAX_VALUES, ONLIES, OTHERS, sameValue, WHENS, type FilterField, type FilterValue, type Others, type PlanFilter } from "./filter";
 import { FILTER_UNREADABLE } from "./text";
 
 export interface FilterRecord {
@@ -26,7 +26,6 @@ const RECORD_KEYS: readonly string[] = ["filter", "others", "v", "view"];
 const PLAN_FILTER_KEYS: readonly string[] = ["only", "values", "when"];
 const VALUE_KEYS: readonly string[] = ["f", "v"];
 const KINDS: readonly unknown[] = ["task", "milestone"];
-const OTHERS: readonly Others[] = ["hide", "dim"];
 
 const fail = (reason: string): { ok: false; reason: string } => ({ ok: false, reason });
 

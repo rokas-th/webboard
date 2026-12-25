@@ -15,7 +15,7 @@ export function duplicateRow(run: (i: Intent) => Built | null, view: () => PlanV
   const built = run({ t: "duplicate", item });
   if (built === null) return;
   const copy = duplicatedItem(built);
-  const shown = ui.view === "timeline" && timelineRows(view(), ui.collapsed).some((r) => r.id === copy);
+  const shown = ui.view === "timeline" && timelineRows(view(), ui.collapsed, null).some((r) => r.id === copy);
   const patch = showItem(view(), ui.view, viewer, copy);
   setUi(shown ? { ...patch, follow: copy } : patch);
 }

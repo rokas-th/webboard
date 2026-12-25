@@ -1,6 +1,8 @@
 import { useRef, useState } from "react";
 import { PULL_CARET } from "../list/text";
+import { useUiValue } from "../state";
 import { FilterNotes } from "./FilterNotes";
+import { OthersSwitch } from "./FilterParts";
 import { FilterPopover } from "./FilterPopover";
 import { CLEAR, FILTER, tasksText } from "./text";
 import { useFilterEdit, type Filtered } from "./useFiltered";
@@ -14,6 +16,7 @@ interface Opened {
 export function FilterBar({ filtered }: { filtered: Filtered }) {
   const [opened, setOpened] = useState<Opened | null>(null);
   const bar = useRef<HTMLDivElement>(null);
+  const { ui } = useUiValue();
   const edit = useFilterEdit(filtered);
   const { ctx, record, match, count } = filtered;
   if (count.total === 0) return null;
@@ -61,6 +64,7 @@ export function FilterBar({ filtered }: { filtered: Filtered }) {
           </span>
         )}
       </div>
+      {ui.view === "timeline" && match !== null && <OthersSwitch filtered={filtered} edit={edit} />}
       <FilterNotes filtered={filtered} />
       {opened !== null && <FilterPopover key={opened.part} part={opened.part} anchor={opened.anchor} filtered={filtered} edit={edit} onClose={() => setOpened(null)} />}
     </>

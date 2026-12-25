@@ -124,6 +124,7 @@ const boardOrder = (t: TestSession): readonly ItemId[] =>
     board: EMPTY_BOARD_PREFS,
     list: DEFAULT_LIST_PREFS,
     filter: null,
+    others: "hide",
     notes: (id) => t.session.note(id).toString(),
     me: null,
     surface: "desk",

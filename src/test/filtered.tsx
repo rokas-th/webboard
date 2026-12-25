@@ -4,6 +4,7 @@ import { useFiltered } from "../ui/filter/useFiltered";
 import { PhoneBoard } from "../ui/phone/PhoneBoard";
 import { PhoneFilter } from "../ui/phone/PhoneFilter";
 import { PhoneList } from "../ui/phone/PhoneList";
+import { Timeline, type OutlineControl } from "../ui/timeline/Timeline";
 
 export function FilteredList(p: { session: PlanSession; onOpen: (item: ItemId) => void }) {
   const filtered = useFiltered(usePlanView(p.session));
@@ -23,4 +24,9 @@ export function FilteredBoard(p: { session: PlanSession }) {
       <PhoneBoard session={p.session} filtered={filtered} />
     </>
   );
+}
+
+export function FilteredTimeline(p: { session: PlanSession; outline: OutlineControl; readOnly?: boolean }) {
+  const filtered = useFiltered(usePlanView(p.session));
+  return <Timeline session={p.session} filtered={filtered} outline={p.outline} readOnly={p.readOnly} />;
 }

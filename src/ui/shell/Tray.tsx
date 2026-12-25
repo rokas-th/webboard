@@ -2,8 +2,10 @@ import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type 
 import { toIso } from "../../domain/dates";
 import type { ItemId } from "../../domain/model";
 import type { PlanSession } from "../../store/session";
-import { useNotes, usePlanView } from "../../store/session";
+import { useNotes } from "../../store/session";
 import { useDevice } from "../DeviceProvider";
+import { fitting, narrowMatcher, type Narrow } from "../filter/filter";
+import type { Filtered } from "../filter/useFiltered";
 import { useRun } from "../run";
 import { planMatcher } from "../search/match";
 import { useUiValue } from "../state";
@@ -28,20 +30,23 @@ interface ChipDrag {
   touch: boolean;
 }
 
-export function Tray(p: { session: PlanSession; readOnly: boolean }) {
-  const view = usePlanView(p.session);
+export function Tray(p: { session: PlanSession; filtered: Filtered; readOnly: boolean }) {
+  const { view } = p.filtered.ctx;
   const { ui, setUi } = useUiValue();
   const { run } = useRun(p.session);
   const week = useDevice().prefs.week;
   const coarse = useSyncExternalStore(onCoarseChange, isCoarse);
   const drag = useRef<ChipDrag | null>(null);
   const [floating, setFloating] = useState<{ name: string; x: number; y: number } | null>(null);
-  const unscheduled = [...view.plan.items.values()].filter((i) => !i.trashed && i.schedule !== null && i.schedule.start === null);
+  const unscheduled = [...view.plan.items.values()].filter((i) => view.derived.status.has(i.id) && i.schedule !== null && i.schedule.start === null);
   const session = p.session;
   const query = ui.query.trim();
   const notesSeen = useNotes(session, query !== "");
-  const match = useMemo(() => planMatcher(view, (id) => session.note(id).toString(), query), [view, session, query, notesSeen]);
+  const search = useMemo(() => planMatcher(view, (id) => session.note(id).toString(), query), [view, session, query, notesSeen]);
+  const narrow: Narrow = { filter: p.filtered.match, kept: ui.kept, search };
+  const match = narrowMatcher(narrow);
   const chips = match === null ? unscheduled : unscheduled.filter((i) => match(i.id));
+  const fit = unscheduled.filter((i) => fitting(narrow, i.id));
   const chosen = useRef<HTMLSpanElement>(null);
   const selected = ui.selected;
   useLayoutEffect(() => {
@@ -96,7 +101,7 @@ export function Tray(p: { session: PlanSession; readOnly: boolean }) {
 
   return (
     <div className="tray">
-      <span className="tray-title">{trayTitle(chips.length, unscheduled.length, match !== null)}</span>
+      <span className="tray-title">{trayTitle(fit.length, unscheduled.length, match !== null)}</span>
       {chips.map((i) => (
         <span
           key={i.id}

@@ -31,16 +31,19 @@ function GridRow(p: { placed: Placed; view: PlanView; geo: Geometry; marks: Mark
   const item = p.view.plan.items.get(row.id);
   if (item === undefined) throw new Error(`Timeline row ${row.id} is not in the plan`);
   const selected = p.ui.selected === row.id;
-  const dim = p.dimmed ? " dimmed" : "";
+  const dim = row.aside ? " aside" : p.dimmed ? " dimmed" : "";
   const { press } = useDetail();
   const pad = 14 + row.depth * 16;
-  const common = {
-    "data-row": row.id,
+  const place = {
     "data-index": index,
     role: "option",
     "aria-selected": selected,
-    tabIndex: p.tabStop ? 0 : -1,
     style: { top: index * ROW, paddingLeft: row.kind === "group" ? pad - 4 : pad },
+  };
+  const common = {
+    ...place,
+    "data-row": row.id,
+    tabIndex: p.tabStop ? 0 : -1,
     onClick: (e: MouseEvent<HTMLDivElement>) => press({ item: row.id, x: e.clientX, y: e.clientY, at: performance.now() }),
   };
   if (row.kind === "ghost") {
@@ -81,7 +84,7 @@ function GridRow(p: { placed: Placed; view: PlanView; geo: Geometry; marks: Mark
   if (item.schedule === null) throw new Error(`Timeline row ${row.id} has no schedule`);
   const dur = item.schedule.dur;
   return (
-    <div className={`tl-row ${row.kind}${selected ? " selected" : ""}${dim}`} {...common}>
+    <div className={`tl-row ${row.kind}${selected ? " selected" : ""}${dim}`} {...(row.aside ? { ...place, "data-aside": row.id, "aria-disabled": true } : common)}>
       <span className={dotOf(p.view, p.marks, row.id)} />
       <span className="name">{item.name}</span>
       <span className="days">{row.kind === "milestone" ? "◆" : `${dur}d`}</span>
@@ -90,7 +93,8 @@ function GridRow(p: { placed: Placed; view: PlanView; geo: Geometry; marks: Mark
 }
 
 export function Grid(p: { id: string; mounted: readonly Placed[]; count: number; view: PlanView; geo: Geometry; marks: Marks; ui: UiState; setUi: SetUi; match: Matcher | null }) {
-  const stop = p.mounted.some((m) => m.row.id === p.ui.selected) ? p.ui.selected : p.mounted.length === 0 ? null : p.mounted[0].row.id;
+  const live = p.mounted.filter((m) => !m.row.aside);
+  const stop = live.some((m) => m.row.id === p.ui.selected) ? p.ui.selected : live.length === 0 ? null : live[0].row.id;
   const list = useRef<HTMLDivElement>(null);
   const selected = p.ui.selected;
   useLayoutEffect(() => {

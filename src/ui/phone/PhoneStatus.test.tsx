@@ -22,6 +22,8 @@ import { CHOICE_TITLE } from "../choices/pick";
 import { STALE_CONFIRM } from "../common/NativeConfirm";
 import { clearToasts } from "../../design/ui/Toast";
 import { RELOAD_LABEL, RELOAD_TEXT } from "../shell/ReloadConfirm";
+import { BLANK_FILTER } from "../filter/filter";
+import { BLANK_RECORD, writeFilter } from "../filter/store";
 import { OpenChoice } from "../run";
 import { UiContext, useUi, type UiState } from "../state";
 import { Shell } from "../shell/Shell";
@@ -730,6 +732,16 @@ describe("PhoneStatus lines (Step 1)", () => {
     expect(lineTexts().filter((x) => x !== null && /Holidays for 2028/.test(x))).toEqual([]);
     expect(t.holidays.notices(t.session.view().plan.id).filter((x) => x.year === 2028)).toEqual([]);
     expect(tauri.calls.slice(from).filter((c) => c.cmd === "holidays_year")).toEqual([]);
+  });
+
+  it("says so when the first conflict's task does not fit the filter", async () => {
+    const t = await made(CONFLICT_SEED);
+    writeFilter(window.localStorage, t.session.view().plan.id, { ...BLANK_RECORD, filter: { ...BLANK_FILTER, values: [{ f: "kind", v: "milestone" }] } });
+    await shown(t);
+    openStatus();
+    fireEvent.click(within(lineOf("1 conflict")).getByRole("button", { name: "Go to first conflict" }));
+    expect(screen.getByRole("dialog", { name: "B" })).toBeTruthy();
+    expect([...document.querySelectorAll(".toast")].map((e) => e.textContent)).toEqual(["“B” does not fit the filter. It stays in view while it is selected."]);
   });
 
   it("a conflict goes to its successor's sheet, whose Fix pushes it", async () => {

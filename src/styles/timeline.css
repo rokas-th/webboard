@@ -667,6 +667,27 @@ html:is([data-os="ios"], [data-os="android"]) .tl-frame {
   opacity: 0.35;
 }
 
+.tl-row.aside,
+[data-aside].bar,
+[data-aside].ms,
+.bar-label.aside,
+.ghost.aside,
+.tl-links path.aside {
+  opacity: 0.22;
+}
+
+.tl-row.aside,
+[data-aside].bar,
+[data-aside].ms {
+  cursor: default;
+}
+
+@media (hover: hover) {
+  .tl-row.aside:hover {
+    background: none;
+  }
+}
+
 .bar-label .meta {
   color: var(--dim);
   margin-left: 8px;

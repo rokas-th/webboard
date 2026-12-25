@@ -6,6 +6,7 @@ import { shellFor } from "../../test/shell";
 import { withSync } from "../../test/withSync";
 import { clearToasts } from "../../design/ui/Toast";
 import { OpenChoice } from "../run";
+import { deviced } from "../../test/theme";
 import { PlanHead } from "./PlanHead";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
@@ -58,11 +59,12 @@ const type = (el: HTMLInputElement, value: string, key: "Enter" | "Escape"): voi
   });
 };
 
-const head = (session: PlanSession, o: { readOnly: boolean; naming: boolean; onNamed(): void }) => (
-  <OpenChoice.Provider value={vi.fn()}>
-    <PlanHead session={session} local="Mac" readOnly={o.readOnly} naming={o.naming} onNamed={o.onNamed} onChoose={vi.fn()} />
-  </OpenChoice.Provider>
-);
+const head = (session: PlanSession, o: { readOnly: boolean; naming: boolean; onNamed(): void }) =>
+  deviced(
+    <OpenChoice.Provider value={vi.fn()}>
+      <PlanHead session={session} local="Mac" readOnly={o.readOnly} naming={o.naming} onNamed={o.onNamed} onChoose={vi.fn()} />
+    </OpenChoice.Provider>,
+  );
 
 describe("the plan name in the heading", () => {
   it("renames the plan with one undoable planName, and one undo restores it", async () => {

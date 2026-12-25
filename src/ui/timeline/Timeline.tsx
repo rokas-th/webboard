@@ -1,12 +1,15 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { Refused, type Intent } from "../../actions/intents";
 import { toDay, type Day } from "../../domain/dates";
 import { haptic } from "../../services/haptics";
 import type { ItemId, LinkType, PlanId } from "../../domain/model";
 import type { PlanView } from "../../store/doc";
-import { useNotes, usePlanView, type PlanSession } from "../../store/session";
+import { useNotes, type PlanSession } from "../../store/session";
 import { EMPTY_PLAN } from "../copy";
+import { NoneFits } from "../filter/NoneFits";
+import { ONLY_UNDATED_FIT } from "../filter/text";
+import type { Filtered } from "../filter/useFiltered";
 import { useRun } from "../run";
 import { planMatcher } from "../search/match";
 import { useUiValue, type Zoom } from "../state";
@@ -20,7 +23,7 @@ import { fitSpan, geometry, leadFor, pinched, PPD, ROW, type Geometry } from "./
 import { gestureIntent, isClick, startIntent } from "./gesture";
 import { useDetail } from "../detail/DetailContext";
 import { Grid, type Marks, type Placed } from "./Grid";
-import { timelineRows, visibleRange } from "./rows";
+import { nothingFits, rowFilter, timelineRows, visibleRange } from "./rows";
 import { Scale } from "./Scale";
 import { pinchLevel, type Handle } from "./touch";
 
@@ -156,14 +159,14 @@ function landing(geo: Geometry, view: PlanView, item: ItemId, intent: Intent): {
   throw new Error(`Timeline: a ${intent.t} drag has no landing`);
 }
 
-export function Timeline(p: { session: PlanSession; outline: OutlineControl; readOnly?: boolean }) {
+export function Timeline(p: { session: PlanSession; filtered: Filtered; outline: OutlineControl; readOnly?: boolean; noneFits?: ReactNode }) {
   const readOnly = p.readOnly ?? false;
   const outline = p.outline;
   const outlineW = outline.open ? outline.width : OUTLINE_STRIP;
   const frame = useRef<HTMLDivElement>(null);
   const [snapped, setSnapped] = useState(false);
   const shut = !outline.open || snapped;
-  const view = usePlanView(p.session);
+  const { view } = p.filtered.ctx;
   const { ui, setUi } = useUiValue();
   const { press } = useDetail();
   const { run } = useRun(p.session);
@@ -172,7 +175,13 @@ export function Timeline(p: { session: PlanSession; outline: OutlineControl; rea
   const week = useDevice().prefs.week;
   const style = useDateStyle();
   const geo = useMemo(() => geometry(view, ui.zoom, week, fitWidth), [view, ui.zoom, week, fitWidth]);
-  const rows = useMemo(() => timelineRows(view, ui.collapsed), [view, ui.collapsed]);
+  const { match: fits, record } = p.filtered;
+  const { others } = record;
+  const { kept, follow, reveal } = ui;
+  const narrowed = useMemo(() => rowFilter(view, fits, others, [kept, follow, reveal === "today" ? null : reveal]), [view, fits, others, kept, follow, reveal]);
+  const rows = useMemo(() => timelineRows(view, ui.collapsed, narrowed), [view, ui.collapsed, narrowed]);
+  const aside = useMemo(() => new Set(rows.filter((r) => r.aside).map((r) => r.id)), [rows]);
+  const noneFits = useMemo(() => narrowed !== null && nothingFits(view, rows, narrowed), [view, rows, narrowed]);
   const marks = useMemo(() => marksOf(view), [view]);
   const query = ui.query.trim();
   const notesSeen = useNotes(p.session, query !== "");
@@ -189,7 +198,9 @@ export function Timeline(p: { session: PlanSession; outline: OutlineControl; rea
   const [ghost, setGhost] = useState<DropGhost | null>(null);
   const [temp, setTemp] = useState<TempLink | null>(null);
   const [dragging, setDragging] = useState<ItemId | null>(null);
-  const empty = isEmptyPlan(view, rows.length);
+  const emptyPlan = isEmptyPlan(view, rows.length);
+  const empty = emptyPlan || noneFits || (narrowed !== null && rows.length === 0);
+  const wasEmpty = useRef(empty);
 
   useLayoutEffect(() => {
     const host = frame.current;
@@ -233,6 +244,8 @@ export function Timeline(p: { session: PlanSession; outline: OutlineControl; rea
     if (el === null) throw new Error("Timeline: no scroller");
     const pinned = anchor.current;
     anchor.current = null;
+    const back = wasEmpty.current;
+    wasEmpty.current = empty;
     if (empty) return;
     const prev = place.current;
     if (prev === null || prev.plan !== planId) el.scrollLeft = Math.max(0, fit ? geo.x(fitFirst) : geo.x(opening) - leadIn(el));
@@ -241,7 +254,7 @@ export function Timeline(p: { session: PlanSession; outline: OutlineControl; rea
       const at = pinned ?? chartWidth(el) / 2;
       const day = prev.origin + (prev.left + at) / prev.ppd;
       el.scrollLeft = Math.max(0, Math.round((day - geo.origin) * geo.ppd - at));
-    }
+    } else if (back) el.scrollLeft = prev.left;
     place.current = { plan: planId, zoom: ui.zoom, origin: geo.origin, ppd: geo.ppd, left: el.scrollLeft };
   }, [planId, empty, geo, opening, fit, fitFirst, ui.zoom]);
 
@@ -333,7 +346,6 @@ export function Timeline(p: { session: PlanSession; outline: OutlineControl; rea
 
   const index = useMemo(() => new Map(rows.map((r, i) => [r.id, i] as const)), [rows]);
 
-  const reveal = ui.reveal;
   useLayoutEffect(() => {
     if (reveal === null) return;
     const el = scroller.current;
@@ -352,7 +364,6 @@ export function Timeline(p: { session: PlanSession; outline: OutlineControl; rea
     setUi({ reveal: null });
   }, [reveal, index, geo, today, empty, setUi]);
 
-  const follow = ui.follow;
   useLayoutEffect(() => {
     if (follow === null) return;
     const el = scroller.current;
@@ -391,9 +402,9 @@ export function Timeline(p: { session: PlanSession; outline: OutlineControl; rea
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
 
-  const [first, last] = visibleRange(scrollTop, height, rows.length);
+  const [first, last] = visibleRange(Math.min(scrollTop, Math.max(0, rows.length * ROW - height)), height, rows.length);
   const mounted: Placed[] = rows.slice(first, last).map((row, i) => ({ row, index: first + i }));
-  const indexOf = (id: ItemId): number => index.get(id) ?? -1;
+  const indexOf = (id: ItemId): number => (aside.has(id) ? -1 : (index.get(id) ?? -1));
 
   const chartPoint = (e: ReactPointerEvent): { x: number; y: number } => {
     const chart = e.currentTarget.querySelector(".tl-chart");
@@ -407,6 +418,10 @@ export function Timeline(p: { session: PlanSession; outline: OutlineControl; rea
     const down = { x: e.clientX, y: e.clientY };
     const nub = e.target.closest("[data-nub]");
     const bar = e.target.closest("[data-bar]");
+    if (e.target.closest("[data-aside]") !== null) {
+      drag.current = null;
+      return;
+    }
     if (nub === null && bar === null) {
       drag.current = e.target.closest(".tl-chart") === null ? null : { mode: "blank", item: null, down, from: down };
       return;
@@ -535,7 +550,7 @@ export function Timeline(p: { session: PlanSession; outline: OutlineControl; rea
           const el = e.currentTarget;
           setScrollTop(el.scrollTop);
           const at = place.current;
-          if (at !== null) place.current = { ...at, left: el.scrollLeft };
+          if (at !== null && !empty) place.current = { ...at, left: el.scrollLeft };
         }}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -544,8 +559,12 @@ export function Timeline(p: { session: PlanSession; outline: OutlineControl; rea
           if (e.pointerType !== "touch") cancel();
         }}
       >
-        {empty ? (
+        {emptyPlan ? (
           <p className="tl-empty">{EMPTY_PLAN}</p>
+        ) : noneFits ? (
+          (p.noneFits ?? <NoneFits />)
+        ) : empty ? (
+          <NoneFits text={ONLY_UNDATED_FIT} />
         ) : (
           <div className="tl-canvas" style={{ width: shut ? `${geo.width}px` : `calc(var(--grid-w) + ${geo.width}px)` }}>
             <Scale geo={geo} today={today} missing={view.derived.missingYears} onHide={hideOutline} />
@@ -561,6 +580,7 @@ export function Timeline(p: { session: PlanSession; outline: OutlineControl; rea
                 zoomAt={zoomAt}
                 mounted={mounted}
                 index={index}
+                aside={aside}
                 range={[first, last]}
                 count={rows.length}
                 marks={marks}

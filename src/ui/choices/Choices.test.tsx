@@ -192,7 +192,7 @@ describe("head counts", () => {
     if (first === undefined || first.kind !== "early") throw new Error("fixture: no early conflict first");
     expect(uiNow()[0].selected).toBe(first.succ);
     expect(uiNow()[0].view).toBe("timeline");
-    const index = timelineRows(view, new Set()).findIndex((r) => r.id === first.succ);
+    const index = timelineRows(view, new Set(), null).findIndex((r) => r.id === first.succ);
     expect(index).toBeGreaterThan(20);
     const scroll = one(".tl-scroll");
     expect(scroll.scrollTop).toBe(index * ROW);

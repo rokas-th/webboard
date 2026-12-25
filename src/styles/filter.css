@@ -48,6 +48,24 @@
   color: var(--dim);
 }
 
+.filter-others {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 24px 0;
+  font-family: var(--prose);
+  font-size: var(--fs-small);
+  line-height: 1.5;
+  color: var(--dim);
+}
+
+html:is([data-os="ios"], [data-os="android"]) .filter-others .seg button {
+  min-height: var(--tap);
+}
+
 .filter-notes {
   flex: none;
   padding: 8px 24px 0;

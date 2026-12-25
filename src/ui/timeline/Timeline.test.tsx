@@ -14,7 +14,8 @@ import { OpenChoice } from "../run";
 import { BareDetail } from "../../test/detail";
 import { UiContext, useUi, type UiState, type Zoom } from "../state";
 import { geometry, leadFor } from "./geometry";
-import { Timeline, usePhoneOutline, type OutlineControl } from "./Timeline";
+import { usePhoneOutline, type OutlineControl } from "./Timeline";
+import { FilteredTimeline } from "../../test/filtered";
 import { withSync } from "../../test/withSync";
 import { seedPanesClosed } from "../../test/panes";
 import { PANES_KEY, parsePanes, type PaneState } from "../../design/ui/panes";
@@ -150,7 +151,7 @@ function Bare(p: { session: PlanSession }) {
     <UiContext.Provider value={{ ui, setUi }}>
       <OpenChoice.Provider value={noChoice}>
         <BareDetail>
-          <Timeline session={p.session} outline={BARE_OUTLINE} />
+          <FilteredTimeline session={p.session} outline={BARE_OUTLINE} />
         </BareDetail>
       </OpenChoice.Provider>
     </UiContext.Provider>
@@ -164,7 +165,7 @@ function PhoneBare(p: { session: PlanSession }) {
     <UiContext.Provider value={{ ui, setUi }}>
       <OpenChoice.Provider value={noChoice}>
         <BareDetail>
-          <Timeline session={p.session} outline={outline} readOnly />
+          <FilteredTimeline session={p.session} outline={outline} readOnly />
         </BareDetail>
       </OpenChoice.Provider>
     </UiContext.Provider>

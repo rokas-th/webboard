@@ -22,6 +22,8 @@ import { OpenChoice } from "../run";
 import { closeConverted, CONVERTED_TITLE, OPEN_PLAN, shownConverted } from "../shell/ConvertedReport";
 import { exportFlow, importFlow } from "../shell/fileFlows";
 import { DEFAULT_LIST_PREFS, writeListPrefs } from "../list/prefs";
+import { BLANK_FILTER } from "../filter/filter";
+import { BLANK_RECORD, readFilter, writeFilter } from "../filter/store";
 import { PLACE_KEY, useUi, type UiState, type ViewKind } from "../state";
 import { DEFAULT_DEVICE, saveDevice } from "../device";
 import { orderedSides } from "../choices/order";
@@ -384,6 +386,31 @@ describe('PhoneShell, data-form="phone"', () => {
     await shown(t);
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     expect(() => setUiNow({ dialog: { t: "palette" } })).toThrow(new Error("PhoneShell cannot show dialog palette"));
+  });
+
+  it("filters the read-only Timeline, others hidden at first and dimmed from the sheet, and clears it from the sentence", async () => {
+    const t = await made();
+    writeFilter(window.localStorage, t.session.view().plan.id, { ...BLANK_RECORD, filter: { ...BLANK_FILTER, only: "blocked" } });
+    await shown(t, "timeline");
+    const scroll = (): string | null | undefined => document.querySelector(".tl-scroll .none-fits p")?.textContent;
+    expect(scroll()).toBe("No task fits this filter. Press Clear to see all tasks.");
+    fireEvent.click(within(document.querySelector<HTMLElement>(".tl-scroll") ?? document.body).getByRole("button", { name: "Clear" }));
+    expect([scroll(), document.querySelectorAll(".tl-row").length, document.activeElement?.getAttribute("data-filter")]).toEqual([undefined, 2, "open"]);
+    fireEvent.click(screen.getByRole("button", { name: "Filter" }));
+    const sheet = screen.getByRole("dialog", { name: "Filter" });
+    const others = within(sheet).getByRole("group", { name: "Other tasks" });
+    const picks = (): [string | null, boolean | undefined][] => [...others.querySelectorAll("label")].map((l) => [l.textContent, l.querySelector("input")?.checked]);
+    expect(picks()).toEqual([["Hidden", true], ["Dimmed", false]]);
+    fireEvent.click(within(sheet).getByRole("checkbox", { name: "Milestone" }));
+    fireEvent.click(within(others).getByRole("radio", { name: "Dimmed" }));
+    expect([picks(), readFilter(window.localStorage, t.session.view().plan.id).others]).toEqual([[["Hidden", false], ["Dimmed", true]], "dim"]);
+  });
+
+  it("offers no choice about other tasks in the filter sheet over the List", async () => {
+    const t = await made();
+    await shown(t);
+    fireEvent.click(screen.getByRole("button", { name: "Filter" }));
+    expect(within(screen.getByRole("dialog", { name: "Filter" })).queryByRole("group", { name: "Other tasks" })).toBeNull();
   });
 
   it("the read-only Timeline zooms by pinch, and a hold opens the item's sheet", async () => {

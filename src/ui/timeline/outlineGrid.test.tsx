@@ -5,7 +5,8 @@ import { testSession } from "../../test/session";
 import { OpenChoice } from "../run";
 import { BareDetail } from "../../test/detail";
 import { UiContext, useUi } from "../state";
-import { Timeline, type OutlineControl } from "./Timeline";
+import type { OutlineControl } from "./Timeline";
+import { FilteredTimeline } from "../../test/filtered";
 import { deviced } from "../../test/theme";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
@@ -40,7 +41,7 @@ function Bare(p: { session: PlanSession }) {
     <UiContext.Provider value={{ ui, setUi }}>
       <OpenChoice.Provider value={noChoice}>
         <BareDetail>
-          <Timeline session={p.session} outline={OUTLINE} />
+          <FilteredTimeline session={p.session} outline={OUTLINE} />
         </BareDetail>
       </OpenChoice.Provider>
     </UiContext.Provider>

@@ -8,7 +8,7 @@ import type { RowContext } from "../list/columns";
 import { mineLine, type MineLine } from "../list/MineNote";
 import type { Matcher } from "../search/match";
 import { useUiValue } from "../state";
-import { BLANK_FILTER, filterCount, filterMatcher, toggleValue, type FilterValue, type Only, type PlanFilter, type When } from "./filter";
+import { BLANK_FILTER, filterCount, filterMatcher, toggleValue, type FilterValue, type Only, type Others, type PlanFilter, type When } from "./filter";
 import { filterContext, type Viewer } from "./show";
 import { useFilter, writeFilter, type FilterRecord } from "./store";
 import { noMatchInFilterText, noMatchText, NONE_FITS, VALUE_LIMIT } from "./text";
@@ -67,6 +67,7 @@ export interface FilterEdit {
   toggle(value: FilterValue): void;
   when(when: When): void;
   only(only: Only): void;
+  others(others: Others): void;
   clear(): void;
 }
 
@@ -84,6 +85,7 @@ export function useFilterEdit({ ctx, record }: Filtered): FilterEdit {
     },
     when: (when) => write({ ...record.filter, when }),
     only: (only) => write({ ...record.filter, only }),
+    others: (others) => writeFilter(window.localStorage, ctx.view.plan.id, { ...record, others }),
     clear: () => write(BLANK_FILTER),
   };
 }

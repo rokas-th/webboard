@@ -150,17 +150,38 @@ describe("the filter bar", () => {
     expect([count(), rowIds()]).toEqual([null, ["bolt", "pour", "crane", "set", "idea"]]);
   });
 
-  it("stands over the Board with the same filter, is not on the Timeline yet, nor over a plan without tasks", async () => {
+  it("stands over the Board with the same filter, and over the Timeline, and is not over a plan without tasks", async () => {
     const { t, ada } = await assigned();
     store({ values: [{ f: "assignee", v: ada }] });
     await show(t, "Board");
     expect([labels(), count()]).toEqual([["Person: Ada ▾", "Step: all ▾", "Any dates ▾", "More ▾", "Clear"], "2 of 5 tasks"]);
     fireEvent.click(screen.getByRole("tab", { name: "Timeline" }));
-    expect(all(".filter-bar")).toEqual([]);
+    expect([labels(), count()]).toEqual([["Person: Ada ▾", "Step: all ▾", "Any dates ▾", "More ▾", "Clear"], "2 of 5 tasks"]);
     cleanup();
     const { t: bare } = await crewed([]);
     await show(bare);
     expect(all(".filter-bar")).toEqual([]);
+  });
+
+  it("asks on the Timeline, while a filter is on, whether the other tasks are hidden or dimmed, and keeps the answer", async () => {
+    const { t, ada } = await assigned();
+    await show(t, "Timeline");
+    expect(all(".filter-others")).toEqual([]);
+    open("person");
+    press("Ada");
+    const others = screen.getByRole("group", { name: "Other tasks in the Timeline" });
+    const pressed = (): [string | null, string | null][] => [...others.querySelectorAll("button")].map((b) => [b.textContent, b.getAttribute("aria-pressed")]);
+    expect(one(".filter-others > span").textContent).toBe("In the Timeline, other tasks are");
+    expect(pressed()).toEqual([["hidden", "true"], ["dimmed", "false"]]);
+    fireEvent.click(others.querySelectorAll("button")[1]);
+    expect(pressed()).toEqual([["hidden", "false"], ["dimmed", "true"]]);
+    expect(readFilter(window.localStorage, TEST_PLAN)).toEqual({ ...BLANK_RECORD, filter: { ...BLANK_FILTER, values: [{ f: "assignee", v: ada }] }, others: "dim" });
+    fireEvent.click(screen.getByRole("tab", { name: "List" }));
+    expect(all(".filter-others")).toEqual([]);
+    fireEvent.click(screen.getByRole("tab", { name: "Timeline" }));
+    fireEvent.click(one('[data-filter="clear"]'));
+    expect(all(".filter-others")).toEqual([]);
+    expect(readFilter(window.localStorage, TEST_PLAN).others).toBe("dim");
   });
 
   it("keeps the Person popover open over two ticks, shows the tasks of either, and closes with its button", async () => {

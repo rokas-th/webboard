@@ -3,16 +3,20 @@ import type { PlanView } from "../../store/doc";
 import { boardLayout, cardOrder, filterLayout, phonePrefs, unfoldFor, type BoardSurface } from "../board/layout";
 import { writeBoardPrefs, type BoardPrefs } from "../board/prefs";
 import { projectBoard } from "../../domain/steps";
-import { ALL_SHOWN, fitting, isFiltered, narrowMatcher, type Narrow } from "../filter/filter";
+import { fitting, narrowMatcher, type Narrow, type Others } from "../filter/filter";
 import { rowContext, type NoteText, type RowContext } from "../list/columns";
 import { listModel } from "../list/model";
 import type { ListPrefs } from "../list/prefs";
 import { searchCount, type SearchCount } from "../search/count";
 import { searchMatcher, type Matcher } from "../search/match";
 import type { UiState, ViewKind } from "../state";
-import { outlineItems, timelineRows } from "../timeline/rows";
+import { nothingFits, outlineItems, rowFilter, timelineRows } from "../timeline/rows";
 
-const rowOrder = (view: PlanView, collapsed: ReadonlySet<ItemId>): ItemId[] => timelineRows(view, collapsed).map((r) => r.id);
+function rowOrder(view: PlanView, collapsed: ReadonlySet<ItemId>, { filter, kept }: Narrow, others: Others): ItemId[] {
+  const narrowed = rowFilter(view, filter, others, [kept]);
+  const rows = timelineRows(view, collapsed, narrowed);
+  return narrowed !== null && nothingFits(view, rows, narrowed) ? [] : rows.filter((r) => !r.aside).map((r) => r.id);
+}
 
 export function boardUnfold(view: PlanView, kind: ViewKind, prefs: BoardPrefs, item: ItemId): BoardPrefs | null {
   if (kind !== "board") return null;
@@ -25,6 +29,7 @@ export interface TabInput {
   board: BoardPrefs;
   list: ListPrefs;
   filter: Matcher | null;
+  others: Others;
   notes: NoteText;
   me: PersonId | null;
   surface: BoardSurface;
@@ -49,8 +54,8 @@ function firstOf(view: PlanView, tab: ViewKind, order: readonly ItemId[], narrow
   return tab === "timeline" ? firstOnTimeline(view, order, fits) : (order.find(fits) ?? null);
 }
 
-function orderOf({ view, ui, board, list, surface }: TabInput, ctx: RowContext, narrow: Narrow): readonly ItemId[] {
-  if (ui.view === "timeline") return rowOrder(view, ui.collapsed);
+function orderOf({ view, ui, board, list, others, surface }: TabInput, ctx: RowContext, narrow: Narrow): readonly ItemId[] {
+  if (ui.view === "timeline") return rowOrder(view, ui.collapsed, narrow, others);
   if (ui.view === "list") return listModel(ctx, list, narrow).order;
   const prefs = surface === "phone" ? phonePrefs(board) : board;
   return cardOrder(filterLayout(boardLayout(view, ctx.board, prefs), narrow), surface);
@@ -60,7 +65,7 @@ export function tabSearch(input: TabInput): TabSearch {
   const { view, ui, filter, notes, me } = input;
   const ctx = rowContext(view, notes, me, null);
   const search = searchMatcher(ctx, ui.query);
-  const narrow: Narrow = isFiltered(ui.view) ? { filter, kept: ui.kept, search } : { ...ALL_SHOWN, search };
+  const narrow: Narrow = { filter, kept: ui.kept, search };
   const order = orderOf(input, ctx, narrow);
   return { order, match: narrowMatcher(narrow), count: searchCount(view, ui.view, narrow), first: firstOf(view, ui.view, order, narrow) };
 }

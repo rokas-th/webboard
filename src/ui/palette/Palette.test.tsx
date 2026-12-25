@@ -414,7 +414,7 @@ describe("the palette list", () => {
     runFromPalette("Visitor services");
     const scroll = document.querySelector(".tl-scroll");
     if (!(scroll instanceof HTMLElement)) throw new Error("no timeline");
-    const index = timelineRows(t.session.view(), new Set(["g2"])).findIndex((r) => r.id === "g3");
+    const index = timelineRows(t.session.view(), new Set(["g2"]), null).findIndex((r) => r.id === "g3");
     expect(index).toBe(6);
     expect([uiNow()[0].selected, uiNow()[0].view, [...uiNow()[0].collapsed], uiNow()[0].reveal]).toEqual(["g3", "timeline", ["g2"], null]);
     expect(scroll.scrollTop).toBe(index * ROW);

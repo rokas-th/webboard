@@ -31,7 +31,7 @@ import type { CalendarStash } from "../calendar/CalendarDialog";
 import { ChoiceDialog } from "../choices/ChoiceDialog";
 import { ChoiceStashes, type ChoiceStash } from "../choices/pick";
 import { FilterBar } from "../filter/FilterBar";
-import { isFiltered } from "../filter/filter";
+import { BLANK_RECORD } from "../filter/store";
 import { useFiltered } from "../filter/useFiltered";
 import { ghostIds } from "../ghosts";
 import { List } from "../list/List";
@@ -286,6 +286,7 @@ function WideShell(p: WideProps) {
   const shownView = usePlanViewOf(session);
   const filtered = useFiltered(shownView);
   const filter = filtered === null ? null : filtered.match;
+  const { others } = filtered === null ? BLANK_RECORD : filtered.record;
   const devicePrefs = useDevice().prefs;
   const me = shownView === null ? null : meFor(devicePrefs, shownView.plan.id);
   const found = useMemo(
@@ -298,11 +299,12 @@ function WideShell(p: WideProps) {
             board: boardPrefs,
             list: listPrefs,
             filter,
+            others,
             notes: (id) => session.note(id).toString(),
             me,
             surface: "desk",
           }),
-    [session, shownView, ui.view, ui.collapsed, ui.query, ui.kept, boardPrefs, listPrefs, filter, notesSeen, me],
+    [session, shownView, ui.view, ui.collapsed, ui.query, ui.kept, boardPrefs, listPrefs, filter, others, notesSeen, me],
   );
   const selectedItemShown = session !== null && ui.selected !== null && session.view().plan.items.has(ui.selected) ? ui.selected : null;
   const itemModal = session !== null && selectedItemShown !== null && ui.dialog !== null && ui.dialog.t === "item";
@@ -757,14 +759,14 @@ function WideShell(p: WideProps) {
         >
           <HolidayState session={session} registry={registry} clock={p.clock} />
         </PlanHead>
-        {isFiltered(ui.view) && <FilterBar key={filtered.ctx.view.plan.id} filtered={filtered} />}
+        <FilterBar key={filtered.ctx.view.plan.id} filtered={filtered} />
         <div className="view">
           <div className="slot" data-slot={ui.view}>
-            {ui.view === "timeline" && <Timeline session={session} outline={outline} readOnly={readOnly} />}
+            {ui.view === "timeline" && <Timeline session={session} filtered={filtered} outline={outline} readOnly={readOnly} />}
             {ui.view === "board" && <Board session={session} readOnly={readOnly} filtered={filtered} />}
             {ui.view === "list" && <List session={session} filtered={filtered} />}
           </div>
-          {ui.view === "timeline" && <Tray session={session} readOnly={readOnly} />}
+          {ui.view === "timeline" && <Tray session={session} filtered={filtered} readOnly={readOnly} />}
         </div>
       </>
     );

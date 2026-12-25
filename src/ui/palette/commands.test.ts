@@ -473,7 +473,7 @@ describe("commands()", () => {
     const h = harness(t);
     find(h.ctx, "goto:one").run();
     find(h.ctx, "goto:g1").run();
-    expect(h.setUi.mock.calls).toEqual([[{ selected: "one" }], [{ selected: "g1" }]]);
+    expect(h.setUi.mock.calls).toEqual([[{ selected: "one", kept: null }], [{ selected: "g1", kept: null }]]);
     expect(h.reveal.mock.calls).toEqual([["one"], ["g1"]]);
   });
 
@@ -484,8 +484,8 @@ describe("commands()", () => {
     const shut = harness(t, { collapsed: new Set(["g1"]) });
     find(shut.ctx, "go-first-conflict").run();
     expect([open.setUi.mock.calls, shut.setUi.mock.calls]).toEqual([
-      [[{ selected: "b", view: "timeline", collapsed: new Set(), reveal: "b" }]],
-      [[{ selected: "b", view: "timeline", collapsed: new Set(), reveal: "b" }]],
+      [[{ selected: "b", kept: null, view: "timeline", collapsed: new Set(), reveal: "b" }]],
+      [[{ selected: "b", kept: null, view: "timeline", collapsed: new Set(), reveal: "b" }]],
     ]);
     expect([open.reveal, shut.reveal].map((r) => r.mock.calls.length)).toEqual([0, 0]);
   });

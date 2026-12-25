@@ -2137,6 +2137,93 @@ function states() {
       count(".nnl > section.col", 3),
     ],
   });
+  const timelinePlace = { view: "timeline", zoom: "W" };
+  const RUNNING_DIMMED = { ...RUNNING, others: "dim" };
+  const othersSwitch = (chosen) => [
+    expect(".filter-others > span", "In the Timeline, other tasks are"),
+    count('.filter-others .seg[role="group"][aria-label="Other tasks in the Timeline"] > button', 2),
+    expect('.filter-others button[aria-pressed="true"]', chosen),
+    oneLine(".filter-others"),
+    uncovered(".filter-others button"),
+  ];
+  const timelineHidden = [
+    viewExpect("timeline"),
+    filterButton("dates", "Running this week"),
+    expect(".filter-bar .filter-count", "4 of 22 tasks"),
+    ...othersSwitch("hidden"),
+    count(".tl-row", 6),
+    count(".tl-row.group", 2),
+    count(".tl-chart [data-bar]", 4),
+    count("[data-aside]", 0),
+    expect(".tray-title", "Unscheduled · 0 of 5"),
+    oneLine(".filter-bar"),
+    uncovered(".filter-bar button"),
+  ];
+  const timelineDimmed = [
+    viewExpect("timeline"),
+    expect(".filter-bar .filter-count", "4 of 22 tasks"),
+    ...othersSwitch("dimmed"),
+    count(".tl-row", 21),
+    count(".tl-row.group.aside", 0),
+    count(".tl-row.aside", 13),
+    count(".tl-chart [data-bar]", 4),
+    style(".tl-row.aside", "opacity", "0.22"),
+    style(".tl-chart .bar[data-aside]", "opacity", "0.22"),
+    count(".tl-row.aside[tabindex]", 0),
+  ];
+  add("filter/timeline-hidden", "mesa", { place: timelinePlace, sizes: "standard-and-smallest", filter: RUNNING, actions: timelineHidden });
+  add("filter/timeline-hidden/ipad", "mesa-ios-pad", { place: timelinePlace, sizes: "ipad-11-portrait", filter: RUNNING, actions: [...timelineHidden, { hit44: [".filter-bar button", ".filter-others button"] }] });
+  add("filter/timeline-dimmed", "mesa", { place: timelinePlace, sizes: "standard-and-smallest", filter: RUNNING_DIMMED, actions: timelineDimmed });
+  add("filter/timeline-dimmed/ipad", "mesa-ios-pad", { place: timelinePlace, sizes: "ipad-11-portrait", filter: RUNNING_DIMMED, actions: [...timelineDimmed, { hit44: [".filter-others button"] }] });
+  add("filter/timeline-switch", "mesa", {
+    place: timelinePlace,
+    sizes: "smallest",
+    filter: RUNNING,
+    actions: [count(".tl-row", 6), click('.filter-others [data-others="dim"]'), ...timelineDimmed, click('.filter-others [data-others="hide"]'), ...timelineHidden],
+  });
+  add("filter/none-fits/timeline", "mesa", {
+    place: timelinePlace,
+    sizes: "standard-and-smallest",
+    filter: { ...NOTHING, others: "dim" },
+    actions: [
+      expect(".tl-scroll .none-fits p", NONE_FIT_TEXT),
+      expect(".filter-bar .filter-count", "0 of 22 tasks"),
+      count(".tl-canvas", 0),
+      count(".outline-resizer", 0),
+      inWindow(".none-fits"),
+      click('.filter-bar [data-filter="clear"]'),
+      count(".none-fits", 0),
+      count(".filter-others", 0),
+      todayShown(),
+      count(".tl-row", 21),
+    ],
+  });
+  add("filter/only-undated/timeline", "mesa", {
+    place: timelinePlace,
+    sizes: "standard-and-smallest",
+    filter: filterOf({ only: "unscheduled" }),
+    actions: [
+      expect(".tl-scroll .none-fits p", "Only tasks without dates fit this filter. Board and List show them."),
+      count(".tl-canvas", 0),
+      expect(".tray-title", "Unscheduled · 5 of 5"),
+      count(".tray [data-chip]", 5),
+      inWindow(".none-fits"),
+    ],
+  });
+  add("filter/tray", "mesa", {
+    place: timelinePlace,
+    sizes: "standard-and-smallest",
+    filter: filterOf({ values: [{ f: "kind", v: "milestone" }] }),
+    actions: [
+      expect(".tray-title", "Unscheduled · 0 of 5"),
+      expect(".tray-hint", "No unscheduled task fits."),
+      count(".tray [data-chip]", 0),
+      count(".tl-chart [data-bar]", 4),
+      click('.filter-bar [data-filter="clear"]'),
+      expect(".tray-title", "Unscheduled · 5"),
+      count(".tray [data-chip]", 5),
+    ],
+  });
   add("board/hidden-strip", "mesa-steps", {
     place: boardPlace,
     board: { v: 1, hidden: [STEP_QA], doneOpen: false },
@@ -3119,6 +3206,34 @@ function states() {
         expect(`${pageOf("later")} .page-body .note`, "No task here fits the filter."),
         { hit44: [PB_TABS, ".phone-filter button"] },
       ],
+    });
+    add(`phone-filter/timeline${suffix}`, fixture, {
+      place: timelinePlace,
+      sizes,
+      dialog: true,
+      filter: RUNNING,
+      actions: [
+        expect(".phone-filter .filter-count", "4 of 22 tasks"),
+        oneLine(".phone-filter"),
+        count(".tl-row", 6),
+        count(".filter-others", 0),
+        { hit44: [".phone-filter button"] },
+        click('.phone-filter [data-filter="open"]'),
+        still(),
+        count(".filter-sheet .filter-part", 7),
+        expect(".filter-sheet legend", "Other tasks"),
+        reveal(".filter-sheet .filter-row", "Dimmed"),
+        click(".filter-sheet .filter-row", "Dimmed"),
+        hitChrome("filterSheet"),
+        count(".tl-row", 21),
+        count(".tl-row.aside", 13),
+      ],
+    });
+    add(`phone-filter/none-fits/timeline${suffix}`, fixture, {
+      place: timelinePlace,
+      sizes,
+      filter: NOTHING,
+      actions: [expect(".none-fits p", NONE_FIT_TEXT), count(".tl-canvas", 0), inWindow(".none-fits"), { hit44: [".none-fits button"] }, click(".none-fits button", "Clear"), focusOn('.phone-filter [data-filter="open"]'), count(".tl-row", 21)],
     });
     add(`phone-filter/none-fits/board${suffix}`, fixture, {
       place: phoneBoardPlace,

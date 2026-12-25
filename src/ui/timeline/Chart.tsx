@@ -85,6 +85,7 @@ interface ChartProps {
   zoomAt(next: Zoom, x: number): void;
   mounted: readonly Placed[];
   index: ReadonlyMap<ItemId, number>;
+  aside: ReadonlySet<ItemId>;
   range: readonly [number, number];
   count: number;
   marks: Marks;
@@ -97,10 +98,15 @@ interface ChartProps {
   style: DateStyle;
 }
 
-export const rowAt = (mounted: readonly Placed[], y: number): Placed | null => {
+const barRowAt = (mounted: readonly Placed[], y: number): Placed | null => {
   const index = Math.floor(y / ROW);
   const m = mounted.find((r) => r.index === index);
   return m === undefined || (m.row.kind !== "task" && m.row.kind !== "milestone") ? null : m;
+};
+
+export const rowAt = (mounted: readonly Placed[], y: number): Placed | null => {
+  const m = barRowAt(mounted, y);
+  return m === null || m.row.aside ? null : m;
 };
 
 function zoneOf(geo: Geometry, kind: "task" | "milestone", id: ItemId, x: number): Handle | null {
@@ -136,6 +142,12 @@ function touchHit(mounted: readonly Placed[], geo: Geometry, target: EventTarget
   return bar instanceof HTMLElement && bar.dataset.bar !== undefined ? { item: bar.dataset.bar, handle: "body" } : null;
 }
 
+function onAside(mounted: readonly Placed[], geo: Geometry, target: EventTarget, at: Point): boolean {
+  if (target instanceof Element && target.closest("[data-aside]") !== null) return true;
+  const m = barRowAt(mounted, at.y);
+  return m !== null && m.row.aside && zoneOf(geo, m.row.kind === "milestone" ? "milestone" : "task", m.row.id, at.x) !== null;
+}
+
 const timer = (ms: number, fn: () => void): (() => void) => {
   const id = setTimeout(fn, ms);
   return () => clearTimeout(id);
@@ -165,6 +177,7 @@ function useTouch(p: ChartProps): {
   const allowPickup = !p.readOnly;
   const { setUi, touch, zoomAt } = p;
   const { press } = useDetail();
+  const swallowed = useRef(false);
   const lifted = useRef<{ x: number; y: number } | null>(null);
   const ppd = p.geo.ppd;
   const ppdNow = useRef(ppd);
@@ -199,8 +212,9 @@ function useTouch(p: ChartProps): {
           touch.clear();
         } else if (ev.k === "tap") {
           const up = lifted.current;
-          if (ev.item === null) setUi({ selected: null });
-          else if (!touch.has(ev.item)) reset.current(live());
+          if (ev.item === null) {
+            if (!swallowed.current) setUi({ selected: null });
+          } else if (!touch.has(ev.item)) reset.current(live());
           else if (up === null) throw new Error(`Timeline: a tap on ${ev.item} with no pointer-up point`);
           else press({ item: ev.item, x: up.x, y: up.y, at: performance.now() });
         } else if (!touch.has(ev.item)) {
@@ -271,6 +285,7 @@ function useTouch(p: ChartProps): {
         if (e.isPrimary && downs.current.size > 0) reset.current(g);
         const at = pointOf(e);
         downs.current.set(e.pointerId, at);
+        swallowed.current = onAside(p.mounted, p.geo, e.target, at);
         handle.current(g.down(sample(e, at), touchHit(p.mounted, p.geo, e.target, at)));
       },
       onPointerMove: (e) => {
@@ -327,10 +342,11 @@ function Links(p: ChartProps & { height: number }) {
     const key = linkKey(l.from, l.to);
     const bad = p.marks.badLinks.has(key);
     const hot = p.ui.selected === l.from || p.ui.selected === l.to;
+    const names = classes(bad ? "bad" : hot && "hot", (p.aside.has(l.from) || p.aside.has(l.to)) && "aside");
     return [
       <path
         key={key}
-        className={bad ? "bad" : hot ? "hot" : undefined}
+        className={names === "" ? undefined : names}
         d={linkPath(l.type, pred, succ)}
         markerEnd={`url(#${bad ? "arrBad" : hot ? "arrHot" : "arr"})`}
       />,
@@ -367,7 +383,7 @@ function titleOf(p: ChartProps, item: Item, start: Day, end: Day): string {
   return `${item.name} · ${fmt(start, p.style)} – ${fmt(end, p.style)} · ${workingDays(p.geo.cal.workBetween(start, end))}`;
 }
 
-function BarLabel(p: { left: number; top: number; bar: number; fit: boolean; dimmed: boolean; children: ReactNode }) {
+function BarLabel(p: { left: number; top: number; bar: number; fit: boolean; faint: "aside" | "dimmed" | false; children: ReactNode }) {
   const label = useRef<HTMLDivElement>(null);
   const [narrow, setNarrow] = useState(false);
   const { bar, fit } = p;
@@ -377,7 +393,7 @@ function BarLabel(p: { left: number; top: number; bar: number; fit: boolean; dim
     setNarrow(fit && bar < el.offsetWidth);
   });
   return (
-    <div ref={label} className={classes("bar-label", narrow && "hidden", p.dimmed && "dimmed")} style={{ left: p.left, top: p.top }}>
+    <div ref={label} className={classes("bar-label", narrow && "hidden", p.faint)} style={{ left: p.left, top: p.top }}>
       {p.children}
     </div>
   );
@@ -410,7 +426,9 @@ function Bar(p: ChartProps & { placed: Placed; slip: ReadonlyMap<ItemId, number>
   const done = status === "done";
   const late = view.derived.late.has(row.id);
   const conflict = p.marks.early.has(row.id);
-  const dimmed = p.match !== null && !p.match(row.id);
+  const faint = row.aside ? "aside" : p.match !== null && !p.match(row.id) && "dimmed";
+  const id = row.aside ? { "data-aside": row.id } : { "data-bar": row.id };
+  const still = p.readOnly || row.aside;
   const shared = [
     done && "done",
     conflict && "conflict",
@@ -418,7 +436,7 @@ function Bar(p: ChartProps & { placed: Placed; slip: ReadonlyMap<ItemId, number>
     view.held.has(row.id) && "held",
     p.marks.dayoff.has(row.id) && "dayoff",
     p.dragging === row.id && "dragging",
-    dimmed && "dimmed",
+    faint,
   ];
   const slip = p.slip === null ? undefined : p.slip.get(row.id);
   const extra: ReactNode[] = [
@@ -439,15 +457,15 @@ function Bar(p: ChartProps & { placed: Placed; slip: ReadonlyMap<ItemId, number>
     ) : null,
   ];
   const title = titleOf(p, item, span.start, span.end);
-  const nub = p.readOnly ? null : <span className="nub" data-nub={row.id} />;
+  const nub = still ? null : <span className="nub" data-nub={row.id} />;
   if (row.kind === "milestone") {
     const x = geo.x(span.start) + geo.ppd / 2;
     return (
       <>
-        <div className={classes("ms", ...shared)} data-bar={row.id} style={{ left: x, top: y + 10 }} title={title}>
+        <div className={classes("ms", ...shared)} {...id} style={{ left: x, top: y + 10 }} title={title}>
           {nub}
         </div>
-        <div className={classes("bar-label", dimmed && "dimmed")} style={{ left: x + 18, top: y + 8 }}>
+        <div className={classes("bar-label", faint)} style={{ left: x + 18, top: y + 8 }}>
           {item.name}
           <span className="meta">{fmt(span.start, p.style)}</span>
           {extra}
@@ -462,13 +480,13 @@ function Bar(p: ChartProps & { placed: Placed; slip: ReadonlyMap<ItemId, number>
   const meta = done ? "done" : progress > 0 ? `${progress}%` : "";
   return (
     <>
-      <div className={classes("bar", late && "late", ...shared)} data-bar={row.id} style={{ left: x, width: w, top: y + 8 }} title={title}>
+      <div className={classes("bar", late && "late", ...shared)} {...id} style={{ left: x, width: w, top: y + 8 }} title={title}>
         <div className="fill" style={{ width: `${done ? 0 : progress}%` }} />
-        {!p.readOnly && <span className="h l" data-h="l" />}
-        {!p.readOnly && <span className="h r" data-h="r" />}
+        {!still && <span className="h l" data-h="l" />}
+        {!still && <span className="h r" data-h="r" />}
         {nub}
       </div>
-      <BarLabel left={x + w + 22} top={y + 8} bar={w} fit={p.zoom === "F"} dimmed={dimmed}>
+      <BarLabel left={x + w + 22} top={y + 8} bar={w} fit={p.zoom === "F"} faint={faint}>
         {item.name}
         {meta !== "" && <span className="meta">{meta}</span>}
         {extra}
@@ -481,9 +499,9 @@ function Ghost(p: { geo: Geometry; placed: Placed; item: Item; dates: { start: s
   const { geo } = p;
   const y = p.placed.index * ROW;
   const bs = geo.cal.snapF(toDay(p.dates.start));
-  if (p.item.kind === "milestone") return <div className="ghost ms-ghost" style={{ left: geo.x(bs) + geo.ppd / 2, top: y + 22 }} />;
+  if (p.item.kind === "milestone") return <div className={classes("ghost", "ms-ghost", p.placed.row.aside && "aside")} style={{ left: geo.x(bs) + geo.ppd / 2, top: y + 22 }} />;
   const be = geo.cal.addWork(bs, p.dates.dur - 1);
-  return <div className="ghost" style={{ left: geo.x(bs), width: geo.x(be) - geo.x(bs) + geo.ppd, top: y + 28 }} />;
+  return <div className={classes("ghost", p.placed.row.aside && "aside")} style={{ left: geo.x(bs), width: geo.x(be) - geo.x(bs) + geo.ppd, top: y + 28 }} />;
 }
 
 export function Chart(p: ChartProps) {
