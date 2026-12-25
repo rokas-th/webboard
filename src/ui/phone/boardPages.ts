@@ -7,6 +7,7 @@ export interface BoardPage {
   kind: "noStep" | "step" | "folded" | "hidden";
   step: Step | null;
   count: number;
+  fits: number;
   found: number;
   limit: number | null;
   items: readonly Item[];
@@ -19,15 +20,15 @@ export const NO_STEP_PAGE = NO_STEP_KEY;
 const pageOf = (c: BoardColumn): BoardPage => {
   switch (c.kind) {
     case "noStep":
-      return { key: NO_STEP_PAGE, kind: "noStep", step: null, count: c.items.length, found: c.shown.length, limit: null, items: c.items, shown: c.shown, completing: false };
+      return { key: NO_STEP_PAGE, kind: "noStep", step: null, count: c.items.length, fits: c.fits.length, found: c.found, limit: null, items: c.items, shown: c.shown, completing: false };
     case "step":
-      return { key: c.step.id, kind: "step", step: c.step, count: c.items.length, found: c.shown.length, limit: c.step.limit, items: c.items, shown: c.shown, completing: c.completing };
+      return { key: c.step.id, kind: "step", step: c.step, count: c.items.length, fits: c.fits.length, found: c.found, limit: c.step.limit, items: c.items, shown: c.shown, completing: c.completing };
     case "doneStrip":
-      return { key: c.step.id, kind: "folded", step: c.step, count: c.items.length, found: c.count, limit: c.step.limit, items: [], shown: [], completing: true };
+      return { key: c.step.id, kind: "folded", step: c.step, count: c.items.length, fits: c.fits.length, found: c.found, limit: c.step.limit, items: [], shown: [], completing: true };
     case "foldStrip":
       throw new Error(`boardPages: step ${c.step.id} is folded, which the phone ignores`);
     case "hiddenStrip":
-      return { key: c.step.id, kind: "hidden", step: c.step, count: c.items.length, found: c.count, limit: c.step.limit, items: [], shown: [], completing: false };
+      return { key: c.step.id, kind: "hidden", step: c.step, count: c.items.length, fits: c.fits.length, found: c.found, limit: c.step.limit, items: [], shown: [], completing: false };
   }
 };
 

@@ -72,13 +72,14 @@ describe("duplicateRow (product-7)", () => {
     expect(setUi.mock.calls.map((c) => Object.keys(c[0]))).toEqual([["selected", "kept"], ["selected", "kept"]]);
   });
 
-  it("keeps a copy that does not fit the List's filter in view, and leaves the other tabs without one", async () => {
+  it("keeps a copy that does not fit the filter in view in the List and the Board, and leaves the Timeline without one", async () => {
     const { session, run, setUi } = await setup();
     writeFilter(window.localStorage, session.view().plan.id, { ...BLANK_RECORD, filter: { ...BLANK_FILTER, values: [{ f: "kind", v: "milestone" }] } });
     duplicateRow(run, () => session.view(), { ...UI, view: "list" }, setUi, NOBODY, "a");
     duplicateRow(run, () => session.view(), { ...UI, view: "board" }, setUi, NOBODY, "a");
-    const [list, board] = setUi.mock.calls.map((c) => c[0]);
-    expect([list.kept === list.selected, typeof list.kept, board.kept]).toEqual([true, "string", null]);
+    duplicateRow(run, () => session.view(), UI, setUi, NOBODY, "a");
+    const calls = setUi.mock.calls.map((c) => c[0]);
+    expect(calls.map((c) => [c.kept === c.selected, typeof c.kept])).toEqual([[true, "string"], [true, "string"], [false, "object"]]);
     window.localStorage.clear();
   });
 

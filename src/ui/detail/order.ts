@@ -52,9 +52,8 @@ function firstOf(view: PlanView, tab: ViewKind, order: readonly ItemId[], narrow
 function orderOf({ view, ui, board, list, surface }: TabInput, ctx: RowContext, narrow: Narrow): readonly ItemId[] {
   if (ui.view === "timeline") return rowOrder(view, ui.collapsed);
   if (ui.view === "list") return listModel(ctx, list, narrow).order;
-  const match = narrowMatcher(narrow);
   const prefs = surface === "phone" ? phonePrefs(board) : board;
-  return cardOrder(filterLayout(boardLayout(view, ctx.board, prefs), match), match, surface);
+  return cardOrder(filterLayout(boardLayout(view, ctx.board, prefs), narrow), surface);
 }
 
 export function tabSearch(input: TabInput): TabSearch {

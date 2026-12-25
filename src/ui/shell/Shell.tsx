@@ -761,7 +761,7 @@ function WideShell(p: WideProps) {
         <div className="view">
           <div className="slot" data-slot={ui.view}>
             {ui.view === "timeline" && <Timeline session={session} outline={outline} readOnly={readOnly} />}
-            {ui.view === "board" && <Board session={session} readOnly={readOnly} />}
+            {ui.view === "board" && <Board session={session} readOnly={readOnly} filtered={filtered} />}
             {ui.view === "list" && <List session={session} filtered={filtered} />}
           </div>
           {ui.view === "timeline" && <Tray session={session} readOnly={readOnly} />}

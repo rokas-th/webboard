@@ -103,6 +103,14 @@ describe("the order of a tab", () => {
     expect(["a", "n", "d"].map((id) => searched.match?.(id))).toEqual([true, false, false]);
   });
 
+  it.each(["desk", "phone"] as const)("is the Board's cards in its filter and search on the %s, with a kept one", async (surface) => {
+    const m = await made();
+    const board = { ...EMPTY_BOARD_PREFS, doneOpen: true };
+    expect(order(m, { view: "board", board, only: { only: "open" }, surface })).toEqual(["a", "n", "u", "b"]);
+    expect(order(m, { view: "board", board, only: { only: "open" }, kept: "d", surface })).toEqual(["a", "n", "u", "b", "d"]);
+    expect(order(m, { view: "board", board, only: { only: "open" }, query: "g", surface })).toEqual(["a", "b"]);
+  });
+
   it("matches without a function when neither a filter nor a search is on", async () => {
     expect(search(await made(), { view: "list" }).match).toBeNull();
   });
@@ -132,6 +140,11 @@ describe("tabSearch", () => {
   it("is the first of the order without a query, and the first match of the Board and the List with one", async () => {
     expect([await firstOf("timeline", ""), await firstOf("board", ""), await firstOf("list", "")].map((f) => f.first)).toEqual(["g", "a", "a"]);
     expect([await firstOf("board", "d"), await firstOf("list", "b")].map((f) => f.first)).toEqual(["d", "b"]);
+  });
+
+  it("counts the Board's matches among the tasks the filter fits, and Return skips a kept one", async () => {
+    expect(await firstOf("board", "g", { only: { only: "open" } })).toEqual({ first: "a", count: { shown: 2, total: 4 } });
+    expect(await firstOf("board", "d", { only: { only: "open" }, kept: "d" })).toEqual({ first: null, count: { shown: 0, total: 4 } });
   });
 
   it("reaches nothing on the Board when every match is in a hidden step, but counts it", async () => {

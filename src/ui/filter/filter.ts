@@ -36,7 +36,7 @@ export const MAX_VALUES = 32;
 
 export const NEXT_DAYS = 30;
 
-const FILTERED_TABS: readonly ViewKind[] = ["list"];
+const FILTERED_TABS: readonly ViewKind[] = ["board", "list"];
 
 export const isFiltered = (tab: ViewKind): boolean => FILTERED_TABS.includes(tab);
 

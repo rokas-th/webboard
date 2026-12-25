@@ -3,6 +3,7 @@ import { projectBoard } from "../../domain/steps";
 import type { PlanView } from "../../store/doc";
 import type { PlanSession } from "../../store/session";
 import { testSession, type SeedItem, type TestSession } from "../../test/session";
+import { ALL_SHOWN } from "../filter/filter";
 import { boardLayout, filterLayout, NO_STEP_KEY } from "../board/layout";
 import { EMPTY_BOARD_PREFS, type BoardPrefs } from "../board/prefs";
 import { boardPages, keptPage, NO_STEP_PAGE, pageAt, pageOfItem, type BoardPage } from "./boardPages";
@@ -37,7 +38,7 @@ const pagesOf = (view: PlanView, p: BoardPrefs = EMPTY_BOARD_PREFS): readonly Bo
 const shape = (page: BoardPage): string =>
   `${page.key}:${page.kind}${page.completing ? "!" : ""}=${page.count}/${page.limit === null ? "-" : page.limit}[${page.items.map((i) => i.id).join(",")}|${page.shown.map((i) => i.id).join(",")}]`;
 
-const keyed = (keys: readonly string[]): readonly BoardPage[] => keys.map((key) => ({ key, kind: "step", step: null, count: 0, found: 0, limit: null, items: [], shown: [], completing: false }));
+const keyed = (keys: readonly string[]): readonly BoardPage[] => keys.map((key) => ({ key, kind: "step", step: null, count: 0, fits: 0, found: 0, limit: null, items: [], shown: [], completing: false }));
 
 describe("boardPages", () => {
   it("makes one page per column, a folded Done with its count and no items", async () => {
@@ -72,7 +73,7 @@ describe("boardPages", () => {
   it("keeps the filtered cards as shown and every card as items", async () => {
     const t = await made(SEED);
     const view = t.session.view();
-    const layout = filterLayout(boardLayout(view, projectBoard(view.plan, view.derived), EMPTY_BOARD_PREFS), (id) => id === "u");
+    const layout = filterLayout(boardLayout(view, projectBoard(view.plan, view.derived), EMPTY_BOARD_PREFS), { ...ALL_SHOWN, search: (id) => id === "u" });
     expect(boardPages(layout).map(shape)[1]).toBe("next:step=2/-[mid,u|u]");
   });
 
@@ -80,12 +81,24 @@ describe("boardPages", () => {
     const t = await made(SEED);
     t.session.apply({ t: "step", op: "limit", step: "next", limit: 1 });
     const view = t.session.view();
-    const layout = filterLayout(boardLayout(view, projectBoard(view.plan, view.derived), prefs(["next"])), (id) => id === "d2");
+    const layout = filterLayout(boardLayout(view, projectBoard(view.plan, view.derived), prefs(["next"])), { ...ALL_SHOWN, search: (id) => id === "d2" });
     expect(boardPages(layout).map((p) => [p.key, p.count, p.limit, p.found])).toEqual([
       ["now", 1, null, 0],
       ["next", 2, 1, 0],
       ["later", 1, null, 0],
       ["done", 2, null, 1],
+    ]);
+  });
+
+  it("counts beside every card of a page those the filter fits, whatever the search leaves", async () => {
+    const t = await made(SEED);
+    const view = t.session.view();
+    const layout = filterLayout(boardLayout(view, projectBoard(view.plan, view.derived), prefs(["now"])), { filter: (id) => id !== "mid" && id !== "d1", kept: null, search: (id) => id === "w" });
+    expect(boardPages(layout).map((p) => [p.key, p.count, p.fits, p.found])).toEqual([
+      ["now", 1, 1, 0],
+      ["next", 2, 1, 0],
+      ["later", 1, 1, 1],
+      ["done", 2, 1, 0],
     ]);
   });
 });

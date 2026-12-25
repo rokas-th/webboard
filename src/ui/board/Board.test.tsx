@@ -1,9 +1,11 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { READ_ONLY, type PlanSession } from "../../store/session";
-import { fs, testSession, type SeedItem, type TestSession, type TestSessionOpts } from "../../test/session";
+import { fs, TEST_PLAN, testSession, type SeedItem, type TestSession, type TestSessionOpts } from "../../test/session";
 import { shellFor } from "../../test/shell";
 import { clearToasts } from "../../design/ui/Toast";
+import { BLANK_FILTER, type PlanFilter } from "../filter/filter";
+import { BLANK_RECORD, filterKey } from "../filter/store";
 import { useUi, type UiState } from "../state";
 import { withSync } from "../../test/withSync";
 
@@ -499,5 +501,107 @@ describe("Board under search", () => {
       fireEvent.keyDown(document.body, { key: "k" });
     });
     expect(uiNow().selected).toBe("a");
+  });
+});
+
+describe("Board under the shared filter", () => {
+  const SEED: SeedItem[] = [
+    { id: "a", name: "Dome A", start: "2026-11-20", dur: 2 },
+    { id: "m", name: "Dome set", kind: "milestone", start: "2026-11-19" },
+    { id: "r", name: "Rail", start: "2026-11-19", dur: 2 },
+    { id: "n", name: "Gate", kind: "milestone", horizon: "next" },
+    { id: "w", name: "Wiring" },
+    { id: "d", name: "Done dome", start: "2026-11-02", dur: 1, status: "done", progress: 100 },
+    { id: "e", name: "Done gate", kind: "milestone", start: "2026-11-02", status: "done", progress: 100 },
+  ];
+
+  const store = (filter: Partial<PlanFilter>): void => {
+    window.localStorage.setItem(filterKey(TEST_PLAN), JSON.stringify({ ...BLANK_RECORD, filter: { ...BLANK_FILTER, ...filter } }));
+  };
+
+  const setUiNow = (patch: Partial<UiState>): void => {
+    const results = vi.mocked(useUi).mock.results;
+    const r = results[results.length - 1];
+    if (r === undefined || r.type !== "return") throw new Error("useUi has not returned");
+    act(() => r.value[1](patch));
+  };
+
+  const badges = (): [string | null, boolean, string][] => all(".col-head .col-count").map((e) => [e.textContent, e.classList.contains("over"), e.title]);
+
+  const TASKS: Partial<PlanFilter> = { values: [{ f: "kind", v: "task" }] };
+
+  it("shows and counts the cards that fit, keeps the over-limit colour of all cards, and counts no search in a badge", async () => {
+    const t = await made(SEED);
+    t.session.apply({ t: "step", op: "limit", step: "now", limit: 2 });
+    store(TASKS);
+    await board(t);
+    expect([cardsIn("now"), cardsIn("next"), cardsIn("later")]).toEqual([["a", "r"], [], ["w"]]);
+    const filtered = [
+      ["2", true, "3 items in all, over the limit of 2"],
+      ["0", false, ""],
+      ["1", false, ""],
+    ];
+    expect(badges()).toEqual(filtered);
+    expect(one(".col-body", col("next")).textContent).toBe("No task here fits the filter.");
+    expect(one('[data-strip="done"] .strip-count').textContent).toBe("1");
+    expect(one(".filter-bar .filter-count").textContent).toBe("4 of 7 tasks");
+    expect(document.querySelector("[data-filter-chip]")).toBeNull();
+    setUiNow({ query: "dome" });
+    expect([badges(), cardsIn("now")]).toEqual([filtered, ["a"]]);
+    expect(one(".col-body", col("later")).textContent).toBe("Nothing here matches “dome”.");
+    expect(one(".col-body", col("next")).textContent).toBe("No task here fits the filter.");
+  });
+
+  it("neither folds nor opens Done through a filter", async () => {
+    const t = await made(SEED);
+    store({ only: "open" });
+    await board(t);
+    expect(all(".nnl > *").map((e) => [e.dataset.col, e.dataset.strip])).toEqual([["now", undefined], ["next", undefined], ["later", undefined], ["done", "done"]]);
+    expect(one('[data-strip="done"] .strip-count').textContent).toBe("0");
+    act(() => {
+      fireEvent.click(one('[data-strip="done"]'));
+    });
+    expect([one(".col-body", col("done")).textContent, one(".col-count", col("done")).textContent]).toEqual(["No task here fits the filter.", "0"]);
+  });
+
+  it("puts one sentence in place of the columns when nothing fits, and brings them back", async () => {
+    const t = await made(SEED);
+    store({ values: [{ f: "assignee", v: "gone" }] });
+    await board(t);
+    expect([one(".board").textContent, all(".nnl")]).toEqual(["No task fits this filter. Press Clear to see all tasks.", []]);
+    act(() => {
+      fireEvent.click(one('.filter-bar [data-filter="clear"]'));
+    });
+    expect([all(".none-fits"), cardsIn("later")]).toEqual([[], ["w"]]);
+  });
+
+  it("keeps a new card that does not fit until the selection changes, and says so", async () => {
+    const t = await made(SEED);
+    store({ values: [{ f: "kind", v: "milestone" }] });
+    await board(t);
+    act(() => {
+      fireEvent.click(screen.getByRole("button", { name: "Add a task to Later" }));
+    });
+    const input = one(".card-draft input");
+    act(() => {
+      fireEvent.change(input, { target: { value: "Paint" } });
+    });
+    act(() => {
+      fireEvent.keyDown(input, { key: "Enter" });
+    });
+    const made1 = uiNow().selected;
+    expect([cardsIn("later"), uiNow().kept, one(".col-count", col("later")).textContent]).toEqual([[made1], made1, "0"]);
+    expect(toastTexts().some((x) => x?.includes("“Paint” does not fit the filter. It stays in view while it is selected."))).toBe(true);
+    setUiNow({ selected: "m" });
+    expect(cardsIn("later")).toEqual([]);
+  });
+
+  it("counts of the done items without a column only those that fit", async () => {
+    const t = await made(SEED);
+    t.session.apply({ t: "step", op: "rename", step: "next", name: "Review" });
+    t.session.apply({ t: "step", op: "completes", step: "done", completes: false });
+    store(TASKS);
+    await board(t);
+    expect(one("[data-done-hidden]").textContent).toBe("1 done item is hidden.");
   });
 });

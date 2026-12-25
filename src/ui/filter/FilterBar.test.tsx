@@ -150,10 +150,11 @@ describe("the filter bar", () => {
     expect([count(), rowIds()]).toEqual([null, ["bolt", "pour", "crane", "set", "idea"]]);
   });
 
-  it("is not on the Timeline or the Board yet, nor over a plan without tasks", async () => {
-    const { t } = await assigned();
+  it("stands over the Board with the same filter, is not on the Timeline yet, nor over a plan without tasks", async () => {
+    const { t, ada } = await assigned();
+    store({ values: [{ f: "assignee", v: ada }] });
     await show(t, "Board");
-    expect(all(".filter-bar")).toEqual([]);
+    expect([labels(), count()]).toEqual([["Person: Ada ▾", "Step: all ▾", "Any dates ▾", "More ▾", "Clear"], "2 of 5 tasks"]);
     fireEvent.click(screen.getByRole("tab", { name: "Timeline" }));
     expect(all(".filter-bar")).toEqual([]);
     cleanup();

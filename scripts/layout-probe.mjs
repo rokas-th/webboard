@@ -2101,6 +2101,42 @@ function states() {
       width('[data-col="next"] .col-head h2', 100, 106),
     ],
   });
+  const RUNNING = filterOf({ when: "now" });
+  const NOTHING = filterOf({ values: [{ f: "kind", v: "milestone" }], only: "done" });
+  const NONE_FIT_TEXT = "No task fits this filter. Press Clear to see all tasks.";
+  const boardFiltered = [
+    filterButton("dates", "Running this week"),
+    expect(".filter-bar .filter-count", "4 of 22 tasks"),
+    count(".nnl > section.col", 5),
+    count(".nnl [data-card]", 4),
+    count('[data-col="next"] .col-count.over[title="3 items in all, over the limit of 2"]', 1),
+    expect('[data-col="next"] .col-count', "2"),
+    expect('[data-col="now"] .col-count', "1"),
+    expect('[data-col="no-step"] .col-badge', "0"),
+    expect('[data-col="later"] .col-body .note', "No task here fits the filter."),
+    expect('.col-strip[data-strip="done"] .strip-count', "0"),
+    count("[data-filter-chip]", 0),
+    oneLine(".filter-bar"),
+    inWindow(".filter-bar .filter-count"),
+    uncovered(".filter-bar button"),
+  ];
+  add("filter/board", "mesa-steps", { place: boardPlace, sizes: "standard-and-smallest", filter: RUNNING, actions: boardFiltered });
+  add("filter/board/ipad", "mesa-steps-ios-pad", { place: boardPlace, sizes: "ipad-11-portrait", filter: RUNNING, actions: [...boardFiltered, { hit44: [".filter-bar button"] }] });
+  add("filter/none-fits/board", "mesa", {
+    place: boardPlace,
+    sizes: "standard-and-smallest",
+    filter: NOTHING,
+    actions: [
+      expect(".board .none-fits p", NONE_FIT_TEXT),
+      expect(".filter-bar .filter-count", "0 of 22 tasks"),
+      count(".nnl", 0),
+      count(".board-line", 0),
+      inWindow(".none-fits"),
+      click('.filter-bar [data-filter="clear"]'),
+      count(".none-fits", 0),
+      count(".nnl > section.col", 3),
+    ],
+  });
   add("board/hidden-strip", "mesa-steps", {
     place: boardPlace,
     board: { v: 1, hidden: [STEP_QA], doneOpen: false },
@@ -2455,7 +2491,7 @@ function states() {
       place: listPlace,
       sizes,
       filter: filterOf({ values: [{ f: "kind", v: "milestone" }], only: "done" }),
-      actions: [expect(".none-fits p", "No task fits this filter. Press Clear to see all tasks."), count(".phone-list .prow", 0), inWindow(".none-fits"), { hit44: [".none-fits button"] }, click(".none-fits button", "Clear"), count(".phone-list .prow", 22), focusOn('.phone-filter [data-filter="open"]')],
+      actions: [expect(".none-fits p", "No task fits this filter. Press Clear to see all tasks."), count(".phone-list .prow", 0), inWindow(".none-fits"), { hit44: [".none-fits button"] }, click(".none-fits button", "Clear"), focusOn('.phone-filter [data-filter="open"]'), count(".phone-list .prow", 22)],
     });
   });
   add("phone-plans", "phone-plans", {
@@ -3059,6 +3095,37 @@ function states() {
       fontMin(".board-page .card-meta", 11.5),
       boardHit(PB_HEAD, PB_CARDS),
     ],
+  });
+  [
+    ["", "mesa-steps-ios-phone", "phone"],
+    ["/android", "mesa-steps-android-phone", "android-phones"],
+  ].forEach(([suffix, fixture, sizes]) => {
+    add(`phone-filter/board${suffix}`, fixture, {
+      place: phoneBoardPlace,
+      sizes,
+      filter: RUNNING,
+      board: { v: 1, hidden: [STEP_QA], doneOpen: false },
+      actions: [
+        expect(".phone-filter .filter-count", "4 of 22 tasks"),
+        oneLine(".phone-filter"),
+        count(`${tabOf("next")} .step-tab-count.over`, 1),
+        expect(`${tabOf("next")} .step-tab-count`, "2"),
+        ...pageTo("next"),
+        count(`${pageOf("next")} [data-card]`, 2),
+        ...pageTo(STEP_QA),
+        expect(`${pageOf(STEP_QA)} .page-hidden`, "Hidden on this device: 1 item."),
+        expect(`${pageOf(STEP_QA)} .page-left`, "1 of them fits the filter."),
+        ...pageTo("later"),
+        expect(`${pageOf("later")} .page-body .note`, "No task here fits the filter."),
+        { hit44: [PB_TABS, ".phone-filter button"] },
+      ],
+    });
+    add(`phone-filter/none-fits/board${suffix}`, fixture, {
+      place: phoneBoardPlace,
+      sizes,
+      filter: NOTHING,
+      actions: [expect(".none-fits p", NONE_FIT_TEXT), count(".step-bar", 0), inWindow(".none-fits"), { hit44: [".none-fits button"] }, click(".none-fits button", "Clear"), focusOn('.phone-filter [data-filter="open"]'), count(".step-bar > .step-tab", 6)],
+    });
   });
   add("phone-board/step-bar-scrolled", "mesa-steps-ios-phone", {
     place: phoneBoardPlace,

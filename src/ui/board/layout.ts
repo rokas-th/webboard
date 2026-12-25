@@ -2,16 +2,18 @@ import { toDay } from "../../domain/dates";
 import type { Item, ItemId, StepId } from "../../domain/model";
 import type { BoardProjection, Step, StepColumn, StepMode, StepProblem } from "../../domain/steps";
 import type { PlanView } from "../../store/doc";
-import type { Matcher } from "../search/match";
+import { fitting, narrowMatcher, type Narrow } from "../filter/filter";
 import type { BoardPrefs } from "./prefs";
 import { completesTwiceText, hiddenDoneText, NO_OPEN_STEP, openInCompletingText, sameNameText } from "./text";
 
-export type BoardColumn =
-  | { kind: "noStep"; items: readonly Item[]; shown: readonly Item[] }
-  | { kind: "step"; step: Step; items: readonly Item[]; shown: readonly Item[]; completing: boolean }
-  | { kind: "doneStrip"; step: Step; count: number; items: readonly Item[] }
-  | { kind: "foldStrip"; step: Step; count: number; items: readonly Item[] }
-  | { kind: "hiddenStrip"; step: Step; count: number; items: readonly Item[] };
+export interface ColumnCards {
+  items: readonly Item[];
+  fits: readonly Item[];
+  shown: readonly Item[];
+  found: number;
+}
+
+export type BoardColumn = ColumnCards & ({ kind: "noStep" } | { kind: "step"; step: Step; completing: boolean } | { kind: "doneStrip" | "foldStrip" | "hiddenStrip"; step: Step });
 
 export type BoardSurface = "desk" | "phone";
 
@@ -19,6 +21,7 @@ export interface BoardLayout {
   mode: StepMode;
   columns: readonly BoardColumn[];
   hiddenDone: number;
+  offBoard: readonly ItemId[];
   problems: readonly string[];
   empty: string | null;
 }
@@ -49,6 +52,8 @@ const problemText = (steps: readonly Step[], p: StepProblem): string => {
   return sameNameText(nameOf(steps, first));
 };
 
+const allOf = (items: readonly Item[]): ColumnCards => ({ items, fits: items, shown: items, found: items.length });
+
 export function boardLayout(view: PlanView, projection: BoardProjection, prefs: BoardPrefs): BoardLayout {
   const hidden = new Set(prefs.hidden);
   const folded = new Set(prefs.folded);
@@ -56,50 +61,58 @@ export function boardLayout(view: PlanView, projection: BoardProjection, prefs: 
   const isOpen = (i: Item): boolean => statusOf(view, i.id) !== "done";
   const columnOf = (c: StepColumn): BoardColumn => {
     const step = c.step;
-    if (step === null) return { kind: "noStep", items: c.items, shown: c.items };
-    if (hidden.has(step.id)) return { kind: "hiddenStrip", step, count: c.items.length, items: c.items };
-    if (step.id !== completingId) return folded.has(step.id) ? { kind: "foldStrip", step, count: c.items.length, items: c.items } : { kind: "step", step, items: c.items, shown: c.items, completing: false };
+    if (step === null) return { kind: "noStep", ...allOf(c.items) };
+    if (hidden.has(step.id)) return { kind: "hiddenStrip", step, ...allOf(c.items) };
+    if (step.id !== completingId) return folded.has(step.id) ? { kind: "foldStrip", step, ...allOf(c.items) } : { kind: "step", step, completing: false, ...allOf(c.items) };
     const open = c.items.filter(isOpen);
-    if (open.length === 0 && !prefs.doneOpen) return { kind: "doneStrip", step, count: c.items.length, items: c.items };
-    const items = [...open, ...c.items.filter((i) => !isOpen(i))];
-    return { kind: "step", step, items, shown: items, completing: true };
+    if (open.length === 0 && !prefs.doneOpen) return { kind: "doneStrip", step, ...allOf(c.items) };
+    return { kind: "step", step, completing: true, ...allOf([...open, ...c.items.filter((i) => !isOpen(i))]) };
   };
   const columns = projection.columns.map(columnOf);
-  const finished = columns.reduce((n, c) => n + (c.kind === "doneStrip" || (c.kind === "hiddenStrip" && c.step.id === completingId) ? c.count : 0), 0);
+  const finished = columns.reduce((n, c) => n + (c.kind === "doneStrip" || (c.kind === "hiddenStrip" && c.step.id === completingId) ? c.items.length : 0), 0);
   const noOpenColumn = columns.every((c) => c.kind === "doneStrip" || c.kind === "hiddenStrip") && projection.steps.every((s) => s.completes);
   const doneCount = finished + projection.hiddenDone;
   return {
     mode: projection.mode,
     columns,
     hiddenDone: projection.hiddenDone,
+    offBoard: [...view.derived.status.keys()].filter((id) => !projection.columnOf.has(id)),
     problems: projection.problems.map((p) => problemText(projection.steps, p)),
     empty: noOpenColumn ? (doneCount === 0 ? NO_OPEN_STEP : `${NO_OPEN_STEP} ${hiddenDoneText(doneCount)}`) : null,
   };
 }
 
-export function filterLayout(layout: BoardLayout, match: Matcher | null): BoardLayout {
+export function filterLayout(layout: BoardLayout, narrow: Narrow): BoardLayout {
+  const match = narrowMatcher(narrow);
   if (match === null) return layout;
-  const keep = (c: BoardColumn): BoardColumn => {
-    const fits = c.items.filter((i) => match(i.id));
-    return c.kind === "noStep" || c.kind === "step" ? { ...c, shown: fits } : { ...c, count: fits.length };
+  const { filter } = narrow;
+  const fits = (id: ItemId): boolean => filter === null || filter(id);
+  return {
+    ...layout,
+    hiddenDone: filter === null ? layout.hiddenDone : layout.offBoard.filter(fits).length,
+    columns: layout.columns.map((c) => ({
+      ...c,
+      fits: c.items.filter((i) => fits(i.id)),
+      shown: c.items.filter((i) => match(i.id)),
+      found: c.items.filter((i) => fitting(narrow, i.id)).length,
+    })),
   };
-  return { ...layout, columns: layout.columns.map(keep) };
 }
 
-export function cardOrder(layout: BoardLayout, match: Matcher | null, surface: BoardSurface): readonly ItemId[] {
-  const kept = (items: readonly Item[]): ItemId[] => items.filter((i) => match === null || match(i.id)).map((i) => i.id);
+export function cardOrder(layout: BoardLayout, surface: BoardSurface): readonly ItemId[] {
   return layout.columns.flatMap((c): readonly ItemId[] => {
+    const ids = c.shown.map((i) => i.id);
     switch (c.kind) {
       case "noStep":
       case "step":
-        return c.shown.map((i) => i.id);
+        return ids;
       case "hiddenStrip":
         return [];
       case "doneStrip":
-        return surface === "desk" ? kept(c.items) : [];
+        return surface === "desk" ? ids : [];
       case "foldStrip":
         if (surface === "phone") throw new Error(`Board: step ${c.step.id} is folded on the phone, which ignores folded`);
-        return kept(c.items);
+        return ids;
     }
   });
 }

@@ -39,6 +39,8 @@ const filteredOf = (view: PlanView, record: FilterRecord, { me, week }: Viewer):
   };
 };
 
+export const noTaskFits = ({ match, count }: Filtered): boolean => match !== null && count.total > 0 && count.shown === 0;
+
 export function useFiltered(view: PlanView): Filtered;
 export function useFiltered(view: PlanView | null): Filtered | null;
 export function useFiltered(view: PlanView | null): Filtered | null {

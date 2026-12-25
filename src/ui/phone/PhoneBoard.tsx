@@ -3,7 +3,7 @@ import { newItemIntent } from "../../actions/newItem";
 import type { Item, ItemId, StepId } from "../../domain/model";
 import { projectBoard, type Step } from "../../domain/steps";
 import { haptic } from "../../services/haptics";
-import { useNotes, usePlanView, type PlanSession } from "../../store/session";
+import { useNotes, type PlanSession } from "../../store/session";
 import { BoardLine } from "../board/BoardLine";
 import { CardBody } from "../board/Card";
 import { liveStep, useCardMenu } from "../board/cardMenu";
@@ -18,18 +18,17 @@ import {
   collapseLabel,
   countText,
   doneStripLabel,
-  DROP_TO_FINISH,
+  emptyColumnText,
   EXPAND,
   foldedText,
   hiddenPageText,
   hiddenStripLabel,
-  matchesHereText,
+  leftHereText,
   NO_STEP,
   NO_STEP_LINE,
   NO_STEP_TAB,
-  NOTHING_HERE,
-  nothingMatchesText,
   overLimit,
+  overLimitInAll,
   SHOW,
   stepTabLabel,
   STEPS_BAR,
@@ -40,6 +39,8 @@ import { STALE_CONFIRM } from "../common/NativeConfirm";
 import { pointBelow } from "../common/pickMenu";
 import { toast } from "../../design/ui/Toast";
 import { createdItem, NEW_NAME } from "../palette/commands";
+import { showItem } from "../filter/show";
+import { noTaskFits, useViewer, type Filtered } from "../filter/useFiltered";
 import { useRun } from "../run";
 import { planMatcher } from "../search/match";
 import { useUiValue } from "../state";
@@ -47,6 +48,7 @@ import { isClick } from "../timeline/gesture";
 import { boardPages, keptPage, pageAt, pageOfItem, type BoardPage } from "./boardPages";
 import { PAGE_DWELL_MS, pageSide, scrollBy, scrollSpeed, type Side } from "../common/dragEdge";
 import { useReadOnly } from "../common/readOnly";
+import { PhoneNoneFits } from "./PhoneFilter";
 
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 
@@ -95,8 +97,15 @@ function CollapseGlyph() {
   );
 }
 
-export function PhoneBoard(p: { session: PlanSession }) {
-  const view = usePlanView(p.session);
+interface PhoneBoardProps {
+  session: PlanSession;
+  filtered: Filtered;
+}
+
+function BoardPages(p: PhoneBoardProps) {
+  const { view } = p.filtered.ctx;
+  const filter = p.filtered.match;
+  const viewer = useViewer(view.plan.id);
   const readOnly = useReadOnly(p.session);
   const { ui, setUi } = useUiValue();
   const detail = useDetail();
@@ -125,7 +134,7 @@ export function PhoneBoard(p: { session: PlanSession }) {
   const notesSeen = useNotes(p.session, query !== "");
   const session = p.session;
   const match = useMemo(() => planMatcher(view, (id) => session.note(id).toString(), query), [view, session, query, notesSeen]);
-  const layout = filterLayout(boardLayout(view, projection, phonePrefs(prefs)), match);
+  const layout = filterLayout(boardLayout(view, projection, phonePrefs(prefs)), { filter, kept: ui.kept, search: match });
   const cards = useCardMenu(p.session, readOnly, (id) => setUi({ selected: id }), (item) => movesOf(view, layout, item));
   const pages = boardPages(layout);
   const steps = projection.steps;
@@ -264,7 +273,7 @@ export function PhoneBoard(p: { session: PlanSession }) {
     if (built === null) return;
     const id = createdItem(built);
     seenSelection.current = id;
-    setUi({ selected: id, naming: id });
+    setUi({ ...showItem(p.session.view(), "board", viewer, id), naming: id });
   };
 
   const onDown = (e: ReactPointerEvent<HTMLDivElement>, id: ItemId): void => {
@@ -560,9 +569,9 @@ export function PhoneBoard(p: { session: PlanSession }) {
     </div>
   );
 
-  const emptyNote = (pg: BoardPage): string => (pg.items.length > 0 ? nothingMatchesText(query) : pg.completing ? DROP_TO_FINISH : NOTHING_HERE);
+  const badge = (pg: BoardPage): string => (filter === null ? countText(pg.count, pg.limit) : countText(pg.fits, null));
 
-  const cardsOf = (pg: BoardPage) => (pg.shown.length === 0 ? <p className="note">{emptyNote(pg)}</p> : pg.shown.map(card));
+  const cardsOf = (pg: BoardPage) => (pg.shown.length === 0 ? <p className="note">{emptyColumnText(pg.count, pg.fits, pg.completing, query)}</p> : pg.shown.map(card));
 
   const head = (pg: BoardPage) => {
     const step = pg.step;
@@ -571,7 +580,7 @@ export function PhoneBoard(p: { session: PlanSession }) {
         <div className="page-head">
           <span className="swatch warn" />
           <h2>{NO_STEP}</h2>
-          <span className="col-badge">{pg.count}</span>
+          <span className="col-badge">{pg.fits}</span>
         </div>
       );
     }
@@ -580,8 +589,8 @@ export function PhoneBoard(p: { session: PlanSession }) {
       <div className="page-head">
         <span className="swatch" />
         <h2>{step.name.toLocaleUpperCase()}</h2>
-        <span className={past ? "col-count over" : "col-count"} title={past && pg.limit !== null ? overLimit(pg.limit) : undefined}>
-          {countText(pg.count, pg.limit)}
+        <span className={past ? "col-count over" : "col-count"} title={past && pg.limit !== null ? (filter === null ? overLimit(pg.limit) : overLimitInAll(pg.count, pg.limit)) : undefined}>
+          {badge(pg)}
         </span>
         {pg.kind === "step" && !readOnly && (
           <button type="button" className="col-btn col-add" aria-label={addLabel(step.name)} title={addLabel(step.name)} onClick={() => add(step)}>
@@ -597,7 +606,7 @@ export function PhoneBoard(p: { session: PlanSession }) {
     );
   };
 
-  const matches = (pg: BoardPage) => (match === null || pg.count === 0 ? null : <p className="page-matches">{matchesHereText(pg.found, query)}</p>);
+  const left = (pg: BoardPage) => ((filter === null && match === null) || pg.count === 0 ? null : <p className="page-left">{leftHereText(pg.found, filter !== null, query)}</p>);
 
   const body = (pg: BoardPage) => {
     const step = pg.step;
@@ -619,7 +628,7 @@ export function PhoneBoard(p: { session: PlanSession }) {
         return (
           <>
             <p className="page-folded">{foldedText(pg.count)}</p>
-            {matches(pg)}
+            {left(pg)}
             <button type="button" className="page-show" aria-label={doneStripLabel(step.name, pg.count)} onClick={() => setPrefs({ ...prefs, doneOpen: true })}>
               {EXPAND}
             </button>
@@ -630,7 +639,7 @@ export function PhoneBoard(p: { session: PlanSession }) {
         return (
           <>
             <p className="page-hidden">{hiddenPageText(pg.count)}</p>
-            {matches(pg)}
+            {left(pg)}
             <button
               type="button"
               className="page-show"
@@ -656,7 +665,7 @@ export function PhoneBoard(p: { session: PlanSession }) {
         data-page={pg.key}
         aria-selected={on}
         aria-controls={pageId(pg.key)}
-        aria-label={stepTabLabel(tabName(pg), pg.count, pg.kind, pg.limit)}
+        aria-label={stepTabLabel(tabName(pg), pg.count, filter === null ? null : pg.fits, pg.kind, pg.limit)}
         tabIndex={on ? 0 : -1}
         style={pageStyle(pg)}
         data-hidden={pg.kind === "hidden" ? "" : undefined}
@@ -666,7 +675,7 @@ export function PhoneBoard(p: { session: PlanSession }) {
       >
         <span className="swatch" />
         <span className="step-tab-name">{tabName(pg)}</span>
-        <span className={pastLimit(pg) ? "step-tab-count over" : "step-tab-count"}>{countText(pg.count, pg.limit)}</span>
+        <span className={pastLimit(pg) ? "step-tab-count over" : "step-tab-count"}>{badge(pg)}</span>
       </button>
     );
   };
@@ -703,4 +712,9 @@ export function PhoneBoard(p: { session: PlanSession }) {
       {cards.node}
     </div>
   );
+}
+
+export function PhoneBoard(p: PhoneBoardProps) {
+  const { ui } = useUiValue();
+  return noTaskFits(p.filtered) && ui.kept === null ? <PhoneNoneFits filtered={p.filtered} /> : <BoardPages {...p} />;
 }

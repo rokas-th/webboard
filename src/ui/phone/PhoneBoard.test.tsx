@@ -6,6 +6,7 @@ import { peopleOf } from "../../domain/people";
 import { projectBoard, stepModeOf, stepsOf } from "../../domain/steps";
 import { READ_ONLY, type PlanSession } from "../../store/session";
 import { BareDetail } from "../../test/detail";
+import { FilteredBoard } from "../../test/filtered";
 import { setReducedMotion } from "../../test/matchMedia";
 import { IPHONE, MAC, setPlatform, stubVisualViewport } from "../../test/platform";
 import { TEST_PLAN, testSession, type SeedItem, type TestSession } from "../../test/session";
@@ -17,10 +18,11 @@ import { boardLayout } from "../board/layout";
 import { boardKey, EMPTY_BOARD_PREFS } from "../board/prefs";
 import { STALE_CONFIRM } from "../common/NativeConfirm";
 import { clearToasts, Toasts } from "../../design/ui/Toast";
+import { BLANK_FILTER, type PlanFilter } from "../filter/filter";
+import { BLANK_RECORD, filterKey } from "../filter/store";
 import { OpenChoice } from "../run";
 import { UiContext, type UiState } from "../state";
 import { PAGE_DWELL_MS } from "../common/dragEdge";
-import { PhoneBoard } from "./PhoneBoard";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
 vi.mock("@tauri-apps/api/event", () => import("../../test/tauriMock"));
@@ -63,7 +65,7 @@ function Harness(p: { session: PlanSession; initial: Partial<UiState> }) {
   return (
     <UiContext.Provider value={{ ui, setUi }}>
       <BareDetail>
-        <PhoneBoard session={p.session} />
+        <FilteredBoard session={p.session} />
       </BareDetail>
     </UiContext.Provider>
   );
@@ -539,6 +541,83 @@ describe("PhoneBoard prefs", () => {
     });
     expect(stored()).toEqual({ v: 2, hidden: [], folded: [], doneOpen: false });
     expect(tab("done").dataset.folded).toBe("");
+  });
+});
+
+describe("PhoneBoard under the shared filter", () => {
+  const store = (filter: Partial<PlanFilter>): void => {
+    window.localStorage.setItem(filterKey(TEST_PLAN), JSON.stringify({ ...BLANK_RECORD, filter: { ...BLANK_FILTER, ...filter } }));
+  };
+  const OPEN: Partial<PlanFilter> = { only: "open" };
+  const UNDATED: Partial<PlanFilter> = { only: "unscheduled" };
+  const texts = (key: string): (string | null)[] => all(".page-body p", page(key)).map((e) => e.textContent);
+  const badge = (key: string): (string | boolean | null)[] => {
+    const e = one(".step-tab-count", tab(key));
+    return [e.textContent, e.classList.contains("over"), tab(key).getAttribute("aria-label")];
+  };
+
+  it("counts what fits in tabs and heads, keeps the over-limit colour of all cards, and leaves the search out", async () => {
+    store(UNDATED);
+    const t = await made(SEED);
+    act(() => {
+      t.session.apply({ t: "toStep", items: ["w"], step: "next" });
+      t.session.apply({ t: "step", op: "limit", step: "next", limit: 2 });
+    });
+    shown(t);
+    expect([badge("now"), badge("next"), badge("done")]).toEqual([
+      ["0", false, "Now, 0 of 1 item"],
+      ["2", true, "Next, 2 of 3 items, over the limit of 2"],
+      ["0", false, "Done, 0 of 1 item, collapsed"],
+    ]);
+    const head = one(".col-count", page("next"));
+    expect([head.textContent, head.classList.contains("over"), head.title]).toEqual(["2", true, "3 items in all, over the limit of 2"]);
+    expect([cardsIn("next"), texts("now"), texts("done")]).toEqual([["u", "w"], ["No task here fits the filter."], ["Collapsed on this device: 1 item.", "None of them fits the filter."]]);
+    act(() => live.setUi({ query: "u" }));
+    expect([badge("next")[0], cardsIn("next"), texts("done")]).toEqual(["2", ["u"], ["Collapsed on this device: 1 item.", "None of them fits the filter and matches “u”."]]);
+  });
+
+  it("says on a hidden page how many of its cards fit", async () => {
+    window.localStorage.setItem(boardKey(TEST_PLAN), JSON.stringify({ v: 2, hidden: ["next"], folded: [], doneOpen: false }));
+    store(UNDATED);
+    const t = await made(SEED);
+    shown(t);
+    expect([badge("next"), texts("next")]).toEqual([
+      ["1", false, "Next, hidden on this device, 1 of 2 items"],
+      ["Hidden on this device: 2 items.", "1 of them fits the filter."],
+    ]);
+  });
+
+  it("gives one sentence and Clear when nothing fits, then every page again with the focus on Filter", async () => {
+    store({ only: "blocked" });
+    const t = await made(SEED);
+    shown(t);
+    expect([one(".none-fits p").textContent, all(".board-page"), all(".step-tab")]).toEqual(["No task fits this filter. Press Clear to see all tasks.", [], []]);
+    act(() => {
+      fireEvent.click(within(one(".none-fits")).getByRole("button", { name: "Clear" }));
+    });
+    expect([keys(), document.activeElement]).toEqual([["now", "next", "later", "done"], one('.phone-filter [data-filter="open"]')]);
+  });
+
+  it("keeps a new card that does not fit while it is selected", async () => {
+    store({ values: [{ f: "kind", v: "milestone" }] });
+    const t = await made([...SEED, { name: "gate", kind: "milestone", horizon: "next" }]);
+    shown(t);
+    act(() => {
+      fireEvent.click(screen.getByRole("button", { name: "Add a task to Later" }));
+    });
+    expect([cardsIn("later"), live.ui.kept, badge("later")[0]]).toEqual([[live.ui.selected], live.ui.selected, "0"]);
+    act(() => live.setUi({ selected: null, kept: null }));
+    expect(cardsIn("later")).toEqual([]);
+  });
+
+  it("leaves a new card alone that fits", async () => {
+    store(OPEN);
+    const t = await made(SEED);
+    shown(t);
+    act(() => {
+      fireEvent.click(screen.getByRole("button", { name: "Add a task to Later" }));
+    });
+    expect([cardsIn("later").includes(live.ui.selected ?? ""), live.ui.kept]).toEqual([true, null]);
   });
 });
 

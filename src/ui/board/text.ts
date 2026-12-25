@@ -11,17 +11,31 @@ export const foldedText = (n: number): string => `Collapsed on this device: ${it
 
 export const hiddenPageText = (n: number): string => `Hidden on this device: ${items(n)}.`;
 
-export const matchesHereText = (n: number, query: string): string => `${n === 0 ? "None" : n} of them ${n > 1 ? "match" : "matches"} ${q(query)}.`;
+export const leftHereText = (n: number, filtered: boolean, query: string): string => {
+  const one = n < 2;
+  const fits = one ? "fits the filter" : "fit the filter";
+  const matches = `${one ? "matches" : "match"} ${q(query)}`;
+  const does = [...(filtered ? [fits] : []), ...(query === "" ? [] : [matches])].join(" and ");
+  return `${n === 0 ? "None" : n} of them ${does}.`;
+};
 
-export const stepTabLabel = (name: string, n: number, kind: "noStep" | "step" | "folded" | "hidden", limit: number | null): string => {
-  if (kind === "hidden") return `${name}, hidden on this device, ${items(n)}`;
-  if (kind === "folded") return `${name}, ${items(n)}, collapsed`;
-  return limit !== null && n > limit ? `${name}, ${items(n)}, over the limit of ${limit}` : `${name}, ${items(n)}`;
+export const stepTabLabel = (name: string, n: number, fits: number | null, kind: "noStep" | "step" | "folded" | "hidden", limit: number | null): string => {
+  const held = fits === null ? items(n) : `${fits} of ${items(n)}`;
+  if (kind === "hidden") return `${name}, hidden on this device, ${held}`;
+  if (kind === "folded") return `${name}, ${held}, collapsed`;
+  return limit !== null && n > limit ? `${name}, ${held}, over the limit of ${limit}` : `${name}, ${held}`;
 };
 export const NOTHING_HERE = "Nothing here.";
 export const CLEAR_SEARCH = "Clear search";
 
 export const nothingMatchesText = (query: string): string => `Nothing here matches ${q(query)}.`;
+
+export const NO_FIT_HERE = "No task here fits the filter.";
+
+export const emptyColumnText = (items: number, fits: number, completing: boolean, query: string): string => {
+  if (items === 0) return completing ? DROP_TO_FINISH : NOTHING_HERE;
+  return fits === 0 ? NO_FIT_HERE : nothingMatchesText(query);
+};
 
 export const filteredText = (query: string): string => `Filtered: ${query}`;
 export const DROP_TO_FINISH = "Drop here to mark done.";
@@ -41,6 +55,8 @@ export const soonText = (days: number): string => `starts in ${days} d`;
 export const countText = (n: number, limit: number | null): string => (limit === null ? `${n}` : `${n}/${limit}`);
 
 export const overLimit = (limit: number): string => `Over the limit of ${limit}`;
+
+export const overLimitInAll = (n: number, limit: number): string => `${items(n)} in all, over the limit of ${limit}`;
 
 export const doneStripLabel = (name: string, n: number): string => `${name}, ${items(n)}. Expand`;
 

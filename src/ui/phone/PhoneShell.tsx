@@ -140,7 +140,7 @@ function ViewPanel(p: { view: ViewKind; session: PlanSession; filtered: Filtered
     case "timeline":
       return <Timeline session={p.session} outline={p.outline} readOnly />;
     case "board":
-      return <PhoneBoard session={p.session} />;
+      return <PhoneBoard session={p.session} filtered={p.filtered} />;
     case "list":
       return <PhoneList session={p.session} filtered={p.filtered} onOpen={p.onOpen} />;
   }

@@ -4,6 +4,7 @@ import { projectBoard, stepsOf } from "../../domain/steps";
 import type { PlanView } from "../../store/doc";
 import type { PlanSession } from "../../store/session";
 import { testSession, type SeedItem, type TestSession } from "../../test/session";
+import { ALL_SHOWN, type Narrow } from "../filter/filter";
 import { boardLayout, cardOrder, filterLayout, nearnessOf, phonePrefs, statusOf, unfoldFor, type BoardColumn, type BoardLayout } from "./layout";
 import { EMPTY_BOARD_PREFS, type BoardPrefs } from "./prefs";
 import { NO_OPEN_STEP } from "./text";
@@ -36,10 +37,12 @@ const layoutOf = (view: PlanView, prefs: BoardPrefs = EMPTY_BOARD_PREFS): BoardL
 const shape = (c: BoardColumn): string => {
   if (c.kind === "noStep") return `noStep[${c.items.map((i) => i.id).join(",")}]`;
   if (c.kind === "step") return `${c.step.id}${c.completing ? "!" : ""}[${c.items.map((i) => i.id).join(",")}]`;
-  return `${c.kind}:${c.step.id}=${c.count}`;
+  return `${c.kind}:${c.step.id}=${c.found}`;
 };
 
 const shapes = (l: BoardLayout): string[] => l.columns.map(shape);
+
+const searched = (search: Narrow["search"]): Narrow => ({ ...ALL_SHOWN, search });
 
 const prefs = (hidden: readonly string[], doneOpen = false, folded: readonly string[] = []): BoardPrefs => ({ v: 2, hidden, folded, doneOpen });
 
@@ -141,21 +144,21 @@ describe("boardLayout", () => {
 describe("cardOrder", () => {
   it("lists the cards of No step, the full columns and the Done and folded strips, left to right and top to bottom, never a hidden strip", async () => {
     const t = await made(SEED);
-    expect(cardOrder(layoutOf(t.session.view()), null, "desk")).toEqual(["soon", "mid", "u", "w", "d1", "d2"]);
-    expect(cardOrder(layoutOf(t.session.view(), prefs(["next"], true)), null, "desk")).toEqual(["soon", "w", "d1", "d2"]);
-    expect(cardOrder(layoutOf(t.session.view(), prefs(["now"], false, ["next"])), null, "desk")).toEqual(["mid", "u", "w", "d1", "d2"]);
+    expect(cardOrder(layoutOf(t.session.view()), "desk")).toEqual(["soon", "mid", "u", "w", "d1", "d2"]);
+    expect(cardOrder(layoutOf(t.session.view(), prefs(["next"], true)), "desk")).toEqual(["soon", "w", "d1", "d2"]);
+    expect(cardOrder(layoutOf(t.session.view(), prefs(["now"], false, ["next"])), "desk")).toEqual(["mid", "u", "w", "d1", "d2"]);
   });
 
   it("filters the strips' cards by the search like the others", async () => {
     const t = await made(SEED);
     const match = (id: string): boolean => id === "u" || id === "d2" || id === "soon";
-    expect(cardOrder(filterLayout(layoutOf(t.session.view(), prefs([], false, ["next"])), match), match, "desk")).toEqual(["soon", "u", "d2"]);
+    expect(cardOrder(filterLayout(layoutOf(t.session.view(), prefs([], false, ["next"])), searched(match)), "desk")).toEqual(["soon", "u", "d2"]);
   });
 
   it("leaves the strips out on the phone, as before", async () => {
     const t = await made(SEED);
-    expect(cardOrder(layoutOf(t.session.view()), null, "phone")).toEqual(["soon", "mid", "u", "w"]);
-    expect(() => cardOrder(layoutOf(t.session.view(), prefs([], false, ["next"])), null, "phone")).toThrow(/phone/);
+    expect(cardOrder(layoutOf(t.session.view()), "phone")).toEqual(["soon", "mid", "u", "w"]);
+    expect(() => cardOrder(layoutOf(t.session.view(), prefs([], false, ["next"])), "phone")).toThrow(/phone/);
   });
 });
 
@@ -179,21 +182,21 @@ describe("unfoldFor", () => {
 });
 
 describe("filterLayout", () => {
-  const shownOf = (c: BoardColumn): string => (c.kind === "noStep" || c.kind === "step" ? c.shown.map((i) => i.id).join(",") : `${c.kind}=${c.count}`);
+  const shownOf = (c: BoardColumn): string => (c.kind === "noStep" || c.kind === "step" ? c.shown.map((i) => i.id).join(",") : `${c.kind}=${c.found}`);
 
   it("is the layout itself without a matcher", async () => {
     const t = await made(SEED);
     const l = layoutOf(t.session.view());
-    expect(filterLayout(l, null)).toBe(l);
+    expect(filterLayout(l, ALL_SHOWN)).toBe(l);
     expect(l.columns.map(shownOf)).toEqual(["soon", "mid,u", "w", "doneStrip=2"]);
   });
 
   it("drops the cards that do not match from what is shown, keeps every column's items, and orders only the shown cards", async () => {
     const t = await made(SEED);
-    const l = filterLayout(layoutOf(t.session.view(), prefs([], true)), (id) => id === "u" || id === "d2");
+    const l = filterLayout(layoutOf(t.session.view(), prefs([], true)), searched((id) => id === "u" || id === "d2"));
     expect(l.columns.map(shownOf)).toEqual(["", "u", "", "d2"]);
     expect(shapes(l)).toEqual(["now[soon]", "next[mid,u]", "later[w]", "done![d1,d2]"]);
-    expect(cardOrder(l, (id) => id === "u" || id === "d2", "desk")).toEqual(["u", "d2"]);
+    expect(cardOrder(l, "desk")).toEqual(["u", "d2"]);
   });
 
   it("counts only the matches in the Done, folded and hidden strips, and folds and unfolds no column", async () => {
@@ -201,8 +204,38 @@ describe("filterLayout", () => {
     const p = prefs(["next"], false, ["now", "later"]);
     const all = layoutOf(t.session.view(), p);
     expect(all.columns.map(shownOf)).toEqual(["foldStrip=1", "hiddenStrip=2", "foldStrip=1", "doneStrip=2"]);
-    expect(filterLayout(all, (id) => id === "u" || id === "d2" || id === "w").columns.map(shownOf)).toEqual(["foldStrip=0", "hiddenStrip=1", "foldStrip=1", "doneStrip=1"]);
-    expect(filterLayout(all, () => false).columns.map(shownOf)).toEqual(["foldStrip=0", "hiddenStrip=0", "foldStrip=0", "doneStrip=0"]);
+    expect(filterLayout(all, searched((id) => id === "u" || id === "d2" || id === "w")).columns.map(shownOf)).toEqual(["foldStrip=0", "hiddenStrip=1", "foldStrip=1", "doneStrip=1"]);
+    expect(filterLayout(all, searched(() => false)).columns.map(shownOf)).toEqual(["foldStrip=0", "hiddenStrip=0", "foldStrip=0", "doneStrip=0"]);
+  });
+
+  it("keeps three sets per column: every card, those the filter fits, and those the search leaves of them", async () => {
+    const t = await made(SEED);
+    const l = filterLayout(layoutOf(t.session.view(), prefs(["later"], true)), { filter: (id) => id !== "mid" && id !== "d1", kept: null, search: (id) => id !== "u" });
+    const ids = (items: readonly { id: string }[]): string => items.map((i) => i.id).join(",");
+    expect(l.columns.map((c) => [ids(c.items), ids(c.fits), ids(c.shown), c.found])).toEqual([
+      ["soon", "soon", "soon", 1],
+      ["mid,u", "u", "", 0],
+      ["w", "w", "w", 1],
+      ["d1,d2", "d2", "d2", 1],
+    ]);
+  });
+
+  it("shows a kept card the filter does not fit, without counting it, while the search still hides it", async () => {
+    const t = await made(SEED);
+    const all = layoutOf(t.session.view(), prefs([], false, ["later"]));
+    const of = (narrow: Narrow): [string, number, number][] => filterLayout(all, narrow).columns.map((c) => [c.shown.map((i) => i.id).join(","), c.fits.length, c.found]);
+    const filter = (id: string): boolean => id === "soon";
+    expect(of({ filter, kept: "mid", search: null })).toEqual([["soon", 1, 1], ["mid", 0, 0], ["", 0, 0], ["", 0, 0]]);
+    expect(of({ filter, kept: "w", search: null })[2]).toEqual(["w", 0, 0]);
+    expect(of({ filter, kept: "mid", search: () => false })[1]).toEqual(["", 0, 0]);
+  });
+
+  it("counts of the done items without a column only those the filter fits, and not by the search", async () => {
+    const t = await made(SEED);
+    t.session.apply({ t: "step", op: "rename", step: "next", name: "Review" });
+    t.session.apply({ t: "step", op: "completes", step: "done", completes: false });
+    const all = layoutOf(t.session.view());
+    expect([all.hiddenDone, filterLayout(all, { filter: (id) => id === "d2", kept: null, search: null }).hiddenDone, filterLayout(all, searched(() => false)).hiddenDone]).toEqual([2, 1, 2]);
   });
 });
 

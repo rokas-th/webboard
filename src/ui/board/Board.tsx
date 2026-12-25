@@ -5,7 +5,7 @@ import { STEP_COLOURS, type Item, type ItemId, type StepColour, type StepId } fr
 import { projectBoard, stepsOf, type Step } from "../../domain/steps";
 import { isTouchOs, readPlatform } from "../../platform";
 import { haptic } from "../../services/haptics";
-import { useNotes, usePlanView, type PlanSession } from "../../store/session";
+import { useNotes, type PlanSession } from "../../store/session";
 import type { PickSection, Point } from "../common/ContextMenu";
 import { useBackFromEdit, useBackLayer } from "../common/dismiss";
 import { STALE_CONFIRM } from "../common/NativeConfirm";
@@ -15,6 +15,9 @@ import { createdItem } from "../palette/commands";
 import { useRun } from "../run";
 import { useUiValue } from "../state";
 import { useDetail } from "../detail/DetailContext";
+import { NoneFits } from "../filter/NoneFits";
+import { showItem } from "../filter/show";
+import { noTaskFits, useViewer, type Filtered } from "../filter/useFiltered";
 import { planMatcher } from "../search/match";
 import { isClick } from "../timeline/gesture";
 import { BoardLine } from "./BoardLine";
@@ -22,7 +25,7 @@ import { CardBody } from "./Card";
 import { actionRow, liveStep, useCardMenu } from "./cardMenu";
 import { useDeleteStep } from "./DeleteStep";
 import { HoldGesture, type HoldEvent } from "./hold";
-import { boardLayout, filterLayout, NO_STEP_KEY, statusOf, type BoardColumn } from "./layout";
+import { boardLayout, filterLayout, NO_STEP_KEY, statusOf, type BoardColumn, type ColumnCards } from "./layout";
 import { MoveAll } from "./MoveAll";
 import { movesOf, slotAt, type Mark } from "./place";
 import { useBoardPrefs, writeBoardPrefs, type BoardPrefs } from "./prefs";
@@ -39,7 +42,7 @@ import {
   doneStripLabel,
   DRAFT_PLACEHOLDER,
   draftLabel,
-  DROP_TO_FINISH,
+  emptyColumnText,
   HIDE_ROW,
   hiddenStripLabel,
   INSERT_LEFT,
@@ -49,9 +52,8 @@ import {
   newStepName,
   NO_STEP,
   NO_STEP_LINE,
-  NOTHING_HERE,
-  nothingMatchesText,
   overLimit,
+  overLimitInAll,
   RENAME,
   renameLabel,
   STEP_MENU,
@@ -72,6 +74,8 @@ const headRowOf = (id: string): HeadRow => {
 type Pop = { kind: "colour" | "limit"; step: StepId; at: Point; back: HTMLElement };
 
 type StripKind = "done" | "folded" | "hidden";
+
+const STRIPS: Readonly<Record<"doneStrip" | "foldStrip" | "hiddenStrip", StripKind>> = { doneStrip: "done", foldStrip: "folded", hiddenStrip: "hidden" };
 
 type HoldTarget = { k: "step"; step: StepId } | { k: "card"; item: ItemId; x: number; y: number };
 
@@ -183,8 +187,10 @@ const returnFocusOf = (anchor: HTMLElement): HTMLElement => {
   return more;
 };
 
-export function Board(p: { session: PlanSession; readOnly: boolean }) {
-  const view = usePlanView(p.session);
+export function Board(p: { session: PlanSession; readOnly: boolean; filtered: Filtered }) {
+  const { view } = p.filtered.ctx;
+  const filter = p.filtered.match;
+  const viewer = useViewer(view.plan.id);
   const { ui, setUi } = useUiValue();
   const detail = useDetail();
   const { run } = useRun(p.session);
@@ -213,7 +219,7 @@ export function Board(p: { session: PlanSession; readOnly: boolean }) {
   const notesSeen = useNotes(p.session, query !== "");
   const session = p.session;
   const match = useMemo(() => planMatcher(view, (id) => session.note(id).toString(), query), [view, session, query, notesSeen]);
-  const layout = filterLayout(boardLayout(view, projection, prefs), match);
+  const layout = filterLayout(boardLayout(view, projection, prefs), { filter, kept: ui.kept, search: match });
   const steps = projection.steps;
   const live: ReadonlySet<StepId> = new Set(steps.map((s) => s.id));
   const os = readPlatform(window).os;
@@ -617,7 +623,7 @@ export function Board(p: { session: PlanSession; readOnly: boolean }) {
     const built = run(newItemIntent(now, now.today, "task", name, { column: step.id }));
     if (built === null) return false;
     setDraft(null);
-    setUi({ selected: createdItem(built) });
+    setUi(showItem(p.session.view(), "board", viewer, createdItem(built)));
     return true;
   };
 
@@ -713,9 +719,10 @@ export function Board(p: { session: PlanSession; readOnly: boolean }) {
     </button>
   );
 
-  const emptyNote = (items: readonly Item[], completing: boolean): string => (items.length > 0 ? nothingMatchesText(query) : completing ? DROP_TO_FINISH : NOTHING_HERE);
+  const badge = ({ items, fits }: ColumnCards, limit: number | null): string => (filter === null ? countText(items.length, limit) : countText(fits.length, null));
 
-  const stepColumn = (step: Step, items: readonly Item[], shown: readonly Item[], completing: boolean) => {
+  const stepColumn = (c: Extract<BoardColumn, { kind: "step" }>) => {
+    const { step, items, fits, shown, completing } = c;
     const past = step.limit !== null && items.length > step.limit;
     const naming = renaming === step.id;
     const fold = touchOs ? null : foldOf(step.id, items, completing);
@@ -737,8 +744,8 @@ export function Board(p: { session: PlanSession; readOnly: boolean }) {
         >
           <span className="swatch" />
           {naming ? <RenameInput step={step} onCommit={(name) => commitRename(step, name)} onCancel={() => setRenaming(null)} /> : <h2>{step.name.toLocaleUpperCase()}</h2>}
-          <span className={past ? "col-count over" : "col-count"} title={past && step.limit !== null ? overLimit(step.limit) : undefined}>
-            {countText(items.length, step.limit)}
+          <span className={past ? "col-count over" : "col-count"} title={past && step.limit !== null ? (filter === null ? overLimit(step.limit) : overLimitInAll(items.length, step.limit)) : undefined}>
+            {badge(c, step.limit)}
           </span>
           {!p.readOnly && (
             <button type="button" className="col-btn col-add" aria-label={addLabel(step.name)} title={addLabel(step.name)} onClick={() => setDraft(step.id)}>
@@ -778,33 +785,31 @@ export function Board(p: { session: PlanSession; readOnly: boolean }) {
         </div>
         <div className="col-body">
           {draft === step.id && !p.readOnly && <DraftCard key={`draft-${step.id}`} step={step} onCommit={(name) => commitDraft(step, name)} onDiscard={() => setDraft(null)} />}
-          {shown.length === 0 ? draft === step.id ? null : <p className="note">{emptyNote(items, completing)}</p> : shown.map(card)}
+          {shown.length === 0 ? draft === step.id ? null : <p className="note">{emptyColumnText(items.length, fits.length, completing, query)}</p> : shown.map(card)}
         </div>
       </section>
     );
   };
 
-  const noStepColumn = (items: readonly Item[], shown: readonly Item[]) => (
+  const noStepColumn = ({ items, fits, shown }: ColumnCards) => (
     <section key={NO_STEP_KEY} className="col col-nostep" data-col={NO_STEP_KEY}>
       <div className="col-head">
         <span className="swatch warn" />
         <h2>{NO_STEP}</h2>
-        <span className="col-badge">{items.length}</span>
+        <span className="col-badge">{fits.length}</span>
       </div>
       <div className="col-note">
         <span>{NO_STEP_LINE}</span>
         {!p.readOnly && shown.length > 0 && <MoveAll steps={steps} onPick={(step) => run({ t: "toStep", items: shown.map((i) => i.id), step })} />}
       </div>
-      <div className="col-body">{shown.length === 0 ? <p className="note">{emptyNote(items, false)}</p> : shown.map(card)}</div>
+      <div className="col-body">{shown.length === 0 ? <p className="note">{emptyColumnText(items.length, fits.length, false, query)}</p> : shown.map(card)}</div>
     </section>
   );
 
   const column = (c: BoardColumn) => {
-    if (c.kind === "noStep") return noStepColumn(c.items, c.shown);
-    if (c.kind === "doneStrip") return strip(c.step, c.count, "done");
-    if (c.kind === "foldStrip") return strip(c.step, c.count, "folded");
-    if (c.kind === "hiddenStrip") return strip(c.step, c.count, "hidden");
-    return stepColumn(c.step, c.items, c.shown, c.completing);
+    if (c.kind === "noStep") return noStepColumn(c);
+    if (c.kind === "step") return stepColumn(c);
+    return strip(c.step, c.found, STRIPS[c.kind]);
   };
 
   const popStep = pop === null ? undefined : steps.find((s) => s.id === pop.step);
@@ -830,17 +835,25 @@ export function Board(p: { session: PlanSession; readOnly: boolean }) {
     toast(STALE_CONFIRM, "bad");
   }, [renameGone]);
 
+  const noneFits = noTaskFits(p.filtered) && ui.kept === null && draft === null && renaming === null;
+
   return (
     <div className="board">
-      <BoardLine layout={layout} completing={projection.completing !== null} query={query} byDates={BY_DATES} onClear={() => setUi({ query: "" })} />
-      <div className="nnl" ref={lane}>
-        {layout.empty !== null && (
-          <p className="note" data-empty-board="">
-            {layout.empty}
-          </p>
-        )}
-        {layout.columns.map(column)}
-      </div>
+      {noneFits ? (
+        <NoneFits />
+      ) : (
+        <>
+          <BoardLine layout={layout} completing={projection.completing !== null} query={query} byDates={BY_DATES} onClear={() => setUi({ query: "" })} />
+          <div className="nnl" ref={lane}>
+            {layout.empty !== null && (
+              <p className="note" data-empty-board="">
+                {layout.empty}
+              </p>
+            )}
+            {layout.columns.map(column)}
+          </div>
+        </>
+      )}
       {menu.node}
       {cards.node}
       {pop !== null && popStep !== undefined && pop.kind === "colour" && <ColourPop name={popStep.name} colour={popStep.colour} at={pop.at} back={pop.back} onPick={(c) => pickColour(popStep.id, c)} onClose={() => setPop(null)} />}

@@ -3,10 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { projectBoard, stepModeOf, stepsOf } from "../../domain/steps";
 import type { PlanSession } from "../../store/session";
 import { ANDROID_TABLET, IPAD, MAC, setPlatform, stubVisualViewport } from "../../test/platform";
-import { testSession, type SeedItem, type TestSession } from "../../test/session";
+import { TEST_PLAN, testSession, type SeedItem, type TestSession } from "../../test/session";
 import { shellFor } from "../../test/shell";
 import { resetTauri } from "../../test/tauriMock";
 import { withSync } from "../../test/withSync";
+import { BLANK_FILTER } from "../filter/filter";
+import { BLANK_RECORD, filterKey } from "../filter/store";
 import { STALE_CONFIRM } from "../common/NativeConfirm";
 import { clearToasts } from "../../design/ui/Toast";
 
@@ -126,6 +128,20 @@ const choose = (id: string, title: string): void => {
     fireEvent.click(row(title));
   });
 };
+
+describe("dropping a card under a filter", () => {
+  it("lands between two visible cards after the hidden one that stands between them", async () => {
+    window.localStorage.setItem(filterKey(TEST_PLAN), JSON.stringify({ ...BLANK_RECORD, filter: { ...BLANK_FILTER, values: [{ f: "kind", v: "task" }] } }));
+    await shownBoard(undefined, SEED.map((s) => (s.name === "b" ? { ...s, kind: "milestone" } : s)));
+    expect(cardsIn("now")).toEqual(["a", "c"]);
+    dropAt("n", "now", above("c"));
+    expect(cardsIn("now")).toEqual(["a", "n", "c"]);
+    act(() => {
+      fireEvent.click(one('.filter-bar [data-filter="clear"]'));
+    });
+    expect(cardsIn("now")).toEqual(["a", "b", "n", "c"]);
+  });
+});
 
 describe("dropping a card at a place", () => {
   it("shows the line where the card lands, in its own column and in another, and clears it", async () => {
