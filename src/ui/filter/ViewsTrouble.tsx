@@ -1,4 +1,4 @@
-import { useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import type { PlanId } from "../../domain/model";
 import { CANCEL_LABEL, usesNativeAlert, type NativeAsk } from "../../services/alert";
@@ -62,7 +62,13 @@ function StartOver(p: { frame: "dialog" | "sheet"; run(): void; onClose(): void 
 
 export function ViewsTrouble(p: { plan: PlanId; read: ViewsRead; root: RefObject<HTMLElement | null>; frame: "dialog" | "sheet" }) {
   const [asking, setAsking] = useState(false);
-  const { read } = p;
+  const dropped = useRef(false);
+  const { read, root } = p;
+  useEffect(() => {
+    if (asking || !dropped.current) return;
+    dropped.current = false;
+    focusAllTasks(root);
+  }, [asking, root]);
   if (read.k === "ok") return null;
   if (read.k === "newer") {
     return (
@@ -72,8 +78,8 @@ export function ViewsTrouble(p: { plan: PlanId; read: ViewsRead; root: RefObject
     );
   }
   const startOver = (): void => {
-    focusAllTasks(p.root);
     dropUnreadableViews(window.localStorage, p.plan);
+    dropped.current = true;
   };
   return (
     <div className="views-trouble">

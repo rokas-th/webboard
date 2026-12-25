@@ -28,6 +28,8 @@ const MARGIN = 8;
 
 const ROWS = '[role="menuitem"], [role="menuitemcheckbox"]';
 
+const onButton = (t: EventTarget): boolean => t instanceof Element && t.closest("button") !== null;
+
 export function clampedAt(at: Point, size: { width: number; height: number }, view: { width: number; height: number }): Point {
   const bars = systemBars();
   const fit = (v: number, extent: number, from: number, to: number): number => Math.max(from + MARGIN, Math.min(v, to - extent - MARGIN));
@@ -186,12 +188,13 @@ export function ContextMenu(p: {
       className={headed ? "context-menu headed" : "context-menu"}
       role={headed ? undefined : "menu"}
       aria-label={headed ? undefined : p.label}
+      data-keys-off={headed ? "" : undefined}
       style={{ left: `${placed.x}px`, top: `${placed.y}px` }}
       onPointerDown={() => {
         pressed.current = true;
       }}
       onMouseDown={(e) => {
-        if (!pressed.current) e.preventDefault();
+        if (!pressed.current || !onButton(e.target)) e.preventDefault();
       }}
       onKeyDown={onKeyDown}
       onContextMenu={(e) => e.preventDefault()}

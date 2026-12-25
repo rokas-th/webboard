@@ -50,6 +50,32 @@
   color: var(--text);
 }
 
+@media (hover: hover) {
+  .view-btn:hover:not(:disabled) {
+    color: var(--text);
+    border-color: transparent;
+    background: var(--hover);
+  }
+
+  .view-btn[aria-pressed="true"]:hover:not(:disabled) {
+    color: var(--text);
+    border-color: var(--cyan);
+    background: var(--hover);
+  }
+}
+
+:where(html:is([data-os="ios"], [data-os="android"])) .view-btn:active:not(:disabled) {
+  color: var(--text);
+  border-color: transparent;
+  background: var(--hover);
+}
+
+:where(html:is([data-os="ios"], [data-os="android"])) .view-btn[aria-pressed="true"]:active:not(:disabled) {
+  color: var(--text);
+  border-color: var(--cyan);
+  background: var(--hover);
+}
+
 .view-btn:focus-visible {
   outline-offset: -2px;
 }

@@ -23,7 +23,7 @@ import { closeConverted, CONVERTED_TITLE, OPEN_PLAN, shownConverted } from "../s
 import { exportFlow, importFlow } from "../shell/fileFlows";
 import { DEFAULT_LIST_PREFS, writeListPrefs } from "../list/prefs";
 import { BLANK_FILTER } from "../filter/filter";
-import { BLANK_RECORD, readFilter, readSavedViews, updateViews, writeFilter, type SavedView } from "../filter/store";
+import { BLANK_RECORD, readFilter, readSavedViews, updateViews, viewsKey, writeFilter, type SavedView } from "../filter/store";
 import { PLACE_KEY, useUi, type UiState, type ViewKind } from "../state";
 import { DEFAULT_DEVICE, saveDevice } from "../device";
 import { orderedSides } from "../choices/order";
@@ -43,7 +43,7 @@ import { NO_REGION } from "./PhoneStatus";
 import { paintNative } from "../../design/theme/apply";
 import { PRESETS, tokensOf } from "../../design/theme/presets";
 import { Shell } from "../shell/Shell";
-import { IPAD, IPHONE, MAC, setPlatform, stubVisualViewport } from "../../test/platform";
+import { ANDROID_PHONE, IPAD, IPHONE, MAC, setPlatform, stubVisualViewport } from "../../test/platform";
 import { phoneTabs, resetTabBar } from "../../services/tabBar";
 import { INSTALL_FAILED, SET_FAILED } from "./nativeTabBar";
 import type { Platform } from "../../platform";
@@ -458,6 +458,21 @@ describe('PhoneShell, data-form="phone"', () => {
       expect(read.k === "ok" && read.views.map((v) => [v.name, v.tab, v.filter.only])).toEqual([["Still open", "list", "open"]]);
       expect([screen.queryByRole("dialog", { name: "Save as view" }), lineName(), viewRows()]).toEqual([null, "Still open", [["All tasks", "false"], ["✓Still open", "true"]]]);
       expect(document.activeElement?.textContent).toBe("✓Still open");
+    });
+
+    it("starts over from unreadable ones on Android and leaves the focus in the filter sheet", async () => {
+      const t = await made();
+      tauri.answers.device_info = () => ({ deviceId: "phone", platform: "android" });
+      setPlatform(ANDROID_PHONE);
+      window.localStorage.setItem(viewsKey(planOf(t)), '{"v":1,"views":[{');
+      await shown(t);
+      openSheet();
+      const again = within(filterSheet()).getByRole("button", { name: "Start over…" });
+      again.focus();
+      fireEvent.click(again);
+      fireEvent.click(within(screen.getByRole("dialog", { name: "Delete the unreadable views of this plan on this device?" })).getByRole("button", { name: "Delete" }));
+      await settle();
+      expect([window.localStorage.getItem(viewsKey(planOf(t))), screen.getAllByRole("dialog"), document.activeElement]).toEqual([null, [filterSheet()], filterSheet().querySelector('[data-view-id=""]')]);
     });
 
     it("deletes one through the system's own menu", async () => {

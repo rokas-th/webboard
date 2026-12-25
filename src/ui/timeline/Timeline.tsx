@@ -199,7 +199,8 @@ export function Timeline(p: { session: PlanSession; filtered: Filtered; outline:
   const [temp, setTemp] = useState<TempLink | null>(null);
   const [dragging, setDragging] = useState<ItemId | null>(null);
   const emptyPlan = isEmptyPlan(view, rows.length);
-  const empty = emptyPlan || noneFits || (narrowed !== null && rows.length === 0);
+  const onlyUndated = narrowed !== null && rows.length === 0 && !emptyPlan && !noneFits;
+  const empty = emptyPlan || noneFits || (onlyUndated && readOnly);
   const wasEmpty = useRef(empty);
 
   useLayoutEffect(() => {
@@ -596,6 +597,11 @@ export function Timeline(p: { session: PlanSession; filtered: Filtered; outline:
           </div>
         )}
       </div>
+      {!empty && onlyUndated && (
+        <div className="tl-over">
+          <NoneFits text={ONLY_UNDATED_FIT} />
+        </div>
+      )}
       {!empty && outline.open && !outline.phone && (
         <PaneDivider
           pane="outline"

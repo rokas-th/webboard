@@ -1,7 +1,8 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { toDay } from "../../domain/dates";
 import type { ItemId } from "../../domain/model";
-import type { PlanSession } from "../../store/session";
+import { READ_ONLY, type PlanSession } from "../../store/session";
 import { clearToasts } from "../../design/ui/Toast";
 import { fs, TEST_PLAN, testSession, type SeedItem, type TestSession } from "../../test/session";
 import { MAC, setPlatform } from "../../test/platform";
@@ -10,7 +11,7 @@ import { withSync } from "../../test/withSync";
 import { BLANK_FILTER, type Others, type PlanFilter } from "../filter/filter";
 import { BLANK_RECORD, filterKey, writeFilter } from "../filter/store";
 import { useUi, type UiState } from "../state";
-import { ROW } from "./geometry";
+import { geometry, ROW } from "./geometry";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
 vi.mock("../state", async (importOriginal) => {
@@ -58,6 +59,7 @@ const SEED: readonly SeedItem[] = [
 const MILESTONES: Partial<PlanFilter> = { values: [{ f: "kind", v: "milestone" }] };
 const UNDATED: Partial<PlanFilter> = { only: "unscheduled" };
 const NOTHING: Partial<PlanFilter> = { only: "done" };
+const ONLY_UNDATED = "Only tasks without dates fit this filter. Board and List show them.";
 
 const recordOf = (filter: Partial<PlanFilter>, others: Others) => ({ ...BLANK_RECORD, filter: { ...BLANK_FILTER, ...filter }, others });
 
@@ -309,12 +311,31 @@ describe("a Timeline without a row that fits", () => {
     expect(scroll.scrollLeft).toBe(333);
   });
 
-  it("says where the tasks are when only tasks without dates fit", async () => {
-    await shown(UNDATED);
-    expect(one(".tl-scroll").textContent).toBe("Only tasks without dates fit this filter. Board and List show them.");
-    expect(chips()).toEqual(["Dome idea", "Idea"]);
+  it("says where the tasks are when only tasks without dates fit, over a chart that still takes a chip from the tray", async () => {
+    const t = await shown(UNDATED);
+    expect(one(".tl-over .none-fits").textContent).toBe(ONLY_UNDATED);
+    expect([rows(), chips(), one(".tray-hint").textContent]).toEqual([[], ["Dome idea", "Idea"], "Drag one onto the timeline to give it dates."]);
+    const chart = one(".tl-chart");
+    vi.spyOn(chart, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 4000, 200));
+    vi.spyOn(document, "elementFromPoint").mockReturnValue(chart);
+    pointer(one('[data-chip="idea"]'), "down", 0);
+    pointer(one('[data-chip="idea"]'), "move", 120);
+    pointer(one('[data-chip="idea"]'), "up", geometry(t.session.view(), "W", 1).x(toDay("2026-11-10")) + 1);
+    expect([t.session.view().plan.items.get("idea")?.schedule?.start, chips(), one(".tl-over .none-fits").textContent]).toEqual(["2026-11-10", ["Dome idea"], ONLY_UNDATED]);
     change(UNDATED, "dim");
-    expect([all(".none-fits"), asides().length]).toEqual([[], 5]);
+    expect([all(".none-fits"), asides().length]).toEqual([[], 6]);
+  });
+
+  it("keeps the chart for a plan with undated tasks only, all of which fit", async () => {
+    await shown({ values: [{ f: "assignee", v: null }] }, "hide", [{ id: "idea", name: "Idea" }, { id: "dome", name: "Dome idea" }]);
+    expect([one(".filter-count").textContent, all(".tl-chart").length, one(".tl-over .none-fits").textContent]).toEqual(["2 of 2 tasks", 1, ONLY_UNDATED]);
+  });
+
+  it("puts the same sentence in the place of the chart in a read-only plan, where nothing can be dropped", async () => {
+    const t = await shown(UNDATED);
+    act(() => t.session.setReadOnly(READ_ONLY));
+    await settle();
+    expect([one(".tl-scroll").textContent, all(".tl-chart"), all(".tl-over"), all(".tray-hint")]).toEqual([ONLY_UNDATED, [], [], []]);
   });
 
   it("ignores a filter left over in a plan without tasks", async () => {

@@ -251,6 +251,17 @@ describe("ContextMenu", () => {
     expect(chosen).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps the focus on its row on a press between the rows", () => {
+    shown();
+    const between = [".context-menu-sep", ".context-menu-title"].map((sel) => {
+      const el = document.querySelector(sel);
+      if (el === null) throw new Error("no " + sel);
+      fireEvent.pointerDown(el);
+      return fireEvent.mouseDown(el, { detail: 1 });
+    });
+    expect(between).toEqual([false, false]);
+  });
+
   it("clampedAt keeps a point that fits and pulls one that does not back by the margin", () => {
     const view = { width: 1024, height: 700 };
     expect(clampedAt({ x: 40, y: 50 }, { width: 200, height: 120 }, view)).toEqual({ x: 40, y: 50 });
@@ -330,6 +341,18 @@ describe("ContextMenu", () => {
       expect(closed).not.toHaveBeenCalled();
       fireEvent.click(close(), { detail: 0 });
       expect(closed).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps the focus in the menu on a press on its title, and turns the plan's keys off while it is open", () => {
+      headed();
+      const title = document.querySelector(".context-menu-heading");
+      if (!(title instanceof HTMLElement) || title.parentElement === null) throw new Error("no title");
+      const pressed = (el: Element): boolean => {
+        fireEvent.pointerDown(el);
+        return fireEvent.mouseDown(el, { detail: 1 });
+      };
+      expect([title, title.parentElement, close(), rows()[0]].map(pressed)).toEqual([false, false, true, true]);
+      expect(screen.getByRole("menu").closest("[data-keys-off]")?.className).toBe("context-menu headed");
     });
 
     it("focuses the menu itself under a finger on Android, so its keys stay in the menu", () => {

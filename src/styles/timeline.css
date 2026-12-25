@@ -152,6 +152,24 @@ html:is([data-os="ios"], [data-os="android"]) .tl-frame {
   color: var(--dim);
 }
 
+.tl-over {
+  position: absolute;
+  top: 46px;
+  left: var(--grid-w);
+  right: 0;
+  z-index: 5;
+  pointer-events: none;
+}
+
+.tl-frame[data-pane-snap="outline"] .tl-over {
+  left: 8px;
+}
+
+.tl-over .none-fits {
+  min-height: 0;
+  background: var(--void);
+}
+
 .tl-canvas {
   position: relative;
 }

@@ -2345,8 +2345,11 @@ function states() {
     sizes: "standard-and-smallest",
     filter: filterOf({ only: "unscheduled" }),
     actions: [
-      expect(".tl-scroll .none-fits p", "Only tasks without dates fit this filter. Board and List show them."),
-      count(".tl-canvas", 0),
+      expect(".tl-over .none-fits p", "Only tasks without dates fit this filter. Board and List show them."),
+      count(".tl-chart", 1),
+      count(".tl-row", 0),
+      style(".tl-over", "pointer-events", "none"),
+      expect(".tray-hint", "Drag one onto the timeline to give it dates."),
       expect(".tray-title", "Unscheduled · 5 of 5"),
       count(".tray [data-chip]", 5),
       inWindow(".none-fits"),
@@ -2769,6 +2772,23 @@ function states() {
       views: viewsOf([savedView("view0", LONG_VIEWS[0], "list", { only: "open" })]),
       filter: shownView("view0", { only: "open", values: [{ f: "kind", v: "task" }] }),
       actions: phoneLongView,
+    });
+    add(`phone-views/unreadable${suffix}`, fixture, {
+      place: listPlace,
+      sizes,
+      dialog: true,
+      views: VIEWS_CUT,
+      actions: [
+        click('.phone-filter [data-filter="open"]'),
+        still(),
+        expect('.filter-sheet .views-trouble p[role="status"]', VIEWS_LOST),
+        reveal(".filter-sheet .views-trouble button"),
+        { hit44: [".filter-sheet .views-trouble button"] },
+        click(".filter-sheet .views-trouble button", "Start over…"),
+        ...(suffix === ""
+          ? [alerted([[VIEWS_ASK, VIEWS_LOST]])]
+          : [still(), expect(".reload-sheet p", VIEWS_LOST), inWindow(".reload-sheet"), click(".reload-sheet .button-danger", "Delete"), count(".reload-sheet", 0), count(".views-trouble", 0), focusOn('.filter-sheet [data-view-id=""]')]),
+      ],
     });
     add(`phone-filter/none-fits${suffix}`, fixture, {
       place: listPlace,

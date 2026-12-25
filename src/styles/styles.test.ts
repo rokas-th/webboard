@@ -416,6 +416,7 @@ describe("the Cyberdeck look", () => {
       ".inspector-overlay": ".inspector-overlay-layer",
       '.tl-frame > [data-pane-divider="outline"]': ".tl-frame",
       ".outline-strip": ".tl-frame",
+      ".tl-over": ".tl-frame",
       ".outline-strip::before": ".outline-strip",
     };
     const positioned = ["relative", "absolute", "sticky"];
@@ -1054,6 +1055,8 @@ const BUTTON_HOVERS = [
   ".popover-close:hover:not(:disabled)",
   ".palette-close:hover:not(:disabled)",
   ".menu-close:hover:not(:disabled)",
+  ".view-btn:hover:not(:disabled)",
+  '.view-btn[aria-pressed="true"]:hover:not(:disabled)',
 ];
 
 describe("iOS presses", () => {
@@ -1128,10 +1131,25 @@ describe("the saved views", () => {
     expect([of(".view-changed")["flex"], of(".view-changed")["white-space"]]).toEqual(["none", "pre"]);
   });
 
+  it("underline only the view that is shown, under the pointer too", () => {
+    const over = (sel: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel).map((r) => r.decls));
+    const [other, active] = [over(".view-btn:hover:not(:disabled)"), over('.view-btn[aria-pressed="true"]:hover:not(:disabled)')];
+    expect([other["border-color"], active["border-color"], active["color"]]).toEqual(["transparent", of('.view-btn[aria-pressed="true"]')["border-bottom-color"], of('.view-btn[aria-pressed="true"]')["color"]]);
+  });
+
   it("underline the view that is shown, and take 44 px on touch", () => {
     expect(of('.view-btn[aria-pressed="true"]')["border-bottom-color"]).toBe(of(".save-view")["color"]);
     expect([".view-btn", ".views-bar .view-more"].map((sel) => of(`${TOUCH} ${sel}`)["height"])).toEqual(["44px", "44px"]);
     expect([of(`${TOUCH} .views-trouble .button-small`)["min-height"], of(`${TOUCH} .filter-sheet .view-more`)["min-width"]]).toEqual(["44px", "44px"]);
+  });
+});
+
+describe("the sentence over an empty chart", () => {
+  const of = (sel: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 0).map((r) => r.decls));
+
+  it("lets a drop through to the chart, and stands beside the outline under the scale", () => {
+    expect([of(".tl-over")["position"], of(".tl-over")["pointer-events"], of(".tl-over")["top"], of(".tl-over")["left"]]).toEqual(["absolute", "none", of(".tl-head")["height"], "var(--grid-w)"]);
+    expect(Number(of(".tl-over")["z-index"])).toBeLessThan(Number(of(".tl-head")["z-index"]));
   });
 });
 

@@ -553,6 +553,24 @@ describe("the saved views over the filter", () => {
     expect([stored(), viewButtons()[1], record().view]).toEqual([LATE.filter, ["Late", "true"], "view2"]);
   });
 
+  it("leaves the plan alone while its menu is open, wherever the focus went, and closes on Escape after a press on the title", async () => {
+    const { t } = await assigned();
+    save(LATE);
+    await showWith(t, "List", { view: "view2" });
+    setUiNow({ selected: "bolt" });
+    const before = t.session.view().plan;
+    more().focus();
+    fireEvent.click(more());
+    const title = one(".context-menu-heading");
+    fireEvent.pointerDown(title);
+    if (fireEvent.mouseDown(title, { detail: 1 }) && document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    expect(document.activeElement).toBe(one('.context-menu [role="menuitem"]'));
+    ["Delete", "2"].forEach((k) => fireEvent.keyDown(document.body, { key: k }));
+    expect([t.session.view().plan === before, uiNow().view, uiNow().selected]).toEqual([true, "list", "bolt"]);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    expect([all(".context-menu"), uiNow().selected, document.activeElement]).toEqual([[], "bolt", more()]);
+  });
+
   it("saves the changes, the tab included", async () => {
     const { t } = await assigned();
     save(LATE, OPEN);
