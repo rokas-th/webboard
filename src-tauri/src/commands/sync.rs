@@ -46,6 +46,20 @@ impl SyncState {
             crate::platform::channel(),
         ))
     }
+
+    #[cfg(not(any(mobile, feature = "store")))]
+    async fn drop_left_names(&self) -> Result<()> {
+        let joined = self.client.status().await?.space.map(|s| s.space_id);
+        self.shares
+            .drop_names_outside(joined.as_deref())
+            .await
+            .map_err(CommandError::from)
+    }
+
+    #[cfg(any(mobile, feature = "store"))]
+    async fn drop_left_names(&self) -> Result<()> {
+        Ok(())
+    }
 }
 
 #[tauri::command]
@@ -56,10 +70,9 @@ pub async fn sync_create_account(
 ) -> Result<SpaceInfo> {
     let sync = sync.get()?;
     let device = sync.device("sync_create_account", device_name).await?;
-    sync.client
-        .create_account(&server, &device)
-        .await
-        .map_err(CommandError::from)
+    let space = sync.client.create_account(&server, &device).await?;
+    sync.drop_left_names().await?;
+    Ok(space)
 }
 
 #[tauri::command]
@@ -71,10 +84,9 @@ pub async fn sync_link_claim(
 ) -> Result<SpaceInfo> {
     let sync = sync.get()?;
     let device = sync.device("sync_link_claim", device_name).await?;
-    sync.client
-        .link_claim(&server, &code, &device)
-        .await
-        .map_err(CommandError::from)
+    let space = sync.client.link_claim(&server, &code, &device).await?;
+    sync.drop_left_names().await?;
+    Ok(space)
 }
 
 #[tauri::command]
@@ -97,11 +109,9 @@ pub async fn sync_entitlement(sync: State<'_, super::Started<SyncState>>) -> Res
 
 #[tauri::command]
 pub async fn sync_delete_account(sync: State<'_, super::Started<SyncState>>) -> Result<()> {
-    sync.get()?
-        .client
-        .delete_account()
-        .await
-        .map_err(CommandError::from)
+    let sync = sync.get()?;
+    sync.client.delete_account().await?;
+    sync.drop_left_names().await
 }
 
 #[tauri::command]
@@ -122,10 +132,12 @@ pub async fn sync_setup(
 ) -> Result<SpaceInfo> {
     let sync = sync.get()?;
     let device_id = sync.device_id("sync_setup").await?;
-    sync.client
+    let space = sync
+        .client
         .setup(&server, &secret, &device_id, &device_name)
-        .await
-        .map_err(CommandError::from)
+        .await?;
+    sync.drop_left_names().await?;
+    Ok(space)
 }
 
 #[tauri::command]
@@ -137,10 +149,12 @@ pub async fn sync_pair_join(
 ) -> Result<SpaceInfo> {
     let sync = sync.get()?;
     let device_id = sync.device_id("sync_pair_join").await?;
-    sync.client
+    let space = sync
+        .client
         .pair_join(&server, &code, &device_id, &device_name)
-        .await
-        .map_err(CommandError::from)
+        .await?;
+    sync.drop_left_names().await?;
+    Ok(space)
 }
 
 #[tauri::command]
@@ -205,7 +219,9 @@ pub async fn sync_mark_revoked(sync: State<'_, super::Started<SyncState>>) -> Re
 
 #[tauri::command]
 pub async fn sync_reset(sync: State<'_, super::Started<SyncState>>) -> Result<()> {
-    sync.get()?.client.reset().await.map_err(CommandError::from)
+    let sync = sync.get()?;
+    sync.client.reset().await?;
+    sync.drop_left_names().await
 }
 
 #[tauri::command]
@@ -782,6 +798,44 @@ mod tests {
                 json!({ "shareId": id, "stage": "shared" })
             ),
             unknown
+        );
+    }
+
+    #[cfg(not(any(mobile, feature = "store")))]
+    #[test]
+    fn a_reset_deletes_the_names_of_the_plans_this_computer_shared() {
+        let h = harness();
+        let shared = |id: &str, holder: Value| {
+            let mut m = json!({
+                "server": "https://webboard.rokass.org", "shareId": id, "plan": "planAAAAAAA",
+                "memberId": "memberAAAAA", "deviceId": "deviceAAAAA", "state": "live"
+            });
+            m.as_object_mut()
+                .expect("an object")
+                .extend(holder.as_object().expect("an object").clone());
+            m
+        };
+        let shares = json!({ "v": 1, "shares": [
+            shared("s-shareAAAAAA", json!({ "kind": "owner", "space": "sp000000000", "stage": "shared" })),
+            shared("s-shareBBBBBB", json!({ "kind": "guest", "role": "viewer" }))
+        ] });
+        let at = |name: &str| h.tmp.path().join(name);
+        let names = json!({ "v": 1, "next": 0, "members": [], "authors": [] }).to_string();
+        fs::write(at("shares.json"), shares.to_string()).expect("write");
+        fs::write(at("share-authors-s-shareAAAAAA.json"), &names).expect("write");
+        fs::write(at("share-authors-s-shareBBBBBB.json"), &names).expect("write");
+        fs::write(
+            at("sync.json"),
+            json!({ "server": "https://webboard.rokass.org", "spaceId": "sp000000000", "deviceId": "devA0000000", "deviceName": "Mac", "account": "sp000000000", "revoked": true }).to_string(),
+        )
+        .expect("write");
+        assert_eq!(invoke(&h, "sync_reset", json!({})), Ok(Value::Null));
+        assert!(!at("sync.json").exists());
+        assert!(!at("share-authors-s-shareAAAAAA.json").exists());
+        assert!(at("share-authors-s-shareBBBBBB.json").exists());
+        assert_eq!(
+            invoke(&h, "share_list", json!({})),
+            Ok(shares["shares"].clone())
         );
     }
 

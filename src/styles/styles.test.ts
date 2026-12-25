@@ -655,6 +655,19 @@ describe("the Cyberdeck look", () => {
     expect(decls(`${TOUCH} .inspector-close`)).toEqual({ width: "44px", height: "44px" });
   });
 
+  it("writes the people above a shared plan's History as they are named, not as button capitals", () => {
+    const decls = (sel: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 0).map((r) => r.decls));
+    expect(decls("button")["text-transform"]).toBe("uppercase");
+    expect(decls(".history-who button")).toEqual(expect.objectContaining({ "font-family": "var(--prose)", "font-weight": "400", "letter-spacing": "0", "text-transform": "none" }));
+  });
+
+  it("parts the two-line changes of a shared plan's History with a hairline, and leaves the plain list as it was", () => {
+    const decls = (sel: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 0).map((r) => r.decls));
+    expect(decls(".history-named").gap).toBe("0");
+    expect(decls(".history-named li")).toEqual({ padding: "9px 0", "border-top": "1px solid var(--line)" });
+    expect([decls(".history").gap, decls(".history li")["border-top"], decls(".history li").padding]).toEqual(["6px", undefined, undefined]);
+  });
+
   it("clips every name to one line", () => {
     [".entry-name", ".plan-head h1", ".plan-head .plan-name-input", ".choice-row", ".tl-row .name", ".list-name", ".palette-label", ".plan-summary .summary-name"].forEach((sel) => {
       const decls = Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 0).map((r) => r.decls));

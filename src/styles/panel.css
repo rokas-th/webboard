@@ -712,6 +712,15 @@ html:is([data-os="ios"], [data-os="android"]) .link-wait .step {
   overflow-wrap: anywhere;
 }
 
+.history-named {
+  gap: 0;
+}
+
+.history-named li {
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+}
+
 .history-who {
   display: flex;
   flex-wrap: wrap;
@@ -726,8 +735,12 @@ html:is([data-os="ios"], [data-os="android"]) .link-wait .step {
   border: 1px solid var(--line);
   border-radius: var(--r-capsule);
   color: var(--dim);
+  font-family: var(--prose);
   font-size: var(--fs-small);
+  font-weight: 400;
+  letter-spacing: 0;
   text-overflow: ellipsis;
+  text-transform: none;
   white-space: nowrap;
 }
 

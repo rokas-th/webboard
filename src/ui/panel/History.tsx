@@ -31,7 +31,7 @@ interface HistoryProps {
   readOnly: boolean;
 }
 
-function HistoryList<T>(p: HistoryProps & { rows: readonly T[]; entryOf(row: T): HistoryEntry; children(row: T, time: ReactNode): ReactNode }) {
+function HistoryList<T>(p: HistoryProps & { named?: boolean; rows: readonly T[]; entryOf(row: T): HistoryEntry; children(row: T, time: ReactNode): ReactNode }) {
   const view = usePlanView(p.session);
   const style = useDateStyle();
   const exec = useExec(p.session);
@@ -46,7 +46,7 @@ function HistoryList<T>(p: HistoryProps & { rows: readonly T[]; entryOf(row: T):
   };
   return (
     <>
-      <ul className="history">
+      <ul className={p.named === true ? "history history-named" : "history"}>
         {p.rows.slice(0, shown).map((row) => {
           const e = p.entryOf(row);
           return (
@@ -128,7 +128,7 @@ function NamedHistory(p: HistoryProps & { own: string; book: AuthorBook; entries
         ))}
       </div>
       {rows.length === 0 && <p className="history-note dim">{SHARE_TEXT.noChangesByYou}</p>}
-      <HistoryList key={chosen} session={p.session} readOnly={p.readOnly} rows={rows} entryOf={authored}>
+      <HistoryList key={chosen} named session={p.session} readOnly={p.readOnly} rows={rows} entryOf={authored}>
         {({ entry, author }, time) => (
           <>
             {time}

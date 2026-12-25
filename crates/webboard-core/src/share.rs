@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -457,6 +457,7 @@ struct Local {
     dir: PathBuf,
     tokens: Arc<dyn TokenStore>,
     writing: Mutex<()>,
+    drops: AtomicU64,
 }
 
 impl Local {
@@ -636,13 +637,17 @@ impl Local {
             .position(|m| m.share_id == share_id)
             .ok_or_else(unknown)?;
         shares.remove(at);
-        match fs::remove_file(self.dir.join(names_file(share_id)?)) {
-            Ok(()) => {}
-            Err(e) if e.kind() == ErrorKind::NotFound => {}
-            Err(e) => return Err(names_failed("delete", e)),
-        }
+        self.drop_names(share_id)?;
         self.write(shares)?;
         self.tokens.delete(share_id)
+    }
+
+    fn drop_names(&self, share_id: &str) -> Result<(), SyncError> {
+        match fs::remove_file(self.dir.join(names_file(share_id)?)) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(names_failed("delete", e)),
+        }
     }
 
     fn names(&self, share_id: &str) -> Result<Option<StoredAuthors>, SyncError> {
@@ -669,13 +674,33 @@ impl Local {
         Ok(Some(stored))
     }
 
-    fn keep_names(&self, share_id: &str, names: &StoredAuthors) -> Result<(), SyncError> {
+    fn keep_names(&self, held: &Held, drops: u64, names: &StoredAuthors) -> Result<(), SyncError> {
         let _guard = self.guard()?;
-        if self.read()?.iter().all(|m| m.share_id != share_id) {
+        let share_id = &held.share_id;
+        let dropped = !held.guest && self.drops.load(Ordering::Acquire) != drops;
+        if dropped || self.read()?.iter().all(|m| m.share_id != *share_id) {
             return Err(unknown());
         }
         let json = serde_json::to_vec(names).map_err(|e| names_failed("write", e))?;
         replace_file(&self.dir, &names_file(share_id)?, &json).map_err(|e| names_failed("write", e))
+    }
+
+    fn drop_names_outside(&self, joined: Option<&str>) -> Result<(), SyncError> {
+        let _guard = self.guard()?;
+        let left: Vec<Membership> = self
+            .read()?
+            .into_iter()
+            .filter(|m| matches!(&m.holder, Holder::Owner { space, .. } if Some(space.as_str()) != joined))
+            .collect();
+        if left.is_empty() {
+            return Ok(());
+        }
+        self.drops.fetch_add(1, Ordering::AcqRel);
+        let failed: Vec<SyncError> = left
+            .iter()
+            .filter_map(|m| self.drop_names(&m.share_id).err())
+            .collect();
+        failed.into_iter().next().map_or(Ok(()), Err)
     }
 
     fn clear_tokens(&self) -> Result<(), SyncError> {
@@ -704,6 +729,7 @@ impl ShareClient {
                 dir,
                 tokens,
                 writing: Mutex::new(()),
+                drops: AtomicU64::new(0),
             }),
             http,
             timeout: TIMEOUT,
@@ -1111,6 +1137,7 @@ impl ShareClient {
     }
 
     pub async fn authors(&self, share_id: &str) -> Result<Authors, SyncError> {
+        let drops = self.local.drops.load(Ordering::Acquire);
         let held = self.held(share_id).await?;
         let id = held.share_id.clone();
         let saved = self
@@ -1135,8 +1162,7 @@ impl ShareClient {
         }
         if saved.as_ref() != Some(&names) {
             let kept = names.clone();
-            self.off(move |l| l.keep_names(&held.share_id, &kept))
-                .await?;
+            self.off(move |l| l.keep_names(&held, drops, &kept)).await?;
         }
         Ok(names.told())
     }
@@ -1145,6 +1171,12 @@ impl ShareClient {
         let id = share_id.to_string();
         let names = self.off(move |l| l.names(&id)).await?;
         Ok(names.map(StoredAuthors::told))
+    }
+
+    pub async fn drop_names_outside(&self, joined: Option<&str>) -> Result<(), SyncError> {
+        let joined = joined.map(str::to_string);
+        self.off(move |l| l.drop_names_outside(joined.as_deref()))
+            .await
     }
 
     pub async fn invite(&self, share_id: &str, ask: &InviteAsk) -> Result<InviteCode, SyncError> {
@@ -2571,6 +2603,85 @@ mod tests {
             .mock("GET", at("/authors?after=0").as_str())
             .with_body_from_request(move |_| {
                 local.forget(SHARE).expect("forget");
+                body.clone().into_bytes()
+            })
+            .create_async()
+            .await;
+        assert_eq!(
+            client.authors(SHARE).await,
+            Err(SyncError::new("share.unknown", UNKNOWN))
+        );
+        assert!(!names_path(&f).exists());
+    }
+
+    #[tokio::test]
+    async fn a_computer_that_left_the_space_of_its_share_keeps_no_names() {
+        for (joined, kept) in [
+            (Some(SPACE), true),
+            (Some("sp111111111"), false),
+            (None, false),
+        ] {
+            let f = Fixture::new().await;
+            f.hold(f.owner("shared"));
+            save_names(&f, 5, json!([]));
+            for _ in 0..2 {
+                assert_eq!(f.client().drop_names_outside(joined).await, Ok(()));
+                assert_eq!(names_path(&f).exists(), kept, "{joined:?}");
+            }
+            assert_eq!(f.stored()["shares"], json!([f.owner("shared")]));
+            assert_eq!(f.token().as_deref(), Some(TOKEN));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_guest_keeps_the_names_whatever_space_the_computer_is_in() {
+        let f = Fixture::new().await;
+        f.hold(f.guest("viewer", "live"));
+        save_names(&f, 5, json!([]));
+        assert_eq!(f.client().drop_names_outside(None).await, Ok(()));
+        assert!(names_path(&f).exists());
+    }
+
+    #[tokio::test]
+    async fn names_of_one_left_share_that_cannot_be_deleted_do_not_save_those_of_another() {
+        let f = Fixture::new().await;
+        let mut second = f.owner("shared");
+        second["shareId"] = json!("s-shareBBBBBB");
+        fs::write(
+            f.dir.path().join(FILE),
+            json!({ "v": 1, "shares": [second, f.owner("shared")] }).to_string(),
+        )
+        .expect("write shares.json");
+        let stuck = f.dir.path().join("share-authors-s-shareBBBBBB.json");
+        fs::create_dir(&stuck).expect("a folder in the way");
+        save_names(&f, 5, json!([]));
+        let e = f
+            .client()
+            .drop_names_outside(None)
+            .await
+            .expect_err("in the way");
+        assert_eq!(e.code, "share.io");
+        assert!(
+            e.message.starts_with("Could not delete the saved names: "),
+            "{}",
+            e.message
+        );
+        assert!(!names_path(&f).exists());
+        fs::remove_dir(&stuck).expect("clear the way");
+        assert_eq!(f.client().drop_names_outside(None).await, Ok(()));
+    }
+
+    #[tokio::test]
+    async fn names_that_arrive_after_the_space_was_left_are_not_kept() {
+        let mut f = Fixture::new().await;
+        f.hold(f.owner("shared"));
+        let client = f.client();
+        let local = Arc::clone(&client.local);
+        let body = page(json!([]), 0, 4, false).to_string();
+        f.server
+            .mock("GET", at("/authors?after=0").as_str())
+            .with_body_from_request(move |_| {
+                local.drop_names_outside(None).expect("leave the space");
                 body.clone().into_bytes()
             })
             .create_async()

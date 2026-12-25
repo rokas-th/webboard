@@ -192,6 +192,7 @@ describe("the history of a shared plan", () => {
     expect(row("c-noor").querySelector(".hist-text .what")?.textContent).toBe("Renamed the plan to “Harbour 3”");
     expect(textOf(row("c-ben"))).toBe("14:02 · YouRenamed the plan to “Harbour 2”");
     expect(rows().map((li) => within(li).queryAllByRole("button").length)).toEqual([1, 1, 1, 1, 0]);
+    expect(panel().querySelectorAll("ul.history.history-named")).toHaveLength(1);
     expect(notes()).toEqual([]);
   });
 
@@ -357,6 +358,7 @@ describe("the history of a plan that is not shared", () => {
     await shown({ shared: false, platform });
     plainRow("c-ben", "Mac", "Harbour 2");
     expect([pills(), notes()]).toEqual([[], []]);
+    expect(panel().querySelector("ul")?.className).toBe("history");
     expect(tauri.calls.filter((c) => c.cmd.startsWith("share_authors"))).toEqual([]);
   });
 });

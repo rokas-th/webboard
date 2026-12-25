@@ -2148,6 +2148,8 @@ function states() {
     ...pressed("All"),
     ...["You", "Ada", "Ilse", GONE].map((text) => expect(`${PILLS} button`, text)),
     ellipsed(`${PILLS} button:last-child`),
+    style(`${PILLS} button`, "text-transform", "none"),
+    style(`${H} .history li`, "border-top-width", "1px"),
     ...["You", "Ada", "Ilse", GONE, "Unknown person"].map((text) => expect(NAME, text)),
     expect(`${H} .history li .what`, "Renamed the plan to “MESA 1.2”"),
     count(NOTE, 0),
