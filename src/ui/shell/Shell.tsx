@@ -26,10 +26,11 @@ import { OpenChoice, runWith } from "../run";
 import { meFor } from "../device";
 import { useDevice } from "../DeviceProvider";
 import { useAppliedLook } from "../settings/Look";
-import { dialogIn, UiContext, useUi, useUiValue, type ShellKind, type SyncPane } from "../state";
+import { dialogIn, reviewIn, UiContext, useUi, useUiValue, type ShellKind, type SyncPane } from "../state";
 import { Board } from "../board/Board";
 import type { CalendarStash } from "../calendar/CalendarDialog";
 import { ChoiceDialog } from "../choices/ChoiceDialog";
+import { ChoiceStashes, type ChoiceStash } from "../choices/pick";
 import { ghostIds } from "../ghosts";
 import { List } from "../list/List";
 import { RevertDialog } from "../panel/History";
@@ -77,7 +78,7 @@ import { paneDevice, usePanes, type PaneDevice, type PaneKey, type PaneSet, type
 import { NOT_A_PANE_OVERLAY, PaneOverlay } from "./PlanOverlay";
 import { useShellShape, type PlanListMode, type ToolbarTier } from "./planListMode";
 import { ConvertedReport } from "./ConvertedReport";
-import { UpdatePreview } from "./UpdatePreview";
+import { shownUpdate, UpdatePreview } from "./UpdatePreview";
 import { PurgeConfirm } from "./PurgeConfirm";
 import { ReloadConfirm } from "./ReloadConfirm";
 import { moveAllToSpace } from "./moving";
@@ -352,7 +353,8 @@ function WideShell(p: WideProps) {
   const listOpen = layout.list.mode === "column" || listDrawer;
   const inspectorOpen = layout.inspector.mode === "column" || inspectorDrawer;
 
-  const seenSelection = useRef<ItemId | null>(ui.settings === null && ui.dialog === null ? null : ui.selected);
+  const uncovered = ui.settings === null && ui.dialog === null && ui.review === null && shownUpdate() === null;
+  const seenSelection = useRef<ItemId | null>(uncovered ? null : ui.selected);
   const inspectorMode = layout.inspector.mode;
   const seenSettings = useRef(ui.settings);
   const revealForSelection = useRef<() => void>(() => undefined);
@@ -816,7 +818,7 @@ function WideShell(p: WideProps) {
     if (!sheetBase) setSheet(null);
   }, [sheetBase]);
   const hover = useCanHover();
-  const sheets = sheetBase && ui.dialog === null && (
+  const sheets = sheetBase && ui.dialog === null && ui.review === null && (
     <>
       <Sheet open={sheet === "plans"} title="Plans" onClose={closeSheet}>
         {sidebar}
@@ -1098,7 +1100,7 @@ function WideShell(p: WideProps) {
           />
         )}
         <ConvertedReport />
-        <UpdatePreview />
+        <UpdatePreview session={session} />
         {purging !== null && <PurgeConfirm registry={registry} id={purging} onClose={() => setPurging((cur) => (cur === purging ? null : cur))} />}
         {printing && session !== null && <PrintSheet view={session.view()} onDone={() => setPrinting(false)} />}
         <Toasts />
@@ -1110,13 +1112,25 @@ function WideShell(p: WideProps) {
 
 function ShownShell(p: ShellProps & { platform: Platform; listMode: PlanListMode; tier: ToolbarTier | null; size: WindowSize }) {
   const selection = usePlanSelection(p.registry);
-  const settings = useUiValue().ui.settings;
+  const { settings, dialog } = useUiValue().ui;
   const calendar = useRef<CalendarStash | null>(null);
   useEffect(() => {
     if (settings === null) calendar.current = null;
   }, [settings]);
-  if (p.listMode === "phone") return <PhoneShell registry={p.registry} clock={p.clock} selection={selection} calendar={calendar} />;
-  return <WideShell registry={p.registry} clock={p.clock} selection={selection} calendar={calendar} platform={p.platform} listMode={p.listMode} tier={p.tier} size={p.size} />;
+  const choice = useRef<ChoiceStash | null>(null);
+  const choosing = dialog !== null && dialog.t === "choice";
+  useEffect(() => {
+    if (!choosing) choice.current = null;
+  }, [choosing]);
+  return (
+    <ChoiceStashes.Provider value={choice}>
+      {p.listMode === "phone" ? (
+        <PhoneShell registry={p.registry} clock={p.clock} selection={selection} calendar={calendar} />
+      ) : (
+        <WideShell registry={p.registry} clock={p.clock} selection={selection} calendar={calendar} platform={p.platform} listMode={p.listMode} tier={p.tier} size={p.size} />
+      )}
+    </ChoiceStashes.Provider>
+  );
 }
 
 export function Shell(p: ShellProps) {
@@ -1129,8 +1143,8 @@ export function Shell(p: ShellProps) {
   const onSwitch = useCallback(
     (to: ShellKind): void => {
       flushSync(letGoOfFocus);
-      const { view, dialog } = latest.current;
-      setUi({ dialog: dialogIn(to, dialog), ...(to === "phone" && view === "timeline" ? { query: "" } : {}) });
+      const { view, dialog, review } = latest.current;
+      setUi({ dialog: dialogIn(to, dialog), review: reviewIn(review), ...(to === "phone" && view === "timeline" ? { query: "" } : {}) });
     },
     [setUi],
   );

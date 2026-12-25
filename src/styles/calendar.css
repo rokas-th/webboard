@@ -144,7 +144,8 @@ html[data-form="compact"] .cal-grid > label {
   font-variant-numeric: tabular-nums;
 }
 
-.modal p.update-warn {
+.modal p.update-warn,
+.update-sheet p.update-warn {
   color: var(--amber);
   margin: 0 0 12px;
 }

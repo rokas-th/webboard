@@ -1,6 +1,5 @@
 import { useId, useMemo, useState } from "react";
 import type { Built } from "../../actions/intents";
-import type { ResolveOptions } from "../../actions/resolve";
 import type { PlanState } from "../../domain/model";
 import type { UnitKey } from "../../log/types";
 import { sideText, type Choice } from "../../plan/choices";
@@ -9,7 +8,7 @@ import { usePlanView, type PlanSession } from "../../store/session";
 import { unitSubject } from "../choices/describe";
 import { orderedSides } from "../choices/order";
 import { groupRows, outcomeLine } from "../choices/outcome";
-import { CHOICE_TITLE, DEFAULTS, pickOf, usePicks, useSettledClose, type Picks } from "../choices/pick";
+import { CHOICE_TITLE, NO_PICKS, pickOf, useChoiceDraft, usePicks, useSettledClose, type Picks } from "../choices/pick";
 import { sideContent, type SideContent } from "../choices/side";
 import { useDateStyle, useDevice } from "../DeviceProvider";
 import { Sheet } from "../common/Sheet";
@@ -86,10 +85,11 @@ function Body(p: {
   const sides = useMemo(() => orderedSides(choice, p.local), [choice, p.local]);
   const first = sides[0];
   if (first === undefined) throw new Error(`Choice ${choice.id} has no sides`);
-  const [kept, setKept] = useState(p.side ?? first.key);
+  const [draft, edit] = useChoiceDraft(plan, choice, p.side);
+  const opts = draft.opts;
+  const kept = draft.kept ?? p.side ?? first.key;
   if (!sides.some((s) => s.key === kept)) throw new Error(`Choice ${choice.id} has no side ${kept}`);
-  const [opts, setOpts] = useState<ResolveOptions>(DEFAULTS);
-  const [live, setPicks] = usePicks(choice, plan);
+  const live = usePicks(choice, plan, draft.perItem ? draft.picks : NO_PICKS, (next) => edit({ picks: next }));
   const base = useId();
   const style = useDateStyle();
   const week = useDevice().prefs.week;
@@ -101,7 +101,7 @@ function Body(p: {
     const next = new Map(live);
     if (side === "") next.delete(u);
     else next.set(u, side);
-    setPicks(next);
+    edit({ perItem: true, picks: next });
   };
   const apply = (): void => {
     if (exec(p.watched(() => p.session.resolve(choice.id, pickOf(kept, othersThan(kept, live)), opts))) !== null) p.onClose();
@@ -110,7 +110,7 @@ function Body(p: {
     <div className="panel csheet">
       <div className="choice-cols" role="radiogroup" aria-label="Keep">
         {sides.map((s, i) => (
-          <Card key={s.key} plan={plan} choice={choice} side={s.key} content={contents[i]} picked={s.key === kept} onPick={() => setKept(s.key)} />
+          <Card key={s.key} plan={plan} choice={choice} side={s.key} content={contents[i]} picked={s.key === kept} onPick={() => edit({ kept: s.key })} />
         ))}
       </div>
       <div className="choice-options">
@@ -121,7 +121,7 @@ function Body(p: {
             checked={opts.pushFromPredecessors}
             onChange={(e) => {
               haptic("light");
-              setOpts({ ...opts, pushFromPredecessors: e.target.checked });
+              edit({ opts: { ...opts, pushFromPredecessors: e.target.checked } });
             }}
           />
           Push from predecessors
@@ -133,7 +133,7 @@ function Body(p: {
             checked={opts.returnPushed}
             onChange={(e) => {
               haptic("light");
-              setOpts({ ...opts, returnPushed: e.target.checked });
+              edit({ opts: { ...opts, returnPushed: e.target.checked } });
             }}
           />
           Return the items the other side's push moved

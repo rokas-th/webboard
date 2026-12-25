@@ -210,7 +210,7 @@ function refusedHere<T>(work: () => T): Outcome<T> {
 }
 
 async function reviewUpdate(session: PlanSession, file: UpdateFile, preview: UpdatePreview, stale: boolean): Promise<void> {
-  const answer = await showUpdate({ set: preview.set, stale });
+  const answer = await showUpdate(session, { set: preview.set, stale });
   if (answer === "close") return;
   const outcome = refusedHere(() => session.applyUpdate(file, preview));
   if (!outcome.ok) return;

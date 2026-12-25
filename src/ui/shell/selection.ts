@@ -66,7 +66,7 @@ export function usePlanSelection(registry: Registry): PlanSelection {
         return;
       }
       selected.current = id;
-      setUi({ plan: id, selected: null, dialog: null });
+      setUi({ plan: id, selected: null, dialog: null, review: null });
     },
     [setUi],
   );

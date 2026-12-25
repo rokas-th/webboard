@@ -28,6 +28,7 @@ import { PurgeConfirm } from "../shell/PurgeConfirm";
 import { usePlanFiles, type PlanFiles, type PlanMain, type PlanSelection } from "../shell/selection";
 import { ExampleButton, NewPlanButton } from "../shell/Sidebar";
 import { SyncStart } from "../shell/SyncStart";
+import { UpdatePreview } from "../shell/UpdatePreview";
 import { RemovedBanner } from "../sync/RemovedBanner";
 import { SyncActionButtons, syncMessage } from "../sync/SyncPanes";
 import { useMe } from "../DeviceProvider";
@@ -212,7 +213,7 @@ function OpenPlan(p: { session: PlanSession; registry: Registry; clock: Clock; t
       {dialog !== null ? (
         <PlanDialog session={p.session} dialog={dialog} local={local} onClose={closeDialog} />
       ) : (
-        selected !== null && ui.settings === null && (
+        selected !== null && ui.settings === null && ui.review === null && (
           <ItemSheet
             session={p.session}
             item={selected}
@@ -457,6 +458,7 @@ export function PhoneShell(p: { registry: Registry; clock: Clock; selection: Pla
           />
         )}
         <ConvertedReport frame="sheet" />
+        <UpdatePreview session={session} frame="sheet" />
         <Toasts />
       </div>
     </OpenChoice.Provider>

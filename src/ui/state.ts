@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import type { BaselineId, ItemId, PlanId } from "../domain/model";
 import type { PlanListing } from "../store/registry";
 import { toast } from "../design/ui/Toast";
+import type { CalendarReview } from "./calendar/CalendarDialog";
 
 export type ViewKind = "timeline" | "board" | "list";
 export type FixedZoom = "Y" | "Q" | "2M" | "M" | "2W" | "W" | "D";
@@ -32,6 +33,9 @@ const DIALOG_SHELLS: Readonly<Record<DialogState["t"], readonly ShellKind[]>> = 
 
 export const dialogIn = (shell: ShellKind, dialog: DialogState | null): DialogState | null => (dialog !== null && DIALOG_SHELLS[dialog.t].includes(shell) ? dialog : null);
 
+// An applied review keeps no draft: only its region is still being saved.
+export const reviewIn = (review: CalendarReview | null): CalendarReview | null => (review !== null && review.stash.current !== null ? review : null);
+
 export interface RowAsk {
   item: ItemId;
   by: 1 | -1;
@@ -46,6 +50,7 @@ export interface UiState {
   collapsed: ReadonlySet<ItemId>;
   baseline: BaselineId | null;
   dialog: DialogState | null;
+  review: CalendarReview | null;
   reveal: ItemId | "today" | null;
   follow: ItemId | null;
   naming: ItemId | null;
@@ -82,6 +87,7 @@ const DEFAULTS: UiState = {
   collapsed: new Set(),
   baseline: null,
   dialog: null,
+  review: null,
   reveal: null,
   follow: null,
   naming: null,

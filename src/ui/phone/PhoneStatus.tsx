@@ -12,7 +12,6 @@ import { chipText, holdsPlan, type SyncState } from "../../sync/manager";
 import { syncOffered } from "../../sync/offered";
 import { canReload } from "../../sync/reload";
 import { docName } from "../../sync/SyncProvider";
-import type { CalendarReview } from "../calendar/CalendarDialog";
 import { CALENDAR_BANNER } from "../choices/CalendarBanner";
 import { conflictSuccessor, countedConflicts } from "../choices/HeadCounts";
 import { orderedSides } from "../choices/order";
@@ -71,17 +70,14 @@ export function PhoneStatus(p: { session: PlanSession | null; registry: Registry
   const [open, setOpen] = useState(false);
   const [choicesOpen, setChoicesOpen] = useState(false);
   const [confirm, setConfirm] = useState<string | null>(null);
-  const [review, setReview] = useState<CalendarReview | null>(null);
-  const { setUi } = useUiValue();
+  const { ui, setUi } = useUiValue();
+  const review = ui.review;
   const openChoice = useContext(OpenChoice);
   if (openChoice === null) throw new Error("PhoneStatus needs an OpenChoice provider");
   useEffect(() => registry.subscribe(bump), [registry]);
   useEffect(() => (session === null ? undefined : session.subscribe(bump)), [session]);
   useEffect(() => holidays.subscribe(bump), [holidays]);
-  useEffect(() => {
-    setChoicesOpen(false);
-    setReview(null);
-  }, [session]);
+  useEffect(() => setChoicesOpen(false), [session]);
 
   const leave = (then: () => void): void => {
     setOpen(false);
@@ -147,8 +143,8 @@ export function PhoneStatus(p: { session: PlanSession | null; registry: Registry
     const press = (): void => {
       if (t.action === "load" || t.action === "retry") void holidays.load(planId, s, n.year);
       if (t.action === "review") {
-        const r = reviewOf(n);
-        leave(() => setReview(r));
+        const next = reviewOf(n);
+        leave(() => setUi({ review: next }));
       }
       if (t.action === "calendar") openCalendar();
     };
@@ -258,7 +254,7 @@ export function PhoneStatus(p: { session: PlanSession | null; registry: Registry
       )}
       {confirm !== null && <ReloadConfirm registry={registry} docId={confirm} offered={offer === confirm} frame="sheet" onClose={closeConfirm} />}
       {review !== null && session !== null && (
-        <CalendarSheet session={session} registry={registry} clock={p.clock} review={review} onClose={() => setReview((cur) => (cur === review ? null : cur))} />
+        <CalendarSheet session={session} registry={registry} clock={p.clock} review={review} onClose={() => setUi({ review: null })} />
       )}
     </>
   );

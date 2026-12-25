@@ -1,6 +1,8 @@
-import { useSyncExternalStore } from "react";
+import { useLayoutEffect, useSyncExternalStore } from "react";
 import { changeCount, type ChangeSet } from "../../actions/update";
+import type { PlanSession } from "../../store/session";
 import { Dialog } from "../common/Dialog";
+import { Sheet } from "../common/Sheet";
 
 export const UPDATE_TITLE = "Update from file";
 export const MATCHES = "This plan already matches the file.";
@@ -16,6 +18,7 @@ export interface UpdateShown {
 }
 
 interface Shown {
+  session: PlanSession;
   preview: UpdateShown;
   settle: (answer: UpdateAnswer) => void;
 }
@@ -28,11 +31,11 @@ const publish = (next: Shown | null): void => {
   [...listeners].forEach((cb) => cb());
 };
 
-export function showUpdate(preview: UpdateShown): Promise<UpdateAnswer> {
+export function showUpdate(session: PlanSession, preview: UpdateShown): Promise<UpdateAnswer> {
   if (shown !== null) throw new Error("An update preview is already open");
   const settlers: ((answer: UpdateAnswer) => void)[] = [];
   const done = new Promise<UpdateAnswer>((resolve) => settlers.push(resolve));
-  publish({ preview, settle: (answer) => settlers.forEach((s) => s(answer)) });
+  publish({ session, preview, settle: (answer) => settlers.forEach((s) => s(answer)) });
   return done;
 }
 
@@ -87,18 +90,15 @@ function Leftovers(p: { set: ChangeSet }) {
   );
 }
 
-export function UpdatePreview() {
-  const current = useSyncExternalStore(subscribe, snapshot);
-  if (current === null) return null;
-  const { set, stale } = current.preview;
-  const offers = !set.noMatch && changeCount(set) > 0;
+function PreviewText(p: { preview: UpdateShown; offers: boolean }) {
+  const { set, stale } = p.preview;
   return (
-    <Dialog label={UPDATE_TITLE} wide onClose={() => closeUpdate("close")}>
+    <>
       <p>{`From ${set.fileName}`}</p>
       {stale ? <p className="update-stale">{STALE}</p> : null}
       {set.noMatch ? (
         <p>{NO_MATCH}</p>
-      ) : offers ? (
+      ) : p.offers ? (
         <>
           <Changes set={set} />
           <Leftovers set={set} />
@@ -106,23 +106,55 @@ export function UpdatePreview() {
       ) : (
         <p>{MATCHES}</p>
       )}
-      {offers && set.replaced.length > 0 ? <p className="update-warn">{NOTES_KEPT}</p> : null}
+      {p.offers && set.replaced.length > 0 ? <p className="update-warn">{NOTES_KEPT}</p> : null}
+    </>
+  );
+}
+
+export function UpdatePreview(p: { session: PlanSession | null; frame?: "dialog" | "sheet" }) {
+  const session = p.session;
+  const current = useSyncExternalStore(subscribe, snapshot);
+  useLayoutEffect(() => {
+    if (shown !== null && shown.session !== session) closeUpdate("close");
+  }, [current, session]);
+  if (current === null || current.session !== session) return null;
+  const { set } = current.preview;
+  const offers = !set.noMatch && changeCount(set) > 0;
+  const sheet = p.frame === "sheet";
+  const close = (): void => closeUpdate("close");
+  const body = (
+    <>
+      <PreviewText preview={current.preview} offers={offers} />
       <div className="modal-actions">
         {offers ? (
           <>
-            <button type="button" onClick={() => closeUpdate("close")}>
-              Cancel
-            </button>
+            {!sheet && (
+              <button type="button" onClick={close}>
+                Cancel
+              </button>
+            )}
             <button type="button" className="button-primary" onClick={() => closeUpdate("apply")}>
               Apply
             </button>
           </>
         ) : (
-          <button type="button" className="button-primary" onClick={() => closeUpdate("close")}>
+          <button type="button" className="button-primary" onClick={close}>
             Close
           </button>
         )}
       </div>
+    </>
+  );
+  if (sheet) {
+    return (
+      <Sheet open title={UPDATE_TITLE} onClose={close}>
+        <div className="update-sheet">{body}</div>
+      </Sheet>
+    );
+  }
+  return (
+    <Dialog label={UPDATE_TITLE} wide onClose={close}>
+      {body}
     </Dialog>
   );
 }

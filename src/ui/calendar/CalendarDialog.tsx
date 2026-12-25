@@ -31,6 +31,7 @@ import { RegionPicker } from "./RegionPicker";
 export interface CalendarReview {
   year: number;
   intent: { t: "calendar"; next: Calendar; base: Calendar };
+  stash: RefObject<CalendarStash | null>;
 }
 
 interface CalendarBase {
@@ -39,12 +40,15 @@ interface CalendarBase {
   clock: Clock;
 }
 
+type DraftedYears = ReadonlyMap<string, ReadonlyMap<number, DraftYear>>;
+
 export interface CalendarStash {
   plan: PlanId;
   base: Calendar;
   draft: Calendar;
   taken: Calendar;
   seen: Calendar["holidays"];
+  drafted: DraftedYears;
   dayName: string;
   dayFrom: string;
   dayTo: string;
@@ -151,7 +155,7 @@ export function CalendarBody(p: CalendarProps) {
   const sheet = p.frame === "sheet";
   const inline = p.frame === "inline";
   const review = p.frame === "inline" ? undefined : p.review;
-  const stash = p.frame === "inline" ? p.stash : null;
+  const stash = p.frame === "inline" ? p.stash : (review?.stash ?? null);
   const [restored] = useState<CalendarStash | null>(() => {
     const kept = stash === null ? null : stash.current;
     return kept !== null && kept.plan === session.view().plan.id ? kept : null;
@@ -172,7 +176,7 @@ export function CalendarBody(p: CalendarProps) {
   const [taken, setTaken] = useState<Calendar>(() => restored?.taken ?? base);
   const [seen, setSeen] = useState<Calendar["holidays"]>(() => restored?.seen ?? view.plan.calendar.holidays);
   const [seenNotices, setSeenNotices] = useState<readonly HolidayNotice[] | null>(null);
-  const [drafted, setDrafted] = useState<ReadonlyMap<string, ReadonlyMap<number, DraftYear>>>(new Map());
+  const [drafted, setDrafted] = useState<DraftedYears>(() => restored?.drafted ?? new Map());
   const [regionError, setRegionError] = useState<{ region: RegionRef; message: string } | null>(null);
   const [applied, setApplied] = useState(false);
   const [reviewing, setReviewing] = useState(false);
@@ -239,6 +243,13 @@ export function CalendarBody(p: CalendarProps) {
     [holidays, clock, style],
   );
 
+  useEffect(() => {
+    if (restored === null || restored.draft.region === null) return;
+    const kept = restored.drafted.get(regionKey(restored.draft.region)) ?? new Map<number, DraftYear>();
+    const loading = [...kept].filter(([, s]) => s.k === "loading").map(([y]) => y);
+    if (loading.length > 0) fetchYears(restored.draft.region, loading);
+  }, []);
+
   const pick = useCallback(
     (region: RegionRef | null): void => {
       setDraft((d) => ({ ...d, region, holidays: yearsFor(base.holidays, d.holidays, region) }));
@@ -299,7 +310,7 @@ export function CalendarBody(p: CalendarProps) {
   const planId = view.plan.id;
   useLayoutEffect(() => {
     if (stash === null) return;
-    stash.current = applied ? null : { plan: planId, base, draft, taken, seen, dayName, dayFrom, dayTo };
+    stash.current = applied ? null : { plan: planId, base, draft, taken, seen, drafted, dayName, dayFrom, dayTo };
   });
 
   const close = (): void => {
@@ -329,7 +340,9 @@ export function CalendarBody(p: CalendarProps) {
   const saveRegion = (region: RegionRef): void => {
     setRegionError(null);
     p.registry.setLastRegion(region).then(
-      () => close(),
+      () => {
+        if (live.current) close();
+      },
       (e: unknown) => {
         if (live.current) setRegionError({ region, message: messageOf(e) });
         else if (e instanceof AppError) toast(e.message, "bad");

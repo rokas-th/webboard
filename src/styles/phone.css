@@ -503,7 +503,8 @@ html[data-form="phone"] .tl-row .days {
 }
 
 .calendar-sheet,
-.revert-sheet {
+.revert-sheet,
+.update-sheet {
   padding: 20px 20px 24px;
 }
 

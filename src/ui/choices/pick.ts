@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { Refused, type Built } from "../../actions/intents";
 import type { Pick, ResolveOptions } from "../../actions/resolve";
 import type { PlanState } from "../../domain/model";
@@ -14,6 +14,35 @@ export const DEFAULTS: ResolveOptions = { pushFromPredecessors: true, returnPush
 
 export type Picks = ReadonlyMap<UnitKey, string>;
 
+export const NO_PICKS: Picks = new Map();
+
+export interface ChoiceDraft {
+  kept: string | null;
+  opts: ResolveOptions;
+  perItem: boolean;
+  picks: Picks;
+}
+
+export interface ChoiceStash {
+  key: string;
+  draft: ChoiceDraft;
+}
+
+export const ChoiceStashes = createContext<RefObject<ChoiceStash | null> | null>(null);
+
+const NO_DRAFT: ChoiceDraft = { kept: null, opts: DEFAULTS, perItem: false, picks: NO_PICKS };
+
+export function useChoiceDraft(plan: PlanState, choice: Choice, side: string | undefined): [ChoiceDraft, (patch: Partial<ChoiceDraft>) => void] {
+  const stash = useContext(ChoiceStashes);
+  if (stash === null) throw new Error("useChoiceDraft needs a ChoiceStashes provider");
+  const key = `${plan.id}:${choice.id}:${side ?? ""}`;
+  const [draft, setDraft] = useState<ChoiceDraft>(() => (stash.current !== null && stash.current.key === key ? stash.current.draft : NO_DRAFT));
+  useLayoutEffect(() => {
+    stash.current = { key, draft };
+  });
+  return [draft, (patch) => setDraft((d) => ({ ...d, ...patch }))];
+}
+
 const NO_DROPS: readonly string[] = [];
 
 export const droppedPickText = (subject: string): string => `Your pick for ${subject} no longer applies.`;
@@ -27,15 +56,14 @@ export const livePicks = (choice: Choice, perUnit: Picks, plan: PlanState): { li
   return { live: new Map(live), dropped: [...perUnit].filter((e) => !applies(e)).map(([u]) => unitSubject(u, plan)) };
 };
 
-export function usePicks(choice: Choice, plan: PlanState): [Picks, (next: Picks) => void] {
-  const [picks, setPicks] = useState<Picks>(() => new Map());
+export function usePicks(choice: Choice, plan: PlanState, picks: Picks, setPicks: (next: Picks) => void): Picks {
   const { live, dropped } = livePicks(choice, picks, plan);
   useEffect(() => {
     if (dropped.length === 0) return;
     dropped.forEach((subject) => toast(droppedPickText(subject)));
     setPicks(live);
   }, [dropped, live]);
-  return [live, setPicks];
+  return live;
 }
 
 export function useSettledClose(gone: boolean, onClose: () => void): (write: () => Built) => () => Built {

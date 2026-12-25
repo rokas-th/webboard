@@ -1,6 +1,5 @@
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo } from "react";
 import type { Built } from "../../actions/intents";
-import type { ResolveOptions } from "../../actions/resolve";
 import type { PlanState } from "../../domain/model";
 import type { UnitKey } from "../../log/types";
 import { sideText, type Choice } from "../../plan/choices";
@@ -10,12 +9,10 @@ import { useExec } from "../run";
 import { unitSubject } from "./describe";
 import { groupRows, outcomeLine } from "./outcome";
 import { orderedSides } from "./order";
-import { CHOICE_TITLE, DEFAULTS, pickOf, usePicks, useSettledClose, type Picks } from "./pick";
+import { CHOICE_TITLE, NO_PICKS, pickOf, useChoiceDraft, usePicks, useSettledClose } from "./pick";
 import { useDateStyle, useDevice } from "../DeviceProvider";
 import { sideContent, type SideContent } from "./side";
 import { UndoOffer } from "./UndoOffer";
-
-const NO_PICKS: Picks = new Map();
 
 function Column(p: { plan: PlanState; choice: Choice; side: string; label: string; content: SideContent; picked: boolean; readOnly: boolean; onKeep(): void }) {
   const plan = p.plan;
@@ -66,9 +63,8 @@ function Body(p: { session: PlanSession; choice: Choice; side: string | undefine
   const plan = view.plan;
   const choice = p.choice;
   const sides = useMemo(() => orderedSides(choice, p.local), [choice, p.local]);
-  const [opts, setOpts] = useState<ResolveOptions>(DEFAULTS);
-  const [perItem, setPerItem] = useState(false);
-  const [live, setPerUnit] = usePicks(choice, plan);
+  const [{ opts, perItem, picks: drafted }, edit] = useChoiceDraft(plan, choice, p.side);
+  const live = usePicks(choice, plan, drafted, (next) => edit({ picks: next }));
   const base = useId();
   const picks = perItem ? live : NO_PICKS;
   const style = useDateStyle();
@@ -81,7 +77,7 @@ function Body(p: { session: PlanSession; choice: Choice; side: string | undefine
     const next = new Map(live);
     if (side === "") next.delete(u);
     else next.set(u, side);
-    setPerUnit(next);
+    edit({ picks: next });
   };
   const offerSide = p.side;
   return (
@@ -91,15 +87,15 @@ function Body(p: { session: PlanSession; choice: Choice; side: string | undefine
       )}
       <div className="choice-options">
         <label>
-          <input type="checkbox" checked={opts.pushFromPredecessors} onChange={(e) => setOpts({ ...opts, pushFromPredecessors: e.target.checked })} />
+          <input type="checkbox" checked={opts.pushFromPredecessors} onChange={(e) => edit({ opts: { ...opts, pushFromPredecessors: e.target.checked } })} />
           Push from predecessors
         </label>
         <label>
-          <input type="checkbox" checked={opts.returnPushed} onChange={(e) => setOpts({ ...opts, returnPushed: e.target.checked })} />
+          <input type="checkbox" checked={opts.returnPushed} onChange={(e) => edit({ opts: { ...opts, returnPushed: e.target.checked } })} />
           Return the items the other side's push moved
         </label>
         <label>
-          <input type="checkbox" checked={perItem} onChange={(e) => setPerItem(e.target.checked)} />
+          <input type="checkbox" checked={perItem} onChange={(e) => edit({ perItem: e.target.checked })} />
           Pick per item
         </label>
       </div>

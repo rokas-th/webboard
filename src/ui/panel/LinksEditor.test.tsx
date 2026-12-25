@@ -35,6 +35,7 @@ const UI: UiState = {
   collapsed: new Set(),
   baseline: null,
   dialog: null,
+  review: null,
   reveal: null,
   follow: null,
   naming: null,
