@@ -16,6 +16,10 @@ fn main() {
     if let Err(e) = store_build::check_packaged(packaged, release, overlay.as_deref()) {
         panic!("{e}");
     }
+    let dev_copy = std::env::var_os("CARGO_FEATURE_DEV_COPY").is_some();
+    if let Err(e) = store_build::check_dev_copy(dev_copy, release, overlay.as_deref()) {
+        panic!("{e}");
+    }
     let os = std::env::var("CARGO_CFG_TARGET_OS").expect("cargo sets CARGO_CFG_TARGET_OS");
     if std::env::var_os("CARGO_FEATURE_STORE_SYNC").is_some() && os == "macos" {
         println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");

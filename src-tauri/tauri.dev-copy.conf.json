@@ -1,0 +1,33 @@
+{
+  "productName": "WebBoard DEV",
+  "identifier": "org.rokass.webboard.dev",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "WebBoard DEV",
+        "width": 1440,
+        "height": 920,
+        "minWidth": 1024,
+        "minHeight": 700,
+        "transparent": true,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": {
+          "x": 28,
+          "y": 27.3
+        },
+        "dragDropEnabled": false
+      }
+    ],
+    "security": {
+      "capabilities": ["dev-copy"]
+    }
+  },
+  "plugins": {
+    "updater": null
+  },
+  "bundle": {
+    "targets": ["app"]
+  }
+}

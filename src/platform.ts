@@ -1,8 +1,9 @@
 export type Os = "macos" | "linux" | "windows" | "ios" | "android";
 export type Idiom = "phone" | "pad";
+export type MacUpdates = "self" | "store" | "none";
 export type LinuxUpdates = "self" | "snap-store";
 export type WindowsUpdates = "self" | "microsoft-store";
-export type Updates = "store" | "website" | LinuxUpdates | WindowsUpdates;
+export type Updates = "website" | MacUpdates | LinuxUpdates | WindowsUpdates;
 export type MacGlass = "liquid" | "vibrancy" | "none";
 export type LinuxGlass = "blur" | "none";
 export type Glass = MacGlass | LinuxGlass;
@@ -10,7 +11,7 @@ export type Glass = MacGlass | LinuxGlass;
 export type Sync = "offered" | "absent";
 
 export type Platform =
-  | { os: "macos"; idiom: null; updates: "self"; glass: MacGlass; sync: "offered" }
+  | { os: "macos"; idiom: null; updates: Exclude<MacUpdates, "store">; glass: MacGlass; sync: "offered" }
   | { os: "macos"; idiom: null; updates: "store"; glass: MacGlass; sync: Sync }
   | { os: "linux"; idiom: null; updates: LinuxUpdates; glass: LinuxGlass; sync: "offered" }
   | { os: "windows"; idiom: null; updates: WindowsUpdates; glass: "none"; sync: "offered" }
@@ -27,10 +28,10 @@ export const PHONE_MAX_SCREEN_SHORT = 600;
 
 const GLOBAL = "window.__WEBBOARD_PLATFORM__";
 const OSES: readonly Os[] = ["macos", "linux", "windows", "ios", "android"];
-const MAC_UPDATES: readonly ("self" | "store")[] = ["self", "store"];
+const MAC_UPDATES: readonly MacUpdates[] = ["self", "store", "none"];
 const LINUX_UPDATES: readonly LinuxUpdates[] = ["self", "snap-store"];
 const WINDOWS_UPDATES: readonly WindowsUpdates[] = ["self", "microsoft-store"];
-const UPDATES: readonly Updates[] = ["self", "store", "snap-store", "microsoft-store", "website"];
+const UPDATES: readonly Updates[] = ["self", "store", "snap-store", "microsoft-store", "website", "none"];
 const MAC_GLASSES: readonly MacGlass[] = ["liquid", "vibrancy", "none"];
 const LINUX_GLASSES: readonly LinuxGlass[] = ["blur", "none"];
 const GLASSES: readonly Glass[] = ["liquid", "vibrancy", "blur", "none"];
@@ -52,7 +53,7 @@ const kindOf = (v: unknown): string => {
 
 export const isOs = (v: unknown): v is Os => OSES.some((os) => os === v);
 const isUpdates = (v: unknown): v is Updates => UPDATES.some((u) => u === v);
-const isMacUpdates = (v: unknown): v is "self" | "store" => MAC_UPDATES.some((u) => u === v);
+const isMacUpdates = (v: unknown): v is MacUpdates => MAC_UPDATES.some((u) => u === v);
 const isLinuxUpdates = (v: unknown): v is LinuxUpdates => LINUX_UPDATES.some((u) => u === v);
 const isWindowsUpdates = (v: unknown): v is WindowsUpdates => WINDOWS_UPDATES.some((u) => u === v);
 const isGlass = (v: unknown): v is Glass => GLASSES.some((g) => g === v);

@@ -69,6 +69,7 @@
   "settings.updatesFrom.snap-store": "Updates come from the Snap Store.",
   "settings.updatesFrom.microsoft-store": "Updates come from the Microsoft Store.",
   "settings.updatesFrom.website": "New versions are on rokass.org.",
+  "settings.updatesFrom.none": "This is a development copy. It does not update itself.",
   "settings.updateFailed.installedNotSaved(\"0.2.0\", \"Disk full.\")": "WebBoard 0.2.0 is installed, but WebBoard could not save everything before restarting: Disk full. Close the window again to quit, then start WebBoard.",
   "settings.updateFailed.restart(\"0.2.0\", \"Disk full.\")": "WebBoard 0.2.0 is installed and everything is saved, but WebBoard could not restart: Disk full. Quit WebBoard and start it again.",
   "settings.updateFailed.downloadedNotSaved(\"0.2.0\", \"Disk full.\")": "WebBoard 0.2.0 is not installed, because WebBoard could not save everything first: Disk full. Close the window again to quit, then start WebBoard.",

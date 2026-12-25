@@ -71,6 +71,7 @@ export const settings = {
     "snap-store": "Updates come from the Snap Store.",
     "microsoft-store": "Updates come from the Microsoft Store.",
     website: "New versions are on rokass.org.",
+    none: "This is a development copy. It does not update itself.",
   },
   updateFailed: {
     installedNotSaved: (version: string, why: string): string =>

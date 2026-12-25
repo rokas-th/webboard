@@ -77,6 +77,7 @@ export const settings: SettingsText = {
     "snap-store": "Aktualisierungen kommen aus dem Snap Store.",
     "microsoft-store": "Aktualisierungen kommen aus dem Microsoft Store.",
     website: "Neue Versionen finden Sie auf rokass.org.",
+    none: "Dies ist eine Entwicklungskopie. Sie aktualisiert sich nicht selbst.",
   },
   updateFailed: {
     installedNotSaved: (version, why) => `WebBoard ${version} ist installiert, aber vor dem Neustart liess sich nicht alles speichern: ${ended(why)} ${quitThenStart}`,

@@ -1,6 +1,9 @@
 use webboard_core::sync::{SyncError, TokenStore};
 
+#[cfg(not(feature = "dev-copy"))]
 const SERVICE: &str = "org.rokass.webboard";
+#[cfg(feature = "dev-copy")]
+const SERVICE: &str = "org.rokass.webboard.dev";
 const PROBE: &str = "probe";
 #[cfg(any(all(target_os = "linux", not(feature = "packaged")), test))]
 const UNAVAILABLE: &str = "No Secret Service is running, so the device token cannot be stored. Start a Secret Service such as GNOME Keyring for this session, then set up sync again.";
@@ -815,7 +818,10 @@ mod tests {
 
     #[test]
     fn tokens_live_under_the_webboard_service() {
+        #[cfg(not(feature = "dev-copy"))]
         assert_eq!(SERVICE, "org.rokass.webboard");
+        #[cfg(feature = "dev-copy")]
+        assert_eq!(SERVICE, "org.rokass.webboard.dev");
         assert_eq!(account("sp000000000"), "space:sp000000000");
     }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ANDROID_PHONE, ANDROID_TABLET, IPAD, IPAD_ABSENT, IPHONE, IPHONE_ABSENT, LINUX, MAC, MAC_STORE, MAC_STORE_ABSENT, MICROSOFT_STORE, SNAP, WINDOWS } from "../../test/platform";
+import { ANDROID_PHONE, ANDROID_TABLET, IPAD, IPAD_ABSENT, IPHONE, IPHONE_ABSENT, LINUX, MAC, MAC_DEV_COPY, MAC_STORE, MAC_STORE_ABSENT, MICROSOFT_STORE, SNAP, WINDOWS } from "../../test/platform";
 import type { SettingsSection } from "../state";
 import { filterSections, isPlanSection, sectionTitle, SETTINGS_SECTIONS, shownSections, storeUpdatesLine } from "./sections";
 
@@ -93,6 +93,13 @@ describe("the settings sections", () => {
     expect([ANDROID_PHONE, ANDROID_TABLET].map(storeUpdatesLine)).toEqual(["New versions are on rokass.org.", "New versions are on rokass.org."]);
     expect([SNAP, MICROSOFT_STORE].map(storeUpdatesLine)).toEqual(["Updates come from the Snap Store.", "Updates come from the Microsoft Store."]);
     expect([MAC, MAC_STORE, LINUX, WINDOWS, IPAD, IPHONE].map(storeUpdatesLine)).toEqual([null, null, null, null, null, null]);
+  });
+
+  it("says in the Updates row that a development copy does not update itself, and offers sync there", () => {
+    const sections = shownSections(false, false, MAC_DEV_COPY);
+    expect(sections.map((s) => s.id)).toEqual(["general", "theme", "sync", "files"]);
+    expect(sections.find((s) => s.id === "general")?.rows.map((r) => r.id)).toEqual(["language", "tab", "week", "dates", "me", "device", "updates", "about"]);
+    expect(storeUpdatesLine(MAC_DEV_COPY)).toBe("This is a development copy. It does not update itself.");
   });
 
   it("finds the Look rows by label on every platform that shows them", () => {

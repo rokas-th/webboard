@@ -2,6 +2,7 @@ import { stampGlass, type Platform } from "../platform";
 
 export const MAC: Platform = { os: "macos", idiom: null, updates: "self", glass: "none", sync: "offered" };
 export const MAC_STORE: Platform = { os: "macos", idiom: null, updates: "store", glass: "none", sync: "offered" };
+export const MAC_DEV_COPY: Platform = { os: "macos", idiom: null, updates: "none", glass: "none", sync: "offered" };
 export const MAC_GLASS: Platform = { os: "macos", idiom: null, updates: "self", glass: "liquid", sync: "offered" };
 export const LINUX: Platform = { os: "linux", idiom: null, updates: "self", glass: "none", sync: "offered" };
 export const LINUX_BLUR: Platform = { os: "linux", idiom: null, updates: "self", glass: "blur", sync: "offered" };

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearToasts, Toasts } from "../../design/ui/Toast";
 import { fixedClock } from "../../services/clock";
 import { AppError } from "../../services/ipc";
-import { MAC, setPlatform } from "../../test/platform";
+import { MAC, MAC_DEV_COPY, setPlatform } from "../../test/platform";
 import { deviced } from "../../test/theme";
 import { LANGUAGE_KEY } from "../../text/lang";
 import { Dialog } from "../common/Dialog";
@@ -62,6 +62,17 @@ const words = (seg: HTMLElement): (string | null)[][] =>
   within(seg)
     .getAllByRole("radio")
     .map((r) => [r.textContent, r.getAttribute("aria-checked")]);
+
+describe("the Updates row in German", () => {
+  it("says that a development copy does not update itself", () => {
+    setPlatform(MAC_DEV_COPY);
+    general(
+      async () => undefined,
+      () => undefined,
+    );
+    expect(document.querySelector('[data-settings-row="general.updates"] .settings-control')?.textContent).toBe("Dies ist eine Entwicklungskopie. Sie aktualisiert sich nicht selbst.");
+  });
+});
 
 describe("the Language row in German", () => {
   it("offers the same two choices, and goes back to English", async () => {

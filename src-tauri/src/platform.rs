@@ -86,7 +86,7 @@ fn updates() -> &'static str {
 }
 
 #[cfg(any(
-    all(target_os = "macos", not(feature = "store")),
+    all(target_os = "macos", not(any(feature = "store", feature = "dev-copy"))),
     all(
         any(target_os = "linux", target_os = "windows"),
         not(feature = "packaged")
@@ -94,6 +94,11 @@ fn updates() -> &'static str {
 ))]
 fn updates() -> &'static str {
     "self"
+}
+
+#[cfg(all(target_os = "macos", feature = "dev-copy"))]
+fn updates() -> &'static str {
+    "none"
 }
 
 #[cfg(all(target_os = "linux", feature = "packaged"))]
@@ -125,7 +130,7 @@ pub(crate) fn channel() -> &'static str {
 fn channel_of(updates: &str) -> &'static str {
     match updates {
         "store" => "store",
-        "self" | "website" | "snap-store" | "microsoft-store" => "direct",
+        "self" | "website" | "snap-store" | "microsoft-store" | "none" => "direct",
         other => unreachable!("the update channel {other} has no sync channel"),
     }
 }
@@ -244,7 +249,7 @@ mod tests {
     #[test]
     fn every_way_to_update_has_its_sync_channel() {
         assert_eq!(channel_of("store"), "store");
-        ["self", "website", "snap-store", "microsoft-store"]
+        ["self", "website", "snap-store", "microsoft-store", "none"]
             .into_iter()
             .for_each(|updates| assert_eq!(channel_of(updates), "direct", "{updates}"));
     }
@@ -309,7 +314,15 @@ mod tests {
         assert_eq!(answer("none"), Ok(serde_json::json!("none")));
     }
 
-    #[cfg(all(target_os = "macos", not(feature = "store")))]
+    #[cfg(all(target_os = "macos", feature = "dev-copy"))]
+    #[test]
+    fn the_development_copy_is_not_updated_and_syncs_like_the_direct_build() {
+        assert_eq!(updates(), "none");
+        assert_eq!(sync(), "offered");
+        assert_eq!(super::channel(), "direct");
+    }
+
+    #[cfg(all(target_os = "macos", not(any(feature = "store", feature = "dev-copy"))))]
     #[test]
     fn the_direct_mac_build_updates_itself() {
         assert_eq!(updates(), "self");

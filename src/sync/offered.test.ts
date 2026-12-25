@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { ANDROID_PHONE, ANDROID_TABLET, IPAD, IPHONE, LINUX, LINUX_BLUR, MAC, MAC_GLASS, MAC_STORE, MICROSOFT_STORE, setPlatform, SNAP, WINDOWS } from "../test/platform";
+import { ANDROID_PHONE, ANDROID_TABLET, IPAD, IPHONE, LINUX, LINUX_BLUR, MAC, MAC_DEV_COPY, MAC_GLASS, MAC_STORE, MICROSOFT_STORE, setPlatform, SNAP, WINDOWS } from "../test/platform";
 import { shareOffered } from "./offered";
 
 describe("shareOffered", () => {
   it.each([
     ["the direct Mac build", MAC, true],
     ["the direct Mac build with glass", MAC_GLASS, true],
+    ["the development copy, like the direct Mac build", MAC_DEV_COPY, true],
     ["Linux", LINUX, true],
     ["Linux with blur", LINUX_BLUR, true],
     ["the snap, like the direct Linux build", SNAP, true],

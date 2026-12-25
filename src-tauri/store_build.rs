@@ -31,3 +31,16 @@ pub fn check_packaged(
         _ => Ok(()),
     }
 }
+
+pub fn check_dev_copy(
+    dev_copy_feature: bool,
+    release: bool,
+    overlay: Option<&str>,
+) -> Result<(), String> {
+    let overlay_is_dev_copy = overlay_grants(overlay, "dev-copy")?;
+    match (dev_copy_feature, release, overlay_is_dev_copy) {
+        (false, _, true) => Err("tauri.dev-copy.conf.json is merged into this build, but the dev-copy feature is off: the app would use the keychain entries of the main app and register the updater. Build with --features dev-copy.".to_string()),
+        (true, true, false) => Err("the dev-copy feature is on in a release build without --config src-tauri/tauri.dev-copy.conf.json: the app would carry the name, the identifier and the data folder of the main app.".to_string()),
+        _ => Ok(()),
+    }
+}

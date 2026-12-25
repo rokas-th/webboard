@@ -13,6 +13,20 @@ pub(crate) fn menu_quit(id: &str, open_windows: usize) -> Option<Quit> {
     (id == QUIT_MENU_ID).then(|| exit_request(open_windows))
 }
 
+#[cfg(not(feature = "dev-copy"))]
+macro_rules! app_name {
+    () => {
+        "WebBoard"
+    };
+}
+
+#[cfg(feature = "dev-copy")]
+macro_rules! app_name {
+    () => {
+        "WebBoard DEV"
+    };
+}
+
 struct Words {
     about: Option<&'static str>,
     services: Option<&'static str>,
@@ -41,7 +55,7 @@ const ENGLISH: Words = Words {
     services: None,
     hide: None,
     hide_others: None,
-    quit: "Quit WebBoard",
+    quit: concat!("Quit ", app_name!()),
     file: "File",
     close_window: None,
     edit: "Edit",
@@ -60,11 +74,11 @@ const ENGLISH: Words = Words {
 };
 
 const GERMAN: Words = Words {
-    about: Some("Über WebBoard"),
+    about: Some(concat!("Über ", app_name!())),
     services: Some("Dienste"),
-    hide: Some("WebBoard ausblenden"),
+    hide: Some(concat!(app_name!(), " ausblenden")),
     hide_others: Some("Andere ausblenden"),
-    quit: "WebBoard beenden",
+    quit: concat!(app_name!(), " beenden"),
     file: "Ablage",
     close_window: Some("Fenster schliessen"),
     edit: "Bearbeiten",
@@ -180,5 +194,19 @@ pub(crate) fn on_menu_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
         Some(Quit::CloseEveryWindow) => close_every_window(&windows),
         Some(Quit::Exit) => app.exit(0),
         None => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_menu_names_the_app_as_its_configuration_does() {
+        #[cfg(not(feature = "dev-copy"))]
+        const CONF: &str = include_str!("../tauri.conf.json");
+        #[cfg(feature = "dev-copy")]
+        const CONF: &str = include_str!("../tauri.dev-copy.conf.json");
+        let conf: serde_json::Value =
+            serde_json::from_str(CONF).expect("the configuration is JSON");
+        assert_eq!(conf["productName"].as_str(), Some(app_name!()));
     }
 }

@@ -15,6 +15,17 @@ compile_error!(
     "the store-sync feature belongs to an App Store build: iOS, or macOS with the store feature"
 );
 
+#[cfg(all(
+    feature = "dev-copy",
+    any(
+        not(target_os = "macos"),
+        feature = "store",
+        feature = "packaged",
+        feature = "store-sync"
+    )
+))]
+compile_error!("the dev-copy feature builds the development copy for macOS only, and no store app");
+
 #[cfg(feature = "store-sync")]
 extern crate suite_store;
 
@@ -221,13 +232,13 @@ pub fn run() {
 
     #[cfg(all(
         any(target_os = "macos", target_os = "linux", target_os = "windows"),
-        not(any(feature = "store", feature = "packaged"))
+        not(any(feature = "store", feature = "packaged", feature = "dev-copy"))
     ))]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
 
     #[cfg(all(
         any(target_os = "macos", target_os = "linux"),
-        not(any(feature = "store", feature = "packaged"))
+        not(any(feature = "store", feature = "packaged", feature = "dev-copy"))
     ))]
     let builder = builder.plugin(tauri_plugin_process::init());
 
@@ -809,6 +820,10 @@ mod tests {
                 include_str!("../capabilities/packaged.json"),
                 "packaged.json",
             ),
+            (
+                include_str!("../capabilities/dev-copy.json"),
+                "dev-copy.json",
+            ),
             (include_str!("../capabilities/store.json"), "store.json"),
             (include_str!("../capabilities/windows.json"), "windows.json"),
         ]
@@ -1077,6 +1092,7 @@ mod tests {
             [
                 "android.json",
                 "default.json",
+                "dev-copy.json",
                 "ios.json",
                 "packaged.json",
                 "store.json",
@@ -1410,6 +1426,10 @@ mod tests {
     fn the_desktop_capabilities_let_the_theme_paint_the_window_background() {
         [
             (include_str!("../capabilities/default.json"), "default.json"),
+            (
+                include_str!("../capabilities/dev-copy.json"),
+                "dev-copy.json",
+            ),
             (include_str!("../capabilities/store.json"), "store.json"),
             (include_str!("../capabilities/windows.json"), "windows.json"),
         ]
@@ -1431,6 +1451,10 @@ mod tests {
         [
             (include_str!("../capabilities/default.json"), "default.json"),
             (include_str!("../capabilities/ios.json"), "ios.json"),
+            (
+                include_str!("../capabilities/dev-copy.json"),
+                "dev-copy.json",
+            ),
             (include_str!("../capabilities/store.json"), "store.json"),
             (include_str!("../capabilities/windows.json"), "windows.json"),
         ]
@@ -2101,9 +2125,9 @@ mod tests {
         );
     }
 
-    const SELF_UPDATING: &str = "#[cfg(all(any(target_os = \"macos\", target_os = \"linux\", target_os = \"windows\"), not(any(feature = \"store\", feature = \"packaged\"))))]";
+    const SELF_UPDATING: &str = "#[cfg(all(any(target_os = \"macos\", target_os = \"linux\", target_os = \"windows\"), not(any(feature = \"store\", feature = \"packaged\", feature = \"dev-copy\"))))]";
     const RESTARTING: &str =
-        "#[cfg(all(any(target_os = \"macos\", target_os = \"linux\"), not(any(feature = \"store\", feature = \"packaged\"))))]";
+        "#[cfg(all(any(target_os = \"macos\", target_os = \"linux\"), not(any(feature = \"store\", feature = \"packaged\", feature = \"dev-copy\"))))]";
     const GUARDED: &str = "#[cfg(all(not(debug_assertions), any(target_os = \"macos\", target_os = \"linux\", target_os = \"windows\"), not(feature = \"store\")))]";
 
     fn update_registration_attr() -> String {
@@ -2167,7 +2191,7 @@ mod tests {
             "an update or guard plugin became optional, so a capability naming it no longer resolves in the direct build"
         );
         assert!(
-            MANIFEST.contains("\n[features]\nprobe = []\nstore = []\npackaged = [\"dep:oo7\"]\nstore-sync = [\"dep:suite-store\", \"suite-store/macos\"]\n\n"),
+            MANIFEST.contains("\n[features]\nprobe = []\nstore = []\npackaged = [\"dep:oo7\"]\nstore-sync = [\"dep:suite-store\", \"suite-store/macos\"]\ndev-copy = []\n\n"),
             "src-tauri/Cargo.toml does not leave the purchase bridge to store-sync alone, off by default"
         );
         let bridges: Vec<&str> = MANIFEST
@@ -2191,7 +2215,7 @@ mod tests {
         );
     }
 
-    #[cfg(not(any(feature = "store", feature = "packaged")))]
+    #[cfg(not(any(feature = "store", feature = "packaged", feature = "dev-copy")))]
     #[test]
     fn the_direct_build_registers_the_update_plugins_and_the_guard_under_cfgs_without_the_store_feature(
     ) {
@@ -2248,8 +2272,43 @@ mod tests {
             source_above_these_tests()
                 .matches("feature = \"packaged\"")
                 .count(),
-            4,
-            "the packaged feature changes more in lib.rs than the updater, the restart and the snap's probe of its secret store"
+            5,
+            "the packaged feature changes more in lib.rs than the updater, the restart, the snap's probe of its secret store and the refusal of a packaged development copy"
+        );
+    }
+
+    #[cfg(feature = "dev-copy")]
+    #[test]
+    fn the_development_copy_registers_the_guard_and_no_update_plugin_and_grants_neither() {
+        assert_eq!(update_registration_attr(), SELF_UPDATING);
+        assert_eq!(restart_registration_attr(), RESTARTING);
+        assert_eq!(guard_registration_attr(), GUARDED);
+        let granted = plain_permissions(
+            include_str!("../capabilities/dev-copy.json"),
+            "dev-copy.json",
+        );
+        ["updater:", "process:"].into_iter().for_each(|plugin| {
+            assert!(
+                !granted.iter().any(|p| p.starts_with(plugin)),
+                "capabilities/dev-copy.json grants a permission of {plugin} {granted:?}"
+            )
+        });
+    }
+
+    #[test]
+    fn the_dev_copy_feature_compiles_on_macos_only_and_never_with_a_store_feature() {
+        assert!(
+            source_above_these_tests().contains(
+                "#[cfg(all(\n    feature = \"dev-copy\",\n    any(\n        not(target_os = \"macos\"),\n        feature = \"store\",\n        feature = \"packaged\",\n        feature = \"store-sync\"\n    )\n))]\ncompile_error!("
+            ),
+            "lib.rs lets the dev-copy feature compile off macOS or into a store build"
+        );
+        assert_eq!(
+            source_above_these_tests()
+                .matches("feature = \"dev-copy\"")
+                .count(),
+            3,
+            "the dev-copy feature changes more in lib.rs than the updater and the restart"
         );
     }
 
@@ -2356,6 +2415,39 @@ mod tests {
     }
 
     #[test]
+    fn a_half_development_copy_is_refused_at_build_time() {
+        use store_build::{check, check_dev_copy, check_packaged};
+        const DEV_COPY: &str = include_str!("../tauri.dev-copy.conf.json");
+        const PACKAGED: &str = include_str!("../tauri.packaged.conf.json");
+        const STORE: &str = include_str!("../tauri.store.conf.json");
+        const DEV: &str = r#"{"build":{"devUrl":"http://localhost:1420"}}"#;
+        [None, Some(DEV), Some(STORE), Some(PACKAGED)]
+            .into_iter()
+            .for_each(|overlay| {
+                assert_eq!(check_dev_copy(false, true, overlay), Ok(()));
+                assert_eq!(check_dev_copy(false, false, overlay), Ok(()));
+                assert_eq!(check_dev_copy(true, false, overlay), Ok(()));
+                let e = check_dev_copy(true, true, overlay).unwrap_err();
+                assert!(
+                    e.starts_with("the dev-copy feature is on in a release build without --config src-tauri/tauri.dev-copy.conf.json"),
+                    "{e}"
+                );
+            });
+        [true, false].into_iter().for_each(|release| {
+            assert_eq!(check_dev_copy(true, release, Some(DEV_COPY)), Ok(()));
+            assert_eq!(check(false, release, Some(DEV_COPY)), Ok(()));
+            assert_eq!(check_packaged(false, release, Some(DEV_COPY)), Ok(()));
+            let e = check_dev_copy(false, release, Some(DEV_COPY)).unwrap_err();
+            assert!(
+                e.starts_with("tauri.dev-copy.conf.json is merged into this build, but the dev-copy feature is off"),
+                "{e}"
+            );
+        });
+        let e = check_dev_copy(true, true, Some("not json")).unwrap_err();
+        assert!(e.starts_with("TAURI_CONFIG is not JSON: "), "{e}");
+    }
+
+    #[test]
     fn the_build_script_runs_the_store_check_before_tauri_build() {
         const BUILD: &str = include_str!("../build.rs");
         assert!(
@@ -2379,9 +2471,17 @@ mod tests {
             packaged < tauri,
             "build.rs runs tauri_build before the packaged check"
         );
+        let dev_copy = BUILD
+            .find("store_build::check_dev_copy(")
+            .expect("build.rs never calls store_build::check_dev_copy");
+        assert!(
+            dev_copy < tauri,
+            "build.rs runs tauri_build before the dev-copy check"
+        );
         [
             "CARGO_FEATURE_STORE",
             "CARGO_FEATURE_PACKAGED",
+            "CARGO_FEATURE_DEV_COPY",
             "PROFILE",
             "TAURI_CONFIG",
         ]
@@ -2465,6 +2565,59 @@ mod tests {
                 .as_object()
                 .is_some_and(|plugins| plugins.contains_key("updater")),
             "tauri.packaged.conf.json does not name plugins.updater, so the merge keeps the update endpoint and key"
+        );
+    }
+
+    #[test]
+    fn the_dev_copy_capability_is_the_store_one() {
+        let mut expected = json_file(
+            include_str!("../capabilities/store.json"),
+            "capabilities/store.json",
+        );
+        expected["identifier"] = serde_json::json!("dev-copy");
+        assert_eq!(
+            json_file(
+                include_str!("../capabilities/dev-copy.json"),
+                "capabilities/dev-copy.json",
+            ),
+            expected
+        );
+    }
+
+    #[test]
+    fn the_dev_copy_overlay_has_its_own_name_and_identifier_and_the_mac_window() {
+        const OVERLAY: &str = include_str!("../tauri.dev-copy.conf.json");
+        const FILE: &str = "tauri.dev-copy.conf.json";
+        let mut window = main_window(
+            include_str!("../tauri.macos.conf.json"),
+            "tauri.macos.conf.json",
+        );
+        assert_eq!(window["title"].as_str(), Some("WebBoard"));
+        window["title"] = serde_json::json!("WebBoard DEV");
+        assert_eq!(
+            main_window(OVERLAY, FILE),
+            window,
+            "the window of {FILE} differs from the Mac one in more than its title"
+        );
+        let overlay = json_file(OVERLAY, FILE);
+        assert_eq!(
+            overlay,
+            serde_json::json!({
+                "productName": "WebBoard DEV",
+                "identifier": "org.rokass.webboard.dev",
+                "app": {
+                    "windows": [window],
+                    "security": { "capabilities": ["dev-copy"] }
+                },
+                "plugins": { "updater": null },
+                "bundle": { "targets": ["app"] }
+            })
+        );
+        assert!(
+            overlay["plugins"]
+                .as_object()
+                .is_some_and(|plugins| plugins.contains_key("updater")),
+            "{FILE} does not name plugins.updater, so the merge keeps the update endpoint and key"
         );
     }
 

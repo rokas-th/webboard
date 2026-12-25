@@ -6,6 +6,11 @@ mod mac {
     use tauri::test::MockRuntime;
     use webboard_lib::menu::Language;
 
+    #[cfg(not(feature = "dev-copy"))]
+    const NAME: &str = "WebBoard";
+    #[cfg(feature = "dev-copy")]
+    const NAME: &str = "WebBoard DEV";
+
     #[derive(Debug, Clone, PartialEq, Eq)]
     struct Node {
         id: String,
@@ -180,7 +185,7 @@ mod mac {
             Node {
                 id: webboard_lib::menu::QUIT_MENU_ID.to_string(),
                 kind: "item",
-                title: "Quit WebBoard".to_string(),
+                title: format!("Quit {NAME}"),
                 key: "q".to_string(),
                 modifiers: NSEventModifierFlags::Command.0,
                 enabled: true,
@@ -228,7 +233,7 @@ mod mac {
                     format!("Hide {app_name}"),
                     "Hide Others".to_string(),
                     String::new(),
-                    "Quit WebBoard".to_string(),
+                    format!("Quit {NAME}"),
                 ],
             ),
             ("File", vec!["Close Window".to_string()]),
@@ -258,20 +263,25 @@ mod mac {
         assert_eq!(roles(), named(["Window", "Help"]));
 
         let german = spoken(&app, Language::German);
+        let [about, hide, quit] = [
+            format!("Über {NAME}"),
+            format!("{NAME} ausblenden"),
+            format!("{NAME} beenden"),
+        ];
         assert_eq!(
             titles(&german),
             [
                 (
                     ours[0].title.as_str(),
                     vec![
-                        "Über WebBoard",
+                        about.as_str(),
                         "",
                         "Dienste",
                         "",
-                        "WebBoard ausblenden",
+                        hide.as_str(),
                         "Andere ausblenden",
                         "",
-                        "WebBoard beenden",
+                        quit.as_str(),
                     ]
                 ),
                 ("Ablage", vec!["Fenster schliessen"]),

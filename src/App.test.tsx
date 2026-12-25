@@ -13,7 +13,7 @@ import { backListenerCount, closeListenerCount, commandsSince, hold, pressBack, 
 import { Dialog } from "./ui/common/Dialog";
 import { clearToasts, Toasts } from "./design/ui/Toast";
 import { PLACE_KEY } from "./ui/state";
-import { ANDROID_PHONE, IPAD, IPHONE, LINUX, MAC, MAC_STORE, MICROSOFT_STORE, SNAP, WINDOWS, setPlatform } from "./test/platform";
+import { ANDROID_PHONE, IPAD, IPHONE, LINUX, MAC, MAC_DEV_COPY, MAC_STORE, MICROSOFT_STORE, SNAP, WINDOWS, setPlatform } from "./test/platform";
 import { setScreen } from "./test/setup";
 
 vi.mock("@tauri-apps/api/core", () => import("./test/tauriMock"));
@@ -631,6 +631,29 @@ describe("updates", () => {
     await settle();
     const row = screen.getByRole("dialog", { name: "General" }).querySelector('[data-settings-row="general.updates"]');
     expect(row?.querySelector(".settings-control")?.textContent).toBe(line);
+    expect(row?.querySelector("button")).toBeNull();
+    expect(document.querySelector(".update-line")).toBeNull();
+    expect(createUpdates).not.toHaveBeenCalled();
+    expect(checkUpdate).not.toHaveBeenCalled();
+  });
+
+  it("a development copy makes no update store, never checks, offers no update command, and says in Settings that it does not update itself", async () => {
+    setPlatform(MAC_DEV_COPY);
+    await seededStore(["Alpha"]);
+    spyOpen();
+    render(themed(<App />));
+    await settle();
+    expect(toolbar()).not.toBeNull();
+    fireEvent.keyDown(window, { key: "k", code: "KeyK", metaKey: true });
+    await settle();
+    const palette = document.querySelector(".palette");
+    expect(palette?.textContent).toContain("About WebBoard");
+    expect(palette?.textContent).not.toContain("Check for updates");
+    expect(palette?.textContent).not.toContain("Install update and restart");
+    fireEvent.keyDown(window, { key: "Escape", code: "Escape" });
+    await settle();
+    const row = (await openSettings()).querySelector('[data-settings-row="general.updates"]');
+    expect(row?.querySelector(".settings-control")?.textContent).toBe("This is a development copy. It does not update itself.");
     expect(row?.querySelector("button")).toBeNull();
     expect(document.querySelector(".update-line")).toBeNull();
     expect(createUpdates).not.toHaveBeenCalled();
