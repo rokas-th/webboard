@@ -26,6 +26,7 @@ import { useListPrefs } from "../list/prefs";
 import { OpenChoice } from "../run";
 import { ConvertedReport } from "../shell/ConvertedReport";
 import { ImportTable } from "../shell/ImportTable";
+import { openTable } from "../shell/tableDraft";
 import { askCopy, CopyPlanDialog, type CopyAsk } from "../shell/CopyPlanDialog";
 import { useMadeToast } from "../shell/madeToast";
 import { moveAllToSpace } from "../shell/moving";
@@ -406,6 +407,10 @@ export function PhoneShell(p: { registry: Registry; clock: Clock; selection: Pla
     closePlans();
     setCopying(askTemplate(p.registry, id, ui.plan));
   };
+  const tableFromPlans = (): void => {
+    closePlans();
+    openTable(session);
+  };
   const hover = useCanHover();
   const settingsCloser = useRef<SettingsCloser | null>(null);
   const openSync = (pane: SyncPane | null): void => {
@@ -486,6 +491,7 @@ export function PhoneShell(p: { registry: Registry; clock: Clock; selection: Pla
             onMoveAll={moveAll}
             onSync={openSync}
             onTemplate={fromTemplate}
+            onTable={tableFromPlans}
             onClose={closePlans}
           />
         )}

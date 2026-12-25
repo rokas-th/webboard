@@ -467,6 +467,29 @@ describe.each([
 ])("Import CSV… on %s", (_name, platform) => {
   beforeEach(() => setScreen(390, 844));
 
+  it("opens from the Plans sheet, which closes first, and starts a new plan", async () => {
+    const { registry } = await opened(["Alpha"], { platform });
+    fireEvent.click(screen.getByRole("button", { name: "Plans" }));
+    const plans = screen.getByRole("dialog", { name: "Plans" });
+    const names = within(plans).getAllByRole("button").map((b) => b.textContent);
+    expect(names.indexOf("Import CSV…")).toBe(names.indexOf("Import plan…") + 1);
+    fireEvent.click(within(plans).getByRole("button", { name: "Import CSV…" }));
+    expect([screen.queryByRole("dialog", { name: "Plans" }), choice("This plan, “Alpha”").checked]).toEqual([null, false]);
+    paste(SAMPLE);
+    pickNew();
+    await settle();
+    fireEvent.click(importButton());
+    await settle();
+    expect([noDialog(), toasts(), registry.plans().some((l) => l.name === "Imported table")]).toEqual([true, ["Imported “Imported table” with 5 tasks."], true]);
+  });
+
+  it("opens from the Plans sheet with no plan open and offers only a new plan", async () => {
+    await opened([], { platform });
+    fireEvent.click(screen.getByRole("button", { name: "Plans" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Plans" })).getByRole("button", { name: "Import CSV…" }));
+    expect([within(dialog()).queryByRole("radiogroup"), within(dialog()).getByLabelText<HTMLInputElement>("Plan name").value]).toEqual([null, "Imported table"]);
+  });
+
   it("opens as a sheet from Settings and imports into the open plan", async () => {
     const session = sessionOf(await opened(["Alpha"], { platform }));
     fireEvent.click(screen.getByRole("button", { name: "Plans" }));

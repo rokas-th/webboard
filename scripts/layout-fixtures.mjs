@@ -1089,6 +1089,8 @@ export function buildFixtures() {
     "mesa-holidays-failed": withFailedYear(mesaOnMac),
     "mesa-table": withTable(mesaOnMac),
     "mesa-table-ios-pad": withTable(onIosPad(mesaOnMac)),
+    "mesa-table-ios-phone": withTable(onIosPhone(mesaOnMac)),
+    "mesa-table-android-phone": withTable(onAndroidPhone(mesaOnMac)),
     "mesa-templates": withTemplates(mesaOnMac),
     "mesa-templates-ios-phone": withTemplates(onIosPhone(mesaOnMac)),
     "mesa-templates-ios-pad": withTemplates(onIosPad(mesaOnMac)),

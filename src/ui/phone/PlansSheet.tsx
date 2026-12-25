@@ -15,6 +15,7 @@ import { EntryTag, LocalLine } from "../shell/LocalLine";
 import { canMoveToSpace } from "../shell/moving";
 import { NewPlanButton } from "../shell/Sidebar";
 import { TemplatesSection } from "../shell/TemplatesSection";
+import { TABLE_TEXT } from "../shell/tableText";
 import { lastSection } from "../settings/lastSection";
 import { useUiValue, type SyncPane } from "../state";
 
@@ -120,6 +121,7 @@ export function PlansSheet(p: {
   onMoveAll(ids: readonly PlanId[]): void;
   onSync(pane: SyncPane): void;
   onTemplate(id: TemplateId): void;
+  onTable(): void;
   onClose(): void;
 }) {
   const { state } = useSyncState();
@@ -140,6 +142,9 @@ export function PlansSheet(p: {
           <NewPlanButton creating={p.files.creating} onNew={() => p.onNew(name)} />
           <CreateError error={p.error} />
           <ImportButton files={p.files} />
+          <button type="button" onClick={p.onTable}>
+            {TABLE_TEXT.menu}
+          </button>
         </div>
         {syncOffered() && <SyncRows state={state} onSync={p.onSync} />}
         <div className="group-title">Plans</div>

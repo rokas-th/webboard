@@ -178,10 +178,11 @@ const ANDROID_STATES = {
   "mesa-people-android-phone": { of: "mesa-people", idiom: "phone" },
   "mesa-steps-android-pad": { of: "mesa-steps", idiom: "pad" },
   "mesa-steps-android-phone": { of: "mesa-steps", idiom: "phone" },
+  "mesa-table-android-phone": { of: "mesa-table", idiom: "phone" },
   "mesa-templates-android-phone": { of: "mesa-templates", idiom: "phone" },
 } as const;
 
-const DEVICE_NAMES: Readonly<Record<string, string>> = { "mesa-linux": "Linux", "mesa-windows": "Windows", "mesa-ios-phone": "iPhone", "mesa-no-sync-ios-phone": "iPhone", "mesa-discard-ios-phone": "iPhone", "mesa-tabbar-failed-ios-phone": "iPhone", "mesa-ios-pad": "iPad", "mesa-table-ios-pad": "iPad", "mesa-steps-ios-pad": "iPad", "mesa-steps-ios-phone": "iPhone", "mesa-people-ios-pad": "iPad", "mesa-people-ios-phone": "iPhone", "mesa-defaults-ios-pad": "iPad", "mesa-defaults-ios-phone": "iPhone", "phone-status-ios": "iPhone", "phone-removed-banner-ios": "iPhone", "sync-removed-ios-pad": "iPad", "choices-ios-pad": "iPad", "unreadable-ios-pad": "iPad", "unreadable-ios-phone": "iPhone", "mesa-templates-ios-pad": "iPad", "mesa-templates-ios-phone": "iPhone", "empty-ios-phone": "iPhone", "update-ios-pad": "iPad", "store-offer-ios-phone": "iPhone", "store-subscribed-ios-phone": "iPhone", ...Object.fromEntries(Object.entries(ANDROID_STATES).map(([name, { idiom }]) => [name, idiom === "phone" ? "Android phone" : "Android tablet"])) };
+const DEVICE_NAMES: Readonly<Record<string, string>> = { "mesa-linux": "Linux", "mesa-windows": "Windows", "mesa-ios-phone": "iPhone", "mesa-no-sync-ios-phone": "iPhone", "mesa-discard-ios-phone": "iPhone", "mesa-tabbar-failed-ios-phone": "iPhone", "mesa-ios-pad": "iPad", "mesa-table-ios-pad": "iPad", "mesa-table-ios-phone": "iPhone", "mesa-steps-ios-pad": "iPad", "mesa-steps-ios-phone": "iPhone", "mesa-people-ios-pad": "iPad", "mesa-people-ios-phone": "iPhone", "mesa-defaults-ios-pad": "iPad", "mesa-defaults-ios-phone": "iPhone", "phone-status-ios": "iPhone", "phone-removed-banner-ios": "iPhone", "sync-removed-ios-pad": "iPad", "choices-ios-pad": "iPad", "unreadable-ios-pad": "iPad", "unreadable-ios-phone": "iPhone", "mesa-templates-ios-pad": "iPad", "mesa-templates-ios-phone": "iPhone", "empty-ios-phone": "iPhone", "update-ios-pad": "iPad", "store-offer-ios-phone": "iPhone", "store-subscribed-ios-phone": "iPhone", ...Object.fromEntries(Object.entries(ANDROID_STATES).map(([name, { idiom }]) => [name, idiom === "phone" ? "Android phone" : "Android tablet"])) };
 
 const openRegistries: Registry[] = [];
 
@@ -286,7 +287,9 @@ describe("layout fixtures", () => {
       "mesa-store-no-sync",
       "mesa-tabbar-failed-ios-phone",
       "mesa-table",
+      "mesa-table-android-phone",
       "mesa-table-ios-pad",
+      "mesa-table-ios-phone",
       "mesa-templates",
       "mesa-templates-android-phone",
       "mesa-templates-failed",
@@ -594,7 +597,7 @@ describe("layout fixtures", () => {
       const answered = Object.keys(f.ipc).filter((cmd) => cmd in UIKIT);
       expect([name, answered]).toEqual([name, answers[f.platform.os]]);
     });
-    expect(Object.values(FIXTURES).filter((f) => f.platform.os === "ios")).toHaveLength(24);
+    expect(Object.values(FIXTURES).filter((f) => f.platform.os === "ios")).toHaveLength(25);
   });
 
   it("the store fixtures are the mesa plan in a store build, one with nothing bought and one with a yearly subscription", () => {
@@ -751,7 +754,7 @@ describe("layout fixtures", () => {
     return store.state();
   };
 
-  it.each(["mesa-table", "mesa-table-ios-pad"])("%s is mesa with a table file the app can read: five rows, one without a name, one name that is long", async (name) => {
+  it.each(["mesa-table", "mesa-table-ios-pad", "mesa-table-ios-phone", "mesa-table-android-phone"])("%s is mesa with a table file the app can read: five rows, one without a name, one name that is long", async (name) => {
     const f = fixture(name);
     const of = fixture(name.replace("-table", ""));
     const { table_import: file, ...rest } = f.ipc;
@@ -1060,8 +1063,8 @@ describe("layout fixtures", () => {
     for (const [name, f] of Object.entries(FIXTURES).filter(([n]) => n !== "example")) {
       resetTauri(answersOf(f));
       setPlatform(f.platform);
-      if (name === "mesa-ios-phone" || name === "mesa-steps-ios-phone" || name === "mesa-people-ios-phone" || name === "mesa-defaults-ios-phone") setScreen(390, 844);
-      if (name === "mesa-ios-pad" || name === "mesa-steps-ios-pad" || name === "mesa-people-ios-pad" || name === "mesa-defaults-ios-pad") setScreen(834, 1194);
+      if (name === "mesa-ios-phone" || name === "mesa-steps-ios-phone" || name === "mesa-people-ios-phone" || name === "mesa-defaults-ios-phone" || name === "mesa-table-ios-phone") setScreen(390, 844);
+      if (name === "mesa-ios-pad" || name === "mesa-steps-ios-pad" || name === "mesa-people-ios-pad" || name === "mesa-defaults-ios-pad" || name === "mesa-table-ios-pad" || name === "mesa-templates-ios-pad") setScreen(834, 1194);
       if (f.platform.os === "android" && f.platform.idiom === "phone") setScreen(412, 915);
       if (f.platform.os === "android" && f.platform.idiom === "pad") setScreen(800, 1280);
       const registry = await Registry.open({ clock: fixedClock("2026-11-09") });

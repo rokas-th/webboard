@@ -5027,6 +5027,34 @@ function states() {
     ],
   });
 
+  const TABLE_SHEET = '.sheet[role="dialog"]';
+  const tablePhone = [
+    click(".phone-head button", "Plans"),
+    expect(`${TABLE_SHEET} .plans-new button`, "Import CSV…"),
+    hitChrome("sheetHead", "planList"),
+    click(`${TABLE_SHEET} .plans-new button`, "Import CSV…"),
+    expect(`${TABLE_SHEET} .sheet-title`, "Import a CSV table"),
+    count(".sheet", 1),
+    count(`${TABLE_SHEET} .sheet-close`, 1),
+    ...tableFile(TABLE_SHEET),
+    click(intoRow(TABLE_SHEET, "this"), "This plan, “MESA 1.0”"),
+    ...tableRead(TABLE_SHEET),
+    fontMin(`${TABLE_SHEET} .table-text`, 16),
+    fontMin(`${TABLE_SHEET} .table-select select`, 16),
+    scrollsX(`${TABLE_SHEET} .sheet-body`, false),
+    scrollsX(`${TABLE_SHEET} .table-preview`, true),
+    ...tableHit(TABLE_SHEET),
+    unclipped(`${TABLE_SHEET} .table-problems li`),
+    hitChrome("sheetHead"),
+    reveal(`${TABLE_SHEET} .table-foot`),
+    hitChrome("dialogActions"),
+    inWindow(`${TABLE_SHEET} .modal-actions button`),
+    uncovered(`${TABLE_SHEET} .modal-actions button`),
+    expect(`${TABLE_SHEET} ${TABLE_ACTION}:not(:disabled, [aria-disabled="true"])`, "Import 5 tasks"),
+  ];
+  add("import-table/ios-phone", "mesa-table-ios-phone", { sizes: "phone", dialog: true, actions: tablePhone });
+  add("import-table/android-phone", "mesa-table-android-phone", { sizes: "android-phones", dialog: true, actions: tablePhone });
+
   const androidToo = (sizes, names, o = {}) =>
     names.forEach((name) => {
       const ios = out.find((s) => s.name === name);
