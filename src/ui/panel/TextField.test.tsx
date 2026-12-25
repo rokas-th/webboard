@@ -17,6 +17,68 @@ const shown = (value: string, onCommit: (next: string) => boolean) => {
   return (next: string): void => r.rerender(<TextField value={next} label="Name" className="title-input" readOnly={false} onCommit={onCommit} />);
 };
 
+describe("TextField when the app goes to the background", () => {
+  const turn = (state: DocumentVisibilityState): void => {
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue(state);
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+  };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("saves the name being typed once, keeps the field and saves only new text on leaving", () => {
+    const onCommit = vi.fn((_: string) => true);
+    const stored = shown("Design review", onCommit);
+    act(() => field().focus());
+    fireEvent.change(field(), { target: { value: "Design revisit" } });
+    turn("hidden");
+    expect(onCommit.mock.calls).toEqual([["Design revisit"]]);
+    stored("Design revisit");
+    turn("visible");
+    turn("hidden");
+    expect(document.activeElement).toBe(field());
+    fireEvent.blur(field());
+    expect(onCommit).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves an emptied name, an untouched one and one without the focus alone", () => {
+    const onCommit = vi.fn((_: string) => false);
+    shown("Design review", onCommit);
+    turn("hidden");
+    act(() => field().focus());
+    turn("hidden");
+    fireEvent.change(field(), { target: { value: "  " } });
+    turn("hidden");
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(field().value).toBe("  ");
+  });
+
+  it("keeps a refused name in the field and offers it again on leaving", () => {
+    const onCommit = vi.fn((_: string) => false);
+    shown("Design review", onCommit);
+    act(() => field().focus());
+    fireEvent.change(field(), { target: { value: "Taken" } });
+    turn("hidden");
+    expect(field().value).toBe("Taken");
+    fireEvent.blur(field());
+    expect(onCommit.mock.calls).toEqual([["Taken"], ["Taken"]]);
+    expect(field().value).toBe("Design review");
+  });
+
+  it("does not save a date or a number that is still being typed", () => {
+    const onCommit = vi.fn((_: string) => true);
+    render(<TextField type="number" value="12" label="Days" className="n" readOnly={false} onCommit={onCommit} />);
+    const days = screen.getByRole("spinbutton", { name: "Days" });
+    act(() => days.focus());
+    fireEvent.change(days, { target: { value: "1" } });
+    turn("hidden");
+    expect(onCommit).not.toHaveBeenCalled();
+  });
+});
+
 describe("TextField under a remote change", () => {
   it("keeps the focused draft through a remote change and commits the draft", () => {
     const onCommit = vi.fn((_: string) => true);

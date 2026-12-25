@@ -36,7 +36,21 @@ export function TextField(p: {
     const editing = input.current !== null && input.current === document.activeElement;
     setDraft((d) => (editing && d !== was && d.trim() !== own ? d : p.value));
   }, [p.value]);
-  if (p.readOnly) {
+  const name = p.type === undefined || p.type === "text";
+  const { value, readOnly, onCommit } = p;
+  useEffect(() => {
+    if (readOnly || !name) return;
+    const saveHidden = (): void => {
+      const next = draft.trim();
+      if (document.visibilityState !== "hidden" || document.activeElement !== input.current) return;
+      if (next === "" || next === value || next === sent.current) return;
+      sent.current = next;
+      if (!onCommit(next)) sent.current = null;
+    };
+    document.addEventListener("visibilitychange", saveHidden);
+    return () => document.removeEventListener("visibilitychange", saveHidden);
+  }, [draft, value, readOnly, name, onCommit]);
+  if (readOnly) {
     return (
       <span className={`${p.className} as-text`} aria-label={p.label}>
         {p.value === "" ? "—" : p.value}
@@ -62,7 +76,6 @@ export function TextField(p: {
     if (!p.onCommit(next)) setDraft(p.value);
   };
   const date = p.type === "date";
-  const name = p.type === undefined || p.type === "text";
   return (
     <input
       ref={input}
