@@ -2,9 +2,11 @@ use std::env;
 use std::sync::Arc;
 
 use reqwest::header::{AUTHORIZATION, CONNECTION, UPGRADE};
-use reqwest::{Response, StatusCode};
+use reqwest::{Response, StatusCode, Upgraded};
 use serde_json::{json, Value};
 use tempfile::TempDir;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::time::{timeout, Duration};
 
 use crate::share::{
     Holder, InviteAsk, InviteCode, InviteKind, MemberEdit, MemberState, Membership, ShareClient,
@@ -131,6 +133,49 @@ impl Computer {
         let response = open_room(membership, &ticket.ticket).await;
         assert_eq!(response.status(), StatusCode::SWITCHING_PROTOCOLS);
         response
+    }
+
+    async fn write(&self, membership: &Membership, client: u8) -> Upgraded {
+        let mut room = self
+            .connect(membership)
+            .await
+            .upgrade()
+            .await
+            .expect("the open room");
+        let update = [
+            &[1, 1, client, 0, 40, 1, 5][..],
+            b"probe",
+            &[1, client, 1, 119, 4],
+            b"Dome",
+            &[0],
+        ]
+        .concat();
+        let size = u8::try_from(update.len()).expect("a short change");
+        let message = [&[0, 2, size][..], &update].concat();
+        let head = [0x82, 0x80 | (size + 3), 0, 0, 0, 0];
+        room.write_all(&[&head[..], &message].concat())
+            .await
+            .expect("send the change");
+        room.flush().await.expect("send the change");
+        let mut answer = Vec::new();
+        while answer != message {
+            let read = async {
+                let mut head = [0; 2];
+                room.read_exact(&mut head).await?;
+                assert!(head[0] == 0x82 && head[1] < 126, "{head:?}");
+                answer = vec![0; usize::from(head[1])];
+                room.read_exact(&mut answer).await
+            };
+            timeout(Duration::from_secs(10), read)
+                .await
+                .expect("the change comes back")
+                .expect("read the room");
+        }
+        room
+    }
+
+    async fn names(&self, share: &str) -> Value {
+        json!(self.shares.authors(share).await.expect("names"))
     }
 }
 
@@ -520,12 +565,28 @@ async fn a_rename_and_a_new_role_reach_the_guest_at_its_next_read() {
 
 #[tokio::test]
 #[ignore = "needs a local Worker: see WEBBOARD_LOCAL_WORKER"]
-async fn a_removed_guest_keeps_the_membership_as_removed_and_loses_the_token() {
+async fn a_removed_guest_loses_the_token_and_keeps_the_membership_and_the_name() {
     let mac = Computer::owner("Mac", "devRemAAAAA").await;
-    let share = mac.share("planRemAAAA").await.share_id;
+    let owned = mac.share("planRemAAAA").await;
+    let share = owned.share_id.clone();
     let invite = mac.invite(&share, "Ben", ShareRole::Editor).await;
     let (laptop, joined) = Computer::guest("Laptop", &invite).await;
-    let _open = laptop.connect(&joined).await;
+    let named = |removed: bool, authors: Value| {
+        json!({
+            "members": [
+                { "id": owned.member_id, "name": "Mira", "removed": false },
+                { "id": joined.member_id, "name": "Ben", "removed": removed },
+            ],
+            "authors": authors,
+        })
+    };
+    let _filled = mac.write(&owned, b'M').await;
+    assert_eq!(mac.names(&share).await, named(false, json!([])));
+    let _open = laptop.write(&joined, b'B').await;
+    let written = json!([{ "member": joined.member_id, "spans": [[b'B', 0, 1]] }]);
+    let told = mac.names(&share).await;
+    assert_eq!(told, named(false, written.clone()));
+    assert_eq!(laptop.names(&share).await, told);
     assert_eq!(
         mac.shares.remove_member(&share, &joined.member_id).await,
         Ok(())
@@ -553,6 +614,7 @@ async fn a_removed_guest_keeps_the_membership_as_removed_and_loses_the_token() {
         .find(|m| m.id == joined.member_id)
         .expect("Ben");
     assert!(ben.removed && ben.devices.is_empty(), "{ben:?}");
+    assert_eq!(mac.names(&share).await, named(true, written));
 }
 
 #[tokio::test]
