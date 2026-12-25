@@ -1837,6 +1837,24 @@ mod tests {
     }
 
     #[test]
+    fn back_never_finishes_the_android_activity_also_while_no_page_listens() {
+        kotlin_does_in_order(
+            MAIN_ACTIVITY,
+            "onCreate",
+            &[
+                "onBackPressedDispatcher.addCallback { moveTaskToBack(true) }",
+                "super.onCreate(savedInstanceState)",
+            ],
+        );
+        [MAIN_ACTIVITY, NATIVE_PLUGIN].into_iter().for_each(|text| {
+            assert!(
+                !text.contains("finish(") && !text.contains("finishAndRemoveTask("),
+                "an activity that finishes ends the process while Android draws"
+            )
+        });
+    }
+
+    #[test]
     fn an_android_picker_that_outlived_its_process_says_so_and_leaves_no_empty_export() {
         const STRINGS: &str = include_str!("../gen/android/app/src/main/res/values/strings.xml");
         assert!(NATIVE_PLUGIN.contains("val asked: String? get() = asking?.command\n"));

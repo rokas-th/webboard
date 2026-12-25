@@ -13,6 +13,7 @@ import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.SystemBarStyle
+import androidx.activity.addCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
@@ -27,6 +28,9 @@ class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     val dark = SystemBarStyle.dark(Color.TRANSPARENT)
     enableEdgeToEdge(dark, dark)
+    // For a Back that the page does not hear yet. Before super, so that Tauri's own callback is asked first. An activity
+    // that finishes ends the process while Android still draws, and that can crash.
+    onBackPressedDispatcher.addCallback { moveTaskToBack(true) }
     super.onCreate(savedInstanceState)
     interrupted = savedInstanceState?.getString(ASKED)
     ViewCompat.setOnApplyWindowInsetsListener(findViewById(android.R.id.content), ::fit)
@@ -103,7 +107,7 @@ class MainActivity : TauriActivity() {
     findViewById<TextView>(R.id.webview_too_old_text).text =
       getString(R.string.webview_too_old_text, WebViewVersion.of(this), WebViewVersion.OLDEST)
     findViewById<Button>(R.id.webview_too_old_update).setOnClickListener { update() }
-    findViewById<Button>(R.id.webview_too_old_close).setOnClickListener { finishAndRemoveTask() }
+    findViewById<Button>(R.id.webview_too_old_close).setOnClickListener { moveTaskToBack(true) }
   }
 
   private fun update() {
