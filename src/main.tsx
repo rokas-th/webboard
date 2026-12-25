@@ -39,7 +39,7 @@ import { loadStore, shownTheme } from "./design/theme/store";
 import { ThemeProvider } from "./design/theme/ThemeContext";
 import { BOOT, T } from "./text";
 import { bootDevice } from "./ui/device";
-import { startLanguage } from "./ui/language";
+import { startLanguage, tellLanguage } from "./ui/language";
 import { reloadPage } from "./ui/reload";
 import { DeviceProvider } from "./ui/DeviceProvider";
 import { attachedGlass, readPlatform, stampGlass, stampPlatform, type Glass } from "./platform";
@@ -62,6 +62,8 @@ const readStamped = (): ReturnType<typeof readPlatform> => {
 };
 
 const platform = readStamped();
+
+void tellLanguage(BOOT.lang);
 
 const loadTheme = (glass: Glass): ReturnType<typeof loadStore> => {
   try {

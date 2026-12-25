@@ -9,7 +9,7 @@ export const common = {
   tryAgain: "Try again",
   newItem: "New item",
   views: "Views",
-  key: { ctrl: "Ctrl", shift: "Shift", alt: "Alt", space: "Space", enter: "Return", delete: "Delete", escape: "Esc" },
+  key: { ctrl: "Ctrl", shift: "Shift", alt: "Alt", space: "Space", enter: "Return", delete: "Delete", deleteMac: "Delete", escape: "Esc" },
   view: { timeline: "Timeline", board: "Board", list: "List" },
   discard: { ask: "Discard unsaved changes?", keep: "Keep editing", discard: "Discard" },
   staleConfirm: "Nothing was changed: that confirmation was no longer current.",

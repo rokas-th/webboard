@@ -1,4 +1,5 @@
 import type { CommonText } from "../en/common";
+import { ended } from "./words";
 
 export const common: CommonText = {
   cancel: "Abbrechen",
@@ -8,14 +9,14 @@ export const common: CommonText = {
   tryAgain: "Erneut versuchen",
   newItem: "Neuer Eintrag",
   views: "Ansichten",
-  key: { ctrl: "Strg", shift: "Umschalt", alt: "Alt", space: "Leertaste", enter: "Eingabe", delete: "Entf", escape: "Esc" },
+  key: { ctrl: "Strg", shift: "Umschalt", alt: "Alt", space: "Leertaste", enter: "Eingabe", delete: "Entf", deleteMac: "Löschtaste", escape: "Esc" },
   view: { timeline: "Timeline", board: "Board", list: "Liste" },
   discard: { ask: "Nicht gespeicherte Änderungen verwerfen?", keep: "Weiter bearbeiten", discard: "Verwerfen" },
   staleConfirm: "Nichts wurde geändert: Diese Bestätigung war nicht mehr aktuell.",
-  hapticsOff: (why) => `${why} Die Vibration bleibt aus, bis WebBoard neu startet.`,
+  hapticsOff: (why) => `${ended(why)} Die Vibration bleibt aus, bis WebBoard neu startet.`,
   back: {
     saving: "WebBoard speichert noch. Drücken Sie noch einmal «Zurück», um WebBoard zu verlassen.",
-    saveFailed: (why) => `WebBoard konnte nicht alles speichern: ${why} Drücken Sie noch einmal «Zurück», um WebBoard zu verlassen.`,
+    saveFailed: (why) => `WebBoard konnte nicht alles speichern: ${ended(why)} Drücken Sie noch einmal «Zurück», um WebBoard zu verlassen.`,
   },
   legal: { privacy: "Datenschutzerklärung", terms: "Nutzungsbedingungen" },
   holidays: {
@@ -42,7 +43,7 @@ export const common: CommonText = {
     rebuildList: "Planliste neu aufbauen",
     rebuildListNote: "Die Pläne auf diesem Gerät werden neu aufgelistet; Pläne im Papierkorb kommen zurück; die alte Liste bleibt erhalten.",
     foreignFolder: (path) => `Im Datenordner von WebBoard liegt ein Ordner, den WebBoard nicht angelegt hat: ${path}. Verschieben Sie ihn an einen anderen Ort und starten Sie WebBoard neu.`,
-    closeFailed: (why) => `WebBoard konnte vor dem Schliessen nicht alles speichern: ${why} Schliessen Sie das Fenster noch einmal, um WebBoard zu beenden.`,
+    closeFailed: (why) => `WebBoard konnte vor dem Schliessen nicht alles speichern: ${ended(why)} Schliessen Sie das Fenster noch einmal, um WebBoard zu beenden.`,
     platform: (why) => `WebBoard konnte nicht starten: Die Plattform liess sich nicht feststellen (${why}).`,
     theme: (why) => `WebBoard konnte nicht starten: Das Farbschema konnte nicht geladen werden (${why}).`,
     glass: (why) => `WebBoard konnte nicht starten: Es liess sich nicht feststellen, welcher Glaseffekt am Fenster aktiv ist (${why}).`,

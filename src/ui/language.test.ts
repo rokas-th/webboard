@@ -1,9 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import main from "../main.tsx?raw";
 import type { Boot } from "../text/lang";
 import { LANGUAGE_KEY } from "../text/lang";
-import { startLanguage } from "./language";
+import { commandsSince, resetTauri, tauri } from "../test/tauriMock";
+import { startLanguage, tellLanguage } from "./language";
 
 const toasted = vi.hoisted((): [string, string | undefined][] => []);
+
+vi.mock("@tauri-apps/api/core", () => import("../test/tauriMock"));
 
 vi.mock("../design/ui/Toast", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../design/ui/Toast")>()),
@@ -59,5 +63,34 @@ describe("startLanguage", () => {
     expect(() => startLanguage({ ...BOOT, unreadable: true }, full, document.documentElement, root)).toThrow("The disk is full.");
     expect(root.textContent).toBe("WebBoard could not start: its language setting could not be loaded (The disk is full.).");
     expect(toasted).toEqual([]);
+  });
+});
+
+describe("tellLanguage", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("tells the native side the language once and says nothing", async () => {
+    resetTauri({ ui_language: () => null });
+    await tellLanguage("de");
+    expect(commandsSince(0)).toEqual(["ui_language"]);
+    expect(tauri.calls[0].args).toEqual({ lang: "de" });
+    expect(toasted).toEqual([]);
+  });
+
+  it("is called once at the start, with the language of the page", () => {
+    expect(main.match(/tellLanguage\(.*\)/g)).toEqual(["tellLanguage(BOOT.lang)"]);
+  });
+
+  it("shows a toast when the native side cannot take it", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    resetTauri({
+      ui_language: () => {
+        throw { code: "device.menu", message: "Could not rebuild the menu bar: gone." };
+      },
+    });
+    await tellLanguage("de");
+    expect(toasted).toEqual([["The menu bar and the file dialogs kept their language: Could not rebuild the menu bar: gone.", "bad"]]);
   });
 });

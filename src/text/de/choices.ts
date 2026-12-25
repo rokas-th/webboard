@@ -125,7 +125,7 @@ export const choices: ChoicesText = {
   keep: (s) => (s.k === "devices" ? `${sideName(s)} behalten` : `Behalten: ${sideName(s)}`),
   keepOther: "Andere Version behalten",
   showMoves: "Zeigen, was verschoben wird",
-  pushFromPredecessors: "Nach den Vorgängern verschieben",
+  pushFromPredecessors: "Einträge verschieben, wenn ihre Vorgänger es verlangen",
   returnPushed: "Einträge zurücksetzen, die durch die andere Seite verschoben wurden",
   perItem: "Für jeden Eintrag einzeln wählen",
   asKept: "Wie die behaltene Seite",

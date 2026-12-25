@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">"WebBoard"</string>
+    <string name="main_activity_title">"WebBoard"</string>
+    <string name="webview_too_old_title">Android System WebView aktualisieren</string>
+    <string name="webview_too_old_text">WebBoard zeigt seine Seiten mit Android System WebView an. Dieses Gerät hat Version %1$d, und WebBoard braucht %2$d oder neuer. Ihre Pläne sind sicher. Aktualisieren Sie Android System WebView und öffnen Sie WebBoard dann erneut.</string>
+    <string name="webview_too_old_update">Store öffnen</string>
+    <string name="webview_too_old_close">Schliessen</string>
+    <string name="webview_no_store">Dieses Gerät hat keinen App-Store oder Browser, den WebBoard öffnen kann. Aktualisieren Sie Android System WebView so, wie dieses Gerät seine Apps aktualisiert, und öffnen Sie WebBoard dann erneut.</string>
+    <string name="export_interrupted">Der Export wurde unterbrochen. Exportieren Sie erneut.</string>
+    <string name="import_interrupted">Der Import wurde unterbrochen. Wählen Sie die Datei erneut.</string>
+</resources>

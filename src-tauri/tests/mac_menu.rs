@@ -4,6 +4,7 @@ mod mac {
     use objc2_app_kit::{NSApplication, NSEventModifierFlags, NSMenu};
     use tauri::menu::{Menu, MenuItemKind};
     use tauri::test::MockRuntime;
+    use webboard_lib::menu::Language;
 
     #[derive(Debug, Clone, PartialEq, Eq)]
     struct Node {
@@ -12,6 +13,8 @@ mod mac {
         title: String,
         key: String,
         modifiers: usize,
+        enabled: bool,
+        action: Option<String>,
         children: Vec<Node>,
     }
 
@@ -63,21 +66,81 @@ mod mac {
                     title: ns.title().to_string(),
                     key: ns.keyEquivalent().to_string(),
                     modifiers: ns.keyEquivalentModifierMask().0,
+                    enabled: ns.isEnabled(),
+                    action: ns
+                        .action()
+                        .map(|action| action.name().to_string_lossy().into_owned()),
                     children,
                 }
             })
             .collect()
     }
 
-    fn native(app: &tauri::App<MockRuntime>, menu: Menu<MockRuntime>) -> Vec<Node> {
-        app.handle()
-            .set_menu(menu.clone())
-            .expect("the menu becomes the app menu");
+    fn shown(app: &tauri::App<MockRuntime>) -> Vec<Node> {
+        let menu = app.handle().menu().expect("the app has a menu");
         let mtm = MainThreadMarker::new().expect("this test runs on the main thread");
         let main = NSApplication::sharedApplication(mtm)
             .mainMenu()
             .expect("NSApp has the menu as its main menu");
         walk(menu.items().expect("the menu lists its items"), &main)
+    }
+
+    fn native(app: &tauri::App<MockRuntime>, menu: Menu<MockRuntime>) -> Vec<Node> {
+        app.handle()
+            .set_menu(menu)
+            .expect("the menu becomes the app menu");
+        shown(app)
+    }
+
+    fn spoken(app: &tauri::App<MockRuntime>, lang: Language) -> Vec<Node> {
+        webboard_lib::menu::show(app.handle(), lang).expect("WebBoard shows its menu");
+        shown(app)
+    }
+
+    fn titles(menu: &[Node]) -> Vec<(&str, Vec<&str>)> {
+        menu.iter()
+            .map(|submenu| {
+                (
+                    submenu.title.as_str(),
+                    submenu
+                        .children
+                        .iter()
+                        .map(|item| item.title.as_str())
+                        .collect(),
+                )
+            })
+            .collect()
+    }
+
+    fn untitled(menu: &[Node]) -> Vec<Node> {
+        menu.iter()
+            .map(|node| Node {
+                title: String::new(),
+                children: untitled(&node.children),
+                ..node.clone()
+            })
+            .collect()
+    }
+
+    fn roles() -> [Option<String>; 2] {
+        let mtm = MainThreadMarker::new().expect("this test runs on the main thread");
+        let app = NSApplication::sharedApplication(mtm);
+        let main = app.mainMenu().expect("NSApp has a main menu");
+        [app.windowsMenu(), app.helpMenu()].map(|role| {
+            let role = role?;
+            main.itemArray()
+                .to_vec()
+                .iter()
+                .find(|item| {
+                    item.submenu()
+                        .is_some_and(|menu| std::ptr::eq(&*menu, &*role))
+                })
+                .map(|item| item.title().to_string())
+        })
+    }
+
+    fn named(roles: [&str; 2]) -> [Option<String>; 2] {
+        roles.map(|role| Some(role.to_string()))
     }
 
     pub fn run() {
@@ -88,7 +151,8 @@ mod mac {
         );
         let ours = native(
             &app,
-            webboard_lib::menu::app_menu(app.handle()).expect("WebBoard builds its app menu"),
+            webboard_lib::menu::app_menu(app.handle(), Language::default())
+                .expect("WebBoard builds its app menu"),
         );
 
         let default_quit = default
@@ -119,6 +183,8 @@ mod mac {
                 title: "Quit WebBoard".to_string(),
                 key: "q".to_string(),
                 modifiers: NSEventModifierFlags::Command.0,
+                enabled: true,
+                action: Some("customAction:".to_string()),
                 children: Vec::new(),
             },
             "WebBoard's Quit is not the custom ⌘Q item that closes the windows first"
@@ -145,6 +211,103 @@ mod mac {
             ours, expected,
             "WebBoard's app menu differs from tauri's default menu in more than the Quit item"
         );
+
+        let app_name = ours[0].children[0]
+            .title
+            .strip_prefix("About ")
+            .expect("the first item is About")
+            .to_string();
+        let english = [
+            (
+                ours[0].title.as_str(),
+                vec![
+                    format!("About {app_name}"),
+                    String::new(),
+                    "Services".to_string(),
+                    String::new(),
+                    format!("Hide {app_name}"),
+                    "Hide Others".to_string(),
+                    String::new(),
+                    "Quit WebBoard".to_string(),
+                ],
+            ),
+            ("File", vec!["Close Window".to_string()]),
+            (
+                "Edit",
+                ["Undo", "Redo", "", "Cut", "Copy", "Paste", "Select All"]
+                    .map(str::to_string)
+                    .to_vec(),
+            ),
+            ("View", vec!["Toggle Full Screen".to_string()]),
+            (
+                "Window",
+                ["Minimize", "Zoom", "", "Close Window"]
+                    .map(str::to_string)
+                    .to_vec(),
+            ),
+            ("Help", Vec::new()),
+        ];
+        assert_eq!(
+            titles(&ours),
+            english
+                .iter()
+                .map(|(title, items)| (*title, items.iter().map(String::as_str).collect()))
+                .collect::<Vec<_>>(),
+            "a word of the English app menu changed"
+        );
+        assert_eq!(roles(), named(["Window", "Help"]));
+
+        let german = spoken(&app, Language::German);
+        assert_eq!(
+            titles(&german),
+            [
+                (
+                    ours[0].title.as_str(),
+                    vec![
+                        "Über WebBoard",
+                        "",
+                        "Dienste",
+                        "",
+                        "WebBoard ausblenden",
+                        "Andere ausblenden",
+                        "",
+                        "WebBoard beenden",
+                    ]
+                ),
+                ("Ablage", vec!["Fenster schliessen"]),
+                (
+                    "Bearbeiten",
+                    vec![
+                        "Widerrufen",
+                        "Wiederholen",
+                        "",
+                        "Ausschneiden",
+                        "Kopieren",
+                        "Einsetzen",
+                        "Alles auswählen",
+                    ]
+                ),
+                ("Darstellung", vec!["Vollbild"]),
+                (
+                    "Fenster",
+                    vec!["Im Dock ablegen", "Zoomen", "", "Fenster schliessen"]
+                ),
+                ("Hilfe", vec![]),
+            ]
+        );
+        assert_eq!(
+            untitled(&german),
+            untitled(&ours),
+            "the German app menu differs from the English one in more than its words"
+        );
+        assert_eq!(roles(), named(["Fenster", "Hilfe"]));
+
+        assert_eq!(
+            spoken(&app, Language::English),
+            ours,
+            "the English app menu is not the same after a German one"
+        );
+        assert_eq!(roles(), named(["Window", "Help"]));
 
         println!(
             "mac_menu: {} submenus, {} items match tauri's default menu apart from Quit",

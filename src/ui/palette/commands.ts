@@ -117,6 +117,8 @@ const ORDER: readonly (readonly [1 | -1, string, "moveUp" | "moveDown", string])
 
 const signed = (n: number): string => `${n > 0 ? "+" : ""}${n}`;
 
+const deleteKey = (command: boolean): string => (command ? KEY.deleteMac : KEY.delete);
+
 function arrowKeys(command: boolean, n: number, resize: boolean): string {
   const arrow = n > 0 ? "→" : "←";
   const mods = [resize ? (command ? "⇧" : `${KEY.shift} `) : "", Math.abs(n) === 5 ? (command ? "⌥" : `${KEY.alt} `) : ""].join("");
@@ -192,7 +194,7 @@ function bulkCommands(ctx: CommandCtx, session: PlanSession, run: Run["run"], pi
       run: () => void runBulk(session, run, picks, { t: "move", days: n }),
     }),
   );
-  const trash: Command = { id: "trash", group: "edit", ...named((text) => text.pick.trashCommand(what)), keys: KEY.delete, run: () => void runBulk(session, run, picks, { t: "trash" }) };
+  const trash: Command = { id: "trash", group: "edit", ...named((text) => text.pick.trashCommand(what)), keys: deleteKey(ctx.command), run: () => void runBulk(session, run, picks, { t: "trash" }) };
   const steps = stepsOf(view.plan).flatMap((s, n): Command[] =>
     bulkStep(view, picks, s.id).intent === null
       ? []
@@ -241,7 +243,7 @@ function editCommands(ctx: CommandCtx, session: PlanSession, run: Run["run"]): C
     id: "trash",
     group: "edit",
     ...named((text) => text.palette.trash(it.name)),
-    keys: KEY.delete,
+    keys: deleteKey(ctx.command),
     run: () => {
       run({ t: "trash", items: [sel] });
     },

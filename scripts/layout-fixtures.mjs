@@ -599,6 +599,7 @@ function fixtureOf(plans, o = { trashed: false }) {
     platform: { os: "macos", idiom: null, updates: "self", glass: "none", sync: "offered" },
     ipc: {
       device_info: { deviceId: "mac", platform: "macos" },
+      ui_language: null,
       settings_read: { v: 1, lastRegion: { ...ZH }, names: Object.fromEntries(plans.map((p) => [p.id, p.name])), exampleOffered: true },
       settings_write: null,
       templates_read: null,

@@ -1,7 +1,10 @@
 import { toast } from "../design/ui/Toast";
 import { T } from "../text";
 import type { AppError } from "../services/appError";
+import { errorSaid } from "../services/errorSaid";
+import { callNull } from "../services/ipc";
 import { LANGUAGE_KEY, parseLanguage, type Boot, type LangChoice } from "../text/lang";
+import { detailsOf } from "./common/errorText";
 
 export interface LanguageWorld {
   flush(): Promise<void>;
@@ -40,4 +43,13 @@ export function startLanguage(boot: Boot, storage: () => Pick<Storage, "removeIt
     throw e;
   }
   toast(T.language.unreadable, "bad");
+}
+
+export async function tellLanguage(lang: Boot["lang"]): Promise<void> {
+  try {
+    await callNull("ui_language", { lang });
+  } catch (e) {
+    console.error(e);
+    toast(T.language.nativeKept(errorSaid(e).text), "bad", detailsOf(e));
+  }
 }

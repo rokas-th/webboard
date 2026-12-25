@@ -27,6 +27,16 @@ const inSentences = Object.entries(spoken(areasOf(de), asGermanSample(SAMPLES)))
 
 const saying = (pattern: RegExp, texts = german): string[] => texts.filter(([, text]) => pattern.test(text.replace(VERBATIM, "X"))).map(([path, text]) => `${path}: ${text}`);
 
+const OPEN_ENDED = "das Fenster ist weg";
+
+const withoutStop = (v: unknown): unknown => {
+  if (typeof v === "string") return v.replace(/Disk full\.?|Offline\./, OPEN_ENDED);
+  if (Array.isArray(v)) return v.map(withoutStop);
+  return typeof v === "object" && v !== null ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, withoutStop(x)])) : v;
+};
+
+const NO_END = new RegExp(`${OPEN_ENDED} \\p{Lu}`, "u");
+
 const TWO_ENDS = /\.\.|\.\)\.|…\./;
 
 const SAYS_DU = /(^|[.!?:;] )(Gehe?|Wähle|Gib|Öffne|Tippe|Ziehe?|Klicke?|Drücke?)(?=$|[^\p{L}])/u;
@@ -59,6 +69,12 @@ describe("the German texts", () => {
     expect(inSentences.filter(([, text]) => text.includes("Mo 9. Nov."))).not.toEqual([]);
     expect(inSentences.filter(([, text]) => text.includes("(Disk full.)"))).not.toEqual([]);
     expect(saying(TWO_ENDS, inSentences)).toEqual([]);
+  });
+
+  it("end an error that has no full stop before the next sentence", () => {
+    const texts = Object.entries(spoken(areasOf(de), withoutStop(SAMPLES)));
+    expect(texts.filter(([, text]) => text.includes(`${OPEN_ENDED}. `))).not.toEqual([]);
+    expect(saying(NO_END, texts)).toEqual([]);
   });
 
   it("count one thing in the singular", () => {

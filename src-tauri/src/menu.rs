@@ -4,6 +4,7 @@ use tauri::menu::{
 };
 use tauri::{AppHandle, Manager, Runtime};
 
+pub use crate::commands::device::Language;
 use crate::{close_every_window, exit_request, Quit};
 
 pub const QUIT_MENU_ID: &str = "webboard-quit";
@@ -12,7 +13,92 @@ pub(crate) fn menu_quit(id: &str, open_windows: usize) -> Option<Quit> {
     (id == QUIT_MENU_ID).then(|| exit_request(open_windows))
 }
 
-pub fn app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
+struct Words {
+    about: Option<&'static str>,
+    services: Option<&'static str>,
+    hide: Option<&'static str>,
+    hide_others: Option<&'static str>,
+    quit: &'static str,
+    file: &'static str,
+    close_window: Option<&'static str>,
+    edit: &'static str,
+    undo: Option<&'static str>,
+    redo: Option<&'static str>,
+    cut: Option<&'static str>,
+    copy: Option<&'static str>,
+    paste: Option<&'static str>,
+    select_all: Option<&'static str>,
+    view: &'static str,
+    fullscreen: Option<&'static str>,
+    window: &'static str,
+    minimize: Option<&'static str>,
+    maximize: Option<&'static str>,
+    help: &'static str,
+}
+
+const ENGLISH: Words = Words {
+    about: None,
+    services: None,
+    hide: None,
+    hide_others: None,
+    quit: "Quit WebBoard",
+    file: "File",
+    close_window: None,
+    edit: "Edit",
+    undo: None,
+    redo: None,
+    cut: None,
+    copy: None,
+    paste: None,
+    select_all: None,
+    view: "View",
+    fullscreen: None,
+    window: "Window",
+    minimize: None,
+    maximize: None,
+    help: "Help",
+};
+
+const GERMAN: Words = Words {
+    about: Some("Über WebBoard"),
+    services: Some("Dienste"),
+    hide: Some("WebBoard ausblenden"),
+    hide_others: Some("Andere ausblenden"),
+    quit: "WebBoard beenden",
+    file: "Ablage",
+    close_window: Some("Fenster schliessen"),
+    edit: "Bearbeiten",
+    undo: Some("Widerrufen"),
+    redo: Some("Wiederholen"),
+    cut: Some("Ausschneiden"),
+    copy: Some("Kopieren"),
+    paste: Some("Einsetzen"),
+    select_all: Some("Alles auswählen"),
+    view: "Darstellung",
+    fullscreen: Some("Vollbild"),
+    window: "Fenster",
+    minimize: Some("Im Dock ablegen"),
+    maximize: Some("Zoomen"),
+    help: "Hilfe",
+};
+
+fn words(lang: Language) -> &'static Words {
+    match lang {
+        Language::English => &ENGLISH,
+        Language::German => &GERMAN,
+    }
+}
+
+pub(crate) fn first_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
+    app_menu(app, Language::default())
+}
+
+pub fn show<R: Runtime>(app: &AppHandle<R>, lang: Language) -> tauri::Result<()> {
+    app.set_menu(app_menu(app, lang)?).map(|_| ())
+}
+
+pub fn app_menu<R: Runtime>(app: &AppHandle<R>, lang: Language) -> tauri::Result<Menu<R>> {
+    let words = words(lang);
     let pkg_info = app.package_info();
     let config = app.config();
     let about_metadata = AboutMetadata {
@@ -26,17 +112,17 @@ pub fn app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let window_menu = Submenu::with_id_and_items(
         app,
         WINDOW_SUBMENU_ID,
-        "Window",
+        words.window,
         true,
         &[
-            &PredefinedMenuItem::minimize(app, None)?,
-            &PredefinedMenuItem::maximize(app, None)?,
+            &PredefinedMenuItem::minimize(app, words.minimize)?,
+            &PredefinedMenuItem::maximize(app, words.maximize)?,
             &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::close_window(app, None)?,
+            &PredefinedMenuItem::close_window(app, words.close_window)?,
         ],
     )?;
 
-    let help_menu = Submenu::with_id_and_items(app, HELP_SUBMENU_ID, "Help", true, &[])?;
+    let help_menu = Submenu::with_id_and_items(app, HELP_SUBMENU_ID, words.help, true, &[])?;
 
     Menu::with_items(
         app,
@@ -46,47 +132,41 @@ pub fn app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
                 pkg_info.name.clone(),
                 true,
                 &[
-                    &PredefinedMenuItem::about(app, None, Some(about_metadata))?,
+                    &PredefinedMenuItem::about(app, words.about, Some(about_metadata))?,
                     &PredefinedMenuItem::separator(app)?,
-                    &PredefinedMenuItem::services(app, None)?,
+                    &PredefinedMenuItem::services(app, words.services)?,
                     &PredefinedMenuItem::separator(app)?,
-                    &PredefinedMenuItem::hide(app, None)?,
-                    &PredefinedMenuItem::hide_others(app, None)?,
+                    &PredefinedMenuItem::hide(app, words.hide)?,
+                    &PredefinedMenuItem::hide_others(app, words.hide_others)?,
                     &PredefinedMenuItem::separator(app)?,
-                    &MenuItem::with_id(
-                        app,
-                        QUIT_MENU_ID,
-                        "Quit WebBoard",
-                        true,
-                        Some("CmdOrCtrl+Q"),
-                    )?,
+                    &MenuItem::with_id(app, QUIT_MENU_ID, words.quit, true, Some("CmdOrCtrl+Q"))?,
                 ],
             )?,
             &Submenu::with_items(
                 app,
-                "File",
+                words.file,
                 true,
-                &[&PredefinedMenuItem::close_window(app, None)?],
+                &[&PredefinedMenuItem::close_window(app, words.close_window)?],
             )?,
             &Submenu::with_items(
                 app,
-                "Edit",
+                words.edit,
                 true,
                 &[
-                    &PredefinedMenuItem::undo(app, None)?,
-                    &PredefinedMenuItem::redo(app, None)?,
+                    &PredefinedMenuItem::undo(app, words.undo)?,
+                    &PredefinedMenuItem::redo(app, words.redo)?,
                     &PredefinedMenuItem::separator(app)?,
-                    &PredefinedMenuItem::cut(app, None)?,
-                    &PredefinedMenuItem::copy(app, None)?,
-                    &PredefinedMenuItem::paste(app, None)?,
-                    &PredefinedMenuItem::select_all(app, None)?,
+                    &PredefinedMenuItem::cut(app, words.cut)?,
+                    &PredefinedMenuItem::copy(app, words.copy)?,
+                    &PredefinedMenuItem::paste(app, words.paste)?,
+                    &PredefinedMenuItem::select_all(app, words.select_all)?,
                 ],
             )?,
             &Submenu::with_items(
                 app,
-                "View",
+                words.view,
                 true,
-                &[&PredefinedMenuItem::fullscreen(app, None)?],
+                &[&PredefinedMenuItem::fullscreen(app, words.fullscreen)?],
             )?,
             &window_menu,
             &help_menu,

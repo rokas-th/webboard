@@ -10,30 +10,39 @@ use tauri::ipc::Request;
 #[cfg(not(target_os = "android"))]
 use tauri::ipc::Response;
 #[cfg(not(target_os = "android"))]
-use tauri::{Runtime, WebviewWindow};
+use tauri::{Runtime, State, WebviewWindow};
+#[cfg(desktop)]
+use tauri_plugin_dialog::MessageDialogButtons;
 #[cfg(not(target_os = "android"))]
 use tauri_plugin_dialog::{DialogExt, FilePath};
 use webboard_core::error::Result;
 use webboard_core::CommandError;
 
+#[cfg(not(target_os = "android"))]
+use super::device::{Language, UiLanguage};
+
 const CODE: &str = "file.io";
 const EXTENSION: &str = "webboard";
-#[cfg(not(target_os = "android"))]
-const IMPORT_FILTER: &str = "WebBoard or GanttProject plan";
-#[cfg(not(target_os = "android"))]
-const EXPORT_FILTER: &str = "WebBoard plan";
-#[cfg(not(target_os = "android"))]
-const TABLE_FILTER: &str = "Table (CSV, TSV or text)";
 const TABLE_LIMIT: u64 = 2 << 20;
 const CSV_EXTENSION: &str = "csv";
-#[cfg(not(target_os = "android"))]
-const CSV_FILTER: &str = "CSV table";
 const ICS_EXTENSION: &str = "ics";
-#[cfg(not(target_os = "android"))]
-const ICS_FILTER: &str = "Calendar";
 const ZIP_EXTENSION: &str = "zip";
+
 #[cfg(not(target_os = "android"))]
-const ZIP_FILTER: &str = "WebBoard backup";
+fn import_filter(lang: Language) -> &'static str {
+    match lang {
+        Language::English => "WebBoard or GanttProject plan",
+        Language::German => "WebBoard- oder GanttProject-Plan",
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+fn table_filter(lang: Language) -> &'static str {
+    match lang {
+        Language::English => "Table (CSV, TSV or text)",
+        Language::German => "Tabelle (CSV, TSV oder Text)",
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Format {
@@ -66,12 +75,16 @@ impl Format {
     }
 
     #[cfg(not(target_os = "android"))]
-    fn filter(self) -> &'static str {
-        match self {
-            Format::Webboard => EXPORT_FILTER,
-            Format::Csv => CSV_FILTER,
-            Format::Ics => ICS_FILTER,
-            Format::Zip => ZIP_FILTER,
+    fn filter(self, lang: Language) -> &'static str {
+        match (self, lang) {
+            (Format::Webboard, Language::English) => "WebBoard plan",
+            (Format::Webboard, Language::German) => "WebBoard-Plan",
+            (Format::Csv, Language::English) => "CSV table",
+            (Format::Csv, Language::German) => "CSV-Tabelle",
+            (Format::Ics, Language::English) => "Calendar",
+            (Format::Ics, Language::German) => "Kalender",
+            (Format::Zip, Language::English) => "WebBoard backup",
+            (Format::Zip, Language::German) => "WebBoard-Sicherung",
         }
     }
 
@@ -212,8 +225,21 @@ fn with_extension(path: PathBuf, format: Format) -> Result<PathBuf> {
 }
 
 #[cfg(any(desktop, test))]
-fn replace_question(file: &str) -> String {
-    format!("{file} already exists. Replace it?")
+fn replace_question(lang: Language, file: &str) -> String {
+    match lang {
+        Language::English => format!("{file} already exists. Replace it?"),
+        Language::German => format!("«{file}» ist bereits vorhanden. Ersetzen?"),
+    }
+}
+
+#[cfg(desktop)]
+fn replace_buttons(lang: Language) -> MessageDialogButtons {
+    match lang {
+        Language::English => MessageDialogButtons::OkCancel,
+        Language::German => {
+            MessageDialogButtons::OkCancelCustom("Ersetzen".to_string(), "Abbrechen".to_string())
+        }
+    }
 }
 
 #[cfg(not(target_os = "android"))]
@@ -374,8 +400,10 @@ fn import_with(limit: Option<u64>, dialog: impl FnOnce() -> Option<FilePath>) ->
 #[tauri::command]
 pub async fn plan_export<R: Runtime>(
     window: WebviewWindow<R>,
+    language: State<'_, UiLanguage>,
     request: Request<'_>,
 ) -> Result<Option<String>> {
+    let lang = language.get();
     let ExportRequest {
         name,
         format,
@@ -390,7 +418,7 @@ pub async fn plan_export<R: Runtime>(
                 window
                     .dialog()
                     .file()
-                    .add_filter(format.filter(), &[format.extension()])
+                    .add_filter(format.filter(lang), &[format.extension()])
                     .set_file_name(name)
                     .set_parent(&window)
                     .blocking_save_file()
@@ -398,8 +426,8 @@ pub async fn plan_export<R: Runtime>(
             |file| {
                 window
                     .dialog()
-                    .message(replace_question(file))
-                    .buttons(tauri_plugin_dialog::MessageDialogButtons::OkCancel)
+                    .message(replace_question(lang, file))
+                    .buttons(replace_buttons(lang))
                     .parent(&window)
                     .blocking_show()
             },
@@ -412,9 +440,11 @@ pub async fn plan_export<R: Runtime>(
 #[tauri::command]
 pub async fn plan_export<R: Runtime>(
     window: WebviewWindow<R>,
-    staging: tauri::State<'_, super::Started<Staging>>,
+    language: State<'_, UiLanguage>,
+    staging: State<'_, super::Started<Staging>>,
     request: Request<'_>,
 ) -> Result<Option<String>> {
+    let lang = language.get();
     let ExportRequest {
         name,
         format,
@@ -426,7 +456,7 @@ pub async fn plan_export<R: Runtime>(
             window
                 .dialog()
                 .file()
-                .add_filter(format.filter(), &[format.extension()])
+                .add_filter(format.filter(lang), &[format.extension()])
                 .set_file_name(name)
                 .blocking_save_file()
         })
@@ -562,19 +592,26 @@ async fn import_picked<R: Runtime>(
 
 #[cfg(not(target_os = "android"))]
 #[tauri::command]
-pub async fn plan_import<R: Runtime>(window: WebviewWindow<R>) -> Result<Response> {
+pub async fn plan_import<R: Runtime>(
+    window: WebviewWindow<R>,
+    language: State<'_, UiLanguage>,
+) -> Result<Response> {
+    let filter = import_filter(language.get());
     let extensions = &[EXTENSION, "gantt"];
-    import_picked(window, "plan_import", IMPORT_FILTER, extensions, None).await
+    import_picked(window, "plan_import", filter, extensions, None).await
 }
 
 #[cfg(not(target_os = "android"))]
 #[tauri::command]
-pub async fn table_import<R: Runtime>(window: WebviewWindow<R>) -> Result<Response> {
+pub async fn table_import<R: Runtime>(
+    window: WebviewWindow<R>,
+    language: State<'_, UiLanguage>,
+) -> Result<Response> {
     let extensions = &[CSV_EXTENSION, "tsv", "txt"];
     import_picked(
         window,
         "table_import",
-        TABLE_FILTER,
+        table_filter(language.get()),
         extensions,
         Some(TABLE_LIMIT),
     )
@@ -613,6 +650,7 @@ mod tests {
 
     fn harness() -> Harness {
         let app = mock_builder()
+            .manage(UiLanguage::default())
             .invoke_handler(tauri::generate_handler![
                 plan_export,
                 plan_import,
@@ -1470,8 +1508,40 @@ mod tests {
     #[test]
     fn the_replace_question_names_the_file() {
         assert_eq!(
-            replace_question("Bridge.webboard"),
+            replace_question(Language::English, "Bridge.webboard"),
             "Bridge.webboard already exists. Replace it?"
+        );
+        assert_eq!(
+            replace_question(Language::German, "Bridge.webboard"),
+            "«Bridge.webboard» ist bereits vorhanden. Ersetzen?"
+        );
+    }
+
+    #[cfg(desktop)]
+    #[test]
+    fn the_replace_question_keeps_the_english_buttons_and_names_the_german_ones() {
+        assert!(matches!(
+            replace_buttons(Language::English),
+            MessageDialogButtons::OkCancel
+        ));
+        assert!(matches!(
+            replace_buttons(Language::German),
+            MessageDialogButtons::OkCancelCustom(ok, cancel) if ok == "Ersetzen" && cancel == "Abbrechen"
+        ));
+    }
+
+    #[test]
+    fn an_import_names_its_files_in_the_language_of_the_page() {
+        assert_eq!(
+            [Language::English, Language::German]
+                .map(|lang| (import_filter(lang), table_filter(lang))),
+            [
+                ("WebBoard or GanttProject plan", "Table (CSV, TSV or text)"),
+                (
+                    "WebBoard- oder GanttProject-Plan",
+                    "Tabelle (CSV, TSV oder Text)"
+                ),
+            ]
         );
     }
 
@@ -1543,13 +1613,16 @@ mod tests {
         assert_eq!(Format::parse("ics"), Ok(Format::Ics));
         assert_eq!(Format::parse("zip"), Ok(Format::Zip));
         assert_eq!(
-            [Format::Webboard, Format::Csv, Format::Ics, Format::Zip]
-                .map(|f| (f.extension(), f.filter())),
+            [Format::Webboard, Format::Csv, Format::Ics, Format::Zip].map(|f| (
+                f.extension(),
+                f.filter(Language::English),
+                f.filter(Language::German)
+            )),
             [
-                ("webboard", "WebBoard plan"),
-                ("csv", "CSV table"),
-                ("ics", "Calendar"),
-                ("zip", "WebBoard backup")
+                ("webboard", "WebBoard plan", "WebBoard-Plan"),
+                ("csv", "CSV table", "CSV-Tabelle"),
+                ("ics", "Calendar", "Kalender"),
+                ("zip", "WebBoard backup", "WebBoard-Sicherung")
             ]
         );
     }

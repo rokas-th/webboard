@@ -1,6 +1,6 @@
 import type { RegionRef } from "../../domain/calendar";
 import type { CalendarText, Division } from "../en/calendar";
-import { amount, count, itemsDative, movedLater, quoted as q } from "./words";
+import { amount, count, ended, itemsDative, movedLater, quoted as q } from "./words";
 
 const divisions: Readonly<Record<Division, string>> = {
   "england-and-wales": "England und Wales",
@@ -39,8 +39,8 @@ const region = (r: RegionRef): string => {
 };
 
 const impact = (endsChanged: number, later: number): string => {
-  if (endsChanged === 0 && later === 0) return "Das Anwenden ändert keine Termine in diesem Plan.";
-  const ends = `Das Anwenden ändert das Ende von ${itemsDative(endsChanged)}`;
+  if (endsChanged === 0 && later === 0) return "Damit ändern sich keine Termine in diesem Plan.";
+  const ends = `Damit ändert sich das Ende von ${itemsDative(endsChanged)}`;
   const moves = later === 0 ? "" : `; ${movedLater(later)}, damit ${later === 1 ? "seine" : "ihre"} Verknüpfungen weiter gelten`;
   return `${ends}${moves}. Erledigte Einträge behalten ihre Termine, und nichts wird von selbst nach vorne verschoben.`;
 };
@@ -83,8 +83,8 @@ export const calendar: CalendarText = {
     notAvailable: (year) => `Feiertage für ${year} nicht verfügbar – Arbeitskalender öffnen`,
     failed: (year) => `Feiertage für ${year} nicht geladen – Arbeitskalender öffnen`,
     notChecked: (year) => `Feiertage für ${year} nicht geprüft – erneut versuchen`,
-    tried: (why, time) => `${why} Letzter Versuch: ${time}.`,
-    lastFetched: (why, day) => `${why} Zuletzt geladen: ${day}.`,
+    tried: (why, time) => `${ended(why)} Letzter Versuch: ${time}.`,
+    lastFetched: (why, day) => `${ended(why)} Zuletzt geladen: ${day}.`,
   },
   days: {
     title: "Freie Tage und Feiertage",

@@ -147,6 +147,11 @@ const ids = (ctx: CommandCtx): string[] => commands(ctx).map((c) => c.id);
 const created = (apply: { mock: { calls: Intent[][] } }): Intent[] => apply.mock.calls.map((c) => c[0]);
 
 describe("commands()", () => {
+  it("names the delete key Delete on every platform", async () => {
+    const h = harness(await made(SMALL), { selected: "a" });
+    expect([true, false].map((command) => find({ ...h.ctx, command }, "trash").keys)).toEqual(["Delete", "Delete"]);
+  });
+
   it("names every command in the other language too, but not the items to go to", async () => {
     const t = await made(SMALL);
     const h = harness(t, { selected: "a" });

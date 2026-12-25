@@ -12,6 +12,7 @@
   "common.key.space": "Space",
   "common.key.enter": "Return",
   "common.key.delete": "Delete",
+  "common.key.deleteMac": "Delete",
   "common.key.escape": "Esc",
   "common.view.timeline": "Timeline",
   "common.view.board": "Board",

@@ -1075,7 +1075,7 @@ export const SAMPLES: Samples<typeof en> = {
       listed: [["Night run"]],
     },
   },
-  language: { failed: [["storage is closed"]], kept: [["Disk full."]] },
+  language: { failed: [["storage is closed"]], kept: [["Disk full."]], nativeKept: [["Disk full."]] },
   search: {
     count: [
       [0, 1],

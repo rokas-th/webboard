@@ -216,7 +216,7 @@ pub fn run() {
 
     #[cfg(target_os = "macos")]
     let builder = builder
-        .menu(menu::app_menu)
+        .menu(menu::first_menu)
         .on_menu_event(menu::on_menu_event);
 
     #[cfg(all(
@@ -248,6 +248,7 @@ pub fn run() {
                 .build(),
         )
         .plugin(stamp)
+        .manage(commands::device::UiLanguage::default())
         .setup(move |app| {
             use tauri::Manager;
             #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -274,6 +275,7 @@ pub fn run() {
             commands::holidays::holidays_year,
             commands::holidays::holidays_ics_preview,
             commands::device::device_info,
+            commands::device::ui_language,
             commands::file::plan_export,
             commands::file::plan_import,
             commands::file::table_import,
@@ -852,7 +854,7 @@ mod tests {
     fn run_sets_the_mac_app_menu_and_routes_its_events() {
         let body = run_body();
         let menu = body
-            .find(".menu(menu::app_menu)")
+            .find(".menu(menu::first_menu)")
             .expect("run() does not set WebBoard's app menu, so ⌘Q stays tauri's predefined Quit and skips the window close guard");
         let attr = body[..menu]
             .lines()
@@ -868,6 +870,27 @@ mod tests {
             statement.contains(".on_menu_event(menu::on_menu_event)"),
             "run() sets the app menu without routing its events to menu::on_menu_event"
         );
+    }
+
+    #[test]
+    fn run_takes_the_language_of_the_page_on_every_platform() {
+        let body = run_body();
+        [
+            "commands::device::ui_language,",
+            ".manage(commands::device::UiLanguage::default())",
+        ]
+        .into_iter()
+        .for_each(|item| {
+            let at = body
+                .find(item)
+                .unwrap_or_else(|| panic!("run() lacks {item}"));
+            let above = body[..at].trim_end().lines().last().unwrap_or_default();
+            assert!(
+                !above.trim_start().starts_with("#["),
+                "{item} stands under {above}, but the page sends its language on every platform"
+            );
+            assert_eq!(body.matches(item).count(), 1);
+        });
     }
 
     #[test]
@@ -1775,6 +1798,44 @@ mod tests {
         );
     }
 
+    fn android_strings(text: &str) -> Vec<(&str, &str)> {
+        text.split("<string name=\"")
+            .skip(1)
+            .map(|entry| {
+                entry
+                    .split_once("</string>")
+                    .and_then(|(entry, _)| entry.split_once("\">"))
+                    .unwrap_or_else(|| panic!("an Android string is not closed: {entry}"))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn android_says_every_text_in_german_too() {
+        let english = android_strings(include_str!(
+            "../gen/android/app/src/main/res/values/strings.xml"
+        ));
+        let german = android_strings(include_str!(
+            "../gen/android/app/src/main/res/values-de/strings.xml"
+        ));
+        assert_eq!(
+            german.iter().map(|(name, _)| name).collect::<Vec<_>>(),
+            english.iter().map(|(name, _)| name).collect::<Vec<_>>()
+        );
+        let holes = |text: &str| ["%1$d", "%2$d", "%"].map(|hole| text.matches(hole).count());
+        english
+            .iter()
+            .zip(&german)
+            .for_each(|((name, said), (_, translated))| {
+                assert_eq!(holes(said), holes(translated), "{name}");
+                assert_eq!(said == translated, *said == "\"WebBoard\"", "{name}");
+                assert!(
+                    !translated.contains(['ß', '\'', '–', '—']),
+                    "{name}: {translated}"
+                );
+            });
+    }
+
     #[test]
     fn an_android_picker_that_outlived_its_process_says_so_and_leaves_no_empty_export() {
         const STRINGS: &str = include_str!("../gen/android/app/src/main/res/values/strings.xml");
@@ -2442,6 +2503,24 @@ mod tests {
         );
     }
 
+    fn plist_string(text: &str) -> Option<&str> {
+        text.strip_prefix("<string>")?.strip_suffix("</string>")
+    }
+
+    fn plist_strings(text: &str) -> Option<String> {
+        let Some(items) = text
+            .strip_prefix("<array>")
+            .and_then(|rest| rest.strip_suffix("</array>"))
+        else {
+            return plist_string(text).map(str::to_string);
+        };
+        items
+            .split_whitespace()
+            .map(plist_string)
+            .collect::<Option<Vec<_>>>()
+            .map(|items| items.join(", "))
+    }
+
     fn plist_pairs(text: &str, file: &str) -> Vec<(String, String)> {
         let body = text
             .split_once("<plist version=\"1.0\">\n<dict>\n")
@@ -2461,11 +2540,8 @@ mod tests {
                 let value = match value {
                     "<true/>" => "true".to_string(),
                     "<false/>" => "false".to_string(),
-                    other => other
-                        .strip_prefix("<string>")
-                        .and_then(|s| s.strip_suffix("</string>"))
-                        .unwrap_or_else(|| panic!("{file} gives {key} the value {other}"))
-                        .to_string(),
+                    other => plist_strings(other)
+                        .unwrap_or_else(|| panic!("{file} gives {key} the value {other}")),
                 };
                 (key.to_string(), value)
             })
@@ -2495,14 +2571,41 @@ mod tests {
     }
 
     #[test]
-    fn the_mac_info_plist_declares_exempt_encryption_only() {
+    fn the_mac_info_plist_declares_its_languages_and_exempt_encryption_only() {
         assert_eq!(
             plist_pairs(include_str!("../Info.plist"), "Info.plist"),
-            [(
-                "ITSAppUsesNonExemptEncryption".to_string(),
-                "false".to_string()
-            )]
+            [
+                ("CFBundleLocalizations", "en, de"),
+                ("ITSAppUsesNonExemptEncryption", "false"),
+            ]
+            .map(|(key, value)| (key.to_string(), value.to_string()))
         );
+    }
+
+    #[test]
+    fn the_ios_app_names_english_and_german_in_its_plists_and_its_project() {
+        const PROJECT: &str = include_str!("../gen/apple/project.yml");
+        [
+            ("Info.ios.plist", include_str!("../Info.ios.plist")),
+            (
+                "gen/apple/webboard_iOS/Info.plist",
+                include_str!("../gen/apple/webboard_iOS/Info.plist"),
+            ),
+        ]
+        .into_iter()
+        .for_each(|(file, text)| {
+            let value = text
+                .split_once("<key>CFBundleLocalizations</key>")
+                .and_then(|(_, rest)| rest.split_once("</array>"))
+                .and_then(|(array, _)| plist_strings(&format!("{}</array>", array.trim())));
+            assert_eq!(value.as_deref(), Some("en, de"), "{file}");
+        });
+        let properties = PROJECT
+            .split_once("      path: webboard_iOS/Info.plist\n      properties:\n")
+            .and_then(|(_, rest)| rest.split_once("    entitlements:\n"))
+            .map(|(properties, _)| properties)
+            .expect("project.yml writes the properties of Info.plist");
+        assert!(properties.contains("        CFBundleLocalizations: [en, de]\n"));
     }
 
     #[cfg(not(any(feature = "store", feature = "packaged")))]

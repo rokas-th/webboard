@@ -1,7 +1,7 @@
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
@@ -97,6 +97,71 @@ pub async fn device_info(app: tauri::AppHandle) -> Result<DeviceInfo> {
     super::blocking("device_info", "device.io", move || device_info_in(&dir)).await
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Language {
+    #[default]
+    English,
+    German,
+}
+
+impl Language {
+    fn parse(lang: &str) -> Result<Self> {
+        match lang {
+            "en" => Ok(Self::English),
+            "de" => Ok(Self::German),
+            other => Err(CommandError::new(
+                "device.language",
+                format!("The interface language is {other:?}, not en or de."),
+            )),
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct UiLanguage(Mutex<Language>);
+
+impl UiLanguage {
+    #[cfg(any(not(target_os = "android"), test))]
+    pub(crate) fn get(&self) -> Language {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn change(&self, lang: Language, apply: impl FnOnce() -> Result<()>) -> Result<()> {
+        let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if *held == lang {
+            return Ok(());
+        }
+        apply()?;
+        *held = lang;
+        Ok(())
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn speak<R: tauri::Runtime>(app: &tauri::AppHandle<R>, lang: Language) -> Result<()> {
+    crate::menu::show(app, lang).map_err(|e| {
+        CommandError::new(
+            "device.menu",
+            format!("Could not rebuild the menu bar: {e}."),
+        )
+    })
+}
+
+#[cfg(not(target_os = "macos"))]
+fn speak<R: tauri::Runtime>(_app: &tauri::AppHandle<R>, _lang: Language) -> Result<()> {
+    Ok(())
+}
+
+#[tauri::command]
+pub fn ui_language<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    held: tauri::State<'_, UiLanguage>,
+    lang: String,
+) -> Result<()> {
+    let lang = Language::parse(&lang)?;
+    held.change(lang, || speak(&app, lang))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -135,6 +200,66 @@ mod tests {
         );
         assert!(tmp.path().join("device.json").is_file());
         assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_language_is_kept_once_it_is_applied() {
+        let held = UiLanguage::default();
+        assert_eq!(held.get(), Language::English);
+        held.change(Language::English, || {
+            panic!("the English menu is there from the start")
+        })
+        .unwrap();
+        let failed = CommandError::new("device.menu", "Could not rebuild the menu bar: gone.");
+        assert_eq!(
+            held.change(Language::German, || Err(failed.clone())),
+            Err(failed)
+        );
+        assert_eq!(held.get(), Language::English);
+        assert_eq!(held.change(Language::German, || Ok(())), Ok(()));
+        assert_eq!(held.get(), Language::German);
+        assert_eq!(held.change(Language::English, || Ok(())), Ok(()));
+        assert_eq!(held.get(), Language::English);
+    }
+
+    #[test]
+    fn the_page_may_name_english_or_german_only() {
+        use tauri::Manager;
+        let app = tauri::test::mock_builder()
+            .manage(UiLanguage::default())
+            .invoke_handler(tauri::generate_handler![ui_language])
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .unwrap();
+        let ask = |lang: &str| {
+            tauri::test::get_ipc_response(
+                &webview,
+                tauri::webview::InvokeRequest {
+                    cmd: "ui_language".into(),
+                    callback: tauri::ipc::CallbackFn(0),
+                    error: tauri::ipc::CallbackFn(1),
+                    url: crate::commands::PAGE_URL.parse().unwrap(),
+                    body: tauri::ipc::InvokeBody::Json(serde_json::json!({ "lang": lang })),
+                    headers: tauri::http::HeaderMap::new(),
+                    invoke_key: tauri::test::INVOKE_KEY.to_string(),
+                },
+            )
+            .map(|body| body.deserialize::<serde_json::Value>().unwrap())
+        };
+        assert_eq!(ask("en"), Ok(serde_json::Value::Null));
+        ["fr", "DE", "de-CH", ""].into_iter().for_each(|lang| {
+            assert_eq!(
+                ask(lang),
+                Err(serde_json::json!({
+                    "code": "device.language",
+                    "message": format!("The interface language is {lang:?}, not en or de.")
+                }))
+            );
+        });
+        assert_eq!(app.state::<UiLanguage>().get(), Language::English);
+        assert_eq!(Language::parse("de"), Ok(Language::German));
     }
 
     #[test]

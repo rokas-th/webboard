@@ -28,6 +28,7 @@ export const BY_CODE: Readonly<Record<string, German>> = {
   "app.setup": "WebBoard hat seinen Datenordner nicht gefunden.",
   "back.listen": "Die Zurück-Taste funktioniert erst nach einem Neustart von WebBoard wieder.",
   "device.io": "Die Kennung dieses Geräts konnte nicht gelesen oder gespeichert werden.",
+  "device.menu": "Die Menüleiste liess sich nicht neu aufbauen.",
   "file.io": "Die Datei konnte nicht gelesen oder geschrieben werden.",
   "holidays.http": "Die Feiertagsquelle hat einen Fehler gemeldet, oder die Adresse des Kalenders stimmt nicht.",
   "holidays.io": "Die geladenen Feiertage konnten auf diesem Gerät nicht gelesen oder gespeichert werden.",

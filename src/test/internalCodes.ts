@@ -17,6 +17,7 @@ export const INTERNAL_CODES: ReadonlySet<string> = new Set([
   "appearance.unreachable",
   "appearance.window",
   "back.platform",
+  "device.language",
   "haptic.busy",
   "haptic.no_controller",
   "haptic.no_view",
