@@ -50,8 +50,11 @@ export function calendarSuffix(endsChanged: number, movedLater: number): string 
 export const toastOf = (label: string, sentences: readonly string[]): string =>
   label + "." + sentences.map((s) => " " + s).join("");
 
-export const importedToast = (n: number, conflicts: number): string =>
-  `Imported ${count(n, "task", "tasks")}${conflicts === 0 ? "." : ` — ${count(conflicts, "conflict", "conflicts")} to fix`}`;
+const toFix = (conflicts: number): string => (conflicts === 0 ? "." : ` — ${count(conflicts, "conflict", "conflicts")} to fix`);
+
+export const importedToast = (n: number, conflicts: number): string => `Imported ${count(n, "task", "tasks")}${toFix(conflicts)}`;
+
+export const importedPlanToast = (name: string, n: number, conflicts: number): string => `Imported ${q(name)} with ${count(n, "task", "tasks")}${toFix(conflicts)}`;
 
 const STATUS: Readonly<Record<Status, string>> = { done: "done", doing: "in progress", todo: "to do" };
 

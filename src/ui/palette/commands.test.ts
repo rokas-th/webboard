@@ -166,11 +166,11 @@ describe("commands()", () => {
     expect(all.filter((x) => x.startsWith("nudge") || x.startsWith("resize") || x === "trash" || x === "go-first-conflict")).toEqual([]);
   });
 
-  it("holds exactly new-plan, example-plan, import, the sync commands, share-join, open-plan, palette and about with no session", async () => {
+  it("holds exactly new-plan, example-plan, import, import-table, the sync commands, share-join, open-plan, palette and about with no session", async () => {
     const t = await made(SMALL);
     const h = harness(t, { plan: null }, ["p2"]);
     const ctx: CommandCtx = { ...h.ctx, session: null, run: null, undo: null, redo: null };
-    expect(ids(ctx)).toEqual(["new-plan", "example-plan", "import", "sync-setup", "sync-join", "sync-devices", "share-join", `open-plan:${t.session.view().plan.id}`, "open-plan:p2", "settings", "theme", "theme-cyberdeck", "palette", "about"]);
+    expect(ids(ctx)).toEqual(["new-plan", "example-plan", "import", "import-table", "sync-setup", "sync-join", "sync-devices", "share-join", `open-plan:${t.session.view().plan.id}`, "open-plan:p2", "settings", "theme", "theme-cyberdeck", "palette", "about"]);
   });
 
   it("has no sync command where the build has no sync", async () => {
@@ -212,27 +212,28 @@ describe("commands()", () => {
     ]);
   });
 
-  it("lists the File commands together: New plan, Create the example plan, Duplicate plan…, Save as template…, Export plan…, Import plan…, Print…, then sync and sharing", async () => {
+  it("lists the File commands together: New plan, Create the example plan, Duplicate plan…, Save as template…, Export plan…, Import plan…, Import CSV…, Print…, then sync and sharing", async () => {
     const t = await made(SMALL);
     const h = harness(t, { selected: "a" }, ["p2"]);
     const all = commands(h.ctx);
     const at = all.findIndex((c) => c.group === "File");
-    expect(all.slice(at, at + 11).map((c) => [c.id, c.group])).toEqual([
+    expect(all.slice(at, at + 12).map((c) => [c.id, c.group])).toEqual([
       ["new-plan", "File"],
       ["example-plan", "File"],
       ["plan-copy", "File"],
       ["template-save", "File"],
       ["export", "File"],
       ["import", "File"],
+      ["import-table", "File"],
       ["print", "File"],
       ["sync-setup", "File"],
       ["sync-join", "File"],
       ["sync-devices", "File"],
       ["share-join", "File"],
     ]);
-    expect(all.filter((c) => c.group === "File")).toHaveLength(11);
+    expect(all.filter((c) => c.group === "File")).toHaveLength(12);
     const none: CommandCtx = { ...h.ctx, session: null, run: null, undo: null, redo: null };
-    expect(commands(none).filter((c) => c.group === "File").map((c) => c.id)).toEqual(["new-plan", "example-plan", "import", "sync-setup", "sync-join", "sync-devices", "share-join"]);
+    expect(commands(none).filter((c) => c.group === "File").map((c) => c.id)).toEqual(["new-plan", "example-plan", "import", "import-table", "sync-setup", "sync-join", "sync-devices", "share-join"]);
   });
 
   it.each([

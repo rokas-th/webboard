@@ -9,6 +9,8 @@ import { openingFocus } from "../common/openingFocus";
 import { SHARE_TEXT } from "../share/text";
 import { COPY_TEXT, TEMPLATE_TEXT } from "./copyText";
 import { exportFlow, importFlow, updateFlow } from "./fileFlows";
+import { openTable } from "./tableDraft";
+import { TABLE_TEXT } from "./tableText";
 
 const mounted = (b: HTMLButtonElement | null, missing: string): HTMLButtonElement => {
   if (b === null) throw new Error(missing);
@@ -35,6 +37,7 @@ const planRows = (p: Props): readonly NativeMenuSection[] => [
       ...(p.onSaveTemplate === null ? [] : [{ id: "template", title: TEMPLATE_TEXT.saveMenu, checked: false }]),
       { id: "export", title: "Export plan…", checked: false },
       { id: "import", title: "Import plan…", checked: false },
+      { id: "table", title: TABLE_TEXT.menu, checked: false },
       { id: "update", title: "Update from file…", checked: false },
     ],
   },
@@ -45,6 +48,7 @@ function runRow(p: Props, id: string): void {
   else if (id === "template" && p.onSaveTemplate !== null) p.onSaveTemplate();
   else if (id === "export") void exportFlow(p.session);
   else if (id === "import") void importFlow(p.registry, p.onOpen);
+  else if (id === "table") openTable(p.session);
   else if (id === "update") void updateFlow(p.session, p.registry);
   else throw new Error(`PlanMenu: the native menu chose ${JSON.stringify(id)}, which is no row of the Plan menu`);
 }
@@ -98,6 +102,7 @@ function HtmlPlanMenu(p: Props) {
   const templateItem = useRef<HTMLButtonElement>(null);
   const exportItem = useRef<HTMLButtonElement>(null);
   const importItem = useRef<HTMLButtonElement>(null);
+  const tableItem = useRef<HTMLButtonElement>(null);
   const updateItem = useRef<HTMLButtonElement>(null);
   const shareItem = useRef<HTMLButtonElement>(null);
   const printItem = useRef<HTMLButtonElement>(null);
@@ -109,6 +114,7 @@ function HtmlPlanMenu(p: Props) {
     ...(p.onSaveTemplate === null ? [] : [mounted(templateItem.current, "PlanMenu opened without its Save as template item")]),
     mounted(exportItem.current, "PlanMenu opened without its Export item"),
     mounted(importItem.current, "PlanMenu opened without its Import item"),
+    mounted(tableItem.current, "PlanMenu opened without its Import CSV item"),
     mounted(updateItem.current, "PlanMenu opened without its Update item"),
     ...(p.onShare === undefined ? [] : [mounted(shareItem.current, "PlanMenu opened without its Share item")]),
     ...(p.onPrint === undefined ? [] : [mounted(printItem.current, "PlanMenu opened without its Print item")]),
@@ -187,6 +193,7 @@ function HtmlPlanMenu(p: Props) {
         };
   const duplicatePlan = asking(p.onDuplicate);
   const saveTemplate = asking(p.onSaveTemplate);
+  const importTable = asking(() => openTable(p.session));
   const printPlan = closing(p.onPrint);
   const sharePlan = closing(p.onShare);
 
@@ -225,6 +232,11 @@ function HtmlPlanMenu(p: Props) {
           <button type="button" role="menuitem" ref={importItem} className="choice-row" onClick={importPlan}>
             Import plan…
           </button>
+          {importTable !== null && (
+            <button type="button" role="menuitem" ref={tableItem} className="choice-row" onClick={importTable}>
+              {TABLE_TEXT.menu}
+            </button>
+          )}
           <button type="button" role="menuitem" ref={updateItem} className="choice-row" onClick={updatePlan}>
             Update from file…
           </button>

@@ -25,6 +25,7 @@ import type { NoteText } from "../list/columns";
 import { useListPrefs } from "../list/prefs";
 import { OpenChoice } from "../run";
 import { ConvertedReport } from "../shell/ConvertedReport";
+import { ImportTable } from "../shell/ImportTable";
 import { askCopy, CopyPlanDialog, type CopyAsk } from "../shell/CopyPlanDialog";
 import { useMadeToast } from "../shell/madeToast";
 import { moveAllToSpace } from "../shell/moving";
@@ -528,6 +529,7 @@ export function PhoneShell(p: { registry: Registry; clock: Clock; selection: Pla
         )}
         <ConvertedReport frame="sheet" />
         <UpdatePreview session={session} frame="sheet" />
+        <ImportTable registry={p.registry} session={session} frame="sheet" onOpen={openPlan} onMade={announceMade} />
         <Toasts />
       </div>
     </OpenChoice.Provider>

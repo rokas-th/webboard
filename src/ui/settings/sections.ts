@@ -36,6 +36,7 @@ export const LOOK_LABELS = {
 
 export const FILES_LABELS = {
   import: "Import",
+  table: "Import a table",
   export: "Export",
   ics: "Calendar (ICS)",
   backup: "Back up all plans",
@@ -110,6 +111,7 @@ export const SETTINGS_SECTIONS: readonly SectionSpec[] = [
   section("sync", [row("status", "Status"), ...PANE_ORDER.map((pane) => row(pane, PANE_LABELS[pane]))]),
   section("files", [
     row("import", FILES_LABELS.import),
+    row("table", FILES_LABELS.table, true, ["csv", "excel", "spreadsheet"]),
     row("export", FILES_LABELS.export),
     row("ics", FILES_LABELS.ics, true, ["ics", "calendar", "milestones"]),
     row("backup", FILES_LABELS.backup, true, ["backup", "zip", "archive"]),

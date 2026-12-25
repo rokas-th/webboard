@@ -180,7 +180,7 @@ const styled = new Set(sheet.rules.flatMap((r) => (r.selector.match(/\.[A-Za-z][
 
 describe("every class the stylesheets style", () => {
   it("reads the sources and sheets it is asserting against", () => {
-    expect(Object.keys(SHEETS).sort()).toEqual(["../design/base.css", "../design/controls.css", "../design/ios.css", "../design/settings.css", "../design/shell.css", "../design/theme.css", "../design/tokens.css", "./base.css", "./board.css", "./calendar.css", "./choices.css", "./detail.css", "./filter.css", "./list.css", "./palette.css", "./panel.css", "./people.css", "./phone.css", "./print.css", "./settings.css", "./share.css", "./sheet.css", "./shell.css", "./sync.css", "./timeline.css"]);
+    expect(Object.keys(SHEETS).sort()).toEqual(["../design/base.css", "../design/controls.css", "../design/ios.css", "../design/settings.css", "../design/shell.css", "../design/theme.css", "../design/tokens.css", "./base.css", "./board.css", "./calendar.css", "./choices.css", "./detail.css", "./filter.css", "./list.css", "./palette.css", "./panel.css", "./people.css", "./phone.css", "./print.css", "./settings.css", "./share.css", "./sheet.css", "./shell.css", "./sync.css", "./table.css", "./timeline.css"]);
     expect(Object.keys(SOURCES).length).toBeGreaterThan(40);
     expect(CODE.length).toBeGreaterThan(100000);
     expect(styled.size).toBeGreaterThan(60);

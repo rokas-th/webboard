@@ -1,7 +1,7 @@
 import * as Y from "yjs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { InvokeArgs } from "@tauri-apps/api/core";
-import { buildFixtures, encodeTuple, HOLIDAYS_OFFLINE, LONG_NAMES, orderKey, OUT_OF_RANGE, SHARE_GONE, SHARE_OLD_SERVER, STEP_GONE, STEP_QA, TABBAR_NO_IMAGE, TEMPLATE_NAMES, TEMPLATES_UNREAD, UNREADABLE_ID, UNREADABLE_LINE, UPDATE_CHECK_FAILED, UPDATE_NO_ENTRY, UPDATE_VERSION } from "../../scripts/layout-fixtures.mjs";
+import { buildFixtures, encodeTuple, HOLIDAYS_OFFLINE, LONG_NAMES, orderKey, OUT_OF_RANGE, SHARE_GONE, SHARE_OLD_SERVER, STEP_GONE, STEP_QA, TABBAR_NO_IMAGE, TABLE_FILE, TABLE_TEXT, TEMPLATE_NAMES, TEMPLATES_UNREAD, UNREADABLE_ID, UNREADABLE_LINE, UPDATE_CHECK_FAILED, UPDATE_NO_ENTRY, UPDATE_VERSION } from "../../scripts/layout-fixtures.mjs";
 import { normalizeName } from "../actions/build";
 import { projectDefaults } from "../domain/defaults";
 import { derive } from "../domain/derive";
@@ -15,7 +15,10 @@ import { projectPlan } from "../plan/project";
 import { planRules } from "../plan/rules";
 import { parseKey, validateWrite } from "../plan/units";
 import { fixedClock } from "../services/clock";
-import { pickUpdateFile } from "../store/file";
+import { guessColumns } from "../import/table/columns";
+import { readRows } from "../import/table/read";
+import { decodeTable, parseTable } from "../import/table/text";
+import { pickTable, pickUpdateFile } from "../store/file";
 import { copySpan, hasDates } from "../store/copyPlan";
 import { decodeAction, encodeAction, PlanDoc } from "../store/doc";
 import { indexRules } from "../store/index-doc";
@@ -178,7 +181,7 @@ const ANDROID_STATES = {
   "mesa-templates-android-phone": { of: "mesa-templates", idiom: "phone" },
 } as const;
 
-const DEVICE_NAMES: Readonly<Record<string, string>> = { "mesa-linux": "Linux", "mesa-windows": "Windows", "mesa-ios-phone": "iPhone", "mesa-no-sync-ios-phone": "iPhone", "mesa-discard-ios-phone": "iPhone", "mesa-tabbar-failed-ios-phone": "iPhone", "mesa-ios-pad": "iPad", "mesa-steps-ios-pad": "iPad", "mesa-steps-ios-phone": "iPhone", "mesa-people-ios-pad": "iPad", "mesa-people-ios-phone": "iPhone", "mesa-defaults-ios-pad": "iPad", "mesa-defaults-ios-phone": "iPhone", "phone-status-ios": "iPhone", "phone-removed-banner-ios": "iPhone", "sync-removed-ios-pad": "iPad", "choices-ios-pad": "iPad", "unreadable-ios-pad": "iPad", "unreadable-ios-phone": "iPhone", "mesa-templates-ios-pad": "iPad", "mesa-templates-ios-phone": "iPhone", "empty-ios-phone": "iPhone", "update-ios-pad": "iPad", "store-offer-ios-phone": "iPhone", "store-subscribed-ios-phone": "iPhone", ...Object.fromEntries(Object.entries(ANDROID_STATES).map(([name, { idiom }]) => [name, idiom === "phone" ? "Android phone" : "Android tablet"])) };
+const DEVICE_NAMES: Readonly<Record<string, string>> = { "mesa-linux": "Linux", "mesa-windows": "Windows", "mesa-ios-phone": "iPhone", "mesa-no-sync-ios-phone": "iPhone", "mesa-discard-ios-phone": "iPhone", "mesa-tabbar-failed-ios-phone": "iPhone", "mesa-ios-pad": "iPad", "mesa-table-ios-pad": "iPad", "mesa-steps-ios-pad": "iPad", "mesa-steps-ios-phone": "iPhone", "mesa-people-ios-pad": "iPad", "mesa-people-ios-phone": "iPhone", "mesa-defaults-ios-pad": "iPad", "mesa-defaults-ios-phone": "iPhone", "phone-status-ios": "iPhone", "phone-removed-banner-ios": "iPhone", "sync-removed-ios-pad": "iPad", "choices-ios-pad": "iPad", "unreadable-ios-pad": "iPad", "unreadable-ios-phone": "iPhone", "mesa-templates-ios-pad": "iPad", "mesa-templates-ios-phone": "iPhone", "empty-ios-phone": "iPhone", "update-ios-pad": "iPad", "store-offer-ios-phone": "iPhone", "store-subscribed-ios-phone": "iPhone", ...Object.fromEntries(Object.entries(ANDROID_STATES).map(([name, { idiom }]) => [name, idiom === "phone" ? "Android phone" : "Android tablet"])) };
 
 const openRegistries: Registry[] = [];
 
@@ -282,6 +285,8 @@ describe("layout fixtures", () => {
       "mesa-store",
       "mesa-store-no-sync",
       "mesa-tabbar-failed-ios-phone",
+      "mesa-table",
+      "mesa-table-ios-pad",
       "mesa-templates",
       "mesa-templates-android-phone",
       "mesa-templates-failed",
@@ -589,7 +594,7 @@ describe("layout fixtures", () => {
       const answered = Object.keys(f.ipc).filter((cmd) => cmd in UIKIT);
       expect([name, answered]).toEqual([name, answers[f.platform.os]]);
     });
-    expect(Object.values(FIXTURES).filter((f) => f.platform.os === "ios")).toHaveLength(23);
+    expect(Object.values(FIXTURES).filter((f) => f.platform.os === "ios")).toHaveLength(24);
   });
 
   it("the store fixtures are the mesa plan in a store build, one with nothing bought and one with a yearly subscription", () => {
@@ -745,6 +750,25 @@ describe("layout fixtures", () => {
     await store.load();
     return store.state();
   };
+
+  it.each(["mesa-table", "mesa-table-ios-pad"])("%s is mesa with a table file the app can read: five rows, one without a name, one name that is long", async (name) => {
+    const f = fixture(name);
+    const of = fixture(name.replace("-table", ""));
+    const { table_import: file, ...rest } = f.ipc;
+    expect([f.docs, f.platform, rest]).toEqual([of.docs, of.platform, of.ipc]);
+    if (!isRecord(file) || typeof file.__bytes !== "string") throw new Error(`${name} picks no table`);
+    const bytes = Uint8Array.from(atob(file.__bytes), (c) => c.charCodeAt(0));
+    resetTauri({ table_import: () => bytes.buffer });
+    const picked = await pickTable();
+    if (picked === null) throw new Error("the fixture picks no file");
+    const { text, encoding } = decodeTable(picked.bytes, picked.name);
+    expect([picked.name, encoding, text]).toEqual([TABLE_FILE, "utf-8", TABLE_TEXT]);
+    const table = parseTable(text);
+    if (table === null) throw new Error("the fixture's table is empty");
+    const read = readRows(table, guessColumns(table.head), "dmy");
+    expect([table.lines.length, read.rows.length, read.rows.some((r) => LONG_NAMES.includes(r.name))]).toEqual([6, 5, true]);
+    expect([...new Set(read.rows.map((r) => r.who))].sort()).toEqual(["", "Ada", "Ilse", "Noor"]);
+  });
 
   it.each(["mesa-templates", "mesa-templates-ios-phone", "mesa-templates-ios-pad", "mesa-templates-android-phone"])("%s is mesa with three templates the app can read, one of them with a long name", async (name) => {
     const state = await templatesOf(name);

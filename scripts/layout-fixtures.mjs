@@ -864,6 +864,20 @@ function picked(name, file) {
   return Buffer.concat([length, encoded, file]);
 }
 
+export const TABLE_FILE = "Observatory tasks.csv";
+
+export const TABLE_TEXT = [
+  "Task;Phase;Begin;Due;Assigned to;Status",
+  "Polish the mirror;Telescope;03.05.2027;14.05.2027;Ilse;Open",
+  `${LONG.task};Telescope;17.05.2027;21.05.2027;Ilse;Open`,
+  "Install the drive;Telescope;24.05.2027;04.06.2027;Ada;In progress",
+  "Test the shutter;Dome;31.05.2027;28.05.2027;Noor;Open",
+  ";Dome;07.06.2027;08.06.2027;Noor;Open",
+  "Weather station;Site;soon;;;Finished",
+].join("\n");
+
+const withTable = (f) => ({ ...copyOf(f), ipc: { ...copyOf(f).ipc, table_import: { __bytes: picked(TABLE_FILE, Buffer.from(TABLE_TEXT)).toString("base64") } } });
+
 function converted(source) {
   const f = fixtureOf([]);
   return {
@@ -1073,6 +1087,8 @@ export function buildFixtures() {
     "mesa-android-pad": onAndroidPad(mesaOnMac),
     "mesa-fullscreen": withUpdate(mesaOnMac, { "plugin:window|is_fullscreen": true }),
     "mesa-holidays-failed": withFailedYear(mesaOnMac),
+    "mesa-table": withTable(mesaOnMac),
+    "mesa-table-ios-pad": withTable(onIosPad(mesaOnMac)),
     "mesa-templates": withTemplates(mesaOnMac),
     "mesa-templates-ios-phone": withTemplates(onIosPhone(mesaOnMac)),
     "mesa-templates-ios-pad": withTemplates(onIosPad(mesaOnMac)),

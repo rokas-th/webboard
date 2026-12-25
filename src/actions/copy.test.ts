@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as dates from "../domain/dates";
-import { calendarSuffix, deviceName, fmtShort, formerText, items, pushSuffix, stopText, toastOf, workingDays } from "./copy";
+import { calendarSuffix, deviceName, fmtShort, formerText, importedPlanToast, items, pushSuffix, stopText, toastOf, workingDays } from "./copy";
 
 describe("copy", () => {
   it("re-exports fmtShort from domain/dates", () => {
@@ -11,6 +11,14 @@ describe("copy", () => {
     expect([0, 1, 2].map(items)).toEqual(["0 items", "1 item", "2 items"]);
     expect([0, 1, 2].map(workingDays)).toEqual(["0 working days", "1 working day", "2 working days"]);
     expect([-1, -2].map(workingDays)).toEqual(["−1 working day", "−2 working days"]);
+  });
+
+  it("names an imported plan, its tasks and the conflicts to fix", () => {
+    expect([importedPlanToast("Dome", 1, 0), importedPlanToast("Dome", 5, 1), importedPlanToast("Dome", 5, 2)]).toEqual([
+      "Imported “Dome” with 1 task.",
+      "Imported “Dome” with 5 tasks — 1 conflict to fix",
+      "Imported “Dome” with 5 tasks — 2 conflicts to fix",
+    ]);
   });
 
   it("names one stop, and three stops as the first and 2 more", () => {

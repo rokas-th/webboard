@@ -5,6 +5,8 @@ export function encodeLoad(l: { torn?: boolean; snapshot?: Uint8Array; records?:
 export function encodeTuple(a: { dev: string; ses: string; at: number; par: readonly string[]; lbl: string; w: readonly { u: string; v: unknown; c: string }[]; meta?: Readonly<Record<string, string>> }): unknown[];
 export function orderKey(n: number): string;
 export const LONG_NAMES: readonly string[];
+export const TABLE_FILE: string;
+export const TABLE_TEXT: string;
 export const TEMPLATE_NAMES: readonly string[];
 export const TEMPLATES_UNREAD: string;
 export const SHARE_GONE: string;

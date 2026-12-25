@@ -27,6 +27,7 @@ import "./styles/sync.css";
 import "./styles/share.css";
 import "./styles/sheet.css";
 import "./styles/settings.css";
+import "./styles/table.css";
 import "./styles/phone.css";
 import "./styles/print.css";
 import App from "./App";

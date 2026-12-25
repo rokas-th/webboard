@@ -15,6 +15,7 @@ import { MoreMenu } from "../shell/MoreMenu";
 import { OpenChoice } from "../run";
 import { UiContext, useUi } from "../state";
 import { PlanMenu } from "../shell/PlanMenu";
+import { closeTable, shownTable } from "../shell/tableDraft";
 import { NewItemMenu } from "./NewItemMenu";
 import { clearToasts, Toasts } from "../../design/ui/Toast";
 import { deviced } from "../../test/theme";
@@ -417,7 +418,7 @@ describe("the plan head menu on iOS", () => {
     return made;
   };
 
-  it("sends Duplicate plan…, Save as template…, Export plan…, Import plan… and Update from file…, reports open and closed, and runs the chosen flow", async () => {
+  it("sends Duplicate plan…, Save as template…, Export plan…, Import plan…, Import CSV… and Update from file…, reports open and closed, and runs the chosen flow", async () => {
     const { session, registry } = props();
     const opened: boolean[] = [];
     const Host = () => {
@@ -441,6 +442,7 @@ describe("the plan head menu on iOS", () => {
           ["template", "Save as template…", false],
           ["export", "Export plan…", false],
           ["import", "Import plan…", false],
+          ["table", "Import CSV…", false],
           ["update", "Update from file…", false],
         ],
       ],
@@ -452,6 +454,11 @@ describe("the plan head menu on iOS", () => {
     await settle();
     choose("import");
     expect(flows.imported).toEqual([registry]);
+    fireEvent.click(button("Plan menu"));
+    await settle();
+    choose("table");
+    expect(shownTable()?.plan?.id).toBe(session.view().plan.id);
+    closeTable();
     fireEvent.click(button("Plan menu"));
     await settle();
     choose("update");
@@ -471,7 +478,7 @@ describe("the plan head menu on iOS", () => {
     render(<PlanMenu {...props()} open={false} onOpenChange={() => undefined} onOpen={() => undefined} onDuplicate={null} onSaveTemplate={null} />);
     fireEvent.click(button("Plan menu"));
     await settle();
-    expect(lastAsk().sections.map((s) => s.rows.map((r) => r.id))).toEqual([["export", "import", "update"]]);
+    expect(lastAsk().sections.map((s) => s.rows.map((r) => r.id))).toEqual([["export", "import", "table", "update"]]);
   });
 
   const Controlled = ({ opened, open }: { opened: boolean[]; open?: boolean }) => {
@@ -641,14 +648,14 @@ describe("the HTML menus on macOS", () => {
     expect(tauri.calls.map((c) => c.cmd)).toEqual([]);
   });
 
-  it("lists Duplicate, Save as template, Export, Import, Update and Print in the plan head list", async () => {
+  it("lists Duplicate, Save as template, Export, Import, Import CSV, Update and Print in the plan head list", async () => {
     const { session: plan, registry: plans } = await planned();
     const from = tauri.calls.length;
     let open = false;
     const { rerender } = render(<PlanMenu session={plan} registry={plans} open={open} onOpenChange={(o) => (open = o)} onOpen={() => undefined} onDuplicate={() => undefined} onSaveTemplate={() => undefined} onPrint={() => undefined} />);
     fireEvent.click(button("Plan menu"));
     rerender(<PlanMenu session={plan} registry={plans} open={open} onOpenChange={(o) => (open = o)} onOpen={() => undefined} onDuplicate={() => undefined} onSaveTemplate={() => undefined} onPrint={() => undefined} />);
-    expect(screen.getAllByRole("menuitem").map((b) => b.textContent)).toEqual(["Duplicate plan…", "Save as template…", "Export plan…", "Import plan…", "Update from file…", "Print…"]);
+    expect(screen.getAllByRole("menuitem").map((b) => b.textContent)).toEqual(["Duplicate plan…", "Save as template…", "Export plan…", "Import plan…", "Import CSV…", "Update from file…", "Print…"]);
     expect(commandsSince(from)).toEqual([]);
   });
 });

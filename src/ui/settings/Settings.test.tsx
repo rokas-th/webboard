@@ -25,6 +25,7 @@ import { DEFAULT_DEVICE, DEVICE_KEY } from "../device";
 import { OpenChoice } from "../run";
 import { exportFlow, exportIcsFlow, exportListCsvFlow } from "../shell/fileFlows";
 import type { PlanFiles } from "../shell/selection";
+import { closeTable, shownTable } from "../shell/tableDraft";
 import { UiContext, useUi, type SettingsSection, type SyncPane, type UiState } from "../state";
 import { DISCARDED } from "../../design/ui/ThemePanel";
 import type { SettingsFrame } from "./frame";
@@ -374,6 +375,7 @@ describe("Settings in the modal frame", () => {
     expect([...nav(m.root()).querySelectorAll<HTMLElement>("button.settings-nav-row")].map((b) => [b.dataset["row"], b.textContent])).toEqual([
       ["theme.import", "Import colours"],
       ["files.import", "Import"],
+      ["files.table", "Import a table"],
       ["files.export", "Export"],
     ]);
     typeSearch(m.root(), "  qqq ");
@@ -621,6 +623,9 @@ describe("Settings in the modal frame", () => {
     expect(within(files).queryByRole("button", { name: "Export plan…" })).toBeNull();
     fireEvent.click(within(files).getByRole("button", { name: "Import plan…" }));
     expect(m.files.importPlan).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(files).getByRole("button", { name: "Import CSV…" }));
+    expect(shownTable()).not.toBeNull();
+    closeTable();
     m.plan(t.session);
     fireEvent.click(
       within(sectionEl(m.root(), "files")).getByRole("button", {
@@ -665,7 +670,7 @@ describe("Settings in the modal frame", () => {
       if (row === null) throw new Error(`no ${id} row`);
       return row;
     };
-    expect([...sectionEl(m.root(), "files").querySelectorAll<HTMLElement>(".settings-row")].map((r) => r.dataset["settingsRow"])).toEqual(["files.import", "files.export", "files.ics", "files.backup"]);
+    expect([...sectionEl(m.root(), "files").querySelectorAll<HTMLElement>(".settings-row")].map((r) => r.dataset["settingsRow"])).toEqual(["files.import", "files.table", "files.export", "files.ics", "files.backup"]);
     expect([rowOf("ics").querySelector(".settings-label")?.textContent, rowOf("ics").querySelector(".settings-value.dim")?.textContent, within(rowOf("ics")).queryByRole("button")]).toEqual([
       "Calendar (ICS)",
       "Open a plan to export its milestones.",

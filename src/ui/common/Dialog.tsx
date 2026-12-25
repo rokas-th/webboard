@@ -59,7 +59,7 @@ export function modalKeyDown(e: KeyboardEvent<HTMLElement>, onClose: () => void)
 
 type DialogBody = { closeIn?: "head"; children?: ReactNode } | { closeIn: "content"; children(close: () => void): ReactNode };
 
-export function Dialog(p: { label: string; title?: string; wide?: boolean; size?: "item" | "settings"; onClose(): void; onKeyDown?(e: KeyboardEvent<HTMLDivElement>): void } & DialogBody) {
+export function Dialog(p: { label: string; title?: string; wide?: boolean; size?: "item" | "settings" | "table"; onClose(): void; onKeyDown?(e: KeyboardEvent<HTMLDivElement>): void } & DialogBody) {
   const ref = useRef<HTMLDivElement>(null);
   useModalFocus(ref, "Dialog", isTouchOs(readPlatform(window).os));
   const { close, scope } = useRequestClose(ref, p.onClose, "Dialog");
@@ -69,7 +69,7 @@ export function Dialog(p: { label: string; title?: string; wide?: boolean; size?
     <div className="overlay center" {...scrim}>
       <div
         ref={ref}
-        className={p.size === "item" ? "modal modal-item" : p.size === "settings" ? "modal modal-settings" : p.wide === true ? "modal modal-wide" : "modal"}
+        className={p.size === "item" ? "modal modal-item" : p.size === "settings" ? "modal modal-settings" : p.size === "table" ? "modal modal-table" : p.wide === true ? "modal modal-wide" : "modal"}
         data-item-modal={p.size === "item" ? "" : undefined}
         data-settings-modal={p.size === "settings" ? "" : undefined}
         role="dialog"

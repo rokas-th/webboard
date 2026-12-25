@@ -7,6 +7,8 @@ import { useDevice } from "../DeviceProvider";
 import { ImportButton } from "../phone/PlansSheet";
 import { exportFlow, exportIcsFlow, exportListCsvFlow } from "../shell/fileFlows";
 import type { PlanFiles } from "../shell/selection";
+import { openTable } from "../shell/tableDraft";
+import { TABLE_TEXT } from "../shell/tableText";
 import { Row } from "../../design/ui/Row";
 import { FILES_LABELS } from "./sections";
 
@@ -49,6 +51,11 @@ export function Files(p: { session: PlanSession | null; files: PlanFiles; clock:
     <>
       <Row section={SECTION} row="import" label={FILES_LABELS.import}>
         <ImportButton files={p.files} />
+      </Row>
+      <Row section={SECTION} row="table" label={FILES_LABELS.table}>
+        <button type="button" onClick={() => openTable(session)}>
+          {TABLE_TEXT.menu}
+        </button>
       </Row>
       <Row section={SECTION} row="export" label={FILES_LABELS.export} className={session === null ? undefined : "settings-export"}>
         {session === null ? (

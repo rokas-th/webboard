@@ -322,7 +322,7 @@ describe("Shell on testSession(MESA_SEED)", () => {
     expect(document.activeElement).toBe(items[items.length - 1]);
   });
 
-  it("lists Duplicate plan…, Save as template…, Export plan…, Import plan…, Update from file… and Print… under ⋯, all enabled while read-only, and runs each flow", async () => {
+  it("lists Duplicate plan…, Save as template…, Export plan…, Import plan…, Import CSV…, Update from file… and Print… under ⋯, all enabled while read-only, and runs each flow", async () => {
     const t = await made(MESA_SEED);
     t.session.setReadOnly(READ_ONLY);
     const { ui, registry } = shellFor(t);
@@ -342,6 +342,7 @@ describe("Shell on testSession(MESA_SEED)", () => {
       ["Save as template…", false],
       ["Export plan…", false],
       ["Import plan…", false],
+      ["Import CSV…", false],
       ["Update from file…", false],
       ["Share…", false],
       ["Print…", false],
@@ -392,7 +393,7 @@ describe("Shell on testSession(MESA_SEED)", () => {
     await settle();
     setUiNow({ selected: "t3" });
     fireEvent.click(menuToggle());
-    const [duplicateItem, templateItem, exportItem, importItem, updateItem, shareItem, printItem] = menuItems();
+    const [duplicateItem, templateItem, exportItem, importItem, tableItem, updateItem, shareItem, printItem] = menuItems();
     expect(document.activeElement).toBe(duplicateItem);
     const press = (key: string): boolean => {
       let kept = true;
@@ -407,6 +408,8 @@ describe("Shell on testSession(MESA_SEED)", () => {
     expect(document.activeElement).toBe(exportItem);
     expect(press("ArrowDown")).toBe(false);
     expect(document.activeElement).toBe(importItem);
+    expect(press("ArrowDown")).toBe(false);
+    expect(document.activeElement).toBe(tableItem);
     expect(press("ArrowDown")).toBe(false);
     expect(document.activeElement).toBe(updateItem);
     expect(press("ArrowDown")).toBe(false);
@@ -2545,7 +2548,7 @@ describe("Shell: print (product-8)", () => {
       await settle();
       expect(screen.queryByRole("menu", { name: "Plan" })).toBeNull();
       const asked = tauri.calls.filter((c) => c.cmd === "menu_show").map((c) => (c.args as { menu: { sections: { rows: { title: string }[] }[] } }).menu.sections.flatMap((s) => s.rows.map((r) => r.title)));
-      expect(asked).toEqual([["Duplicate plan…", "Save as template…", "Export plan…", "Import plan…", "Update from file…"]]);
+      expect(asked).toEqual([["Duplicate plan…", "Save as template…", "Export plan…", "Import plan…", "Import CSV…", "Update from file…"]]);
     } finally {
       unstub();
     }

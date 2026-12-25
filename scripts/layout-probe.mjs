@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { extname, join, normalize } from "node:path";
-import { buildFixtures, CONVERTED_FILE, LONG_NAMES, PLAN_IDS, SHARE_ADOPT_REFUSED, SHARE_CODE, SHARE_END_REFUSED, SHARE_GONE, SHARE_GUEST, SHARE_KEY_KEPT, SHARE_LAPSED, SHARE_OWNER, STEP_QA, TEMPLATE_NAMES, TEMPLATES_UNREAD, UNREADABLE_LINE, UPDATE_CHECK_FAILED, UPDATE_FILE, UPDATE_VERSION } from "./layout-fixtures.mjs";
+import { buildFixtures, CONVERTED_FILE, LONG_NAMES, PLAN_IDS, SHARE_ADOPT_REFUSED, SHARE_CODE, SHARE_END_REFUSED, SHARE_GONE, SHARE_GUEST, SHARE_KEY_KEPT, SHARE_LAPSED, SHARE_OWNER, STEP_QA, TABLE_FILE, TEMPLATE_NAMES, TEMPLATES_UNREAD, UNREADABLE_LINE, UPDATE_CHECK_FAILED, UPDATE_FILE, UPDATE_VERSION } from "./layout-fixtures.mjs";
 
 const DIST = fileURLToPath(new URL("../dist", import.meta.url));
 
@@ -1219,6 +1219,7 @@ function states() {
       "Import & export",
       [
         expect(`${scope} [data-settings-row="files.import"] button`, "Import plan…"),
+        expect(`${scope} [data-settings-row="files.table"] button`, "Import CSV…"),
         expect(`${scope} [data-settings-row="files.export"] button`, "Export plan…"),
         expect(`${scope} [data-settings-row="files.ics"] .settings-label`, "Calendar (ICS)"),
         expect(`${scope} [data-settings-row="files.ics"] .settings-hint`, ICS_HINT),
@@ -1368,6 +1369,7 @@ function states() {
       click(`${SETTINGS_MODAL} .settings-nav-item`, "Import & export"),
       ...sectionOn("Import & export"),
       expect(`${SETTINGS_SHOWN} [data-settings-row="files.import"] button`, "Import plan…"),
+      expect(`${SETTINGS_SHOWN} [data-settings-row="files.table"] button`, "Import CSV…"),
       expect(`${SETTINGS_SHOWN} [data-settings-row="files.export"] button`, "Export plan…"),
       ...navHit("settingsRows"),
     ],
@@ -3248,7 +3250,7 @@ function states() {
   add("update-preview/ipad", "update-ios-pad", {
     sizes: "ipad-all",
     dialog: true,
-    actions: [viewExpect("timeline"), click('.plan-head button[aria-label="Plan menu"]'), asked(["Duplicate plan…", "Save as template…", "Export plan…", "Import plan…", "Update from file…"]), chooseNative("Update from file…"), ...updateShown],
+    actions: [viewExpect("timeline"), click('.plan-head button[aria-label="Plan menu"]'), asked(["Duplicate plan…", "Save as template…", "Export plan…", "Import plan…", "Import CSV…", "Update from file…"]), chooseNative("Update from file…"), ...updateShown],
   });
   const TOGGLE = 'button[aria-label="Plan list"]';
   const hiddenPlace = { view: "timeline", zoom: "W", sidebarOpen: false };
@@ -3401,7 +3403,7 @@ function states() {
   add("ios-fields/phone-settings", "store-offer-ios-phone", { sizes: "phone", dialog: true, actions: phoneSettingsFields });
   const settingsFromMore = [click('.toolbar button[aria-label="More"]'), chooseNative("Settings")];
   const NEW_ROWS = ["New task", "New milestone", "New group"];
-  const PLAN_ROWS = ["Duplicate plan…", "Save as template…", "Export plan…", "Import plan…", "Update from file…"];
+  const PLAN_ROWS = ["Duplicate plan…", "Save as template…", "Export plan…", "Import plan…", "Import CSV…", "Update from file…"];
   const INSPECTOR_DRAWER = '.inspector-overlay[role="dialog"][aria-label="Inspector"]';
   const padItem = [click(".tl-row .name", PICKED), still(), expect(`${INSPECTOR_DRAWER} .panel .kind`, "TASK"), count(".sheet", 0)];
   add("ios44/phone/plan", "mesa-ios-phone", { sizes: "phone", actions: [expect(".phone-head button", "Plans"), hitChrome("phoneBars")] });
@@ -3624,7 +3626,7 @@ function states() {
     sizes: "phone",
     actions: [expect(".phone-board .step-bar .step-tab"), boardHit(PB_HEAD, PB_CARDS)],
   });
-  const filesRows = [...pushPage("Import & export"), expect(`${sheetPage("files")} [data-settings-row="files.import"] button`, "Import plan…"), expect(`${sheetPage("files")} [data-settings-row="files.export"] button`, "Export plan…")];
+  const filesRows = [...pushPage("Import & export"), expect(`${sheetPage("files")} [data-settings-row="files.import"] button`, "Import plan…"), expect(`${sheetPage("files")} [data-settings-row="files.table"] button`, "Import CSV…"), expect(`${sheetPage("files")} [data-settings-row="files.export"] button`, "Export plan…")];
   add("ios44/phone/settings", "mesa-ios-phone", { sizes: "phone", dialog: true, actions: [...rootOpened(fromPlans), hitChrome("sheetHead", "settingsRoot"), ...filesRows, hitChrome("sheetHead", "sheetBar", "settingsRows")] });
   add("ios44/phone/sync", "store-offer-ios-phone", {
     sizes: "phone",
@@ -4910,6 +4912,118 @@ function states() {
       inWindow(`${TEMPLATES} .templates-trouble button`),
       uncovered(`${TEMPLATES} .templates-trouble button`),
       scrollsX(".sidebar", false),
+    ],
+  });
+
+  const TABLE_DIALOG = '.modal.modal-table[role="dialog"][aria-label="Import a CSV table"]';
+  const TABLE_ACTION = "button.button-primary";
+  const tableOpened = [viewExpect("timeline"), click('.plan-head button[aria-label="Plan menu"]'), click('.plan-menu [role="menuitem"]', "Import CSV…"), count(TABLE_DIALOG, 1)];
+  const tableFile = (scope) => [
+    click(`${scope} .table-choose button`, "Choose a file…"),
+    expect(`${scope} .table-file`, TABLE_FILE),
+    valued(`${scope} .table-map .table-select:first-child select`, "0"),
+    count(`${scope} .table-columns .table-select`, 13),
+  ];
+  const intoRow = (scope, into) => `${scope} .table-into .step-pick-row:has(input[value="${into}"])`;
+  const tableRead = (scope) => [
+    count(`${scope} .table-preview tbody tr`, 5),
+    count(`${scope} .table-preview td.bad`, 2),
+    expect(`${scope} .table-problems li`, "Row 6 has no task name and is left out."),
+    expect(`${scope} .table-summary`, "5 of 6 rows can be imported."),
+  ];
+  const tableHit = (scope) => [
+    reveal(`${scope} .table-choose`),
+    { hit44: [`${scope} .table-choose button`] },
+    height(`${scope} .table-columns > .table-map select`, 44, 60),
+    reveal(`${scope} .table-further`),
+    { hit44: [`${scope} .table-further summary`] },
+    reveal(`${scope} .table-into`),
+    { hit44: [`${scope} .table-into .step-pick-row`] },
+  ];
+  const tableFrame = [count(`${TABLE_DIALOG} .modal-close`, 1), inWindow(TABLE_DIALOG), uncovered(`${TABLE_DIALOG} .modal-close`), scrollsX(TABLE_DIALOG, false), scrollsX(`${TABLE_DIALOG} .table-scroll`, false)];
+  const tableFoot = [inWindow(`${TABLE_DIALOG} .table-foot`), uncovered(`${TABLE_DIALOG} .modal-actions button`), within_(`${TABLE_DIALOG} .table-foot`, TABLE_DIALOG, 1)];
+  add("import-table/empty", "mesa", {
+    sizes: "desktop-and-compact",
+    dialog: true,
+    actions: [
+      ...tableOpened,
+      expect(`${TABLE_DIALOG} h3`, "Import a CSV table"),
+      count(`${TABLE_DIALOG} .table-into input:checked`, 0),
+      count(`${TABLE_DIALOG} .table-columns`, 0),
+      expect(`${TABLE_DIALOG} ${TABLE_ACTION}:disabled`, "Import 0 tasks"),
+      ...tableFrame,
+      ...tableFoot,
+    ],
+  });
+  add("import-table/filled", "mesa-table", {
+    sizes: "desktop-and-compact",
+    dialog: true,
+    actions: [
+      ...tableOpened,
+      ...tableFile(TABLE_DIALOG),
+      expect(`${TABLE_DIALOG} .table-summary`, "Choose where the tasks go."),
+      click(intoRow(TABLE_DIALOG, "this"), "This plan, “MESA 1.0”"),
+      ...tableRead(TABLE_DIALOG),
+      ...tableFrame,
+      ...tableFoot,
+      reveal(`${TABLE_DIALOG} .table-preview`),
+      within_(`${TABLE_DIALOG} .table-preview`, TABLE_DIALOG, 1),
+      scrollsX(`${TABLE_DIALOG} .table-preview`, true),
+      reveal(`${TABLE_DIALOG} .table-problems`),
+      within_(`${TABLE_DIALOG} .table-problems`, TABLE_DIALOG, 1),
+      unclipped(`${TABLE_DIALOG} .table-problems li`),
+      expect(`${TABLE_DIALOG} ${TABLE_ACTION}:not(:disabled, [aria-disabled="true"])`, "Import 5 tasks"),
+    ],
+  });
+  add("import-table/new-plan", "mesa-table", {
+    sizes: "desktop-and-compact",
+    dialog: true,
+    actions: [
+      ...tableOpened,
+      ...tableFile(TABLE_DIALOG),
+      click(intoRow(TABLE_DIALOG, "new"), "A new plan"),
+      ...tableRead(TABLE_DIALOG),
+      valued(`${TABLE_DIALOG} .sync-field input`, "Observatory tasks"),
+      reveal(`${TABLE_DIALOG} .sync-field input`),
+      within_(`${TABLE_DIALOG} .sync-field input`, TABLE_DIALOG, 1),
+      ...tableFrame,
+      ...tableFoot,
+      expect(`${TABLE_DIALOG} ${TABLE_ACTION}:not(:disabled, [aria-disabled="true"])`, "Import 5 tasks"),
+    ],
+  });
+  add("import-table/read-only", "share-viewer", {
+    net: { ws: "silent" },
+    dialog: true,
+    actions: [
+      ...tableOpened,
+      count(`${TABLE_DIALOG} .table-into input[value="this"]:disabled`, 1),
+      count(`${TABLE_DIALOG} .table-into input[value="new"]:checked`, 1),
+      expect(`${TABLE_DIALOG} .table-blocked`, "You can view this plan. Ask the owner if you need to edit."),
+      unclipped(`${TABLE_DIALOG} .table-blocked`),
+      count(`${TABLE_DIALOG} .sync-field input`, 1),
+      ...tableFrame,
+      ...tableFoot,
+    ],
+  });
+  add("import-table/ios-pad", "mesa-table-ios-pad", {
+    sizes: "ipad-all",
+    dialog: true,
+    actions: [
+      viewExpect("timeline"),
+      click('.plan-head button[aria-label="Plan menu"]'),
+      asked(PLAN_ROWS),
+      chooseNative("Import CSV…"),
+      count(TABLE_DIALOG, 1),
+      ...tableFile(TABLE_DIALOG),
+      click(intoRow(TABLE_DIALOG, "this"), "This plan, “MESA 1.0”"),
+      ...tableRead(TABLE_DIALOG),
+      ...tableFrame,
+      ...tableFoot,
+      fontMin(`${TABLE_DIALOG} .table-text`, 16),
+      fontMin(`${TABLE_DIALOG} .table-select select`, 16),
+      ...tableHit(TABLE_DIALOG),
+      hitChrome("dialogHead", "dialogActions"),
+      expect(`${TABLE_DIALOG} ${TABLE_ACTION}:not(:disabled, [aria-disabled="true"])`, "Import 5 tasks"),
     ],
   });
 

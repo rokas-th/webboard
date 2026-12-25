@@ -62,9 +62,9 @@ export function useExec(session: PlanSession): Exec {
   return useMemo(() => execWith(session, open), [session, open]);
 }
 
-const offerUndo = (session: PlanSession, built: Built, say: string, undo: () => void): void => {
+const offerUndo = (session: PlanSession, built: Built, text: string, undo: () => void): void => {
   let stop: () => void = () => undefined;
-  const withdraw = toastWithAction(toastOf(say, built.sentences), { label: UNDO, run: undo }, () => stop());
+  const withdraw = toastWithAction(text, { label: UNDO, run: undo }, () => stop());
   stop = session.subscribe(() => {
     if (session.nextUndo() !== built.action.id) withdraw();
   });
@@ -74,11 +74,13 @@ export function runWith(session: PlanSession, open: OpenChoiceFn): Run {
   const exec = execWith(session, open);
   const undo = (): Built | null => exec(() => requestUndo(session, (o) => open(o.choice, o.side)));
   return {
-    run: (i, say) => exec(() => session.apply(i), say === undefined ? undefined : (built) => offerUndo(session, built, say, undo)),
+    run: (i, say) => exec(() => session.apply(i), say === undefined ? undefined : (built) => offerUndo(session, built, toastOf(say, built.sentences), undo)),
     undo,
     redo: () => exec(() => session.redo()),
   };
 }
+
+export const offerBuilt = (session: PlanSession, open: OpenChoiceFn, built: Built): void => offerUndo(session, built, built.toast, () => void runWith(session, open).undo());
 
 export function useRun(session: PlanSession): Run {
   const open = useOpenChoice();

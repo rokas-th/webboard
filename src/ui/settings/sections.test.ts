@@ -22,7 +22,7 @@ describe("the settings sections", () => {
     expect(labels("general", true)).toEqual(["Default tab", "Week starts on", "Date format", "This is me", "Device name", "Updates", "About"]);
     expect(labels("theme", false)).toEqual(["Themes", "Follow the system", "Colours", "Import colours", "Readability", "Save theme", "Density", "Text size", "Reduce glow"]);
     expect(labels("sync", false)).toEqual(["Status", "Set up sync", "Join with a code", "Add a device", "Devices"]);
-    expect(labels("files", false)).toEqual(["Import", "Export", "Calendar (ICS)", "Back up all plans"]);
+    expect(labels("files", false)).toEqual(["Import", "Import a table", "Export", "Calendar (ICS)", "Back up all plans"]);
   });
 
   it("lists the plan sections after the app ones, with their rows", () => {
@@ -149,7 +149,7 @@ describe("the settings sections", () => {
     const port = filterSections(list, "port");
     expect(port.map((m) => [m.section.id, m.byTitle, m.rows.map((r) => r.label)])).toEqual([
       ["theme", false, ["Import colours"]],
-      ["files", true, ["Import", "Export"]],
+      ["files", true, ["Import", "Import a table", "Export"]],
     ]);
     expect(filterSections(list, "nothing like this")).toEqual([]);
   });
@@ -159,6 +159,7 @@ describe("the settings sections", () => {
     const rowsFor = (q: string) => filterSections(list, q).map((m) => [m.section.id, m.rows.map((r) => r.id)]);
     expect([rowsFor("undated"), rowsFor("GROUP")]).toEqual([[["defaults", ["dated", "step"]]], [["defaults", ["group"]]]]);
     expect([rowsFor("ics"), rowsFor("calendar"), rowsFor("milestones")]).toEqual([[["files", ["ics"]]], [["files", ["ics"]]], [["files", ["ics"]]]]);
+    expect([rowsFor("csv"), rowsFor("excel"), rowsFor("spreadsheet")]).toEqual([[["files", ["table"]]], [["files", ["table"]]], [["files", ["table"]]]]);
     expect([rowsFor("backup"), rowsFor("zip"), rowsFor("archive")]).toEqual([[["files", ["backup"]]], [["files", ["backup"]]], [["files", ["backup"]]]]);
   });
 });

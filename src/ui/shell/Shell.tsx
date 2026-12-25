@@ -85,6 +85,8 @@ import { paneDevice, usePanes, type PaneDevice, type PaneKey, type PaneSet, type
 import { NOT_A_PANE_OVERLAY, PaneOverlay } from "./PlanOverlay";
 import { useShellShape, type PlanListMode, type ToolbarTier } from "./planListMode";
 import { ConvertedReport } from "./ConvertedReport";
+import { ImportTable } from "./ImportTable";
+import { shownTable } from "./tableDraft";
 import { askCopy, CopyPlanDialog, type CopyAsk } from "./CopyPlanDialog";
 import { useMadeToast, type Made } from "./madeToast";
 import { shownUpdate, UpdatePreview } from "./UpdatePreview";
@@ -382,7 +384,7 @@ function WideShell(p: WideProps) {
   const listOpen = layout.list.mode === "column" || listDrawer;
   const inspectorOpen = layout.inspector.mode === "column" || inspectorDrawer;
 
-  const uncovered = ui.settings === null && ui.dialog === null && ui.review === null && shownUpdate() === null;
+  const uncovered = ui.settings === null && ui.dialog === null && ui.review === null && shownUpdate() === null && shownTable() === null;
   const seenSelection = useRef<ItemId | null>(uncovered ? null : ui.selected);
   const inspectorMode = layout.inspector.mode;
   const seenSettings = useRef(ui.settings);
@@ -1173,6 +1175,7 @@ function WideShell(p: WideProps) {
         )}
         <ConvertedReport />
         <UpdatePreview session={session} />
+        <ImportTable registry={registry} session={session} onOpen={openPlan} onMade={announceMade} />
         {purging !== null && <PurgeConfirm registry={registry} id={purging} onClose={() => setPurging((cur) => (cur === purging ? null : cur))} />}
         {printing && filtered !== null && <PrintSheet filtered={filtered} onDone={() => setPrinting(false)} />}
         {copying !== null && (

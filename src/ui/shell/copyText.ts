@@ -9,7 +9,7 @@ export interface FailedHolidays {
 
 const listed = (parts: readonly string[]): string => (parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`);
 
-function yearsText(years: readonly number[]): string {
+export function yearsText(years: readonly number[]): string {
   const sorted = [...new Set(years)].sort((a, b) => a - b);
   const starts = sorted.filter((y) => !sorted.includes(y - 1));
   const ends = sorted.filter((y) => !sorted.includes(y + 1));

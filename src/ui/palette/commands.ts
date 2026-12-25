@@ -32,6 +32,8 @@ import { ASSIGN, assignToLabel, unassignLabel } from "../people/text";
 import { SHARE_TEXT } from "../share/text";
 import { COPY_TEXT, TEMPLATE_TEXT } from "../shell/copyText";
 import { templateList } from "../shell/templateFlows";
+import { openTable } from "../shell/tableDraft";
+import { TABLE_TEXT } from "../shell/tableText";
 import { lastSection } from "../settings/lastSection";
 import type { SettingsSection, SyncPane, UiState, ViewKind, Zoom } from "../state";
 
@@ -454,6 +456,7 @@ export function commands(ctx: CommandCtx): Command[] {
     ...templateCommands,
     ...exportCommand,
     { id: "import", group: "File", label: "Import plan…", run: () => void importFlow(ctx.registry, (id) => ctx.select(id)) },
+    { id: "import-table", group: "File", label: TABLE_TEXT.menu, run: () => openTable(session) },
     ...printCommand,
     ...syncCommands,
     ...shareCommands,
