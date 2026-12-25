@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, type ButtonHTMLAttributes, type MouseEvent as ReactMouseEvent } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, type ButtonHTMLAttributes, type MouseEvent as ReactMouseEvent } from "react";
 import type { ItemId } from "../../domain/model";
 import { useNotes, usePlanView, type PlanSession } from "../../store/session";
 import type { PickSection } from "../common/ContextMenu";
@@ -9,6 +9,7 @@ import { groupOfRow, groupSection, ListBar } from "../list/ListBar";
 import { listModel, planOrder, sortClick, type ListSection } from "../list/model";
 import type { RowSpot } from "../list/rowDrop";
 import { nearBox } from "../list/useRowDrag";
+import { addKey, focusAdd, useEditState, useListEdit } from "../list/useListEdit";
 import { useRowFlash } from "../list/useRowFlash";
 import { useRowMoves } from "../list/useRowMoves";
 import { useListPrefs, writeListPrefs, type ColumnId, type ListPrefs } from "../list/prefs";
@@ -129,21 +130,59 @@ export function PhoneList(p: PhoneListProps) {
     return el;
   };
 
+  const flash = useRowFlash();
+  const state = useEditState(plan);
+  const edit = useListEdit({ session, state, ctx, prefs, filtered, query: q, model, selecting: p.pick !== null, flash });
+  const { notice } = state.edit;
+  const brought = useRef(edit.bring);
+  const refocused = useRef(edit.refocus);
+
+  useLayoutEffect(() => {
+    if (notice === null) return;
+    const el = scroller();
+    const box = rootEl().querySelector(".list-notice");
+    if (box === null) throw new Error("PhoneList: the notice is not rendered");
+    el.style.scrollPaddingBottom = `${box.getBoundingClientRect().height}px`;
+    return () => {
+      el.style.scrollPaddingBottom = "";
+    };
+  }, [notice]);
+
+  useLayoutEffect(() => {
+    if (brought.current === edit.bring) return;
+    brought.current = edit.bring;
+    if (edit.focused === null) return;
+    const li = [...rootEl().querySelectorAll<HTMLElement>("[data-add]")].find((n) => n.dataset.add === edit.focused);
+    if (li === undefined) throw new Error(`PhoneList: no field ${edit.focused} to bring into view`);
+    li.scrollIntoView({ block: "nearest" });
+  }, [edit.bring, edit.focused]);
+
+  useLayoutEffect(() => {
+    if (refocused.current === edit.refocus) return;
+    refocused.current = edit.refocus;
+    if (edit.focused !== null) focusAdd(rootEl(), edit.focused);
+  }, [edit.refocus, edit.focused]);
+
   const spotAt = (x: number, y: number): RowSpot | null => {
     if (!nearBox(scroller().getBoundingClientRect(), x, y)) return null;
-    const parts = [...rootEl().querySelectorAll<HTMLElement>("[data-psec-head], [data-lrow]")].map((el) => ({ el, r: el.getBoundingClientRect() }));
+    const parts = [...rootEl().querySelectorAll<HTMLElement>("[data-psec-head], [data-lrow], [data-add]")].map((el) => ({ el, r: el.getBoundingClientRect() }));
     const away = (r: DOMRect): number => Math.max(r.top - y, y - r.bottom, 0);
     const [first, ...rest] = parts;
     if (first === undefined) return null;
     const { el, r } = rest.reduce((best, part) => (away(part.r) < away(best.r) || (away(part.r) === 0 && y >= part.r.top) ? part : best), first);
     const section = el.dataset.psecHead;
     if (section !== undefined) return { k: "head", section };
+    const { add } = el.dataset;
+    if (add !== undefined) {
+      const under = edit.sections.find((s) => s.key === add);
+      if (under === undefined) throw new Error(`PhoneList: the field ${add} stands in no section`);
+      const { rows } = under;
+      return rows.length === 0 ? { k: "head", section: add } : { k: "row", item: rows[rows.length - 1], after: true };
+    }
     const item = el.dataset.lrow;
     if (item === undefined) throw new Error("PhoneList: a row without its item");
     return { k: "row", item, after: y >= (r.top + r.bottom) / 2 };
   };
-
-  const flash = useRowFlash();
 
   const moves = useRowMoves({
     session,
@@ -152,7 +191,7 @@ export function PhoneList(p: PhoneListProps) {
     model,
     pick: p.pick,
     flash,
-    onGrip: () => undefined,
+    onGrip: edit.onGrip,
     onPrefs: setPrefs,
     scroller,
     bounds: () => scroller().getBoundingClientRect(),
@@ -236,8 +275,8 @@ export function PhoneList(p: PhoneListProps) {
     );
   };
 
-  const noneFits = filtered.empty && model.order.length === 0;
-  const empty = noneFits ? null : emptyListText(filtered, PHONE_EMPTY_PLAN, listed, model.order.length, q);
+  const noneFits = filtered.empty && edit.rows === 0 && state.edit.hold === null;
+  const empty = noneFits ? null : emptyListText(filtered, PHONE_EMPTY_PLAN, listed, edit.rows, q);
   const count = q !== "" ? countText(model.shown, model.fits) : filter === null ? itemsText(model.fits) : null;
 
   return (
@@ -269,13 +308,21 @@ export function PhoneList(p: PhoneListProps) {
       <ListBar prefs={prefs} count={count} tools={false} onPrefs={setPrefs} />
       {moves.note}
       {noneFits && <PhoneNoneFits filtered={filtered} />}
-      {empty !== null && <p className="dim">{empty}</p>}
-      {model.sections.map((s) => (
+      {edit.sections.map((s) => (
         <section key={s.key} className="psec">
           {heading(s)}
-          <ul className="prows">{s.rows.map(row)}</ul>
+          <ul className="prows">
+            {s.rows.map(row)}
+            {edit.adds.has(s.key) && (
+              <li key={addKey(plan, s)} className="padd" data-add={s.key}>
+                {edit.field(s)}
+              </li>
+            )}
+          </ul>
         </section>
       ))}
+      {empty !== null && <p className="dim">{empty}</p>}
+      {edit.notice}
       {moves.label}
       {menu.node}
     </div>

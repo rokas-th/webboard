@@ -49,7 +49,7 @@ export function lostText(ctx: RowContext, at: AddAt, text: string): string | nul
 
 const groupSectionOf = (group: ItemId | null, title: string): ListSection => ({ key: outlineSectionKey(group), of: { k: "group", group }, title, swatch: null, group, rows: [] });
 
-const childless = (ctx: RowContext, group: ItemId | null): boolean => childrenOf(ctx.view.plan, group).every((i) => i.trashed);
+const fillable = (ctx: RowContext, group: ItemId | null): boolean => !placeLost(ctx, { k: "group", group }) && childrenOf(ctx.view.plan, group).every((i) => i.trashed);
 
 export function withAddSections(ctx: RowContext, group: GroupBy, sections: readonly ListSection[], blank: boolean): readonly ListSection[] {
   if (!blank) return sections;
@@ -58,7 +58,7 @@ export function withAddSections(ctx: RowContext, group: GroupBy, sections: reado
   const all = listGroups(ctx.view).flatMap((g) => {
     const known = shown.get(outlineSectionKey(g.group));
     if (known !== undefined) return [known];
-    return childless(ctx, g.group) ? [groupSectionOf(g.group, g.name)] : [];
+    return fillable(ctx, g.group) ? [groupSectionOf(g.group, g.name)] : [];
   });
   return all.length > 0 ? all : [groupSectionOf(null, "")];
 }

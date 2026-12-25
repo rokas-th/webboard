@@ -54,6 +54,21 @@ describe("withAddSections", () => {
     expect(shape(withAddSections(ctx, "outline", live(ctx, "outline"), true))[0]).toEqual(["outline:S", "Site", 0]);
   });
 
+  it("gives no heading to an empty group in the Trash that a delete choice still lists", async () => {
+    const t = await made([
+      { id: "S", name: "Site", kind: "group" },
+      { id: "a", name: "Survey", parent: "S", start: "2026-11-10" },
+    ]);
+    const peer = await t.peer("iphone");
+    sessions.push(peer.session);
+    t.session.apply({ t: "trash", items: ["S"] });
+    peer.session.apply({ t: "place", item: "a", parent: null, after: null });
+    peer.sync();
+    const ctx = ctxOf(t);
+    expect([...ctx.ghosts]).toEqual(["S"]);
+    expect(shape(withAddSections(ctx, "outline", live(ctx, "outline"), true))).toEqual([["outline:none", "Not in a group", 1]]);
+  });
+
   it("adds nothing under a filter, nor by step or person", async () => {
     const ctx = ctxOf(await made(SEED));
     expect(shape(withAddSections(ctx, "outline", live(ctx, "outline"), false)).map(([key]) => key)).toEqual(["outline:S", "outline:I", "outline:none"]);

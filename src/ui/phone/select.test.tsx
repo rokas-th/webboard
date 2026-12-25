@@ -227,6 +227,19 @@ describe("selecting tasks in the phone's List", () => {
     expect(row("a").getAttribute("aria-describedby")).not.toBeNull();
   });
 
+  it("puts the add fields away in select mode and brings a typed name back after it", async () => {
+    await opened();
+    const fields = (): string[] => [...document.querySelectorAll<HTMLInputElement>(".padd input")].map((f) => f.value);
+    const [first] = document.querySelectorAll(".padd input");
+    fireEvent.change(first, { target: { value: "Coat" } });
+    const before = fields();
+    expect(before[0]).toBe("Coat");
+    select();
+    expect(fields()).toEqual([]);
+    fireEvent.click(button("Done selecting"));
+    expect(fields()).toEqual(before);
+  });
+
   it("does nothing on a group heading in select mode", async () => {
     await opened();
     const head = (): HTMLElement => one("[data-psec-head]");

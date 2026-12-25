@@ -136,7 +136,7 @@ describe("PhoneList", () => {
     expect([input.getAttribute("placeholder"), input.getAttribute("aria-label")]).toEqual(["Search", "Search this plan"]);
     const sort = one('button.icon-button[data-list="sort"]', top);
     expect([sort.getAttribute("aria-label"), sort.getAttribute("title"), sort.getAttribute("aria-haspopup")]).toEqual(["Sort and group", "Sort and group", "menu"]);
-    expect(all(":scope > *", list).map((e) => e.className)).toEqual(["plist-top", "list-status", "psec", "psec", "psec"]);
+    expect(all(":scope > *", list).map((e) => e.className)).toEqual(["plist-top", "list-status", "psec", "psec", "psec", ""]);
     expect(all('[role="tab"]', list)).toEqual([]);
     expect(all("[data-list=filter], [data-list=group]", list)).toEqual([]);
   });
@@ -175,9 +175,10 @@ describe("PhoneList", () => {
   it("empty plan: one dim line and no filter, whatever is stored", async () => {
     const t = await made([]);
     render(<Phone session={t.session} onOpen={vi.fn()} />);
-    expect([dims(), sections(), all(".phone-filter")]).toEqual([["No items yet. Add one with +."], [], []]);
+    expect([dims(), sections(), all(".phone-filter")]).toEqual([["No items yet. Add one with +."], [["", []]], []]);
+    expect([all(".padd input").length, one("p.dim").previousElementSibling?.className]).toEqual([1, "psec"]);
     filterBy({ only: "done" });
-    expect([dims(), sections(), all(".none-fits")]).toEqual([["No items yet. Add one with +."], [], []]);
+    expect([dims(), all(".none-fits")]).toEqual([["No items yet. Add one with +."], []]);
   });
 
   it("a filter that nothing fits: one sentence with its own Clear, search and sort still above it", async () => {
@@ -204,9 +205,11 @@ describe("PhoneList", () => {
     expect([dims(), sections()]).toEqual([["No task in this filter matches “zz”."], []]);
   });
 
-  it("empty group: its section is hidden", async () => {
+  it("empty group: its section is hidden under a filter, and has only a field without one", async () => {
     const t = await made([...SPRINT, { name: "Empty", kind: "group" }], { clashes: CLASH });
     render(<Phone session={t.session} onOpen={vi.fn()} />);
+    expect(sections()).toContainEqual(["Empty", []]);
+    filterBy({ only: "open" });
     expect(sections().map(([n]) => n)).not.toContain("Empty");
     expect(screen.queryByRole("button", { name: "Empty" })).toBeNull();
   });
@@ -458,6 +461,7 @@ describe("dragging a row on the phone", () => {
   const HEIGHT = 600;
   const HEAD_H = 32;
   const ROW_H = 56;
+  const ADD_H = 44;
 
   const SITE: readonly SeedItem[] = [
     { id: "S", name: "Site", kind: "group" },
@@ -474,10 +478,10 @@ describe("dragging a row on the phone", () => {
     setPlatform(IPHONE);
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
       if (this.classList.contains("phone-main")) return new DOMRect(0, TOP, 390, HEIGHT);
-      const parts = all("[data-psec-head], [data-lrow]");
+      const parts = all("[data-psec-head], [data-lrow], .padd");
       const at = parts.indexOf(this);
       if (at < 0) return new DOMRect(0, 0, 0, 0);
-      const h = (e: HTMLElement): number => (e.dataset.lrow === undefined ? HEAD_H : ROW_H);
+      const h = (e: HTMLElement): number => (e.dataset.add !== undefined ? ADD_H : e.dataset.lrow === undefined ? HEAD_H : ROW_H);
       return new DOMRect(16, TOP - scrolled + parts.slice(0, at).reduce((sum, e) => sum + h(e), 0), 358, h(this));
     });
   });
@@ -541,6 +545,21 @@ describe("dragging a row on the phone", () => {
     expect(all(".toast-offer .toast").map((e) => e.textContent)).toEqual(["Moved “Survey”.", "“Survey” is now in group Dome."]);
     expect(document.activeElement).toBe(one(".prow", item("a")));
     expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it("drops on the field at the end of a group after that group's last row, and nowhere on an empty group's field, as in the table", async () => {
+    const t = await made([...SITE, { id: "E", name: "Empty", kind: "group" }]);
+    shown(t);
+    const field = (key: string): number => one(`.padd[data-add="${key}"]`).getBoundingClientRect().bottom - 5;
+    await hold("d");
+    fire("pointerMove", window, field("outline:S"));
+    expect(lines()).toEqual([["b", "after"]]);
+    fire("pointerMove", window, field("outline:E"));
+    expect([lines(), all(".psec-title.lit")]).toEqual([[], []]);
+    fire("pointerMove", window, field("outline:S"));
+    fire("pointerUp", window, field("outline:S"));
+    expect(t.session.view().plan.items.get("d")?.place.parent).toBe("S");
+    expect(sections()[0]).toEqual(["Site", ["Survey", "Road", "Shell"]]);
   });
 
   it("opens a row on a tap, and moves nothing when the finger moves before the hold or a second one comes", async () => {
@@ -612,5 +631,157 @@ describe("dragging a row on the phone", () => {
       ],
       one(".prow", item("b")),
     ]);
+  });
+});
+
+describe("adding tasks on the phone", () => {
+  const SITE: readonly SeedItem[] = [
+    { id: "S", name: "Site", kind: "group" },
+    { id: "a", name: "Survey", parent: "S", start: "2026-11-10" },
+    { id: "b", name: "Road", parent: "S", start: "2026-11-11" },
+    { id: "D", name: "Dome", kind: "group" },
+    { id: "d", name: "Shell", parent: "D", start: "2026-11-13" },
+  ];
+
+  beforeEach(() => setPlatform(IPHONE));
+
+  afterEach(() => {
+    clearToasts();
+    vi.restoreAllMocks();
+    setPlatform(MAC);
+  });
+
+  const wait = async (): Promise<void> => {
+    await act(async () => {
+      await new Promise<void>((done) => setTimeout(done, 5));
+    });
+  };
+
+  const show = async (seed: readonly SeedItem[] = SITE, onOpen = vi.fn()): Promise<TestSession> => {
+    const t = await made(seed);
+    render(
+      <>
+        <main className="phone-main">
+          <Phone session={t.session} onOpen={onOpen} />
+        </main>
+        <Toasts />
+      </>,
+    );
+    return t;
+  };
+
+  const field = (key: string): HTMLInputElement => {
+    const el = one(`.prows > li.padd[data-add="${key}"] input`);
+    if (!(el instanceof HTMLInputElement)) throw new Error("no field in " + key);
+    return el;
+  };
+
+  const add = (el: HTMLInputElement, name: string): void => {
+    act(() => el.focus());
+    fireEvent.change(el, { target: { value: name } });
+    fireEvent.keyDown(el, { key: "Enter" });
+  };
+
+  const paste = (el: HTMLInputElement, text: string): void => {
+    fireEvent.paste(el, { clipboardData: { getData: () => text } });
+  };
+
+  it("ends every section with a field that keeps the focus, so the keyboard stays, and shows each task above it", async () => {
+    await show();
+    expect(all(".psec .prows").map((ul) => ul.lastElementChild?.getAttribute("data-add"))).toEqual(["outline:S", "outline:D"]);
+    const el = field("outline:S");
+    expect([el.getAttribute("aria-label"), el.getAttribute("enterkeyhint")]).toEqual(["Add a task to Site", "enter"]);
+    ["Coat", "Balance", "Test"].forEach((name) => add(el, name));
+    expect([sections(), el.isConnected, document.activeElement === el, el.value]).toEqual([
+      [
+        ["Site", ["Survey", "Road", "Coat", "Balance", "Test"]],
+        ["Dome", ["Shell"]],
+      ],
+      true,
+      true,
+      "",
+    ]);
+    expect(all(".toast")).toEqual([]);
+  });
+
+  it("brings the field back into view after each add", async () => {
+    await show();
+    const el = field("outline:S");
+    act(() => el.focus());
+    vi.mocked(Element.prototype.scrollIntoView).mockClear();
+    add(el, "Coat");
+    expect(vi.mocked(Element.prototype.scrollIntoView).mock.contexts).toEqual([el.closest("li")]);
+  });
+
+  it("keeps what is scrolled into view, the field above the keyboard too, clear of the notice while it stands", async () => {
+    await show();
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("list-notice") ? new DOMRect(16, 540, 358, 60) : new DOMRect(0, 0, 0, 0);
+    });
+    const seen: string[] = [];
+    vi.mocked(Element.prototype.scrollIntoView).mockImplementation(() => void seen.push(one(".phone-main").style.scrollPaddingBottom));
+    add(field("outline:S"), "Coat");
+    expect(seen).toEqual(["60px"]);
+    fireEvent.click(within(one(".list-notice")).getByRole("button", { name: "Close" }));
+    expect(one(".phone-main").style.scrollPaddingBottom).toBe("");
+  });
+
+  it("adds pasted lines as one step, says so in the notice and undoes it there", async () => {
+    const t = await show();
+    const before = t.session.view().plan;
+    paste(field("outline:D"), "- Coat\n- Balance");
+    expect([sections()[1], one('.phone-list > .list-notice [role="status"]').textContent]).toEqual([["Dome", ["Shell", "Coat", "Balance"]], "Added 2 tasks to “Dome”."]);
+    fireEvent.click(within(one(".list-notice")).getByRole("button", { name: "Undo" }));
+    expect(t.session.view().plan).toEqual(before);
+    fireEvent.click(within(one(".list-notice")).getByRole("button", { name: "Close" }));
+    expect(all(".list-notice")).toEqual([]);
+  });
+
+  it("holds the order while the field has the focus, and lets go when it is left or a handle is pressed", async () => {
+    window.localStorage.setItem(listKey(TEST_PLAN), JSON.stringify({ ...DEFAULT_LIST_PREFS, sort: [{ id: "name", dir: "asc" }] }));
+    await show();
+    add(field("outline:S"), "Coat");
+    expect(sections()[0]).toEqual(["Site", ["Road", "Survey", "Coat"]]);
+    act(() => field("outline:S").blur());
+    await wait();
+    expect([sections()[0], all('li[data-flash="land"] .prow-name').map((e) => e.textContent)]).toEqual([["Site", ["Coat", "Road", "Survey"]], ["Coat"]]);
+    add(field("outline:S"), "Zero");
+    add(field("outline:S"), "Align");
+    expect(sections()[0]).toEqual(["Site", ["Coat", "Road", "Survey", "Zero", "Align"]]);
+    fireEvent.pointerDown(one('[data-lrow="b"] .row-grip'), { pointerId: 1, button: 0, pointerType: "touch" });
+    expect(sections()[0]).toEqual(["Site", ["Align", "Coat", "Road", "Survey", "Zero"]]);
+    fireEvent.pointerCancel(window, { pointerId: 1 });
+  });
+
+  it("keeps a new task the filter hides until the field is left", async () => {
+    const t = await show();
+    act(() => {
+      t.session.apply({ t: "schedule", item: "a", set: { start: null } });
+    });
+    filterBy({ only: "unscheduled" });
+    add(field("outline:S"), "Coat");
+    expect(sections()).toEqual([["Site", ["Survey", "Coat"]]]);
+    act(() => field("outline:S").blur());
+    await wait();
+    expect([sections(), one('.list-notice [role="status"]').textContent]).toEqual([[["Site", ["Survey"]]], "“Coat” is saved. This view does not show it."]);
+  });
+
+  it("still opens a row on a tap, and none on a tap in the field", async () => {
+    const onOpen = vi.fn();
+    await show(SITE, onOpen);
+    fireEvent.click(field("outline:S"));
+    expect(onOpen).not.toHaveBeenCalled();
+    fireEvent.click(row("Road"));
+    expect(onOpen.mock.calls).toEqual([["b"]]);
+  });
+
+  it("has no field during a search or on a read-only plan", async () => {
+    const t = await show();
+    search("Road");
+    expect(all(".padd")).toEqual([]);
+    search("");
+    expect(all(".padd")).toHaveLength(2);
+    act(() => t.session.setReadOnly("This plan is read-only."));
+    expect(all(".padd")).toEqual([]);
   });
 });

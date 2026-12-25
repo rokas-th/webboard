@@ -146,7 +146,7 @@ export const CHROME = Object.freeze({
   filterSheet: [".sheet-close", ".filter-sheet .filter-row"],
   viewsBar: [".views-bar button"],
   columnsPop: [".cols-pop .popover-close", ".cols-pop .cols-handle", ".cols-pop .cols-check", ".cols-pop .cols-reset"],
-  phoneList: [`.plist-top ${CONTROL}`, ".plist-top input", ".phone-filter button", ".phone-list .psec:first-of-type .prow", ".phone-list .psec:first-of-type button.psec-title"],
+  phoneList: [`.plist-top ${CONTROL}`, ".plist-top input", ".phone-filter button", ".phone-list .psec:first-of-type .prow", ".phone-list .psec:first-of-type button.psec-title", ".phone-list .psec:first-of-type .padd input"],
   phoneBoard: [".step-bar .step-tab", ".page-head .col-btn", ".page-show", ".board-line .chip-x", ".board-page .move-all", ".board-page .card"],
 });
 const [PB_TABS, PB_HEAD, PB_SHOW, PB_CHIP_X, PB_MOVE_ALL, PB_CARDS] = CHROME.phoneBoard;
@@ -1063,6 +1063,41 @@ function states() {
       inWindow(ADD_IN("outline:g1")),
     ],
   });
+  const PADD_IN = '.padd[data-add="outline:g1"] input';
+  const PHONE_NOTICE = ".phone-list > .list-notice";
+  [
+    ["ios", "mesa-ios-phone", "phone"],
+    ["android", "mesa-android-phone", "android-phones"],
+  ].forEach(([os, fixture, sizes]) =>
+    add(`list/add/phone/${os}`, fixture, {
+      place: listPlace,
+      sizes,
+      list: byHand,
+      actions: [
+        count(".phone-list .psec > .prows > .padd:last-child", 5),
+        height(".padd input", 44, 44),
+        within_(".padd input", ".padd", 5),
+        fontMin(".padd input", 16),
+        { hit44: [PADD_IN] },
+        fill(PADD_IN, "Balance the mirror cell"),
+        key("Enter", "Enter"),
+        expect(`${PHONE_NOTICE} [role="status"]`, "Added task “Balance the mirror cell”."),
+        paste(PADD_IN, "- Coat the mirror\n- Align the finder"),
+        expect(`${PHONE_NOTICE} [role="status"]`, "Added 2 tasks to “Site works · dome and pier”."),
+        expect(".phone-list .prow-name", "Align the finder"),
+        valued(PADD_IN, ""),
+        inWindow(PHONE_NOTICE),
+        uncovered(`${PHONE_NOTICE} button`),
+        { hit44: [`${PHONE_NOTICE} button`] },
+        inWindow(PADD_IN),
+        uncovered(PADD_IN),
+        endsAbove(PADD_IN, PHONE_NOTICE),
+        within_(PHONE_NOTICE, ".phone-main", 1),
+        ...(os === "ios" ? [] : [endsAbove(PHONE_NOTICE, ".phone-views")]),
+        count(".phone-list .psec:first-of-type .prow", 7),
+      ],
+    }),
+  );
   add("phone-list/row-drag", "mesa-ios-phone", {
     place: listPlace,
     sizes: "phone",
