@@ -11,7 +11,7 @@ import { rowContext, type RowContext } from "./columns";
 import { ALL_SHOWN, BLANK_FILTER, filterMatcher, type Only } from "../filter/filter";
 import { listModel, type ListModel } from "./model";
 import { DEFAULT_LIST_PREFS, type GroupBy, type ListPrefs } from "./prefs";
-import { aimRow, nudgeRow, type RowAim, type RowMove, type RowSpot } from "./rowDrop";
+import { aimRow, aimRows, nudgeRow, type RowAim, type RowMove, type RowSpot } from "./rowDrop";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
 
@@ -41,6 +41,7 @@ const read = (s: PlanSession, group: GroupBy, over: Partial<ListPrefs> = {}, onl
 
 const aim = (r: Read, item: ItemId, spot: RowSpot): RowAim => aimRow(r.ctx, r.prefs, r.model, item, spot);
 const nudge = (r: Read, item: ItemId, by: 1 | -1): RowAim => nudgeRow(r.ctx, r.prefs, r.model, item, by);
+const aimSet = (r: Read, items: readonly ItemId[], spot: RowSpot) => aimRows(r.ctx, r.model, items, items[0], spot);
 const above = (item: ItemId): RowSpot => ({ k: "row", item, after: false });
 const below = (item: ItemId): RowSpot => ({ k: "row", item, after: true });
 const on = (section: string): RowSpot => ({ k: "head", section });
@@ -341,5 +342,61 @@ describe("ghost rows", () => {
     const r = read(t.session, "none");
     expect([r.model.order, r.ctx.ghosts.has("x"), r.ctx.ghosts.has("b")]).toEqual([["x", "b", "c"], true, false]);
     [above("x"), below("x"), above("b")].forEach((spot) => expect(moved(aim(r, "c", spot))).toMatchObject({ intent: place("c", null, "G"), line: { row: "b", side: "before" }, say: "Moved “c”" }));
+  });
+});
+
+describe("several rows at once", () => {
+  const people = async (s: PlanSession, ...names: readonly string[]): Promise<Record<string, PersonId>> => {
+    names.forEach((name) => s.apply({ t: "person", op: "add", name, initials: name.slice(0, 2).toUpperCase(), colour: "sky", after: null }));
+    return Object.fromEntries(peopleOf(s.view().plan).map((p) => [p.name, p.id]));
+  };
+
+  it("go into the group pointed at, on its header or any of its rows, without a line", async () => {
+    const r = read(await opened(SITE), "outline");
+    const intoDome = { k: "set", edit: { t: "group", group: "D" }, lit: "outline:D" };
+    [on("outline:D"), above("d1"), below("d2")].forEach((spot) => expect(aimSet(r, ["s1", "s3", "n1"], spot)).toEqual(intoDome));
+    expect(aimSet(r, ["s1", "s3"], above("n1"))).toMatchObject({ k: "set", edit: { t: "group", group: null } });
+  });
+
+  it("do nothing in the dragged row's own section, sorted or not, and in one flat list", async () => {
+    const s = await opened(SITE);
+    const r = read(s, "outline");
+    [on("outline:S"), above("s2"), below("s3")].forEach((spot) => expect(aimSet(r, ["s1", "d1"], spot)).toEqual({ k: "none" }));
+    expect(aimSet(read(s, "outline", { sort: [{ id: "start", dir: "asc" }] }), ["s1", "s2"], above("s3"))).toEqual({ k: "none" });
+    expect(aimSet(read(s, "none"), ["s1", "s2"], above("d1"))).toEqual({ k: "none" });
+  });
+
+  it("take the step pointed at", async () => {
+    const s = await opened(SITE);
+    s.apply({ t: "toStep", items: ["d1"], step: "next" });
+    expect(aimSet(read(s, "step"), ["s1", "s2"], above("d1"))).toEqual({ k: "set", edit: { t: "step", step: "next" }, lit: "step:next" });
+  });
+
+  it("swap the person each row stands under for the one pointed at, and keep everyone else", async () => {
+    const s = await opened(SITE);
+    const { Mara, Noor, Ilse } = await people(s, "Mara", "Noor", "Ilse");
+    s.apply({ t: "assignees", item: "s1", people: [Mara] });
+    s.apply({ t: "assignees", item: "s2", people: [Noor] });
+    s.apply({ t: "assignees", item: "d2", people: [Ilse] });
+    const r = read(s, "assignee");
+    expect(aimSet(r, ["s1", "s2", "n1"], below("d2"))).toEqual({
+      k: "set",
+      edit: {
+        t: "people",
+        person: Ilse,
+        sets: [
+          { item: "s1", people: [Ilse] },
+          { item: "s2", people: [Ilse] },
+          { item: "n1", people: [Ilse] },
+        ],
+      },
+      lit: `person:${Ilse}`,
+    });
+    s.apply({ t: "assignees", item: "s1", people: [Mara, Noor] });
+    const both = read(s, "assignee");
+    const under = both.model.sections.find((x) => x.rows.includes("s1"))?.of;
+    const kept = under?.k === "person" && under.person === Mara ? Noor : Mara;
+    expect(aimSet(both, ["s1", "n1"], on(`person:${Ilse}`))).toMatchObject({ edit: { sets: [{ item: "s1", people: [kept, Ilse] }, { item: "n1", people: [Ilse] }] } });
+    expect(aimSet(r, ["s1", "s2"], on("unassigned"))).toEqual({ k: "set", edit: { t: "nobody" }, lit: "unassigned" });
   });
 });

@@ -556,15 +556,20 @@ describe("touch while selecting", () => {
     expect(picked()).toEqual([]);
   });
 
-  it("a held picked bar still moves alone", async () => {
+  it("a held picked bar takes the whole set with it, and an unpicked one goes alone", async () => {
     const t = await shown();
     fireEvent.click(screen.getByRole("button", { name: "Select" }));
     tapBar("Review");
     tapBar("Ship");
     const apply = vi.spyOn(t.session, "apply");
     holdAndDrag(barOf("Review"), x0(t) + 60, x0(t) + 100, rowY("Review"));
-    expect(apply.mock.calls).toEqual([[{ t: "move", items: ["Review"], days: 1 }]]);
+    expect(apply.mock.calls).toEqual([[{ t: "move", items: ["Review", "Ship"], days: 1 }]]);
     expect(picked()).toEqual(["Review", "Ship"]);
+    tapBar("Ship");
+    apply.mockClear();
+    holdAndDrag(barOf("Ship"), x0(t) + 60, x0(t) + 100, rowY("Ship"));
+    expect(apply.mock.calls).toEqual([[{ t: "move", items: ["Ship"], days: 1 }]]);
+    expect(picked()).toEqual(["Review"]);
   });
 });
 

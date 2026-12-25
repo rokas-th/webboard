@@ -642,6 +642,13 @@ html:is([data-os="ios"], [data-os="android"]) .plans-new {
   min-height: 44px;
 }
 
+.page-head.lit {
+  border-radius: var(--r-control);
+  color: var(--cyan);
+  background: rgba(var(--cyan-rgb), 0.12);
+  box-shadow: inset 0 0 0 1px var(--cyan);
+}
+
 .page-head h2 {
   flex: 1;
   min-width: 0;

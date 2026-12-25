@@ -92,3 +92,5 @@ export const startSelecting = (s: PickState, pickable: Ids): PickState => {
 export const clearPicks = (s: PickState): PickState => ({ ...s, picked: NO_PICKS, pickAnchor: null, selecting: false, selected: null });
 
 export const barShown = (s: PickState): boolean => s.picked.size > 1 || (s.selecting && s.picked.size > 0);
+
+export const carriedWith = (picks: ReadonlySet<ItemId> | null, item: ItemId): Ids | null => (picks !== null && picks.size > 1 && picks.has(item) ? [...picks] : null);

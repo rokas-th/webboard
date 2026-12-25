@@ -269,6 +269,61 @@ describe("dragging a row by its handle", () => {
   });
 });
 
+describe("dragging several rows", () => {
+  const pickRows = (...ids: ItemId[]): void =>
+    ids.forEach((id, n) => {
+      const at = { clientX: 10, clientY: upper(id), button: 0, pointerId: 1, pointerType: "mouse", metaKey: n > 0 };
+      fireEvent.pointerDown(one(`tr[data-lrow="${id}"]`), at);
+      fireEvent.pointerUp(one(`tr[data-lrow="${id}"]`), at);
+    });
+  const selected = (): (string | undefined)[] => all("tr.selected").map((e) => e.dataset.lrow);
+
+  it("dims them all, counts them by the pointer, lights the group without a line, and moves them in one step", async () => {
+    const t = await list();
+    const before = t.session.view().plan;
+    pickRows("a", "c");
+    lift("a", upper("d"));
+    expect([all(".row-lifted").map((e) => e.dataset.lrow), one(".row-label").textContent, lit(), lines()]).toEqual([["a", "c"], "2 tasks", ["outline:D"], []]);
+    fire("pointerUp", window, upper("d"));
+    expect([orderIn(t, "D"), orderIn(t, "S"), marks(), selected()]).toEqual([["d", "a", "c"], ["b"], [0, 0, 0, 0, 0], ["a", "c"]]);
+    expect(toastText()).toEqual([expect.stringMatching(/^2 tasks moved to Dome\./)]);
+    act(() => {
+      t.session.undo();
+    });
+    expect(t.session.view().plan).toEqual(before);
+  });
+
+  it("do nothing and show no line between the rows of their own section", async () => {
+    const t = await list();
+    const before = t.session.nextUndo();
+    pickRows("a", "b");
+    lift("a", lower("c"));
+    expect([lines(), lit()]).toEqual([[], []]);
+    fire("pointerUp", window, lower("c"));
+    expect([orderIn(t, "S"), t.session.nextUndo(), toastText(), selected()]).toEqual([["a", "b", "c"], before, [], ["a", "b"]]);
+  });
+
+  it("stay where they are when an unpicked row is dragged", async () => {
+    const t = await list();
+    pickRows("a", "c");
+    lift("b", upper("d"));
+    expect([all(".row-lifted").map((e) => e.dataset.lrow), one(".row-label").textContent]).toEqual([["b"], "Road"]);
+    fire("pointerUp", window, upper("d"));
+    expect([orderIn(t, "S"), selected()]).toEqual([["a", "c"], ["a", "c"]]);
+  });
+
+  it("stay picked when Escape ends the drag", async () => {
+    const t = await list();
+    pickRows("a", "c");
+    lift("a", upper("d"));
+    act(() => {
+      fireEvent.keyDown(document.body, { key: "Escape" });
+    });
+    fire("pointerUp", window, upper("d"));
+    expect([marks(), orderIn(t, "S"), selected()]).toEqual([[0, 0, 0, 0, 0], ["a", "b", "c"], ["a", "c"]]);
+  });
+});
+
 describe("the toast of a moved row", () => {
   it("undoes that one step from its button, and closes from its close control", async () => {
     const t = await list();

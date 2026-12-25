@@ -4,6 +4,7 @@ import type { Item, ItemId, PersonId, StepId } from "../../domain/model";
 import { storedAssigneesOf } from "../../domain/people";
 import { childrenOf } from "../../plan/project";
 import { landedAt } from "../board/place";
+import type { BulkEdit } from "../pick/bulkRun";
 import type { RowContext } from "./columns";
 import { groupPath } from "./groups";
 import type { ListModel, ListSection } from "./model";
@@ -27,6 +28,8 @@ export interface RowMove {
 }
 
 export type RowAim = { k: "none" } | { k: "sorted" } | RowMove;
+
+export type RowsAim = { k: "none" } | { k: "set"; edit: BulkEdit; lit: string };
 
 const NONE: RowAim = { k: "none" };
 
@@ -174,10 +177,14 @@ const underAnother = (ctx: RowContext, people: readonly PersonId[], person: Pers
   return first.id === person ? null : first.name;
 };
 
+const handedTo = (ctx: RowContext, own: ListSection | null, item: ItemId, person: PersonId): readonly PersonId[] => {
+  const from = own === null ? null : heldFrom(own);
+  return [...new Set([...storedAssigneesOf(ctx.view.plan, item).filter((id) => id !== from), person])];
+};
+
 const intoPerson = (a: Aiming, person: PersonId): RowAim => {
   const { ctx, item } = a;
-  const from = heldFrom(a.own);
-  const people = [...new Set([...storedAssigneesOf(ctx.view.plan, item.id).filter((id) => id !== from), person])];
+  const people = handedTo(ctx, a.own, item.id, person);
   return {
     k: "move",
     intent: { t: "assignees", item: item.id, people },
@@ -241,6 +248,33 @@ export function aimRow(ctx: RowContext, prefs: Pick<ListPrefs, "sort">, model: L
   if (!byHand && to.key === own.key) return SORTED;
   if (spot.k === "row" && spot.item === item) return NONE;
   return aimed({ ctx, item: itemOf(ctx, item), own, to, spot }, byHand);
+}
+
+const editInto = (ctx: RowContext, model: ListModel, picks: readonly ItemId[], to: ListSection): BulkEdit | null => {
+  const { of } = to;
+  switch (of.k) {
+    case "all":
+    case "former":
+      return null;
+    case "group":
+      return of.group !== null && goneSet(ctx.view.plan).has(of.group) ? null : { t: "group", group: of.group };
+    case "step":
+      return of.step === null ? null : { t: "step", step: of.step };
+    case "person": {
+      const { person } = of;
+      return { t: "people", person, sets: picks.map((item) => ({ item, people: handedTo(ctx, sectionWith(model, item), item, person) })) };
+    }
+    case "unassigned":
+      return { t: "nobody" };
+  }
+};
+
+export function aimRows(ctx: RowContext, model: ListModel, picks: readonly ItemId[], item: ItemId, spot: RowSpot): RowsAim {
+  const own = sectionWith(model, item);
+  const to = sectionAt(model, spot);
+  if (own === null || to === null || to.key === own.key || ctx.ghosts.has(item)) return { k: "none" };
+  const edit = editInto(ctx, model, picks, to);
+  return edit === null ? { k: "none" } : { k: "set", edit, lit: to.key };
 }
 
 const firstMove = <T,>(xs: readonly T[], aimAt: (x: T) => RowAim): RowAim => {

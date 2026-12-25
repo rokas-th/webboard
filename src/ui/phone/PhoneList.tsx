@@ -147,6 +147,7 @@ export function PhoneList(p: PhoneListProps) {
     ctx,
     prefs,
     model,
+    pick: p.pick,
     onPrefs: setPrefs,
     scroller,
     bounds: () => scroller().getBoundingClientRect(),
@@ -183,7 +184,7 @@ export function PhoneList(p: PhoneListProps) {
     if (item === undefined) throw new Error(`PhoneList: no item ${id}`);
     const on = p.pick?.has(id) === true;
     const ghost = ctx.ghosts.has(id);
-    const classes = ["prow", ghost ? "ghost-row" : "", dayoff.has(id) ? "dayoff" : "", ui.selected === id || on ? "selected" : "", moves.lifted === id ? "row-lifted" : ""].filter((c) => c !== "").join(" ");
+    const classes = ["prow", ghost ? "ghost-row" : "", dayoff.has(id) ? "dayoff" : "", ui.selected === id || on ? "selected" : "", moves.isLifted(id) ? "row-lifted" : ""].filter((c) => c !== "").join(" ");
     const label = statusLabel(ctx.view, id);
     const alarm = ghost ? undefined : ALARMS[label];
     const nameId = `${base}-name-${id}`;

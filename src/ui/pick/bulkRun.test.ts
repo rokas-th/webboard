@@ -112,6 +112,20 @@ describe("runBulk", () => {
     expect(edit(t, ["a", "c"], { t: "nobody" }).said).toEqual(["1 task unassigned."]);
   });
 
+  it("gives each task its own people, and names the one they all got", async () => {
+    const t = await made();
+    const ada = person(t, "Ada");
+    const ben = person(t, "Ben");
+    t.session.apply({ t: "assign", items: ["a", "c"], person: ada });
+    const sets = [
+      { item: "a", people: [ben] },
+      { item: "c", people: [ben] },
+    ];
+    expect(edit(t, ["a", "c"], { t: "people", sets, person: ben }).said).toEqual(["2 tasks assigned to Ben."]);
+    expect(["a", "c"].map((id) => t.session.view().plan.people.assignees.get(id))).toEqual([[ben], [ben]]);
+    expect(edit(t, ["a"], { t: "people", sets, person: "nobody-here" })).toEqual({ said: [], bad: [STALE_CONFIRM], applied: false });
+  });
+
   it("moves into and out of a group, and to the Trash, counting items when a group is among them", async () => {
     const t = await made();
     expect(edit(t, ["c", "u"], { t: "group", group: "g" }).said).toEqual(["2 tasks moved to Site works."]);

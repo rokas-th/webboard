@@ -1080,6 +1080,21 @@ function states() {
     sizes: "standard-and-smallest",
     actions: [viewExpect("list"), key("a", "KeyA", 4), expect(".selbar .selbar-count", "22 selected"), reveal(ROW("u5")), endsAbove(ROW("u5"), ".selbar"), ...selbarPlaced],
   });
+  add("select/list/drag", "mesa", {
+    place: listPlace,
+    sizes: "standard",
+    list: listPrefs({ scope: "all", group: "step" }),
+    actions: [
+      ...threePicked,
+      rowDrag("t2", 'tr.grp[data-group-row="step:next"]', "mouse"),
+      count("tr.row-lifted", 3),
+      count(".row-line", 0),
+      expect(".row-label", "3 tasks"),
+      inWindow(".row-label"),
+      rowsStill(),
+      count("tr.grp.lit", 1),
+    ],
+  });
   add("select/step-menu", "mesa", { place: listPlace, sizes: "smallest", actions: [...threePicked, click(BULK("step")), ...bulkMenu("Set the step", BULK_STEPS), uncovered(BULK_ROW)] });
   add("select/step-menu/ipad", "mesa-ios-pad", { place: listPlace, sizes: "ipad-11-portrait", actions: [...threePicked, click(BULK("step")), asked(BULK_STEPS)] });
   add("select/step-menu/android", "mesa-android-pad", {
@@ -2816,6 +2831,9 @@ function states() {
     sizes: "standard-and-smallest",
     actions: [viewExpect("board"), key("a", "KeyA", 4), ...cardsPicked(20), reveal(LAST_LATER), endsAbove(LAST_LATER, ".selbar"), ...selbarPlaced],
   });
+  const cardsInHand = (n, over) => [count(".card.lifted", n), count("[data-insert]", 0), count("[data-drop].over", over), cardsStill(), count(".card.lifted", n)];
+  add("select/board/drag", "mesa", { place: boardPlace, sizes: "standard", actions: [...threeCards, dragAim(T4, '[data-col="next"] .card'), ...cardsInHand(3, 1)] });
+  add("select/board/drag/ipad", "mesa-ios-pad", { place: boardPlace, sizes: "ipad-11-portrait", actions: [...threeCards, cardHold(T4, '[data-card="t3"]'), ...cardsInHand(3, 0)] });
   add("select/board/density-compact", "mesa", { place: boardPlace, sizes: "standard", device: compact, actions: [...threeCards, ...cardBoxes, style(".card", "padding-left", "9px")] });
   add("example/list", "example", {
     sizes: "standard",
@@ -3724,6 +3742,11 @@ function states() {
     add(`select/phone/board${suffix}`, fixture, { place: phoneBoardPlace, sizes, actions: phoneCards(below) });
     add(`select/phone/timeline${suffix}`, fixture, { place: timelinePlace, sizes, actions: phoneLines(below) });
     add(`select/phone/toast${suffix}`, fixture, { place: listPlace, sizes, list: byHand, actions: phoneToast(below) });
+  });
+  add("select/phone/board-drag", "mesa-android-phone", {
+    place: phoneBoardPlace,
+    sizes: "android-phones",
+    actions: [...phoneCards(".phone-views"), cardHold(T2, PHONE_CARD("t3")), count(".card.lifted", 2), count("[data-insert]", 0), count(".page-head.lit", 0), cardsStill(), count(".card.lifted", 2)],
   });
   add("select/phone/step-menu", "mesa-android-phone", {
     place: listPlace,

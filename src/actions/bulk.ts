@@ -3,7 +3,7 @@ import { goneSet } from "../domain/derive";
 import type { PlanView } from "../store/doc";
 import { datedIn, isInside } from "./build";
 import { refusal } from "./copy";
-import { Refused, type Intent } from "./intents";
+import { Refused, type AssigneeSet, type Intent } from "./intents";
 import { itemOf, live } from "./lookup";
 import { assignVerdicts, listVerdict } from "./people";
 import { unique } from "./settle";
@@ -65,6 +65,17 @@ export function bulkAssign(view: PlanView, ids: Ids, person: PersonId | null, ad
   }
   const j = judged(ids, assignVerdicts(view.plan, person, adding));
   return bulkOf(j.ids, j.skipped, { t: adding ? "assign" : "unassign", items: j.ids, person });
+}
+
+export function bulkPeople(view: PlanView, sets: readonly AssigneeSet[]): Bulk {
+  const wanted = new Map(sets.map((s) => [s.item, s.people]));
+  const peopleOf = (id: ItemId): readonly PersonId[] => {
+    const people = wanted.get(id);
+    if (people === undefined) throw new Error(`No people are given for item ${id}`);
+    return people;
+  };
+  const j = judged([...wanted.keys()], (id) => listVerdict(view.plan, id, peopleOf(id)));
+  return bulkOf(j.ids, j.skipped, { t: "assigneesAll", sets: j.ids.map((item) => ({ item, people: peopleOf(item) })) });
 }
 
 export function bulkMove(view: PlanView, ids: Ids, days: number): Bulk {

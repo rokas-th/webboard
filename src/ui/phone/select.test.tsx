@@ -314,6 +314,68 @@ describe("selecting rows and bars in the phone's Timeline", () => {
   });
 });
 
+describe("dragging several tasks on the phone", () => {
+  const finger = (el: Element | Window, type: "pointerDown" | "pointerMove" | "pointerUp", x: number, y: number): void => {
+    act(() => {
+      fireEvent[type](el, { button: 0, pointerId: 5, isPrimary: true, pointerType: "touch", clientX: x, clientY: y });
+    });
+  };
+
+  const hold = async (): Promise<void> => {
+    await act(async () => {
+      await new Promise<void>((r) => setTimeout(r, 520));
+    });
+  };
+
+  const lifted = (): (string | undefined)[] => [...document.querySelectorAll<HTMLElement>(".card.lifted")].map((c) => c.dataset.card);
+
+  it("sets the step of every picked card on the page it is let go on, and lights that page", async () => {
+    const t = await opened("board");
+    select();
+    tap(card("a"));
+    tap(card("b"));
+    finger(card("a"), "pointerDown", 60, 60);
+    await hold();
+    expect(lifted()).toEqual(["a", "b"]);
+    finger(card("a"), "pointerMove", 60, 80);
+    expect([document.querySelector("[data-insert]"), document.querySelector(".page-head.lit")]).toEqual([null, null]);
+    fireEvent.click(screen.getByRole("tab", { name: /^Next/ }));
+    finger(card("a"), "pointerMove", 60, 90);
+    expect([one(".page-head.lit h2").textContent, document.querySelector("[data-insert]")]).toEqual(["NEXT", null]);
+    const apply = vi.spyOn(t.session, "apply");
+    finger(card("a"), "pointerUp", 60, 90);
+    expect(apply.mock.calls.map(([i]) => i)).toEqual([{ t: "toStep", items: ["a", "b"], step: "next" }]);
+    expect([picked(), lifted(), document.querySelector(".page-head.lit")]).toEqual([["a", "b"], [], null]);
+  });
+
+  it("does nothing when let go on the card's own page", async () => {
+    const t = await opened("board");
+    select();
+    tap(card("a"));
+    tap(card("u"));
+    finger(card("a"), "pointerDown", 60, 60);
+    await hold();
+    finger(card("a"), "pointerMove", 60, 80);
+    const apply = vi.spyOn(t.session, "apply");
+    finger(card("a"), "pointerUp", 60, 80);
+    expect([apply.mock.calls.length, picked(), lifted()]).toEqual([0, ["a", "u"], []]);
+  });
+
+  it("dims every picked row of the List with the one in the hand, and counts them by the finger", async () => {
+    await opened();
+    select();
+    fireEvent.click(row("a"));
+    fireEvent.click(row("b"));
+    const grip = one('li[data-lrow="a"] .row-grip');
+    finger(grip, "pointerDown", 10, 60);
+    await hold();
+    finger(window, "pointerMove", 10, 90);
+    expect([[...document.querySelectorAll(".row-lifted")].length, one(".row-label").textContent]).toEqual([2, "2 tasks"]);
+    finger(window, "pointerUp", 10, 90);
+    expect(picked()).toEqual(["a", "b"]);
+  });
+});
+
 describe("a selection on the phone", () => {
   it("survives a change of view, less what the new view cannot show", async () => {
     await opened();

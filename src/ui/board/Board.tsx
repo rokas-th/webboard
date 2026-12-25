@@ -16,7 +16,8 @@ import { useRun } from "../run";
 import { useUiValue } from "../state";
 import { useDetail } from "../detail/DetailContext";
 import { keysOf, PickBox } from "../pick/PickBox";
-import type { PressKeys } from "../pick/picks";
+import { runBulk } from "../pick/bulkRun";
+import { carriedWith, type PressKeys } from "../pick/picks";
 import { NoneFits } from "../filter/NoneFits";
 import { showItem } from "../filter/show";
 import { noTaskFits, useViewer, type Filtered } from "../filter/useFiltered";
@@ -26,6 +27,7 @@ import { BoardLine } from "./BoardLine";
 import { CardBody } from "./Card";
 import { actionRow, liveStep, useCardMenu } from "./cardMenu";
 import { useDeleteStep } from "./DeleteStep";
+import { dragPicture } from "./dragPicture";
 import { HoldGesture, type HoldEvent } from "./hold";
 import { boardLayout, filterLayout, NO_STEP_KEY, statusOf, type BoardColumn, type ColumnCards } from "./layout";
 import { MoveAll } from "./MoveAll";
@@ -209,9 +211,11 @@ export function Board(p: { session: PlanSession; readOnly: boolean; filtered: Fi
   const suppressClick = useRef<StepId | null>(null);
   const stopScroll = useRef<(() => void) | null>(null);
   const lostRef = useRef<(e: PointerEvent) => void>(() => undefined);
+  const letGoRef = useRef<() => void>(() => undefined);
   const lane = useRef<HTMLDivElement>(null);
   const [liftedStep, setLiftedStep] = useState<StepId | null>(null);
   const [liftedCard, setLiftedCard] = useState<ItemId | null>(null);
+  const [carrying, setCarrying] = useState<ItemId | null>(null);
   const [over, setOver] = useState<StepId | null>(null);
   const [mark, setMark] = useState<Mark | null>(null);
   const [draft, setDraft] = useState<StepId | null>(null);
@@ -373,9 +377,13 @@ export function Board(p: { session: PlanSession; readOnly: boolean; filtered: Fi
     return id !== undefined && live.has(id) ? id : null;
   };
 
+  const carriedBy = (item: ItemId | null): readonly ItemId[] | null => (item === null || picks === null ? null : carriedWith(picks.picks, item));
+
   const aim = (item: ItemId | null, to: StepId | null, y: number): void => {
-    if (over !== to) setOver(to);
-    const slot = item === null || to === null ? null : slotAt(view, projection, layout, columnEl(to), item, to, y);
+    const set = carriedBy(item);
+    const target = set !== null && item !== null && projection.columnOf.get(item) === to ? null : to;
+    if (over !== target) setOver(target);
+    const slot = item === null || to === null || set !== null ? null : slotAt(view, projection, layout, columnEl(to), item, to, y);
     const next = slot !== null && slot.k === "spot" ? slot.mark : null;
     if (mark?.card !== next?.card || mark?.side !== next?.side) setMark(next);
   };
@@ -386,6 +394,11 @@ export function Board(p: { session: PlanSession; readOnly: boolean; filtered: Fi
   };
 
   const dropCard = (item: ItemId, to: StepId, y: number): void => {
+    const set = carriedBy(item);
+    if (set !== null) {
+      if (projection.columnOf.get(item) !== to) runBulk(p.session, run, set, { t: "step", step: to });
+      return;
+    }
     const slot = slotAt(view, projection, layout, columnEl(to), item, to, y);
     if (slot.k === "column") cards.moveTo(item, to);
     else if (slot.k === "spot") cards.place(item, slot.spot);
@@ -483,13 +496,27 @@ export function Board(p: { session: PlanSession; readOnly: boolean; filtered: Fi
     onHold(events, h);
   };
 
-  useBackLayer(lane, liftedStep !== null || liftedCard !== null, () => {
+  const letGo = (): void => {
     const h = holding.current;
     if (h !== null) released(gestureOf().cancel(h.pointer));
-  });
+  };
+
+  useBackLayer(lane, liftedStep !== null || liftedCard !== null, letGo);
+
+  useEffect(() => {
+    const onEscape = (e: KeyboardEvent): void => {
+      const h = holding.current;
+      if (e.key !== "Escape" || h === null || !h.held) return;
+      e.preventDefault();
+      letGoRef.current();
+    };
+    window.addEventListener("keydown", onEscape, true);
+    return () => window.removeEventListener("keydown", onEscape, true);
+  }, []);
 
   useLayoutEffect(() => {
     onHoldRef.current = (events) => onHold(events, holding.current);
+    letGoRef.current = letGo;
     lostRef.current = (e) => {
       const h = holding.current;
       if (h === null || h.pointer !== e.pointerId) return;
@@ -568,6 +595,10 @@ export function Board(p: { session: PlanSession; readOnly: boolean; filtered: Fi
     dragged.current = id;
     e.dataTransfer.setData("text/plain", id);
     e.dataTransfer.effectAllowed = "move";
+    const set = carriedBy(id);
+    if (set === null) return;
+    setCarrying(id);
+    dragPicture(e, set.length);
   };
 
   const onHeadDragStart = (e: ReactDragEvent<HTMLElement>, id: StepId): void => {
@@ -577,6 +608,7 @@ export function Board(p: { session: PlanSession; readOnly: boolean; filtered: Fi
   };
 
   const onDragEnd = (): void => {
+    setCarrying(null);
     dragged.current = null;
     draggedStep.current = null;
     clearAim();
@@ -599,6 +631,7 @@ export function Board(p: { session: PlanSession; readOnly: boolean; filtered: Fi
     const step = draggedStep.current;
     dragged.current = null;
     draggedStep.current = null;
+    setCarrying(null);
     clearAim();
     if (step !== null) reorderTo(step, to);
     else if (id !== null) dropCard(id, to, e.clientY);
@@ -658,6 +691,9 @@ export function Board(p: { session: PlanSession; readOnly: boolean; filtered: Fi
     if (run({ t: "step", op: "limit", step: id, limit }) !== null) setPop(null);
   };
 
+  const inHand = liftedCard ?? carrying;
+  const lifted: ReadonlySet<ItemId> = new Set(inHand === null ? [] : (carriedBy(inHand) ?? (liftedCard === null ? [] : [liftedCard])));
+
   const card = (item: Item) => {
     const drags = !p.readOnly && !touchOs;
     const pick = picks !== null && picks.can(item.id) ? picks : null;
@@ -665,7 +701,7 @@ export function Board(p: { session: PlanSession; readOnly: boolean; filtered: Fi
     return (
       <div
         key={item.id}
-        className={["card", ...(chosen ? ["selected"] : []), ...(liftedCard === item.id ? ["lifted"] : [])].join(" ")}
+        className={["card", ...(chosen ? ["selected"] : []), ...(lifted.has(item.id) ? ["lifted"] : [])].join(" ")}
         data-card={item.id}
         data-insert={mark !== null && mark.card === item.id ? mark.side : undefined}
         tabIndex={0}

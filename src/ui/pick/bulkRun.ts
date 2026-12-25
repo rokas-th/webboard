@@ -1,6 +1,6 @@
-import { bulkAssign, bulkGroup, bulkMove, bulkStep, bulkTrash, type Bulk } from "../../actions/bulk";
+import { bulkAssign, bulkGroup, bulkMove, bulkPeople, bulkStep, bulkTrash, type Bulk } from "../../actions/bulk";
 import { pushSuffix, refusal } from "../../actions/copy";
-import type { Built } from "../../actions/intents";
+import type { AssigneeSet, Built } from "../../actions/intents";
 import { toast } from "../../design/ui/Toast";
 import { goneSet } from "../../domain/derive";
 import type { ItemId, PersonId, StepId } from "../../domain/model";
@@ -15,6 +15,7 @@ import { PICK_TEXT, type LeftOut, type SkippedBy } from "./text";
 export type BulkEdit =
   | { t: "step"; step: StepId }
   | { t: "assign"; person: PersonId; adding: boolean }
+  | { t: "people"; sets: readonly AssigneeSet[]; person: PersonId }
   | { t: "nobody" }
   | { t: "move"; days: number }
   | { t: "group"; group: ItemId | null }
@@ -46,6 +47,12 @@ function planned(view: PlanView, ids: Ids, edit: BulkEdit): Planned | null {
       if (person === undefined) return null;
       const said = edit.adding ? PICK_TEXT.assigned : PICK_TEXT.noLongerAssigned;
       return { bulk: bulkAssign(view, ids, person.id, edit.adding), said: (what) => said(what, person.name) };
+    }
+    case "people": {
+      const person = view.people.people.find((p) => p.id === edit.person);
+      if (person === undefined) return null;
+      const still = new Set(ids);
+      return { bulk: bulkPeople(view, edit.sets.filter((s) => still.has(s.item))), said: (what) => PICK_TEXT.assigned(what, person.name) };
     }
     case "nobody":
       return { bulk: bulkAssign(view, ids, null, false), said: PICK_TEXT.unassigned };

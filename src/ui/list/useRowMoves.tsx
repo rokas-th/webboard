@@ -1,15 +1,20 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import type { Built } from "../../actions/intents";
 import type { ItemId } from "../../domain/model";
 import type { PlanSession } from "../../store/session";
 import { useReadOnly } from "../common/readOnly";
 import { toast } from "../../design/ui/Toast";
+import { hasGroup, runBulk } from "../pick/bulkRun";
+import { carriedWith } from "../pick/picks";
+import { PICK_TEXT } from "../pick/text";
+import type { PickApi } from "../pick/usePicks";
 import { useRun } from "../run";
 import { useUiValue } from "../state";
 import { columnById, type RowContext } from "./columns";
 import type { ListModel } from "./model";
 import type { ListPrefs } from "./prefs";
-import { aimRow, nudgeRow, type RowAim, type RowMove, type RowSpot } from "./rowDrop";
+import { aimRow, aimRows, nudgeRow, type RowAim, type RowMove, type RowSpot } from "./rowDrop";
 import { RowGrip } from "./RowGrip";
 import { SortedNote } from "./SortedNote";
 import { intoText, notShownText, sortedRefusal } from "./text";
@@ -31,6 +36,7 @@ export interface RowMovesInput extends RowMovesHost {
   ctx: RowContext;
   prefs: ListPrefs;
   model: ListModel;
+  pick: PickApi | null;
   onPrefs(next: ListPrefs): void;
 }
 
@@ -38,8 +44,8 @@ export interface RowMoves {
   canMove(item: ItemId): boolean;
   grip(item: ItemId): ReactNode;
   onKey(e: ReactKeyboardEvent<HTMLElement>, item: ItemId): boolean;
-  lifted: ItemId | null;
-  aim: RowMove | null;
+  isLifted(item: ItemId): boolean;
+  aim: Pick<RowMove, "line" | "lit" | "into"> | null;
   flashOf(item: ItemId): Flash | undefined;
   note: ReactNode;
   label: ReactNode;
@@ -73,14 +79,7 @@ export function useRowMoves(p: RowMovesInput): RowMoves {
 
   if (note !== null && (note.key !== noteKey || readOnly)) setNote(null);
 
-  const act = (item: ItemId, aim: RowAim, after: Omit<Pending, "item">): void => {
-    if (aim.k === "none") return;
-    if (aim.k === "sorted") {
-      setNote({ item, key: noteKey });
-      setFlash({ item, k: "back" });
-      return;
-    }
-    const built = run(aim.intent, aim.say);
+  const landed = (item: ItemId, built: Built | null, after: Omit<Pending, "item">): void => {
     if (built === null) {
       setFlash({ item, k: "back" });
       return;
@@ -90,12 +89,35 @@ export function useRowMoves(p: RowMovesInput): RowMoves {
     pending.current = { item, ...after };
   };
 
+  const act = (item: ItemId, aim: RowAim, after: Omit<Pending, "item">): void => {
+    if (aim.k === "none") return;
+    if (aim.k === "sorted") {
+      setNote({ item, key: noteKey });
+      setFlash({ item, k: "back" });
+      return;
+    }
+    landed(item, run(aim.intent, aim.say), after);
+  };
+
+  const carriedBy = (item: ItemId): readonly ItemId[] | null => (p.pick === null ? null : carriedWith(p.pick.picks, item));
+
+  const drop = (item: ItemId, spot: RowSpot): void => {
+    const after = { focus: true, scroll: false };
+    const set = carriedBy(item);
+    if (set === null) {
+      act(item, aimRow(ctx, prefs, model, item, spot), after);
+      return;
+    }
+    const to = aimRows(ctx, model, set, item, spot);
+    if (to.k === "set") landed(item, runBulk(p.session, run, set, to.edit), after);
+  };
+
   const { drag, label, onGrip } = useRowDrag({
     scroller: p.scroller,
     bounds: p.bounds,
     hit: p.hit,
     can: canMove,
-    onDrop: (item, spot) => act(item, aimRow(ctx, prefs, model, item, spot), { focus: true, scroll: false }),
+    onDrop: drop,
   });
 
   useLayoutEffect(() => {
@@ -121,8 +143,24 @@ export function useRowMoves(p: RowMovesInput): RowMoves {
     return () => window.clearTimeout(t);
   }, [flash]);
 
-  const found = drag === null || drag.spot === null || !canMove(drag.item) ? null : aimRow(ctx, prefs, model, drag.item, drag.spot);
-  const aim = found !== null && found.k === "move" ? found : null;
+  const set = drag === null ? null : carriedBy(drag.item);
+  const inHand: ReadonlySet<ItemId> = new Set(drag === null ? [] : (set ?? [drag.item]));
+
+  const aimAt = (item: ItemId, spot: RowSpot): RowMoves["aim"] => {
+    if (set === null) {
+      const one = aimRow(ctx, prefs, model, item, spot);
+      return one.k === "move" ? one : null;
+    }
+    const all = aimRows(ctx, model, set, item, spot);
+    return all.k === "set" ? { line: null, lit: all.lit, into: null } : null;
+  };
+
+  const aim = drag === null || drag.spot === null || !canMove(drag.item) ? null : aimAt(drag.item, drag.spot);
+
+  const labelOf = (item: ItemId): string => {
+    if (set !== null) return PICK_TEXT.what(set.length, hasGroup(ctx.view, set));
+    return aim === null || aim.into === null ? nameOf(ctx, item) : intoText(nameOf(ctx, item), aim.into);
+  };
 
   const dismiss = (item: ItemId): void => {
     setNote(null);
@@ -140,7 +178,7 @@ export function useRowMoves(p: RowMovesInput): RowMoves {
       act(item, nudgeRow(ctx, prefs, model, item, e.key === "ArrowUp" ? -1 : 1), { focus: true, scroll: true });
       return true;
     },
-    lifted: drag === null ? null : drag.item,
+    isLifted: (item) => inHand.has(item),
     aim,
     flashOf: (item) => (flash !== null && flash.item === item ? flash.k : undefined),
     note:
@@ -159,7 +197,7 @@ export function useRowMoves(p: RowMovesInput): RowMoves {
         ? null
         : createPortal(
             <div ref={label} className="row-label" aria-hidden="true">
-              {aim === null || aim.into === null ? nameOf(ctx, drag.item) : intoText(nameOf(ctx, drag.item), aim.into)}
+              {labelOf(drag.item)}
             </div>,
             document.body,
           ),

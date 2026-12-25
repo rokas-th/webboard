@@ -9,7 +9,7 @@ import { parseKey } from "../plan/units";
 import { act } from "../test/act";
 import { ctxOf } from "../test/planCtx";
 import { buildAction } from "./build";
-import { bulkAssign, bulkGroup, bulkMove, bulkStep, bulkTrash, topMost, type Bulk } from "./bulk";
+import { bulkAssign, bulkGroup, bulkMove, bulkPeople, bulkStep, bulkTrash, topMost, type Bulk } from "./bulk";
 import { Refused, type Built, type Ctx } from "./intents";
 import { buildUndo } from "./undo";
 
@@ -140,6 +140,35 @@ describe("bulkStep", () => {
   it("throws for a step that is not in the plan, and refuses an item in the Trash", () => {
     expect(() => bulkStep(stepped().view, ["T1"], "zz")).toThrow("Step zz is not in this plan");
     expect(() => bulkStep(stepped().view, ["T1", "X"], "now")).toThrow(new Refused("“Old” is in the Trash. Restore it first."));
+  });
+});
+
+describe("bulkPeople", () => {
+  it("gives each task its own people in one action, full ones too, and leaves groups and unchanged tasks out", () => {
+    const ctx = plan();
+    const bulk = bulkPeople(ctx.view, [
+      { item: "T1", people: ["ole"] },
+      { item: "T2", people: [...EIGHT.slice(1), "ole"] },
+      { item: "C1", people: [...EIGHT, "ole"] },
+      { item: "U", people: [] },
+      { item: "G", people: ["ole"] },
+    ]);
+    expect(bulk).toEqual({
+      intent: {
+        t: "assigneesAll",
+        sets: [
+          { item: "T1", people: ["ole"] },
+          { item: "T2", people: [...EIGHT.slice(1), "ole"] },
+        ],
+      },
+      count: 2,
+      skipped: [
+        { id: "C1", reason: "assigneesFull" },
+        { id: "G", reason: "group" },
+      ],
+    });
+    const after = applied(ctx, built(ctx, bulk));
+    expect(after.view.plan.people.assignees.get("T1")).toEqual(["ole"]);
   });
 });
 

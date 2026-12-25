@@ -470,6 +470,7 @@ function ListTable(p: ListProps) {
     ctx,
     prefs,
     model,
+    pick: picks,
     onPrefs: setPrefs,
     scroller,
     bounds: () => {
@@ -806,7 +807,7 @@ function ListTable(p: ListProps) {
   const row = (id: ItemId) => {
     const ghost = ctx.ghosts.has(id);
     const pick = picks !== null && picks.can(id) ? picks : null;
-    const classes = [ghost ? "ghost-row" : "", ui.selected === id || pick?.has(id) === true ? "selected" : "", moves.lifted === id ? "row-lifted" : ""].filter((c) => c !== "").join(" ");
+    const classes = [ghost ? "ghost-row" : "", ui.selected === id || pick?.has(id) === true ? "selected" : "", moves.isLifted(id) ? "row-lifted" : ""].filter((c) => c !== "").join(" ");
     return (
       <tr
         key={id}

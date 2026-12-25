@@ -694,6 +694,125 @@ describe("picking cards on the Board", () => {
   });
 });
 
+const column = (step: string): HTMLElement => {
+  const el = document.querySelector<HTMLElement>(`.col[data-drop="${step}"], .col-strip[data-drop="${step}"]`);
+  if (el === null) throw new Error(`no column ${step}`);
+  return el;
+};
+
+const cargo = () => ({ setData: vi.fn(), setDragImage: vi.fn(), effectAllowed: "none" });
+
+const lit = (): (string | undefined)[] => [...document.querySelectorAll<HTMLElement>(".over[data-drop]")].map((c) => c.dataset.drop);
+
+const lifted = (): (string | undefined)[] => cardIds(".card.lifted");
+
+describe("dragging several cards on the Board", () => {
+  it("sets the step of every picked card, lights the column without a line, and keeps the set", async () => {
+    const t = await shown({ view: "board" });
+    pick("a", "b");
+    const apply = vi.spyOn(t.session, "apply");
+    const dataTransfer = cargo();
+    fireEvent.dragStart(card("a"), { dataTransfer });
+    expect(lifted()).toEqual(["a", "b"]);
+    fireEvent.dragOver(column("next"), { dataTransfer });
+    expect([lit(), document.querySelector("[data-insert]")]).toEqual([["next"], null]);
+    fireEvent.drop(column("next"), { dataTransfer });
+    expect(apply.mock.calls.map(([i]) => i)).toEqual([{ t: "toStep", items: ["a", "b"], step: "next" }]);
+    expect([picked(), lifted(), lit()]).toEqual([["a", "b"], [], []]);
+    expect(toastTexts()[0]).toMatch(/^2 tasks set to Next\./);
+  });
+
+  it("drags the one card with the count on it, and leaves nothing of that picture on the page", async () => {
+    await shown({ view: "board" });
+    pick("a", "b", "u");
+    const dataTransfer = cargo();
+    fireEvent.dragStart(card("a"), { dataTransfer });
+    const [picture] = dataTransfer.setDragImage.mock.calls[0];
+    expect([picture.querySelector(".drag-count").textContent, picture.querySelector(".card-name").textContent]).toEqual(["3", "Pour footings"]);
+    expect([picture.getAttribute("aria-hidden"), picture.querySelector("[data-card], [tabindex]:not([tabindex='-1'])")]).toEqual(["true", null]);
+    await settle();
+    expect(document.querySelector(".drag-picture")).toBeNull();
+    fireEvent.dragEnd(card("a"), { dataTransfer });
+    expect(lifted()).toEqual([]);
+  });
+
+  it("does nothing on the dragged card's own column, and does not light it", async () => {
+    const t = await shown({ view: "board" });
+    pick("a", "u");
+    const apply = vi.spyOn(t.session, "apply");
+    const own = card("a").closest<HTMLElement>("[data-drop]")?.dataset.drop;
+    if (own === undefined) throw new Error("the card is in no column");
+    const dataTransfer = cargo();
+    fireEvent.dragStart(card("a"), { dataTransfer });
+    fireEvent.dragOver(column(own), { dataTransfer });
+    expect([lit(), document.querySelector("[data-insert]")]).toEqual([[], null]);
+    fireEvent.drop(column(own), { dataTransfer });
+    expect([apply.mock.calls, toastTexts(), picked()]).toEqual([[], [], ["a", "u"]]);
+  });
+
+  it("moves an unpicked card alone and leaves the set", async () => {
+    const t = await shown({ view: "board" });
+    pick("a", "b");
+    const dataTransfer = cargo();
+    fireEvent.dragStart(card("c"), { dataTransfer });
+    expect([lifted(), dataTransfer.setDragImage.mock.calls]).toEqual([[], []]);
+    fireEvent.dragOver(column("next"), { dataTransfer });
+    const apply = vi.spyOn(t.session, "apply");
+    fireEvent.drop(column("next"), { dataTransfer });
+    expect(apply).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(apply.mock.calls[0][0])).toContain('"c"');
+    expect(JSON.stringify(apply.mock.calls[0][0])).not.toMatch(/"items":\["a"|"item":"[ab]"/);
+    expect(picked()).toEqual(["a", "b"]);
+  });
+
+  describe("by touch", () => {
+    const finger = (type: "pointerDown" | "pointerMove" | "pointerUp", x: number): void => {
+      act(() => {
+        fireEvent[type](card("a"), { button: 0, pointerId: 3, pointerType: "touch", clientX: x, clientY: 60 });
+      });
+    };
+
+    const lift = async (): Promise<TestSession> => {
+      setPlatform(IPAD);
+      const t = await shown({ view: "board", ipad: true });
+      fireEvent.click(screen.getByRole("button", { name: "Select" }));
+      pressOn(card("a"), { pointerType: "touch" });
+      pressOn(card("b"), { pointerType: "touch" });
+      Object.defineProperty(document, "elementFromPoint", { configurable: true, value: () => column("next") });
+      finger("pointerDown", 60);
+      await act(async () => {
+        await new Promise<void>((r) => setTimeout(r, 520));
+      });
+      return t;
+    };
+
+    afterEach(() => {
+      Reflect.deleteProperty(document, "elementFromPoint");
+    });
+
+    it("lifts every picked card, and drops them together", async () => {
+      const t = await lift();
+      expect(lifted()).toEqual(["a", "b"]);
+      const apply = vi.spyOn(t.session, "apply");
+      finger("pointerMove", 300);
+      expect([lit(), document.querySelector("[data-insert]")]).toEqual([["next"], null]);
+      finger("pointerUp", 300);
+      expect(apply.mock.calls.map(([i]) => i)).toEqual([{ t: "toStep", items: ["a", "b"], step: "next" }]);
+      expect([lifted(), picked()]).toEqual([[], ["a", "b"]]);
+    });
+
+    it("puts them back on Escape and keeps the set", async () => {
+      const t = await lift();
+      const apply = vi.spyOn(t.session, "apply");
+      finger("pointerMove", 300);
+      key("Escape");
+      expect([lifted(), lit(), picked(), uiNow().selecting]).toEqual([[], [], ["a", "b"], true]);
+      finger("pointerUp", 300);
+      expect(apply).not.toHaveBeenCalled();
+    });
+  });
+});
+
 const OUTLINED: readonly SeedItem[] = [...SEED, { id: "h", name: "Fit out", kind: "group" }, { id: "e", name: "Hang doors", parent: "h", start: "2026-11-18", dur: 2 }];
 
 const found = (sel: string): HTMLElement => {
@@ -709,6 +828,14 @@ const mark = (id: ItemId): HTMLElement => found(`.tl-row[data-row="${id}"] > .pi
 const barOf = (id: ItemId): HTMLElement => found(`[data-bar="${id}"]`);
 
 const lines = (sel: string): (string | undefined)[] => [...document.querySelectorAll<HTMLElement>(`.tl-row${sel}`)].map((r) => r.dataset.row);
+
+const dragAt = (clientX: number, mods: Mods = {}) => ({ button: 0, pointerId: 1, pointerType: "mouse", clientX, clientY: 60, ...mods });
+
+const dragBar = (el: Element, dx: number, mods: Mods = {}): void => {
+  fireEvent.pointerDown(el, dragAt(100, mods));
+  fireEvent.pointerMove(el, dragAt(100 + dx, mods));
+  fireEvent.pointerUp(el, dragAt(100 + dx, mods));
+};
 
 const timeline = (o: { seed?: readonly SeedItem[]; ipad?: boolean } = {}): Promise<TestSession> => shown({ seed: OUTLINED, view: "timeline", ...o });
 
@@ -849,16 +976,78 @@ describe("picking rows and bars in the Timeline", () => {
     expect([picked(), uiNow().selecting]).toEqual([["a"], true]);
   });
 
-  it("moves the one dragged bar on a drag that starts with a modifier, and keeps the set", async () => {
+  it("moves every picked task with a drag of one of their bars, with or without a modifier, and keeps the set", async () => {
     const t = await timeline();
     pick("a", "c");
     const apply = vi.spyOn(t.session, "apply");
-    const at = (clientX: number) => ({ button: 0, pointerId: 1, pointerType: "mouse", clientX, clientY: 60, metaKey: true });
-    fireEvent.pointerDown(barOf("a"), at(100));
-    fireEvent.pointerMove(barOf("a"), at(140));
-    fireEvent.pointerUp(barOf("a"), at(140));
-    expect(apply.mock.calls.map(([i]) => i)).toEqual([{ t: "move", items: ["a"], days: 1 }]);
+    dragBar(barOf("a"), 40, { metaKey: true });
+    dragBar(barOf("c"), -40);
+    expect(apply.mock.calls.map(([i]) => i)).toEqual([
+      { t: "move", items: ["a", "c"], days: 1 },
+      { t: "move", items: ["a", "c"], days: -1 },
+    ]);
+    expect(toastTexts()[0]).toMatch(/^2 tasks moved 1 day later\./);
     expect(picked()).toEqual(["a", "c"]);
+  });
+
+  it("counts every moved task beside the dragged bar, and shows one landing place", async () => {
+    await timeline();
+    pick("a", "c", "e");
+    fireEvent.pointerDown(barOf("a"), dragAt(100));
+    fireEvent.pointerMove(barOf("a"), dragAt(140));
+    expect([...document.querySelectorAll(".drop-ghost")].map((g) => g.textContent)).toEqual(["moves 3"]);
+    fireEvent.pointerUp(barOf("a"), dragAt(140));
+  });
+
+  it("moves an unpicked bar alone and leaves the set", async () => {
+    const t = await timeline();
+    pick("a", "c");
+    const apply = vi.spyOn(t.session, "apply");
+    dragBar(barOf("e"), 40);
+    expect(apply.mock.calls.map(([i]) => i)).toEqual([{ t: "move", items: ["e"], days: 1 }]);
+    expect(picked()).toEqual(["a", "c"]);
+  });
+
+  it("changes the length and the start of the one bar", async () => {
+    const t = await timeline();
+    pick("a", "c");
+    const apply = vi.spyOn(t.session, "apply");
+    dragBar(found('[data-bar="a"] [data-h="r"]'), 40);
+    dragBar(found('[data-bar="a"] [data-h="l"]'), 40);
+    expect(apply.mock.calls.map(([i]) => [i.t, "item" in i ? i.item : null])).toEqual([
+      ["resize", "a"],
+      ["schedule", "a"],
+    ]);
+  });
+
+  it("names a picked task without dates that a drag leaves out", async () => {
+    const t = await timeline({ seed: [...OUTLINED, { id: "k", name: "Snag list", kind: "group" }] });
+    pick("a", "k");
+    dragBar(barOf("a"), 40);
+    expect(startOf(t, "a")).toBe("2026-11-11");
+    expect(toastTexts()[0]).toMatch(/^1 task moved 1 day later\. “Snag list” was left out: it has no dates\./);
+  });
+
+  it("drops the drag on Escape and keeps the set", async () => {
+    const t = await timeline();
+    pick("a", "c");
+    const apply = vi.spyOn(t.session, "apply");
+    fireEvent.pointerDown(barOf("a"), dragAt(100));
+    fireEvent.pointerMove(barOf("a"), dragAt(140));
+    key("Escape");
+    fireEvent.pointerUp(barOf("a"), dragAt(140));
+    expect([apply.mock.calls, picked(), document.querySelector(".drop-ghost")]).toEqual([[], ["a", "c"], null]);
+  });
+
+  it("moves what is still picked when a task left the set during the drag", async () => {
+    const t = await timeline();
+    pick("a", "c", "e");
+    fireEvent.pointerDown(barOf("a"), dragAt(100));
+    fireEvent.pointerMove(barOf("a"), dragAt(140));
+    await otherDevice(t, ["c"]);
+    const apply = vi.spyOn(t.session, "apply");
+    fireEvent.pointerUp(barOf("a"), dragAt(140));
+    expect(apply.mock.calls.map(([i]) => i)).toEqual([{ t: "move", items: ["a", "e"], days: 1 }]);
   });
 
   it("takes ⌘A for the tasks shown, without groups, folded or undated ones", async () => {

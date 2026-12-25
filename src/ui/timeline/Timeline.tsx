@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { Refused, type Intent } from "../../actions/intents";
+import { bulkMove } from "../../actions/bulk";
+import { Refused, type Built, type Intent } from "../../actions/intents";
 import { toDay, type Day } from "../../domain/dates";
 import { haptic } from "../../services/haptics";
 import type { ItemId, LinkType, PlanId } from "../../domain/model";
@@ -22,7 +23,9 @@ import { Chart, itemOf, rowAt, type DropGhost, type Point, type TempLink, type T
 import { fitSpan, geometry, leadFor, pinched, PPD, ROW, type Geometry } from "./geometry";
 import { gestureIntent, isClick, startIntent } from "./gesture";
 import { useDetail } from "../detail/DetailContext";
+import { runBulk } from "../pick/bulkRun";
 import { keysOf } from "../pick/PickBox";
+import { carriedWith } from "../pick/picks";
 import { Grid, type Marks, type Placed } from "./Grid";
 import { nothingFits, rowFilter, timelineRows, visibleRange } from "./rows";
 import { Scale } from "./Scale";
@@ -454,6 +457,24 @@ export function Timeline(p: { session: PlanSession; filtered: Filtered; outline:
     return label;
   };
 
+  const carriedBy = (item: ItemId, intent: Intent): { ids: readonly ItemId[]; days: number } | null => {
+    const ids = intent.t === "move" && pick !== null ? carriedWith(pick.picks, item) : null;
+    return ids === null || intent.t !== "move" ? null : { ids, days: intent.days };
+  };
+
+  const withPicks = (item: ItemId, intent: Intent): Intent => {
+    const set = carriedBy(item, intent);
+    if (set === null) return intent;
+    const whole = bulkMove(view, set.ids, set.days).intent;
+    if (whole === null) throw new Error(`Timeline: nothing picked with ${item} has dates`);
+    return whole;
+  };
+
+  const land = (item: ItemId, intent: Intent): Built | null => {
+    const set = carriedBy(item, intent);
+    return set === null ? run(intent) : runBulk(p.session, run, set.ids, { t: "move", days: set.days });
+  };
+
   const show = (item: ItemId, mode: Mode, dx: number, from: Point, at: Point, lifted: boolean): void => {
     const index = indexOf(item);
     if (index < 0) {
@@ -474,7 +495,7 @@ export function Timeline(p: { session: PlanSession; filtered: Filtered; outline:
     const milestone = itemOf(view, item).kind === "milestone";
     const left = milestone ? geo.x(span.start) + geo.ppd / 2 - 7 : geo.x(span.start);
     const width = milestone ? 14 : geo.x(span.end) - geo.x(span.start) + geo.ppd;
-    setGhost({ item, left, width, top: index * ROW + 8, label: previewLabel(intent) });
+    setGhost({ item, left, width, top: index * ROW + 8, label: previewLabel(withPicks(item, intent)) });
   };
 
   const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>): void => {
@@ -493,7 +514,7 @@ export function Timeline(p: { session: PlanSession; filtered: Filtered; outline:
       cancel();
       const intent =
         handle === "link" ? gestureIntent(geo, { kind: "link", item, dxPx: dx, target: target ?? undefined }) : intentOf(geo, MODE[handle], item, dx);
-      if (intent !== null && run(intent) !== null) haptic("light");
+      if (intent !== null && land(item, intent) !== null) haptic("light");
     },
     clear: cancel,
   };
@@ -525,7 +546,7 @@ export function Timeline(p: { session: PlanSession; filtered: Filtered; outline:
       return;
     }
     const intent = intentOf(geo, d.mode, d.item, up.x - d.down.x);
-    if (intent !== null) run(intent);
+    if (intent !== null) land(d.item, intent);
   };
 
   const { open: outlineOpen, phone, stored: outlineStored, onCommit: commitOutline } = outline;

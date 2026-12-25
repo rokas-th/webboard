@@ -43,7 +43,8 @@ import { showItem } from "../filter/show";
 import { noTaskFits, useViewer, type Filtered } from "../filter/useFiltered";
 import { useRun } from "../run";
 import { DrawnMark, keysOf } from "../pick/PickBox";
-import { NO_KEYS, type PressKeys } from "../pick/picks";
+import { runBulk } from "../pick/bulkRun";
+import { carriedWith, NO_KEYS, type PressKeys } from "../pick/picks";
 import { planMatcher } from "../search/match";
 import { useUiValue } from "../state";
 import { isClick } from "../timeline/gesture";
@@ -132,6 +133,7 @@ function BoardPages(p: PhoneBoardProps) {
   const leaveRef = useRef<() => void>(() => undefined);
   const [mark, setMark] = useState<Mark | null>(null);
   const [lifted, setLifted] = useState<ItemId | null>(null);
+  const [lit, setLit] = useState<string | null>(null);
   const projection = projectBoard(view.plan, view.derived);
   const query = ui.query.trim();
   const notesSeen = useNotes(p.session, query !== "");
@@ -309,13 +311,29 @@ function BoardPages(p: PhoneBoardProps) {
     return { to, slot: slotAt(view, projection, layout, pageEl(shownPage.key), item, to, y) };
   };
 
+  const carriedBy = (item: ItemId | null): readonly ItemId[] | null => (item === null || pick === null ? null : carriedWith(pick.picks, item));
+
+  const stepForSet = (item: ItemId): Step | null => {
+    const step = shownPage === undefined ? null : shownPage.step;
+    return step === null || projection.columnOf.get(item) === step.id ? null : step;
+  };
+
   const aimLine = (d: Drag): void => {
-    const found = slotOf(d.item, d.y);
+    const several = carriedBy(d.item) !== null;
+    const page = several && stepForSet(d.item) !== null ? current : null;
+    if (lit !== page) setLit(page);
+    const found = several ? null : slotOf(d.item, d.y);
     const next = found !== null && found.slot.k === "spot" ? found.slot.mark : null;
     if (mark?.card !== next?.card || mark?.side !== next?.side) setMark(next);
   };
 
   const dropCard = (item: ItemId, y: number): void => {
+    const set = carriedBy(item);
+    if (set !== null) {
+      const step = stepForSet(item);
+      if (step !== null) runBulk(p.session, run, set, { t: "step", step: step.id });
+      return;
+    }
     const found = slotOf(item, y);
     if (found === null) return;
     if (found.slot.k === "column") cards.moveTo(item, found.to);
@@ -371,6 +389,7 @@ function BoardPages(p: PhoneBoardProps) {
   const endLift = (): void => {
     endDrag();
     setMark(null);
+    setLit(null);
     const unblock = stopScroll.current;
     stopScroll.current = null;
     if (unblock !== null) unblock();
@@ -544,10 +563,12 @@ function BoardPages(p: PhoneBoardProps) {
     return pick.can(id) ? { role: "checkbox", "aria-checked": pick.has(id) } : { role: "button", "aria-disabled": true };
   };
 
+  const inHand: ReadonlySet<ItemId> = new Set(lifted === null ? [] : (carriedBy(lifted) ?? [lifted]));
+
   const card = (item: Item) => (
     <div
       key={item.id}
-      className={["card", ...(ui.selected === item.id || pick?.has(item.id) === true ? ["selected"] : []), ...(lifted === item.id ? ["lifted"] : [])].join(" ")}
+      className={["card", ...(ui.selected === item.id || pick?.has(item.id) === true ? ["selected"] : []), ...(inHand.has(item.id) ? ["lifted"] : [])].join(" ")}
       data-card={item.id}
       data-insert={mark !== null && mark.card === item.id ? mark.side : undefined}
       {...roleOf(item.id)}
@@ -596,7 +617,7 @@ function BoardPages(p: PhoneBoardProps) {
     }
     const past = pastLimit(pg);
     return (
-      <div className="page-head">
+      <div className={lit === pg.key ? "page-head lit" : "page-head"}>
         <span className="swatch" />
         <h2>{step.name.toLocaleUpperCase()}</h2>
         <span className={past ? "col-count over" : "col-count"} title={past && pg.limit !== null ? (filter === null ? overLimit(pg.limit) : overLimitInAll(pg.count, pg.limit)) : undefined}>
