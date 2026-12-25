@@ -156,7 +156,8 @@ describe("The own export, read back", () => {
   const exported = (s: PlanSession, cols: readonly ColumnId[]): string =>
     listCsv(
       rowContext(s.view(), (id) => s.note(id).toString(), null, LOG_STYLE),
-      { ...DEFAULT_LIST_PREFS, cols: cols.map((id) => ({ id, w: null })), scope: "all", group: "outline" },
+      { ...DEFAULT_LIST_PREFS, cols: cols.map((id) => ({ id, w: null })), group: "outline" },
+      null,
     ).text;
 
   const LISTS = ["Depends on", "Blocks"];

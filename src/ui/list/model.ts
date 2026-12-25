@@ -1,14 +1,12 @@
 import { formerText } from "../../actions/copy";
-import { meId, type MeState } from "../../domain/me";
-import type { Item, ItemId, PersonId, StepColour, StepId } from "../../domain/model";
-import { derivedStatus } from "../status";
+import type { ItemId, PersonId, StepColour, StepId } from "../../domain/model";
+import { fitting, narrowMatcher, type Narrow } from "../filter/filter";
 import { heldOf } from "../people/assign";
 import { stepOf, columnById, type RowContext, type SortValue } from "./columns";
 import { listGroups } from "./groups";
-import { SCOPE_IDS, type Chip, type ChipField, type ColumnId, type ListPrefs, type ScopeId, type SortKey } from "./prefs";
+import type { ColumnId, ListPrefs, SortKey } from "./prefs";
 import { UNASSIGNED } from "../people/text";
 import { NO_STEP } from "./text";
-import type { Matcher } from "../search/match";
 
 export type SectionOf =
   | { k: "all" }
@@ -30,18 +28,9 @@ export interface ListSection {
 export interface ListModel {
   sections: readonly ListSection[];
   order: readonly ItemId[];
-  scoped: number;
+  fits: number;
   shown: number;
-  scopeCounts: Readonly<Record<ScopeId, number>>;
 }
-
-const SOON_WORKDAYS = 7;
-
-const itemOf = (ctx: RowContext, id: ItemId): Item => {
-  const item = ctx.view.plan.items.get(id);
-  if (item === undefined) throw new Error(`List: no item ${id}`);
-  return item;
-};
 
 const outlineAt = (ctx: RowContext, id: ItemId): number => {
   const at = ctx.outline.get(id);
@@ -52,63 +41,6 @@ const outlineAt = (ctx: RowContext, id: ItemId): number => {
 const byPlan = (ctx: RowContext) => (a: ItemId, b: ItemId): number => outlineAt(ctx, a) - outlineAt(ctx, b);
 
 export const planOrder = (ctx: RowContext): ItemId[] => listGroups(ctx.view).flatMap((s) => s.items).sort(byPlan(ctx));
-
-const done = (ctx: RowContext, id: ItemId): boolean => derivedStatus(ctx.view, id, "List") === "done";
-
-const blocked = (ctx: RowContext, id: ItemId): boolean => !done(ctx, id) && ctx.links.some((l) => l.to === id && !done(ctx, l.from));
-
-const dueSoon = (ctx: RowContext, id: ItemId): boolean => {
-  if (done(ctx, id)) return false;
-  const end = ctx.view.derived.end.get(id);
-  return end !== undefined && end >= ctx.today && end <= ctx.cal.addWork(ctx.today, SOON_WORKDAYS);
-};
-
-const SCOPES: Readonly<Record<ScopeId, (ctx: RowContext, id: ItemId) => boolean>> = {
-  open: (ctx, id) => !done(ctx, id),
-  soon: dueSoon,
-  late: (ctx, id) => ctx.view.derived.late.has(id),
-  blocked,
-  unscheduled: (ctx, id) => {
-    const s = itemOf(ctx, id).schedule;
-    return s === null || s.start === null;
-  },
-  unassigned: (ctx, id) => heldOf(ctx.view, id).length === 0,
-  milestones: (ctx, id) => itemOf(ctx, id).kind === "milestone",
-  done,
-  all: () => true,
-  mine: (ctx, id) => !done(ctx, id) && heldOf(ctx.view, id).some((p) => p === meId(ctx.me)),
-};
-
-export const shownScopes = (me: MeState, stored: ScopeId): readonly ScopeId[] => SCOPE_IDS.filter((s) => s !== "mine" || me.kind !== "none" || stored === "mine");
-
-const scopeLive = (ctx: RowContext, scope: ScopeId): boolean => scope !== "mine" || meId(ctx.me) !== null;
-
-export const inScope = (ctx: RowContext, scope: ScopeId, id: ItemId): boolean => scopeLive(ctx, scope) && (ctx.ghosts.has(id) || SCOPES[scope](ctx, id));
-
-const under = (ctx: RowContext, id: ItemId, group: ItemId): boolean => {
-  const parent = itemOf(ctx, id).place.parent;
-  return parent !== null && (parent === group || under(ctx, parent, group));
-};
-
-const CHIP_TEST: Readonly<Record<ChipField, (ctx: RowContext, id: ItemId, v: string | null) => boolean>> = {
-  step: (ctx, id, v) => (stepOf(ctx, id)?.id ?? null) === v,
-  assignee: (ctx, id, v) => {
-    const held = heldOf(ctx.view, id);
-    return v === null ? held.length === 0 : held.includes(v);
-  },
-  kind: (ctx, id, v) => itemOf(ctx, id).kind === v,
-  group: (ctx, id, v) => (v === null ? itemOf(ctx, id).place.parent === null : under(ctx, id, v)),
-};
-
-const FIELDS: readonly ChipField[] = ["step", "assignee", "kind", "group"];
-
-export function passesChips(ctx: RowContext, chips: readonly Chip[], id: ItemId): boolean {
-  if (ctx.ghosts.has(id)) return true;
-  return FIELDS.every((f) => {
-    const mine = chips.filter((c) => c.f === f);
-    return mine.length === 0 || mine.some((c) => CHIP_TEST[f](ctx, id, c.v));
-  });
-}
 
 const compareValues = (a: SortValue, b: SortValue): number => {
   if (typeof a === "number" && typeof b === "number") return a - b;
@@ -155,11 +87,6 @@ export function sortClick(prefs: ListPrefs, id: ColumnId, shift: boolean): ListP
   const primary = prefs.sort[0];
   if (primary === undefined || primary.id !== id) return { ...prefs, sort: [{ id, dir: "asc" }] };
   return { ...prefs, sort: primary.dir === "asc" ? [{ id, dir: "desc" }] : [] };
-}
-
-export function toggleChip(prefs: ListPrefs, chip: Chip): ListPrefs {
-  const has = prefs.chips.some((c) => c.f === chip.f && c.v === chip.v);
-  return { ...prefs, chips: has ? prefs.chips.filter((c) => !(c.f === chip.f && c.v === chip.v)) : [...prefs.chips, chip] };
 }
 
 interface Bucket {
@@ -234,35 +161,21 @@ const bucketsOf = (ctx: RowContext, prefs: ListPrefs, rows: readonly ItemId[]): 
   return [{ key: "all", of: { k: "all" }, title: "", swatch: null, group: null, test: () => true }];
 };
 
-export function listModel(ctx: RowContext, prefs: ListPrefs, match: Matcher | null): ListModel {
+export function listModel(ctx: RowContext, prefs: ListPrefs, narrow: Narrow): ListModel {
   const all = planOrder(ctx);
-  const chipped = all.filter((id) => passesChips(ctx, prefs.chips, id));
-  const rows = chipped.filter((id) => inScope(ctx, prefs.scope, id));
-  const found = match === null ? rows : rows.filter(match);
-  const sorted = prefs.group === "step" && prefs.sort.length === 0 ? boardOrder(ctx, found) : sortRows(ctx, prefs.sort, found);
+  const visible = narrowMatcher(narrow);
+  const rows = visible === null ? all : all.filter(visible);
+  const sorted = prefs.group === "step" && prefs.sort.length === 0 ? boardOrder(ctx, rows) : sortRows(ctx, prefs.sort, rows);
   const sections = bucketsOf(ctx, prefs, sorted)
     .map((b) => ({ key: b.key, of: b.of, title: b.title, swatch: b.swatch, group: b.group, rows: sorted.filter((id) => b.test(id)) }))
     .filter((s) => s.rows.length > 0);
   const placed = sections.flatMap((s) => s.rows);
   if (placed.length !== sorted.length) throw new Error(`listModel: ${sorted.length} rows but ${placed.length} placed by ${prefs.group}`);
-  const live = (ids: readonly ItemId[]): number => ids.filter((id) => !ctx.ghosts.has(id)).length;
-  const count = (s: ScopeId): number => live(chipped.filter((id) => inScope(ctx, s, id)));
+  const live = all.filter((id) => !ctx.ghosts.has(id));
   return {
     sections,
     order: placed,
-    scoped: live(rows),
-    shown: live(found),
-    scopeCounts: {
-      open: count("open"),
-      soon: count("soon"),
-      late: count("late"),
-      blocked: count("blocked"),
-      unscheduled: count("unscheduled"),
-      unassigned: count("unassigned"),
-      milestones: count("milestones"),
-      done: count("done"),
-      all: count("all"),
-      mine: count("mine"),
-    },
+    fits: live.filter((id) => fitting({ ...narrow, search: null }, id)).length,
+    shown: live.filter((id) => fitting(narrow, id)).length,
   };
 }

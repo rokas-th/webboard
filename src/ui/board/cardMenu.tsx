@@ -8,6 +8,7 @@ import { STALE_CONFIRM } from "../common/NativeConfirm";
 import { usePickMenu } from "../common/pickMenu";
 import { toast } from "../../design/ui/Toast";
 import { duplicateRow } from "../duplicate";
+import { useViewer } from "../filter/useFiltered";
 import { assignSection, heldOf, personOfRow } from "../people/assign";
 import { useRun } from "../run";
 import { useUiValue } from "../state";
@@ -45,6 +46,7 @@ export const liveStep = (session: PlanSession, id: StepId): Step | null => steps
 export function useCardMenu(session: PlanSession, readOnly: boolean, onOpen: (item: ItemId) => void, movesOf: (item: ItemId) => CardMoves = () => NO_MOVES): CardMenu {
   const view = usePlanView(session);
   const { ui, setUi } = useUiValue();
+  const viewer = useViewer(session.view().plan.id);
   const { run } = useRun(session);
   const menu = usePickMenu(CARD_MENU);
 
@@ -120,7 +122,7 @@ export function useCardMenu(session: PlanSession, readOnly: boolean, onOpen: (it
       return;
     }
     if (row === "duplicate") {
-      duplicateRow(run, () => session.view(), ui, setUi, item);
+      duplicateRow(run, () => session.view(), ui, setUi, viewer, item);
       return;
     }
     if (row === "delete") {

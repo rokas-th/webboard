@@ -4,6 +4,7 @@ import { childrenOf } from "../../plan/project";
 import type { PlanSession } from "../../store/session";
 import { testSession, type SeedItem, type TestSession } from "../../test/session";
 import { themed } from "../../test/theme";
+import { uiState } from "../../test/ui";
 import { clearToasts } from "../../design/ui/Toast";
 import { DetailContext, type DetailApi } from "../detail/DetailContext";
 import { ItemSheet } from "../phone/ItemSheet";
@@ -21,30 +22,7 @@ afterEach(async () => {
   await Promise.all(sessions.splice(0).map((s) => s.close()));
 });
 
-const UI: UiState = {
-  plan: null,
-  view: "timeline",
-  zoom: "W",
-  fitPpd: null,
-  selected: "a",
-  collapsed: new Set(),
-  baseline: null,
-  dialog: null,
-  review: null,
-  reveal: null,
-  follow: null,
-  naming: null,
-  settings: null,
-  settingsRow: null,
-  settingsRoot: false,
-  syncPane: null,
-  sidebarOpen: true,
-  sidebarWidth: null,
-  query: "",
-  searchAsk: 0,
-  columnsAsk: 0,
-  rowAsk: null,
-};
+const UI = uiState({ selected: "a" });
 
 const SEED: readonly SeedItem[] = [
   { id: "a", name: "A", start: "2026-11-10", dur: 3 },
@@ -85,7 +63,7 @@ describe("Duplicate in the item panel (product-7)", () => {
       fireEvent.click(screen.getByRole("button", { name: "Duplicate" }));
     });
     const copy = copyId(t);
-    expect(setUi.mock.calls).toEqual([[{ selected: copy, follow: copy }]]);
+    expect(setUi.mock.calls).toEqual([[{ selected: copy, kept: null, follow: copy }]]);
   });
 
   it("only selects the copy in the List", async () => {
@@ -94,7 +72,7 @@ describe("Duplicate in the item panel (product-7)", () => {
     act(() => {
       fireEvent.click(screen.getByRole("button", { name: "Duplicate" }));
     });
-    expect(setUi.mock.calls).toEqual([[{ selected: copyId(t) }]]);
+    expect(setUi.mock.calls).toEqual([[{ selected: copyId(t), kept: null }]]);
   });
 
   it("offers no Duplicate read-only", async () => {
@@ -136,6 +114,6 @@ describe("Duplicate in the item panel (product-7)", () => {
       fireEvent.click(screen.getByRole("button", { name: "Duplicate" }));
     });
     const copy = copyId(t);
-    expect(setUi.mock.calls).toEqual([[{ selected: copy, follow: copy }]]);
+    expect(setUi.mock.calls).toEqual([[{ selected: copy, kept: null, follow: copy }]]);
   });
 });

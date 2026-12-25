@@ -561,6 +561,12 @@ export function usePlanView(session: PlanSession): PlanView {
 
 const quiet = (): (() => void) => () => undefined;
 
+export function usePlanViewOf(session: PlanSession | null): PlanView | null {
+  const subscribe = useCallback((cb: () => void) => (session === null ? quiet() : session.subscribe(cb)), [session]);
+  const snapshot = useCallback(() => (session === null ? null : session.view()), [session]);
+  return useSyncExternalStore(subscribe, snapshot);
+}
+
 export function useNotes(session: PlanSession | null, active: boolean): number {
   const subscribe = useCallback((cb: () => void) => (active && session !== null ? session.onNotes(cb) : quiet()), [session, active]);
   const snapshot = useCallback(() => (active && session !== null ? session.notesVersion() : 0), [session, active]);

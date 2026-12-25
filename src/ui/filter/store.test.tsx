@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearToasts, COPY_DETAILS, Toasts } from "../../design/ui/Toast";
-import { DEFAULT_LIST_PREFS, listKey, writeListPrefs, type Chip, type ListPrefs, type ScopeId } from "../list/prefs";
+import { DEFAULT_LIST_PREFS, listKey, writeListPrefs, type OldChip, type OldListFilter, type OldScope } from "../list/prefs";
 import { BLANK_FILTER, type PlanFilter } from "./filter";
 import { BLANK_RECORD, carriedFilter, filterKey, readFilter, readFilterRecord, readSavedFilter, useFilter, writeFilter, type FilterRecord } from "./store";
 import { FILTER_UNREADABLE, VALUE_LIMIT } from "./text";
@@ -52,10 +52,10 @@ const FULL: FilterRecord = {
 
 const filter = (over: Partial<PlanFilter>): PlanFilter => ({ ...BLANK_FILTER, ...over });
 
-const groupChips = (n: number): Chip[] => Array.from({ length: n }, (_, i) => ({ f: "group", v: `g${i}` }));
+const groupChips = (n: number): OldChip[] => Array.from({ length: n }, (_, i) => ({ f: "group", v: `g${i}` }));
 
-const saveList = (over: Partial<ListPrefs>): string => {
-  const text = JSON.stringify({ ...DEFAULT_LIST_PREFS, ...over });
+const saveList = (over: Partial<OldListFilter>): string => {
+  const text = JSON.stringify({ ...DEFAULT_LIST_PREFS, v: 2, scope: "open", chips: [], ...over });
   storage.setItem(listKey(PLAN), text);
   return text;
 };
@@ -120,12 +120,12 @@ describe("the stored record", () => {
 });
 
 describe("carrying the List's scope and chips over", () => {
-  const chips: readonly Chip[] = [
+  const chips: readonly OldChip[] = [
     { f: "assignee", v: "ada" },
     { f: "kind", v: "task" },
     { f: "step", v: null },
   ];
-  const cases: readonly (readonly [ScopeId, readonly Chip[], PlanFilter])[] = [
+  const cases: readonly (readonly [OldScope, readonly OldChip[], PlanFilter])[] = [
     ["open", [], BLANK_FILTER],
     ["open", chips, filter({ values: chips, only: "open" })],
     ["soon", [], filter({ only: "soon" })],
@@ -172,7 +172,7 @@ describe("carrying the List's scope and chips over", () => {
     expect(readFilter(storage, PLAN)).toEqual(BLANK_RECORD);
   });
 
-  it.each<ScopeId>(["unassigned", "milestones"])("keeps 32 chips and %s, 33 values in all, through a write and a read", (scope) => {
+  it.each<OldScope>(["unassigned", "milestones"])("keeps 32 chips and %s, 33 values in all, through a write and a read", (scope) => {
     saveList({ scope, chips: groupChips(32) });
     const carried = readFilter(storage, PLAN);
     expect(carried.filter.values).toHaveLength(33);
@@ -253,15 +253,17 @@ describe("useFilter", () => {
     expect(last()).toEqual(BLANK_RECORD);
   });
 
-  it("follows the List's record while no filter is stored, and no longer once one is", () => {
+  it("keeps the filter carried from an old List record when the List writes its settings, and leaves a stored one alone", () => {
+    saveList({ scope: "late" });
     render(shown(PLAN));
-    act(() => writeListPrefs(storage, PLAN, { ...DEFAULT_LIST_PREFS, scope: "late" }));
+    expect([last().filter, storage.getItem(filterKey(PLAN))]).toEqual([filter({ when: "late" }), null]);
+    act(() => writeListPrefs(storage, PLAN, DEFAULT_LIST_PREFS));
     expect(last().filter).toEqual(filter({ when: "late" }));
+    expect(storage.getItem(filterKey(PLAN))).toBe(JSON.stringify(last()));
     act(() => writeFilter(storage, PLAN, BLANK_RECORD));
-    expect(last()).toEqual(BLANK_RECORD);
     const before = last();
-    act(() => writeListPrefs(storage, PLAN, { ...DEFAULT_LIST_PREFS, scope: "done" }));
-    expect(last()).toBe(before);
+    act(() => writeListPrefs(storage, PLAN, { ...DEFAULT_LIST_PREFS, group: "step" }));
+    expect([last(), last() === before]).toEqual([BLANK_RECORD, true]);
   });
 
   it("replaces an unreadable record with one toast", () => {

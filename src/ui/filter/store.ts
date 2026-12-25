@@ -1,7 +1,7 @@
 import { useLayoutEffect, useSyncExternalStore } from "react";
 import { toast } from "../../design/ui/Toast";
 import type { PlanId } from "../../domain/model";
-import { listKey, readListPrefsRecord, useListPrefs, type ListPrefs, type ScopeId } from "../list/prefs";
+import { listKey, readListRecord, useListPrefs, type OldListFilter, type OldScope } from "../list/prefs";
 import { recordText } from "../list/text";
 import { BLANK_FILTER, FILTER_FIELDS, isBlank, MAX_VALUES, ONLIES, sameValue, WHENS, type FilterField, type FilterValue, type Others, type PlanFilter } from "./filter";
 import { FILTER_UNREADABLE } from "./text";
@@ -113,7 +113,7 @@ export function readFilterRecord(raw: string): Read<FilterRecord> {
 
 const instead = (chips: readonly FilterValue[], f: FilterField, v: string | null): readonly FilterValue[] => [...chips.filter((c) => c.f !== f), { f, v }];
 
-const CARRY: Readonly<Record<ScopeId, (chips: readonly FilterValue[]) => PlanFilter>> = {
+const CARRY: Readonly<Record<OldScope, (chips: readonly FilterValue[]) => PlanFilter>> = {
   open: (values) => (values.length === 0 ? BLANK_FILTER : { values, when: "any", only: "open" }),
   soon: (values) => ({ values, when: "any", only: "soon" }),
   late: (values) => ({ values, when: "late", only: "any" }),
@@ -126,13 +126,18 @@ const CARRY: Readonly<Record<ScopeId, (chips: readonly FilterValue[]) => PlanFil
   mine: (values) => ({ values, when: "any", only: "mine" }),
 };
 
-export const carriedFilter = (list: Pick<ListPrefs, "scope" | "chips">): PlanFilter => CARRY[list.scope](list.chips);
+export const carriedFilter = (list: OldListFilter): PlanFilter => CARRY[list.scope](list.chips);
+
+const oldFilterIn = (rawList: string | null): OldListFilter | null => {
+  if (rawList === null) return null;
+  const list = readListRecord(rawList);
+  return list.ok ? list.value.old : null;
+};
 
 const carriedRecord = (rawList: string | null): FilterRecord => {
-  if (rawList === null) return BLANK_RECORD;
-  const list = readListPrefsRecord(rawList);
-  if (!list.ok) return BLANK_RECORD;
-  const filter = carriedFilter(list.value);
+  const old = oldFilterIn(rawList);
+  if (old === null) return BLANK_RECORD;
+  const filter = carriedFilter(old);
   return isBlank(filter) ? BLANK_RECORD : { ...BLANK_RECORD, filter };
 };
 
@@ -169,6 +174,11 @@ export function writeFilter(storage: Storage, plan: PlanId, next: FilterRecord):
   if (!check.ok) throw new Error(`The filter for ${plan} would not read back: ${check.reason}`);
   storage.setItem(filterKey(plan), text);
   [...listeners].forEach((cb) => cb());
+}
+
+export function keepCarried(storage: Storage, plan: PlanId): void {
+  const { filter, list } = rawsOf(storage, plan);
+  if (filter === null && oldFilterIn(list) !== null) writeFilter(storage, plan, carriedRecord(list));
 }
 
 export function readFilter(storage: Storage, plan: PlanId): FilterRecord {

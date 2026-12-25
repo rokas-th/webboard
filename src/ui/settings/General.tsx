@@ -36,7 +36,7 @@ export const NO_PLAN_ME = "Open a plan to choose who you are in it.";
 export const DEVICE_HINT = "Shown in History and on your other devices. The sync server keeps the name this device joined with.";
 export const DEVICE_HINT_LOCAL = "Shown in History.";
 
-export const meHint = (plan: string): string => `For ${q(plan)} on this device only. Turns on Mine in the List.`;
+export const meHint = (plan: string): string => `For ${q(plan)} on this device only. Turns on Mine under More in the filter.`;
 
 const NONE_ROW = "none";
 const PERSON_ROW = "person:";

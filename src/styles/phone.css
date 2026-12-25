@@ -66,11 +66,6 @@ html[data-tabbar] .app.phone {
   height: 16px;
 }
 
-.phone-list .list-bar {
-  padding: 10px 16px 0;
-}
-
-.phone-list .chip-row,
 .phone-list .list-status {
   padding-left: 16px;
   padding-right: 16px;

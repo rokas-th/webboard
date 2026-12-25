@@ -1,18 +1,24 @@
 import { useLayoutEffect, useSyncExternalStore } from "react";
 import type { PlanId } from "../../domain/model";
 import { toast } from "../../design/ui/Toast";
+import { keepCarried } from "../filter/store";
 import { COLUMNS } from "./columns";
-import { CHIP_LIMIT, LIST_PREFS_UNREADABLE, recordText, SORT_LIMIT } from "./text";
+import { LIST_PREFS_UNREADABLE, recordText, SORT_LIMIT } from "./text";
 
 export type ColumnId = "name" | "step" | "status" | "assignees" | "start" | "end" | "days" | "progress" | "late" | "deps" | "blocks" | "group" | "kind" | "note";
 
-export type ScopeId = "open" | "soon" | "late" | "blocked" | "unscheduled" | "unassigned" | "milestones" | "done" | "all" | "mine";
+export type OldScope = "open" | "soon" | "late" | "blocked" | "unscheduled" | "unassigned" | "milestones" | "done" | "all" | "mine";
 
-export type ChipField = "step" | "assignee" | "kind" | "group";
+type OldChipField = "step" | "assignee" | "kind" | "group";
 
-export interface Chip {
-  f: ChipField;
+export interface OldChip {
+  f: OldChipField;
   v: string | null;
+}
+
+export interface OldListFilter {
+  scope: OldScope;
+  chips: readonly OldChip[];
 }
 
 export type GroupBy = "outline" | "step" | "assignee" | "none";
@@ -30,18 +36,20 @@ export interface SortKey {
 }
 
 export interface ListPrefs {
-  v: 2;
+  v: 3;
   cols: readonly ColumnPref[];
   sort: readonly SortKey[];
-  scope: ScopeId;
-  chips: readonly Chip[];
   group: GroupBy;
 }
 
-export const SCOPE_IDS: readonly ScopeId[] = ["open", "soon", "late", "blocked", "unscheduled", "unassigned", "milestones", "done", "all", "mine"];
+export interface ListRecord {
+  prefs: ListPrefs;
+  old: OldListFilter | null;
+}
+
+const OLD_SCOPES: readonly OldScope[] = ["open", "soon", "late", "blocked", "unscheduled", "unassigned", "milestones", "done", "all", "mine"];
 
 export const MAX_SORT = 3;
-export const MAX_CHIPS = 32;
 export const MAX_WIDTH = 4000;
 export const FIT_MAX = 640;
 
@@ -64,24 +72,25 @@ const V1_SIZES: { readonly [K in ColumnId]: readonly [min: number, defaultWidth:
   note: [140, 240],
 };
 
+const OLD_MAX_CHIPS = 32;
+
 const SHOWN_RAW = 200;
 const ID = /^[A-Za-z0-9_-]+$/;
-const RECORD_KEYS: readonly string[] = ["chips", "cols", "group", "scope", "sort", "v"];
+const RECORD_KEYS: readonly string[] = ["cols", "group", "sort", "v"];
+const OLD_RECORD_KEYS: readonly string[] = ["chips", "cols", "group", "scope", "sort", "v"];
 const COL_KEYS: readonly string[] = ["id", "w"];
 const SORT_KEYS: readonly string[] = ["dir", "id"];
 const CHIP_KEYS: readonly string[] = ["f", "v"];
-const FIELDS: readonly ChipField[] = ["step", "assignee", "kind", "group"];
+const OLD_FIELDS: readonly OldChipField[] = ["step", "assignee", "kind", "group"];
 const GROUPS: readonly GroupBy[] = ["outline", "step", "assignee", "none"];
 const DIRS: readonly SortDir[] = ["asc", "desc"];
 const KINDS: readonly string[] = ["task", "milestone"];
 const DEFAULT_COLS: readonly ColumnId[] = ["name", "step", "assignees", "start", "end", "status"];
 
 export const DEFAULT_LIST_PREFS: ListPrefs = Object.freeze({
-  v: 2,
+  v: 3,
   cols: Object.freeze(DEFAULT_COLS.map((id): ColumnPref => Object.freeze({ id, w: null }))),
   sort: Object.freeze([]),
-  scope: "open",
-  chips: Object.freeze([]),
   group: "outline",
 });
 
@@ -117,7 +126,9 @@ const firstFailure = <T>(reads: readonly Read<T>[]): { ok: false; reason: string
 
 const valuesOf = <T>(reads: readonly Read<T>[]): T[] => reads.flatMap((r) => (r.ok ? [r.value] : []));
 
-type Version = 1 | 2;
+type Version = 1 | 2 | 3;
+
+const VERSIONS: readonly Version[] = [1, 2, 3];
 
 const isWhole = (w: unknown, min: number, max: number): w is number => typeof w === "number" && Number.isSafeInteger(w) && w >= min && w <= max;
 
@@ -174,35 +185,43 @@ function readSort(v: unknown, cols: readonly ColumnPref[]): Read<readonly SortKe
   return firstFailure(reads) ?? { ok: true, value: valuesOf(reads) };
 }
 
-const chipName = (c: Chip): string => `${c.f} ${c.v === null ? "null" : c.v}`;
+const chipName = (c: OldChip): string => `${c.f} ${c.v === null ? "null" : c.v}`;
 
-function readChip(v: unknown, i: number, before: readonly Chip[]): Read<Chip> {
+function readChip(v: unknown, i: number, before: readonly OldChip[]): Read<OldChip> {
   const at = `chips[${i}]`;
   if (!isObject(v) || !hasExactKeys(v, CHIP_KEYS)) return fail(`${at} is ${keysOf(v)}, not {f, v}`);
   const rawF = field(v, "f");
-  const f = oneOf(FIELDS, rawF);
+  const f = oneOf(OLD_FIELDS, rawF);
   if (f === null) return fail(`${at}.f is ${valueOf(rawF)}, not step, assignee, kind or group`);
   const value = field(v, "v");
   if (f === "kind" && (typeof value !== "string" || !KINDS.includes(value))) return fail(`${at}.v is ${valueOf(value)}, not task or milestone`);
   if (!(value === null || (typeof value === "string" && ID.test(value)))) return fail(`${at}.v is ${valueOf(value)}, not null or an id`);
-  const chip: Chip = { f, v: value };
+  const chip: OldChip = { f, v: value };
   if (before.some((b) => b.f === chip.f && b.v === chip.v)) return fail(`${at} repeats ${chipName(chip)}`);
   return { ok: true, value: chip };
 }
 
-function readChips(v: unknown): Read<readonly Chip[]> {
+function readChips(v: unknown): Read<readonly OldChip[]> {
   if (!Array.isArray(v)) return fail(`chips is ${valueOf(v)}, not a list`);
-  if (v.length > MAX_CHIPS) return fail(`chips holds ${v.length} chips, not at most ${MAX_CHIPS}`);
+  if (v.length > OLD_MAX_CHIPS) return fail(`chips holds ${v.length} chips, not at most ${OLD_MAX_CHIPS}`);
   const list: readonly unknown[] = v;
-  const step = (acc: Read<readonly Chip[]>, c: unknown, i: number): Read<readonly Chip[]> => {
+  const step = (acc: Read<readonly OldChip[]>, c: unknown, i: number): Read<readonly OldChip[]> => {
     if (!acc.ok) return acc;
     const read = readChip(c, i, acc.value);
     return read.ok ? { ok: true, value: [...acc.value, read.value] } : read;
   };
-  return list.reduce<Read<readonly Chip[]>>(step, { ok: true, value: [] });
+  return list.reduce<Read<readonly OldChip[]>>(step, { ok: true, value: [] });
 }
 
-export function readListPrefsRecord(raw: string): Read<ListPrefs> {
+function readOldFilter(v: object): Read<OldListFilter> {
+  const rawScope = field(v, "scope");
+  const scope = oneOf(OLD_SCOPES, rawScope);
+  if (scope === null) return fail(`scope is ${valueOf(rawScope)}, not one of ${OLD_SCOPES.join(", ")}`);
+  const chips = readChips(field(v, "chips"));
+  return chips.ok ? { ok: true, value: { scope, chips: chips.value } } : chips;
+}
+
+export function readListRecord(raw: string): Read<ListRecord> {
   let v: unknown;
   try {
     v = JSON.parse(raw);
@@ -210,22 +229,27 @@ export function readListPrefsRecord(raw: string): Read<ListPrefs> {
     if (e instanceof SyntaxError) return fail(`it is not JSON (${e.message})`);
     throw e;
   }
-  if (!isObject(v) || !hasExactKeys(v, RECORD_KEYS)) return fail(`the record is ${keysOf(v)}, not ${shape(RECORD_KEYS)}`);
+  if (!isObject(v)) return fail(`the record is ${keysOf(v)}, not ${shape(RECORD_KEYS)}`);
   const rawVersion = field(v, "v");
-  if (rawVersion !== 1 && rawVersion !== 2) return fail(`v is ${valueOf(rawVersion)}, not 1 or 2`);
-  const cols = readCols(field(v, "cols"), rawVersion);
+  const version = VERSIONS.find((x) => x === rawVersion);
+  if (version === undefined) return fail(`v is ${valueOf(rawVersion)}, not 1, 2 or 3`);
+  const keys = version === 3 ? RECORD_KEYS : OLD_RECORD_KEYS;
+  if (!hasExactKeys(v, keys)) return fail(`the record is ${keysOf(v)}, not ${shape(keys)}`);
+  const cols = readCols(field(v, "cols"), version);
   if (!cols.ok) return cols;
   const sort = readSort(field(v, "sort"), cols.value);
   if (!sort.ok) return sort;
-  const rawScope = field(v, "scope");
-  const scope = oneOf(SCOPE_IDS, rawScope);
-  if (scope === null) return fail(`scope is ${valueOf(rawScope)}, not one of ${SCOPE_IDS.join(", ")}`);
-  const chips = readChips(field(v, "chips"));
-  if (!chips.ok) return chips;
+  const old: Read<OldListFilter | null> = version === 3 ? { ok: true, value: null } : readOldFilter(v);
+  if (!old.ok) return old;
   const rawGroup = field(v, "group");
   const group = oneOf(GROUPS, rawGroup);
   if (group === null) return fail(`group is ${valueOf(rawGroup)}, not outline, step, assignee or none`);
-  return { ok: true, value: { v: 2, cols: cols.value, sort: sort.value, scope, chips: chips.value, group } };
+  return { ok: true, value: { prefs: { v: 3, cols: cols.value, sort: sort.value, group }, old: old.value } };
+}
+
+export function readListPrefsRecord(raw: string): Read<ListPrefs> {
+  const read = readListRecord(raw);
+  return read.ok ? { ok: true, value: read.value.prefs } : read;
 }
 
 const listeners = new Set<() => void>();
@@ -264,14 +288,11 @@ export function writeListPrefs(storage: Storage, plan: PlanId, next: ListPrefs):
     toast(SORT_LIMIT, "bad");
     return;
   }
-  if (next.chips.length > MAX_CHIPS) {
-    toast(CHIP_LIMIT, "bad");
-    return;
-  }
-  const record: ListPrefs = { v: 2, cols: next.cols, sort: next.sort, scope: next.scope, chips: next.chips, group: next.group };
+  const record: ListPrefs = { v: 3, cols: next.cols, sort: next.sort, group: next.group };
   const text = JSON.stringify(record);
   const check = readListPrefsRecord(text);
   if (!check.ok) throw new Error(`List prefs for ${plan} would not read back: ${check.reason}`);
+  keepCarried(storage, plan);
   storage.setItem(listKey(plan), text);
   notify();
 }

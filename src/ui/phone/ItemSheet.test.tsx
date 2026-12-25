@@ -9,6 +9,7 @@ import { testSession, type SeedItem, type TestSession } from "../../test/session
 import { themed } from "../../test/theme";
 import { setScreen } from "../../test/setup";
 import { withSync } from "../../test/withSync";
+import { uiState } from "../../test/ui";
 import { bannerText } from "../choices/describe";
 import { clearToasts, Toasts } from "../../design/ui/Toast";
 import { DetailContext, type DetailApi } from "../detail/DetailContext";
@@ -49,30 +50,7 @@ const uiNow = (): [UiState, (patch: Partial<UiState>) => void] => {
   return r.value;
 };
 
-const UI: UiState = {
-  plan: null,
-  view: "list",
-  zoom: "W",
-  fitPpd: null,
-  selected: null,
-  collapsed: new Set(),
-  baseline: null,
-  dialog: null,
-  review: null,
-  reveal: null,
-  follow: null,
-  naming: null,
-  settings: null,
-  settingsRow: null,
-  settingsRoot: false,
-  syncPane: null,
-  sidebarOpen: true,
-  sidebarWidth: null,
-  query: "",
-  searchAsk: 0,
-  columnsAsk: 0,
-  rowAsk: null,
-};
+const UI = uiState({ view: "list" });
 
 const made = async (seed: readonly SeedItem[]): Promise<TestSession> => {
   const t = await testSession(seed);

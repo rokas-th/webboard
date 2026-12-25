@@ -1,15 +1,15 @@
 import type { MeState } from "../../domain/me";
+import type { Only } from "../filter/filter";
 import { CHOOSE_ME, meGoneText, MINE_NEEDS_ME } from "../people/text";
 import { useUiValue } from "../state";
-import type { ScopeId } from "./prefs";
 
 export interface MineLine {
   text: string;
   choose: boolean;
 }
 
-export function mineLine(scope: ScopeId, me: MeState): MineLine | null {
-  if (scope !== "mine") return null;
+export function mineLine(only: Only, me: MeState): MineLine | null {
+  if (only !== "mine") return null;
   switch (me.kind) {
     case "live":
       return null;
@@ -22,10 +22,10 @@ export function mineLine(scope: ScopeId, me: MeState): MineLine | null {
   }
 }
 
-export function MineNote(p: { line: MineLine; className: string }) {
+export function MineNote(p: { line: MineLine }) {
   const { setUi } = useUiValue();
   return (
-    <p className={`${p.className} mine-note`} role="status">
+    <p className="mine-note" role="status">
       <span className="mine-note-text">{p.line.text}</span>
       {p.line.choose && (
         <>

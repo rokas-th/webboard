@@ -8,6 +8,7 @@ import type { PlanSession } from "../../store/session";
 import { deleteClash } from "../../test/fixtures/deleteClash";
 import { testSession, type SeedItem } from "../../test/session";
 import { rowContext, type RowContext } from "./columns";
+import { ALL_SHOWN, BLANK_FILTER, filterMatcher, type Only } from "../filter/filter";
 import { listModel, type ListModel } from "./model";
 import { DEFAULT_LIST_PREFS, type GroupBy, type ListPrefs } from "./prefs";
 import { aimRow, nudgeRow, type RowAim, type RowMove, type RowSpot } from "./rowDrop";
@@ -32,10 +33,10 @@ interface Read {
   model: ListModel;
 }
 
-const read = (s: PlanSession, group: GroupBy, over: Partial<ListPrefs> = {}): Read => {
+const read = (s: PlanSession, group: GroupBy, over: Partial<ListPrefs> = {}, only: Only = "any"): Read => {
   const ctx = rowContext(s.view(), () => "", null, LOG_STYLE);
-  const prefs: ListPrefs = { ...DEFAULT_LIST_PREFS, scope: "all", group, ...over };
-  return { ctx, prefs, model: listModel(ctx, prefs, null) };
+  const prefs: ListPrefs = { ...DEFAULT_LIST_PREFS, group, ...over };
+  return { ctx, prefs, model: listModel(ctx, prefs, { ...ALL_SHOWN, filter: filterMatcher(ctx, { ...BLANK_FILTER, only }, 1) }) };
 };
 
 const aim = (r: Read, item: ItemId, spot: RowSpot): RowAim => aimRow(r.ctx, r.prefs, r.model, item, spot);
@@ -107,7 +108,7 @@ describe("the outline by hand", () => {
 
   it("puts a row directly above the visible row below the line and leaves hidden rows where they are", async () => {
     const s = await opened(SITE.map((i) => (i.id === "s2" || i.id === "s3" ? { ...i, status: "done", progress: 100 } : i)));
-    const r = read(s, "outline", { scope: "open" });
+    const r = read(s, "outline", {}, "open");
     expect(rows(r)["outline:S"]).toEqual(["s1"]);
     expect(moved(aim(r, "d1", above("s1"))).intent).toEqual(place("d1", "S", null));
     expect(moved(aim(r, "d1", below("s1"))).intent).toEqual(place("d1", "S", "s3"));

@@ -1,0 +1,63 @@
+import { useRef, useState } from "react";
+import { Sheet } from "../common/Sheet";
+import { FilterNotes } from "../filter/FilterNotes";
+import { MoreParts, ValueTicks, WhenRadios } from "../filter/FilterParts";
+import { ALL_TASKS, ALL_TASKS_CHANGED, CLEAR, DATES, FILTER, filterButton, PERSON, STEP, tasksText } from "../filter/text";
+import { useFilterEdit, type Filtered } from "../filter/useFiltered";
+import { partsInUse } from "../filter/values";
+
+export function PhoneFilter({ filtered }: { filtered: Filtered }) {
+  const [open, setOpen] = useState(false);
+  const parts = useRef<HTMLDivElement>(null);
+  const edit = useFilterEdit(filtered);
+  const { ctx, record, match, count } = filtered;
+  if (count.total === 0) return null;
+
+  const clear = (): void => {
+    const first = parts.current?.querySelector("input");
+    if (first === null || first === undefined) throw new Error("PhoneFilter: the sheet has nothing to focus");
+    first.focus();
+    edit.clear();
+  };
+
+  return (
+    <>
+      <div className="phone-filter">
+        <span className="phone-filter-name">{match === null ? ALL_TASKS : ALL_TASKS_CHANGED}</span>
+        {match !== null && (
+          <span className="filter-count" role="status">
+            {tasksText(count.shown, count.total)}
+          </span>
+        )}
+        <button type="button" className={match === null ? "tool-btn" : "tool-btn on"} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
+          {filterButton(partsInUse(ctx, record.filter))}
+        </button>
+      </div>
+      <FilterNotes filtered={filtered} />
+      <Sheet open={open} title={FILTER} onClose={() => setOpen(false)}>
+        <div ref={parts} className="filter-sheet">
+          <fieldset className="filter-part">
+            <legend>{PERSON}</legend>
+            <ValueTicks filtered={filtered} edit={edit} field="assignee" />
+          </fieldset>
+          <fieldset className="filter-part">
+            <legend>{STEP}</legend>
+            <ValueTicks filtered={filtered} edit={edit} field="step" />
+          </fieldset>
+          <fieldset className="filter-part">
+            <legend>{DATES}</legend>
+            <WhenRadios filtered={filtered} edit={edit} />
+          </fieldset>
+          <MoreParts filtered={filtered} edit={edit} />
+          {match !== null && (
+            <div className="actions">
+              <button type="button" className="button-small" data-filter="clear" onClick={clear}>
+                {CLEAR}
+              </button>
+            </div>
+          )}
+        </div>
+      </Sheet>
+    </>
+  );
+}

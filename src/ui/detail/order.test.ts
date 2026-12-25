@@ -5,8 +5,10 @@ import { testSession, type SeedItem } from "../../test/session";
 import { EMPTY_BOARD_PREFS } from "../board/prefs";
 import type { NoteText } from "../list/columns";
 import { DEFAULT_LIST_PREFS, type ListPrefs } from "../list/prefs";
-import { planMatcher } from "../search/match";
-import { boardUnfold, stepFrom, tabOrder, tabSearch } from "./order";
+import type { ItemId } from "../../domain/model";
+import { BLANK_FILTER, filterMatcher, type PlanFilter } from "../filter/filter";
+import { rowContext } from "../list/columns";
+import { boardUnfold, stepFrom, tabSearch, type TabInput } from "./order";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
 
@@ -38,60 +40,79 @@ const made = async (): Promise<{ v: PlanView; notes: NoteText }> => {
   return { v: t.session.view(), notes: (id) => t.session.note(id).toString() };
 };
 
-describe("tabOrder", () => {
+type Over = Partial<Omit<TabInput, "ui" | "view">> & Partial<TabInput["ui"]> & { only?: Partial<PlanFilter> };
+
+const search = ({ v, notes }: { v: PlanView; notes: NoteText }, { view = "timeline", collapsed = new Set(), query = "", kept = null, only, ...over }: Over) =>
+  tabSearch({
+    view: v,
+    ui: { view, collapsed, query, kept },
+    board: EMPTY_BOARD_PREFS,
+    list: DEFAULT_LIST_PREFS,
+    filter: only === undefined ? null : filterMatcher(rowContext(v, notes, null, null), { ...BLANK_FILTER, ...only }, 1),
+    notes,
+    me: null,
+    surface: "desk",
+    ...over,
+  });
+
+const order = (m: { v: PlanView; notes: NoteText }, over: Over): readonly ItemId[] => search(m, over).order;
+
+describe("the order of a tab", () => {
   it("is the Timeline's rows, groups included, minus what a collapsed group hides", async () => {
-    const { v, notes } = await made();
-    expect(tabOrder(v, { view: "timeline", collapsed: new Set() }, EMPTY_BOARD_PREFS, DEFAULT_LIST_PREFS, notes, null, null, "desk")).toEqual(["g", "a", "b", "n", "d"]);
-    expect(tabOrder(v, { view: "timeline", collapsed: new Set(["g"]) }, EMPTY_BOARD_PREFS, DEFAULT_LIST_PREFS, notes, null, null, "desk")).toEqual(["g", "n", "d"]);
+    const m = await made();
+    expect(order(m, { view: "timeline" })).toEqual(["g", "a", "b", "n", "d"]);
+    expect(order(m, { view: "timeline", collapsed: new Set(["g"]) })).toEqual(["g", "n", "d"]);
   });
 
   it("is the Board's cards, Now then Next then Later then the Done strip, top to bottom", async () => {
-    const { v, notes } = await made();
-    expect(tabOrder(v, { view: "board", collapsed: new Set(["g"]) }, EMPTY_BOARD_PREFS, DEFAULT_LIST_PREFS, notes, null, null, "desk")).toEqual(["a", "n", "u", "b", "d"]);
+    expect(order(await made(), { view: "board", collapsed: new Set(["g"]) })).toEqual(["a", "n", "u", "b", "d"]);
   });
 
   it("keeps a folded column's cards in the Board's order and leaves a hidden column's out", async () => {
-    const { v, notes } = await made();
-    const prefs = { ...EMPTY_BOARD_PREFS, folded: ["next"], hidden: ["now"] };
-    expect(tabOrder(v, { view: "board", collapsed: new Set() }, prefs, DEFAULT_LIST_PREFS, notes, null, null, "desk")).toEqual(["n", "u", "b", "d"]);
+    expect(order(await made(), { view: "board", board: { ...EMPTY_BOARD_PREFS, folded: ["next"], hidden: ["now"] } })).toEqual(["n", "u", "b", "d"]);
   });
 
   it("is the phone Board's pages with folded ignored and the Done strip left out, as before", async () => {
-    const { v, notes } = await made();
-    const prefs = { ...EMPTY_BOARD_PREFS, folded: ["next"] };
-    expect(tabOrder(v, { view: "board", collapsed: new Set() }, prefs, DEFAULT_LIST_PREFS, notes, null, null, "phone")).toEqual(["a", "n", "u", "b"]);
+    expect(order(await made(), { view: "board", board: { ...EMPTY_BOARD_PREFS, folded: ["next"] }, surface: "phone" })).toEqual(["a", "n", "u", "b"]);
   });
 
   it("skips the Board's cards the search filters out", async () => {
-    const { v, notes } = await made();
-    expect(tabOrder(v, { view: "board", collapsed: new Set() }, EMPTY_BOARD_PREFS, DEFAULT_LIST_PREFS, notes, null, (id) => id !== "n" && id !== "a", "desk")).toEqual(["u", "b", "d"]);
-    expect(tabOrder(v, { view: "board", collapsed: new Set() }, EMPTY_BOARD_PREFS, DEFAULT_LIST_PREFS, notes, null, (id) => id !== "d", "desk")).toEqual(["a", "n", "u", "b"]);
+    const m = await made();
+    expect(order(m, { view: "board", query: "g" })).toEqual(["a", "b"]);
+    expect(order(m, { view: "board", query: "u" })).toEqual(["u"]);
   });
 
-  it("is the List's rows, section by section, in Open without the done ones", async () => {
-    const { v, notes } = await made();
-    expect(tabOrder(v, { view: "list", collapsed: new Set(["g"]) }, EMPTY_BOARD_PREFS, DEFAULT_LIST_PREFS, notes, null, null, "desk")).toEqual(["a", "b", "n", "u"]);
+  it.each(["desk", "phone"] as const)("is the List's rows, section by section, in its filter, sort and search on the %s", async (surface) => {
+    const m = await made();
+    expect(order(m, { view: "list", collapsed: new Set(["g"]), surface })).toEqual(["a", "b", "n", "u", "d"]);
+    expect(order(m, { view: "list", only: { only: "open" }, surface })).toEqual(["a", "b", "n", "u"]);
+    const list: ListPrefs = { ...DEFAULT_LIST_PREFS, group: "none", sort: [{ id: "start", dir: "desc" }] };
+    expect(order(m, { view: "list", list, surface })).toEqual(["b", "n", "a", "d", "u"]);
+    expect(order(m, { view: "list", query: "g", surface })).toEqual(["a", "b"]);
+    expect(order(m, { view: "list", query: "g", only: { when: "now" }, surface })).toEqual(["a"]);
   });
 
-  it("is the List's rows in its scope and sort", async () => {
-    const { v, notes } = await made();
-    const prefs: ListPrefs = { ...DEFAULT_LIST_PREFS, scope: "all", group: "none", sort: [{ id: "start", dir: "desc" }] };
-    expect(tabOrder(v, { view: "list", collapsed: new Set() }, EMPTY_BOARD_PREFS, prefs, notes, null, null, "desk")).toEqual(["b", "n", "a", "d", "u"]);
+  it("keeps a task the filter hides in the List's order, and its match, while it is kept", async () => {
+    const m = await made();
+    const found = search(m, { view: "list", only: { only: "open" }, kept: "d" });
+    expect(found.order).toEqual(["a", "b", "n", "u", "d"]);
+    expect(["a", "d"].map((id) => found.match?.(id))).toEqual([true, true]);
+    const without = search(m, { view: "list", only: { only: "open" } });
+    expect(["a", "d"].map((id) => without.match?.(id))).toEqual([true, false]);
+    const searched = search(m, { view: "list", only: { only: "open" }, kept: "d", query: "g" });
+    expect(["a", "n", "d"].map((id) => searched.match?.(id))).toEqual([true, false, false]);
   });
 
-  it("is only the List's matching rows while a search is set", async () => {
-    const { v, notes } = await made();
-    const match = planMatcher(v, notes, "g");
-    expect(tabOrder(v, { view: "list", collapsed: new Set() }, EMPTY_BOARD_PREFS, DEFAULT_LIST_PREFS, notes, null, match, "desk")).toEqual(["a", "b"]);
+  it("matches without a function when neither a filter nor a search is on", async () => {
+    expect(search(await made(), { view: "list" }).match).toBeNull();
   });
 });
 
 describe("tabSearch", () => {
   const COLLAPSED = new Set(["g"]);
 
-  const firstOf = async (view: "timeline" | "board" | "list", query: string, prefs = EMPTY_BOARD_PREFS) => {
-    const { v, notes } = await made();
-    const found = tabSearch(v, { view, collapsed: COLLAPSED, query }, prefs, DEFAULT_LIST_PREFS, notes, null, "desk");
+  const firstOf = async (view: "timeline" | "board" | "list", query: string, over: Over = {}) => {
+    const found = search(await made(), { view, collapsed: COLLAPSED, query, ...over });
     return { first: found.first, count: found.count };
   };
 
@@ -104,7 +125,7 @@ describe("tabSearch", () => {
   it("reaches a Timeline group only when no task or milestone matches", async () => {
     const t = await testSession([{ id: "h", name: "Harbour", kind: "group" }, { id: "k", name: "Keel", kind: "group" }, { id: "w", name: "Walk the harbour" }]);
     sessions.push(t.session);
-    const first = (query: string) => tabSearch(t.session.view(), { view: "timeline", collapsed: new Set(), query }, EMPTY_BOARD_PREFS, DEFAULT_LIST_PREFS, () => "", null, "desk").first;
+    const first = (query: string) => search({ v: t.session.view(), notes: () => "" }, { query }).first;
     expect([first("harbour"), first("keel")]).toEqual(["w", "k"]);
   });
 
@@ -114,18 +135,14 @@ describe("tabSearch", () => {
   });
 
   it("reaches nothing on the Board when every match is in a hidden step, but counts it", async () => {
-    expect(await firstOf("board", "u", { ...EMPTY_BOARD_PREFS, hidden: ["next"] })).toEqual({ first: null, count: { shown: 1, total: 5 } });
+    expect(await firstOf("board", "u", { board: { ...EMPTY_BOARD_PREFS, hidden: ["next"] } })).toEqual({ first: null, count: { shown: 1, total: 5 } });
   });
-});
 
-describe("tabOrder on the phone", () => {
-  it("is the list's rows on the list tab, in its scope, sort and search, and the rows on the timeline tab", async () => {
-    const { v, notes } = await made();
-    expect(tabOrder(v, { view: "list", collapsed: new Set(["g"]) }, EMPTY_BOARD_PREFS, DEFAULT_LIST_PREFS, notes, null, null, "phone")).toEqual(["a", "b", "n", "u"]);
-    const prefs: ListPrefs = { ...DEFAULT_LIST_PREFS, scope: "all", group: "none", sort: [{ id: "start", dir: "desc" }] };
-    expect(tabOrder(v, { view: "list", collapsed: new Set() }, EMPTY_BOARD_PREFS, prefs, notes, null, null, "phone")).toEqual(["b", "n", "a", "d", "u"]);
-    expect(tabOrder(v, { view: "list", collapsed: new Set() }, EMPTY_BOARD_PREFS, DEFAULT_LIST_PREFS, notes, null, planMatcher(v, notes, "g"), "phone")).toEqual(["a", "b"]);
-    expect(tabOrder(v, { view: "timeline", collapsed: new Set(["g"]) }, EMPTY_BOARD_PREFS, prefs, notes, null, null, "phone")).toEqual(["g", "n", "d"]);
+  it("counts the List's matches among the tasks the filter fits, and Return skips a kept task outside it", async () => {
+    expect(await firstOf("list", "d", { only: { only: "open" } })).toEqual({ first: null, count: { shown: 0, total: 4 } });
+    expect(await firstOf("list", "d", { only: { only: "open" }, kept: "d" })).toEqual({ first: null, count: { shown: 0, total: 4 } });
+    expect(await firstOf("list", "g", { only: { only: "open" } })).toEqual({ first: "a", count: { shown: 2, total: 4 } });
+    expect((await firstOf("list", "", { only: { only: "open" } })).count).toBeNull();
   });
 });
 

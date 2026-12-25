@@ -1,7 +1,8 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { clearToasts } from "../design/ui/Toast";
-import { dialogIn, forgetLastPlan, parsePlace, PLACE_KEY, useUi, type DialogState } from "./state";
+import { uiState } from "../test/ui";
+import { dialogIn, forgetLastPlan, parsePlace, patchUi, PLACE_KEY, useUi, type DialogState } from "./state";
 
 beforeEach(() => window.localStorage.clear());
 
@@ -114,6 +115,24 @@ describe("the search query", () => {
     expect(result.current[0].query).toBe("dome");
     act(() => result.current[1]({ plan: "p2" }));
     expect([result.current[0].query, result.current[0].searchAsk]).toEqual(["", 2]);
+  });
+});
+
+describe("patchUi", () => {
+  it("keeps a task the filter hides while it stays selected, and lets it go with any other selection", () => {
+    const made = patchUi(uiState({ selected: "a" }), { selected: "n", kept: "n" });
+    expect([made.selected, made.kept]).toEqual(["n", "n"]);
+    expect(patchUi(made, { naming: "n" }).kept).toBe("n");
+    expect(patchUi(made, { selected: "n", dialog: { t: "item" } }).kept).toBe("n");
+    expect([patchUi(made, { selected: "a" }).kept, patchUi(made, { selected: null }).kept, patchUi(made, { kept: null }).kept]).toEqual([null, null, null]);
+  });
+
+  it("drops the kept task and the search with the plan, unless the patch brings a search", () => {
+    const was = uiState({ plan: "p1", selected: "n", kept: "n", query: "dome" });
+    const next = patchUi(was, { plan: "p2" });
+    expect([next.kept, next.query]).toEqual([null, ""]);
+    expect(patchUi(was, { plan: "p2", query: "pier" }).query).toBe("pier");
+    expect(patchUi(was, { plan: "p1" })).toEqual(was);
   });
 });
 

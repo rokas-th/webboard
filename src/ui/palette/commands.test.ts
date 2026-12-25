@@ -16,6 +16,7 @@ import type { UiState } from "../state";
 import type { UpdateState, Updates } from "../../store/updates";
 import type { ThemeApi } from "../../design/theme/ThemeContext";
 import { ANDROID_PHONE, LINUX, MAC, MAC_STORE, MAC_STORE_ABSENT, setPlatform, WINDOWS } from "../../test/platform";
+import { uiState } from "../../test/ui";
 import { commands, createdItem, type CommandCtx } from "./commands";
 import { keyToCommand } from "./keymap";
 
@@ -38,30 +39,7 @@ const made = async (seed: readonly SeedItem[]): Promise<TestSession> => {
   return t;
 };
 
-const UI: UiState = {
-  plan: null,
-  view: "timeline",
-  zoom: "W",
-  fitPpd: null,
-  selected: null,
-  collapsed: new Set(),
-  baseline: null,
-  dialog: null,
-  review: null,
-  reveal: null,
-  follow: null,
-  naming: null,
-  settings: null,
-  settingsRow: null,
-  settingsRoot: false,
-  syncPane: null,
-  sidebarOpen: true,
-  sidebarWidth: null,
-  query: "",
-  searchAsk: 0,
-  columnsAsk: 0,
-  rowAsk: null,
-};
+const UI = uiState();
 
 const SMALL: readonly SeedItem[] = [
   { id: "g1", name: "Group", kind: "group" },
@@ -138,6 +116,7 @@ function harness(t: TestSession, ui: Partial<UiState> = {}, plans: readonly stri
     theme,
     detail: { promote, toggleModal, rename },
     me: null,
+    week: 1,
   };
   return { ctx, setUi, select, newPlan, newExample, reveal, print, open, useCyberdeck, preview, toggleList, promote, toggleModal, rename };
 }
@@ -641,7 +620,7 @@ describe("new items", () => {
     expect(t.session.history()[0].label).toBe("Added task “New task”");
     const id = h.setUi.mock.calls[0][0].selected;
     expect(typeof id).toBe("string");
-    expect(h.setUi.mock.calls).toEqual([[{ selected: id, naming: id }]]);
+    expect(h.setUi.mock.calls).toEqual([[{ selected: id, kept: null, naming: id }]]);
     expect(t.session.view().plan.items.get(id ?? "")?.name).toBe("New task");
   });
 
@@ -662,7 +641,7 @@ describe("new items", () => {
     expect(created(apply)).toEqual([{ t: "create", kind: "group", name: "New group", ...place, start: null }]);
     expect(t.session.history()[0].label).toBe("Added group “New group”");
     const id = h.setUi.mock.calls[0][0].selected;
-    expect(h.setUi.mock.calls).toEqual([[{ selected: id, naming: id }]]);
+    expect(h.setUi.mock.calls).toEqual([[{ selected: id, kept: null, naming: id }]]);
   });
 
   it("creates with the plan defaults", async () => {
@@ -863,7 +842,7 @@ describe("duplicate (product-7)", () => {
     expect(created(apply)).toEqual([{ t: "duplicate", item: "one" }]);
     const copy = childrenOf(t.session.view().plan, null).find((i) => i.name === "One day copy");
     if (copy === undefined) throw new Error("no copy");
-    expect(h.setUi.mock.calls).toEqual([[{ selected: copy.id, follow: copy.id }]]);
+    expect(h.setUi.mock.calls).toEqual([[{ selected: copy.id, kept: null, follow: copy.id }]]);
   });
 });
 

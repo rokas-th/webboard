@@ -6,12 +6,13 @@ import type { PlanSession } from "../../store/session";
 import { IPHONE, MAC, setPlatform } from "../../test/platform";
 import { fs, testSession, type SeedItem, type TestSession } from "../../test/session";
 import { themed } from "../../test/theme";
+import { uiState } from "../../test/ui";
 import { clearToasts, Toasts } from "../../design/ui/Toast";
 import { DetailContext, type DetailApi } from "../detail/DetailContext";
 import { ItemModal } from "../detail/ItemModal";
 import { ItemSheet } from "../phone/ItemSheet";
 import { OpenChoice } from "../run";
-import { UiContext, type UiState } from "../state";
+import { UiContext } from "../state";
 import { ItemPanel } from "./ItemPanel";
 import { linkFinder, PICKER_LIMIT } from "./linkCandidates";
 
@@ -26,30 +27,7 @@ afterEach(async () => {
   await Promise.all(sessions.splice(0).map((s) => s.close()));
 });
 
-const UI: UiState = {
-  plan: null,
-  view: "timeline",
-  zoom: "W",
-  fitPpd: null,
-  selected: null,
-  collapsed: new Set(),
-  baseline: null,
-  dialog: null,
-  review: null,
-  reveal: null,
-  follow: null,
-  naming: null,
-  settings: null,
-  settingsRow: null,
-  settingsRoot: false,
-  syncPane: null,
-  sidebarOpen: true,
-  sidebarWidth: null,
-  query: "",
-  searchAsk: 0,
-  columnsAsk: 0,
-  rowAsk: null,
-};
+const UI = uiState();
 
 const SEED: readonly SeedItem[] = [
   { id: "g", name: "Workshop", kind: "group" },

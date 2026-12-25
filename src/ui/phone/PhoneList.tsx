@@ -11,14 +11,16 @@ import type { RowSpot } from "../list/rowDrop";
 import { nearBox } from "../list/useRowDrag";
 import { useRowMoves } from "../list/useRowMoves";
 import { useListPrefs, writeListPrefs, type ColumnId, type ListPrefs } from "../list/prefs";
-import { META_SEP, NO_DATES, nothingText, BY_HAND, SORT_AND_GROUP, SORT_ASC, SORT_BY, SORT_DESC, spanText } from "../list/text";
+import { itemsText, META_SEP, NO_DATES, BY_HAND, SORT_AND_GROUP, SORT_ASC, SORT_BY, SORT_DESC, spanText } from "../list/text";
 import { assigneeName } from "../people/assign";
 import { moreText, UNASSIGNED } from "../people/text";
 import { Highlight } from "../search/Highlight";
 import { searchMatcher } from "../search/match";
 import { SearchBox } from "../search/SearchField";
+import { countText } from "../search/text";
+import { NoneFits } from "../filter/NoneFits";
+import { emptyListText, useFilterEdit, type Filtered } from "../filter/useFiltered";
 import { useDateStyle, useMe } from "../DeviceProvider";
-import { mineLine, MineNote } from "../list/MineNote";
 import { useUiValue } from "../state";
 
 export const PHONE_EMPTY_PLAN = "No items yet. Add one with +.";
@@ -79,7 +81,7 @@ function SortGlyph() {
   );
 }
 
-export function PhoneList(p: { session: PlanSession; onOpen: (item: ItemId) => void }) {
+export function PhoneList(p: { session: PlanSession; filtered: Filtered; onOpen: (item: ItemId) => void }) {
   const view = usePlanView(p.session);
   const plan = view.plan.id;
   const prefs = useListPrefs(plan);
@@ -94,7 +96,11 @@ export function PhoneList(p: { session: PlanSession; onOpen: (item: ItemId) => v
   const me = useMe(plan);
   const ctx: RowContext = useMemo(() => rowContext(view, (id) => session.note(id).toString(), me, style), [view, session, notesSeen, me, style]);
   const match = useMemo(() => searchMatcher(ctx, q), [ctx, q]);
-  const model = useMemo(() => listModel(ctx, prefs, match), [ctx, prefs, match]);
+  const { filtered } = p;
+  const filter = filtered.match;
+  const edit = useFilterEdit(filtered);
+  const kept = ui.kept;
+  const model = useMemo(() => listModel(ctx, prefs, { filter, kept, search: match }), [ctx, prefs, filter, kept, match]);
   const listed = useMemo(() => planOrder(ctx).length, [ctx]);
   const dayoff = new Set(view.derived.conflicts.flatMap((c) => (c.kind === "dayoff" ? [c.item] : [])));
 
@@ -207,8 +213,9 @@ export function PhoneList(p: { session: PlanSession; onOpen: (item: ItemId) => v
     );
   };
 
-  const mine = mineLine(prefs.scope, ctx.me);
-  const empty = mine !== null ? null : listed === 0 ? PHONE_EMPTY_PLAN : model.order.length === 0 ? nothingText(prefs.scope, prefs.chips.length > 0, q) : null;
+  const noneFits = filtered.empty && model.order.length === 0;
+  const empty = noneFits ? null : emptyListText(filtered, PHONE_EMPTY_PLAN, listed, model.order.length, q);
+  const count = q !== "" ? countText(model.shown, model.fits) : filter === null ? itemsText(model.fits) : null;
 
   return (
     <div className={moves.movable ? "phone-list rows-move" : "phone-list"} ref={root}>
@@ -236,9 +243,9 @@ export function PhoneList(p: { session: PlanSession; onOpen: (item: ItemId) => v
           <SortGlyph />
         </button>
       </div>
-      <ListBar ctx={ctx} prefs={prefs} model={model} searching={q !== ""} tools={false} onPrefs={setPrefs} />
+      <ListBar prefs={prefs} count={count} tools={false} onPrefs={setPrefs} />
       {moves.note}
-      {mine !== null && <MineNote line={mine} className="dim" />}
+      {noneFits && <NoneFits onClear={edit.clear} />}
       {empty !== null && <p className="dim">{empty}</p>}
       {model.sections.map((s) => (
         <section key={s.key} className="psec">

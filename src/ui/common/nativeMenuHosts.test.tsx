@@ -8,18 +8,15 @@ import type { PlanSession } from "../../store/session";
 import { IPAD, IPHONE, MAC, setPlatform, stubVisualViewport } from "../../test/platform";
 import { MESA_SEED, testSession } from "../../test/session";
 import { commandsSince, emitFromRust, hold, offeredSettings, resetTauri, tauri } from "../../test/tauriMock";
-import { rowContext, type RowContext } from "../list/columns";
 import { ListBar } from "../list/ListBar";
-import { listModel } from "../list/model";
 import { DEFAULT_LIST_PREFS, type ListPrefs } from "../list/prefs";
-import { PhoneList } from "../phone/PhoneList";
+import { FilteredList } from "../../test/filtered";
 import { MoreMenu } from "../shell/MoreMenu";
 import { OpenChoice } from "../run";
 import { UiContext, useUi } from "../state";
 import { PlanMenu } from "../shell/PlanMenu";
 import { NewItemMenu } from "./NewItemMenu";
 import { clearToasts, Toasts } from "../../design/ui/Toast";
-import { LOG_STYLE } from "../../domain/dates";
 import { deviced } from "../../test/theme";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
@@ -523,13 +520,11 @@ describe("the plan head menu on iOS", () => {
   });
 });
 
-describe("the List's Filter and Group by on iOS", () => {
-  const listBar = async (prefs: ListPrefs): Promise<{ ctx: RowContext; picked: ListPrefs[] }> => {
-    const { session } = await planned();
-    const ctx = rowContext(session.view(), (id) => session.note(id).toString(), null, LOG_STYLE);
+describe("the List's Group by on iOS", () => {
+  const listBar = (prefs: ListPrefs): { picked: ListPrefs[] } => {
     const picked: ListPrefs[] = [];
-    render(<ListBar ctx={ctx} prefs={prefs} model={listModel(ctx, prefs, null)} searching={false} tools onPrefs={(next) => picked.push(next)} />);
-    return { ctx, picked };
+    render(<ListBar prefs={prefs} count={null} tools onPrefs={(next) => picked.push(next)} />);
+    return { picked };
   };
 
   const listButton = (which: string): HTMLElement => {
@@ -538,33 +533,8 @@ describe("the List's Filter and Group by on iOS", () => {
     return el;
   };
 
-  it("sends Filter as the Step, Assignee, Kind and Group sections of checkable rows, a set chip ticked, and adds the chosen chip", async () => {
-    const prefs: ListPrefs = { ...DEFAULT_LIST_PREFS, chips: [{ f: "kind", v: "task" }] };
-    const { ctx, picked } = await listBar(prefs);
-    fireEvent.click(listButton("filter"));
-    await settle();
-    expect(document.querySelector('[role="menu"]')).toBeNull();
-    const sent = rowsOf(lastAsk());
-    expect(sent.map(([title]) => title)).toEqual(["Step", "Assignee", "Kind", "Group"]);
-    expect(sent[0][1]).toEqual([...ctx.board.steps.map((s): [string, string, boolean] => [`step:${s.id}`, s.name, false]), ["step:", "No step", false]]);
-    expect(sent[1][1][sent[1][1].length - 1]).toEqual(["assignee:", "Unassigned", false]);
-    expect(sent[2][1]).toEqual([
-      ["kind:task", "Task", true],
-      ["kind:milestone", "Milestone", false],
-    ]);
-    expect(sent[3][1][sent[3][1].length - 1]).toEqual(["group:", "Not in a group", false]);
-    choose("kind:milestone");
-    await settle();
-    expect(picked.map((p) => p.chips)).toEqual([
-      [
-        { f: "kind", v: "task" },
-        { f: "kind", v: "milestone" },
-      ],
-    ]);
-  });
-
   it("sends Group by as one section of four checkable rows, the current grouping ticked, and applies the chosen one", async () => {
-    const { picked } = await listBar(DEFAULT_LIST_PREFS);
+    const { picked } = listBar(DEFAULT_LIST_PREFS);
     fireEvent.click(listButton("group"));
     await settle();
     expect(rowsOf(lastAsk())).toEqual([
@@ -591,7 +561,7 @@ describe("the iPhone List's Sort and group", () => {
     return deviced(
       <UiContext.Provider value={value}>
         <OpenChoice.Provider value={() => undefined}>
-          <PhoneList session={p.session} onOpen={() => undefined} />
+          <FilteredList session={p.session} onOpen={() => undefined} />
         </OpenChoice.Provider>
       </UiContext.Provider>
     );

@@ -1,8 +1,6 @@
-import { useCallback, useSyncExternalStore } from "react";
 import type { PlanId, StepId } from "../../domain/model";
 import { projectBoard, type Step } from "../../domain/steps";
-import type { PlanView } from "../../store/doc";
-import type { PlanSession } from "../../store/session";
+import { usePlanViewOf, type PlanSession } from "../../store/session";
 import { useBoardPrefs, writeBoardPrefs, type BoardPrefs } from "../board/prefs";
 import type { PickRow, PickSection } from "../common/ContextMenu";
 import { resetColumns } from "../list/columnOps";
@@ -58,14 +56,6 @@ function boardDisplay(steps: readonly Step[], completing: boolean, prefs: BoardP
       else throw unknown(id, "Board");
     },
   };
-}
-
-const quiet = (): (() => void) => () => undefined;
-
-function usePlanViewOf(session: PlanSession | null): PlanView | null {
-  const subscribe = useCallback((cb: () => void) => (session === null ? quiet() : session.subscribe(cb)), [session]);
-  const snapshot = useCallback(() => (session === null ? null : session.view()), [session]);
-  return useSyncExternalStore(subscribe, snapshot);
 }
 
 export function useDisplayMenu(session: PlanSession | null, view: ViewKind): DisplayMenu | null {

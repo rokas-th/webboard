@@ -3,26 +3,31 @@ import type { PlanView } from "../../store/doc";
 import { boardLayout, cardOrder, filterLayout, phonePrefs, unfoldFor, type BoardSurface } from "../board/layout";
 import { writeBoardPrefs, type BoardPrefs } from "../board/prefs";
 import { projectBoard } from "../../domain/steps";
-import { rowContext, type NoteText } from "../list/columns";
+import { ALL_SHOWN, fitting, isFiltered, narrowMatcher, type Narrow } from "../filter/filter";
+import { rowContext, type NoteText, type RowContext } from "../list/columns";
 import { listModel } from "../list/model";
 import type { ListPrefs } from "../list/prefs";
 import { searchCount, type SearchCount } from "../search/count";
-import { planMatcher, searchMatcher, type Matcher } from "../search/match";
+import { searchMatcher, type Matcher } from "../search/match";
 import type { UiState, ViewKind } from "../state";
 import { outlineItems, timelineRows } from "../timeline/rows";
 
 const rowOrder = (view: PlanView, collapsed: ReadonlySet<ItemId>): ItemId[] => timelineRows(view, collapsed).map((r) => r.id);
 
-export function tabOrder(view: PlanView, ui: Pick<UiState, "view" | "collapsed">, boardPrefs: BoardPrefs, listPrefs: ListPrefs, notes: NoteText, me: PersonId | null, match: Matcher | null, surface: BoardSurface): readonly ItemId[] {
-  if (ui.view === "timeline") return rowOrder(view, ui.collapsed);
-  if (ui.view === "list") return listModel(rowContext(view, notes, me, null), listPrefs, match).order;
-  const prefs = surface === "phone" ? phonePrefs(boardPrefs) : boardPrefs;
-  return cardOrder(filterLayout(boardLayout(view, projectBoard(view.plan, view.derived), prefs), match), match, surface);
-}
-
 export function boardUnfold(view: PlanView, kind: ViewKind, prefs: BoardPrefs, item: ItemId): BoardPrefs | null {
   if (kind !== "board") return null;
   return unfoldFor(boardLayout(view, projectBoard(view.plan, view.derived), prefs), prefs, item);
+}
+
+export interface TabInput {
+  view: PlanView;
+  ui: Pick<UiState, "view" | "collapsed" | "query" | "kept">;
+  board: BoardPrefs;
+  list: ListPrefs;
+  filter: Matcher | null;
+  notes: NoteText;
+  me: PersonId | null;
+  surface: BoardSurface;
 }
 
 export interface TabSearch {
@@ -32,27 +37,33 @@ export interface TabSearch {
   first: ItemId | null;
 }
 
-function firstOnTimeline(view: PlanView, order: readonly ItemId[], match: Matcher): ItemId | null {
-  const items = outlineItems(view).filter((i) => match(i.id));
+function firstOnTimeline(view: PlanView, order: readonly ItemId[], fits: Matcher): ItemId | null {
+  const items = outlineItems(view).filter((i) => fits(i.id));
   const live = items.find((i) => i.kind !== "group") ?? items[0];
-  return live === undefined ? (order.find(match) ?? null) : live.id;
+  return live === undefined ? (order.find(fits) ?? null) : live.id;
 }
 
-function firstOf(view: PlanView, kind: ViewKind, order: readonly ItemId[], match: Matcher | null): ItemId | null {
-  if (match === null) return order[0] ?? null;
-  return kind === "timeline" ? firstOnTimeline(view, order, match) : (order.find(match) ?? null);
+function firstOf(view: PlanView, tab: ViewKind, order: readonly ItemId[], narrow: Narrow): ItemId | null {
+  if (narrow.search === null) return order[0] ?? null;
+  const fits: Matcher = (id) => fitting(narrow, id);
+  return tab === "timeline" ? firstOnTimeline(view, order, fits) : (order.find(fits) ?? null);
 }
 
-export function tabSearch(view: PlanView, ui: Pick<UiState, "view" | "collapsed" | "query">, boardPrefs: BoardPrefs, listPrefs: ListPrefs, notes: NoteText, me: PersonId | null, surface: BoardSurface): TabSearch {
-  if (ui.view === "list") {
-    const ctx = rowContext(view, notes, me, null);
-    const match = searchMatcher(ctx, ui.query);
-    const model = listModel(ctx, listPrefs, match);
-    return { order: model.order, match, count: match === null ? null : { shown: model.shown, total: model.scoped }, first: firstOf(view, ui.view, model.order, match) };
-  }
-  const match = planMatcher(view, notes, ui.query);
-  const order = tabOrder(view, ui, boardPrefs, listPrefs, notes, me, match, surface);
-  return { order, match, count: searchCount(view, ui, listPrefs, notes, me, match), first: firstOf(view, ui.view, order, match) };
+function orderOf({ view, ui, board, list, surface }: TabInput, ctx: RowContext, narrow: Narrow): readonly ItemId[] {
+  if (ui.view === "timeline") return rowOrder(view, ui.collapsed);
+  if (ui.view === "list") return listModel(ctx, list, narrow).order;
+  const match = narrowMatcher(narrow);
+  const prefs = surface === "phone" ? phonePrefs(board) : board;
+  return cardOrder(filterLayout(boardLayout(view, ctx.board, prefs), match), match, surface);
+}
+
+export function tabSearch(input: TabInput): TabSearch {
+  const { view, ui, filter, notes, me } = input;
+  const ctx = rowContext(view, notes, me, null);
+  const search = searchMatcher(ctx, ui.query);
+  const narrow: Narrow = isFiltered(ui.view) ? { filter, kept: ui.kept, search } : { ...ALL_SHOWN, search };
+  const order = orderOf(input, ctx, narrow);
+  return { order, match: narrowMatcher(narrow), count: searchCount(view, ui.view, narrow), first: firstOf(view, ui.view, order, narrow) };
 }
 
 export function stepFrom(order: readonly ItemId[], selected: ItemId | null, by: 1 | -1): ItemId | null {

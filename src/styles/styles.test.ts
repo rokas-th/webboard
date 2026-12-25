@@ -180,7 +180,7 @@ const styled = new Set(sheet.rules.flatMap((r) => (r.selector.match(/\.[A-Za-z][
 
 describe("every class the stylesheets style", () => {
   it("reads the sources and sheets it is asserting against", () => {
-    expect(Object.keys(SHEETS).sort()).toEqual(["../design/base.css", "../design/controls.css", "../design/ios.css", "../design/settings.css", "../design/shell.css", "../design/theme.css", "../design/tokens.css", "./base.css", "./board.css", "./calendar.css", "./choices.css", "./detail.css", "./list.css", "./palette.css", "./panel.css", "./people.css", "./phone.css", "./print.css", "./settings.css", "./share.css", "./sheet.css", "./shell.css", "./sync.css", "./timeline.css"]);
+    expect(Object.keys(SHEETS).sort()).toEqual(["../design/base.css", "../design/controls.css", "../design/ios.css", "../design/settings.css", "../design/shell.css", "../design/theme.css", "../design/tokens.css", "./base.css", "./board.css", "./calendar.css", "./choices.css", "./detail.css", "./filter.css", "./list.css", "./palette.css", "./panel.css", "./people.css", "./phone.css", "./print.css", "./settings.css", "./share.css", "./sheet.css", "./shell.css", "./sync.css", "./timeline.css"]);
     expect(Object.keys(SOURCES).length).toBeGreaterThan(40);
     expect(CODE.length).toBeGreaterThan(100000);
     expect(styled.size).toBeGreaterThan(60);
@@ -223,7 +223,7 @@ describe("the Windows scrollbars", () => {
 
   it("are not switched off by a standard scrollbar property, except where a bar is hidden", () => {
     const standard = sheet.rules.flatMap((r) => ["scrollbar-width", "scrollbar-color"].flatMap((k) => (r.decls[k] === undefined ? [] : [`${r.selector} ${k}: ${r.decls[k]}`])));
-    expect(standard.sort()).toEqual([".board-pages scrollbar-width: none", ".scope-bar scrollbar-width: none", ".step-bar scrollbar-width: none"]);
+    expect(standard.sort()).toEqual([".board-pages scrollbar-width: none", ".step-bar scrollbar-width: none"]);
   });
 });
 
@@ -296,10 +296,16 @@ describe("the Cyberdeck look", () => {
     expect([pop["position"], Number(pop["z-index"]) > Number(scrim["z-index"])]).toEqual(["relative", true]);
   });
 
-  it.each([".search-pop-host .popover", ".cols-pop-host .popover"])("stacks %s above its scrim as the Board's popovers do", (sel) => {
+  it.each([".search-pop-host .popover", ".cols-pop-host .popover", ".filter-pop-host .popover"])("stacks %s above its scrim as the Board's popovers do", (sel) => {
     const decls = (s: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === s && r.conditions.length === 0).map((r) => r.decls));
     const pop = decls(sel);
     expect([pop["position"], Number(pop["z-index"]) > Number(decls(".popover-scrim")["z-index"])]).toEqual(["relative", true]);
+  });
+
+  it("gives every row, button and title of the filter a finger's height on touch", () => {
+    const decls = (sel: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 0).map((r) => r.decls));
+    [".filter-row", ".filter-pop-title", ".filter-sheet .button-small", ".none-fits .button-small"].forEach((sel) => expect([sel, decls(`${TOUCH} ${sel}`)["min-height"]]).toEqual([sel, "44px"]));
+    expect(decls(`${TOUCH} .tool-btn`)["height"]).toBe("44px");
   });
 
   it("says itself that a theme card's preview fills the card, which older WebViews do not do for a button", () => {

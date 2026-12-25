@@ -638,9 +638,9 @@ describe("Settings in the modal frame", () => {
     const row = m.root().querySelector<HTMLElement>('[data-settings-row="files.export"]');
     if (row === null) throw new Error("no export row");
     expect(within(row).getAllByRole("button").map((b) => b.textContent)).toEqual(["Export plan…", "Export List as CSV…"]);
-    expect(within(row).getByText("CSV holds the List's columns, sort, scope and filters on this device.")).toBeTruthy();
+    expect(within(row).getByText("CSV holds the List's columns and sort, and the tasks the filter shows, on this device.")).toBeTruthy();
     fireEvent.click(within(row).getByRole("button", { name: "Export List as CSV…" }));
-    expect([vi.mocked(exportListCsvFlow).mock.calls, vi.mocked(exportFlow).mock.calls]).toEqual([[[t.session, null]], []]);
+    expect([vi.mocked(exportListCsvFlow).mock.calls, vi.mocked(exportFlow).mock.calls]).toEqual([[[t.session, { me: null, week: 1 }]], []]);
     await t.session.close();
   });
 
@@ -652,7 +652,7 @@ describe("Settings in the modal frame", () => {
     const row = m.root().querySelector<HTMLElement>('[data-settings-row="files.export"]');
     if (row === null) throw new Error("no export row");
     fireEvent.click(within(row).getByRole("button", { name: "Export List as CSV…" }));
-    expect(vi.mocked(exportListCsvFlow).mock.calls).toEqual([[t.session, "mira"]]);
+    expect(vi.mocked(exportListCsvFlow).mock.calls).toEqual([[t.session, { me: "mira", week: 1 }]]);
     await t.session.close();
   });
 

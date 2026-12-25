@@ -7,7 +7,7 @@ import type { Clock } from "../../services/clock";
 import { AppError } from "../../services/ipc";
 import { SPACE_PREFIX } from "../../store/plan-id";
 import { isGuestCopy, type PlanListing, type Registry } from "../../store/registry";
-import { useNotes, type PlanSession } from "../../store/session";
+import { useNotes, usePlanViewOf, type PlanSession } from "../../store/session";
 import { isTouchOs, readPlatform, shortcutsUseCommand, type Platform } from "../../platform";
 import { openersFrom } from "../common/Dialog";
 import { closeTopOverlay, commitFocus, letGoOfFocus, useBackLayer } from "../common/dismiss";
@@ -30,6 +30,9 @@ import { Board } from "../board/Board";
 import type { CalendarStash } from "../calendar/CalendarDialog";
 import { ChoiceDialog } from "../choices/ChoiceDialog";
 import { ChoiceStashes, type ChoiceStash } from "../choices/pick";
+import { FilterBar } from "../filter/FilterBar";
+import { isFiltered } from "../filter/filter";
+import { useFiltered } from "../filter/useFiltered";
 import { ghostIds } from "../ghosts";
 import { List } from "../list/List";
 import { RevertDialog } from "../panel/History";
@@ -280,12 +283,26 @@ function WideShell(p: WideProps) {
   const boardPrefs = useBoardPrefs(session === null ? null : session.view().plan.id);
   const listPrefs = useListPrefs(session === null ? null : session.view().plan.id);
   const notesSeen = useNotes(session, ui.query.trim() !== "" || (ui.view === "list" && listPrefs.cols.some((c) => c.id === "note")));
-  const shownView = session === null ? null : session.view();
+  const shownView = usePlanViewOf(session);
+  const filtered = useFiltered(shownView);
+  const filter = filtered === null ? null : filtered.match;
   const devicePrefs = useDevice().prefs;
   const me = shownView === null ? null : meFor(devicePrefs, shownView.plan.id);
   const found = useMemo(
-    () => (session === null || shownView === null ? NO_SEARCH : tabSearch(shownView, { view: ui.view, collapsed: ui.collapsed, query: ui.query }, boardPrefs, listPrefs, (id) => session.note(id).toString(), me, "desk")),
-    [session, shownView, ui.view, ui.collapsed, ui.query, boardPrefs, listPrefs, notesSeen, me],
+    () =>
+      session === null || shownView === null
+        ? NO_SEARCH
+        : tabSearch({
+            view: shownView,
+            ui: { view: ui.view, collapsed: ui.collapsed, query: ui.query, kept: ui.kept },
+            board: boardPrefs,
+            list: listPrefs,
+            filter,
+            notes: (id) => session.note(id).toString(),
+            me,
+            surface: "desk",
+          }),
+    [session, shownView, ui.view, ui.collapsed, ui.query, ui.kept, boardPrefs, listPrefs, filter, notesSeen, me],
   );
   const selectedItemShown = session !== null && ui.selected !== null && session.view().plan.items.has(ui.selected) ? ui.selected : null;
   const itemModal = session !== null && selectedItemShown !== null && ui.dialog !== null && ui.dialog.t === "item";
@@ -594,6 +611,7 @@ function WideShell(p: WideProps) {
     theme,
     detail: session === null ? null : { promote, toggleModal, rename },
     me,
+    week: devicePrefs.week,
   };
   const ctxRef = useRef(ctx);
   const openDrawer: Drawer | null = listDrawer ? "list" : inspectorDrawer ? "inspector" : null;
@@ -699,7 +717,7 @@ function WideShell(p: WideProps) {
         </Banner>
       );
     }
-    if (session === null) return null;
+    if (session === null || filtered === null) return null;
     return (
       <>
         {failure !== undefined && (
@@ -739,11 +757,12 @@ function WideShell(p: WideProps) {
         >
           <HolidayState session={session} registry={registry} clock={p.clock} />
         </PlanHead>
+        {isFiltered(ui.view) && <FilterBar key={filtered.ctx.view.plan.id} filtered={filtered} />}
         <div className="view">
           <div className="slot" data-slot={ui.view}>
             {ui.view === "timeline" && <Timeline session={session} outline={outline} readOnly={readOnly} />}
             {ui.view === "board" && <Board session={session} readOnly={readOnly} />}
-            {ui.view === "list" && <List session={session} />}
+            {ui.view === "list" && <List session={session} filtered={filtered} />}
           </div>
           {ui.view === "timeline" && <Tray session={session} readOnly={readOnly} />}
         </div>

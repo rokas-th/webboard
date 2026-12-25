@@ -1,8 +1,9 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearToasts, COPY_DETAILS, Toasts } from "../../design/ui/Toast";
-import { DEFAULT_LIST_PREFS, listKey, SCOPE_IDS, readListPrefs, readListPrefsRecord, useListPrefs, writeListPrefs, type ColumnId, type ListPrefs, type SortKey } from "./prefs";
-import { CHIP_LIMIT, LIST_PREFS_UNREADABLE, SORT_LIMIT } from "./text";
+import { BLANK_RECORD, filterKey, readFilter } from "../filter/store";
+import { DEFAULT_LIST_PREFS, listKey, readListPrefs, readListPrefsRecord, readListRecord, useListPrefs, writeListPrefs, type ColumnId, type ListPrefs, type SortKey } from "./prefs";
+import { LIST_PREFS_UNREADABLE, SORT_LIMIT } from "./text";
 
 const PLAN = "planMesa001";
 const OTHER = "planOther01";
@@ -23,7 +24,7 @@ const asc = (id: ColumnId): SortKey => ({ id, dir: "asc" });
 const toastTexts = (): (string | null)[] => Array.from(document.querySelectorAll<HTMLElement>(".toasts .toast")).map((e) => e.textContent);
 
 const FULL: ListPrefs = {
-  v: 2,
+  v: 3,
   cols: [
     { id: "name", w: null },
     { id: "step", w: 160 },
@@ -33,6 +34,10 @@ const FULL: ListPrefs = {
     { id: "step", dir: "asc" },
     { id: "name", dir: "desc" },
   ],
+  group: "step",
+};
+
+const OLD = {
   scope: "late",
   chips: [
     { f: "step", v: "stepQa00001" },
@@ -40,8 +45,9 @@ const FULL: ListPrefs = {
     { f: "kind", v: "milestone" },
     { f: "group", v: "g1" },
   ],
-  group: "step",
 };
+
+const FULL_V2 = { ...FULL, v: 2, ...OLD };
 
 const copied = async (): Promise<string[]> => {
   const written: string[] = [];
@@ -54,10 +60,10 @@ const copied = async (): Promise<string[]> => {
 };
 
 describe("list prefs", () => {
-  it("keys a plan's record by its id and defaults to six columns, By hand, Open, no chips, the outline", () => {
+  it("keys a plan's record by its id and defaults to six columns, By hand and the outline", () => {
     expect(listKey(PLAN)).toBe("webboard.list.planMesa001");
     expect(DEFAULT_LIST_PREFS).toEqual({
-      v: 2,
+      v: 3,
       cols: [
         { id: "name", w: null },
         { id: "step", w: null },
@@ -67,8 +73,6 @@ describe("list prefs", () => {
         { id: "status", w: null },
       ],
       sort: [],
-      scope: "open",
-      chips: [],
       group: "outline",
     });
   });
@@ -90,7 +94,7 @@ describe("list prefs", () => {
     expect(readListPrefsRecord(JSON.stringify(at(() => 4000))).ok).toBe(true);
   });
 
-  it("keeps a version 2 width set below today's minimum, as a record written before the minimum rose holds it", () => {
+  it("keeps a version 3 width set below today's minimum, as a record written before the minimum rose holds it", () => {
     const stored = { ...DEFAULT_LIST_PREFS, cols: [{ id: "name", w: null }, { id: "late", w: 70 }, { id: "days", w: 1 }] };
     expect(readListPrefsRecord(JSON.stringify(stored))).toEqual({ ok: true, value: stored });
   });
@@ -147,7 +151,7 @@ describe("list prefs", () => {
 
   it("upgrades a version 1 record on read: a default width becomes automatic, any other width stays set", () => {
     const upgraded: ListPrefs = {
-      v: 2,
+      v: 3,
       cols: [
         { id: "name", w: null },
         { id: "step", w: 160 },
@@ -155,26 +159,53 @@ describe("list prefs", () => {
         { id: "days", w: 640 },
       ],
       sort: [{ id: "step", dir: "asc" }],
-      scope: "late",
-      chips: [],
       group: "step",
     };
     expect(readListPrefsRecord(JSON.stringify(V1))).toEqual({ ok: true, value: upgraded });
     window.localStorage.setItem(listKey(PLAN), JSON.stringify(V1));
     expect(readListPrefs(window.localStorage, PLAN)).toEqual(upgraded);
     expect(window.localStorage.getItem(listKey(PLAN))).toBe(JSON.stringify(V1));
-    writeListPrefs(window.localStorage, PLAN, { ...upgraded, scope: "done" });
-    expect(JSON.parse(window.localStorage.getItem(listKey(PLAN)) ?? "null")).toEqual({ ...upgraded, scope: "done" });
+    writeListPrefs(window.localStorage, PLAN, { ...upgraded, group: "none" });
+    expect(JSON.parse(window.localStorage.getItem(listKey(PLAN)) ?? "null")).toEqual({ ...upgraded, group: "none" });
   });
 
-  it("writes version 2 whatever the version it is handed", () => {
+  it("reads the scope and chips of a version 2 record apart from its settings, and none from version 3", () => {
+    expect(readListRecord(JSON.stringify(FULL_V2))).toEqual({ ok: true, value: { prefs: FULL, old: OLD } });
+    expect(readListRecord(JSON.stringify({ ...FULL_V2, scope: "mine", chips: [] }))).toEqual({ ok: true, value: { prefs: FULL, old: { scope: "mine", chips: [] } } });
+    expect(readListRecord(JSON.stringify(FULL))).toEqual({ ok: true, value: { prefs: FULL, old: null } });
+    expect(readListPrefsRecord(JSON.stringify(FULL_V2))).toEqual({ ok: true, value: FULL });
+  });
+
+  it("keeps an old record's scope and chips as the filter through the first write", () => {
+    window.localStorage.setItem(listKey(PLAN), JSON.stringify(FULL_V2));
+    const carried = readFilter(window.localStorage, PLAN);
+    expect(carried).toEqual({ ...BLANK_RECORD, filter: { values: OLD.chips, when: "late", only: "any" } });
+    writeListPrefs(window.localStorage, PLAN, { ...FULL, group: "none" });
+    expect(JSON.parse(window.localStorage.getItem(listKey(PLAN)) ?? "null")).toEqual({ ...FULL, group: "none" });
+    expect(readFilter(window.localStorage, PLAN)).toEqual(carried);
+  });
+
+  it("writes no filter for a new record, and leaves a stored one alone", () => {
     writeListPrefs(window.localStorage, PLAN, FULL);
-    expect(JSON.parse(window.localStorage.getItem(listKey(PLAN)) ?? "null").v).toBe(2);
+    expect(window.localStorage.getItem(filterKey(PLAN))).toBeNull();
+    window.localStorage.setItem(listKey(PLAN), JSON.stringify(FULL_V2));
+    window.localStorage.setItem(filterKey(PLAN), JSON.stringify(BLANK_RECORD));
+    writeListPrefs(window.localStorage, PLAN, FULL);
+    expect(window.localStorage.getItem(filterKey(PLAN))).toBe(JSON.stringify(BLANK_RECORD));
   });
 
-  it("accepts the mine scope, listed last", () => {
-    expect(SCOPE_IDS[SCOPE_IDS.length - 1]).toBe("mine");
-    expect(readListPrefsRecord(JSON.stringify({ ...FULL, scope: "mine" }))).toEqual({ ok: true, value: { ...FULL, scope: "mine" } });
+  it("leaves the List's record as it was when the carried filter cannot be written", () => {
+    const text = JSON.stringify(FULL_V2);
+    window.localStorage.setItem(listKey(PLAN), text);
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation((key) => {
+      throw new Error(`no room for ${key}`);
+    });
+    try {
+      expect(() => writeListPrefs(window.localStorage, PLAN, FULL)).toThrow(`no room for ${filterKey(PLAN)}`);
+    } finally {
+      setItem.mockRestore();
+    }
+    expect([window.localStorage.getItem(listKey(PLAN)), window.localStorage.getItem(filterKey(PLAN))]).toEqual([text, null]);
   });
 
   it("reads nothing stored as the defaults and writes nothing", () => {
@@ -183,6 +214,7 @@ describe("list prefs", () => {
   });
 
   const raw = (over: Record<string, unknown>): string => JSON.stringify({ ...FULL, ...over });
+  const old = (over: Record<string, unknown>): string => JSON.stringify({ ...FULL_V2, ...over });
 
   it.each([
     ["an unknown column id", raw({ cols: [{ id: "name", w: 300 }, { id: "owner", w: 100 }] }), "cols[1].id is \"owner\", not a List column"],
@@ -202,18 +234,20 @@ describe("list prefs", () => {
     ["a bad sort direction", raw({ sort: [{ id: "name", dir: "up" }] }), "sort[0].dir is \"up\", not asc or desc"],
     ["four sort keys", raw({ cols: [{ id: "name", w: 300 }, { id: "step", w: 140 }, { id: "start", w: 88 }, { id: "end", w: 88 }], sort: ["name", "step", "start", "end"].map((id) => ({ id, dir: "asc" })) }), "sort holds 4 keys, not at most 3"],
     ["a repeated sort key", raw({ sort: [{ id: "name", dir: "asc" }, { id: "name", dir: "desc" }] }), "sort[1] repeats name"],
-    ["an unknown scope", raw({ scope: "theirs" }), "scope is \"theirs\", not one of open, soon, late, blocked, unscheduled, unassigned, milestones, done, all, mine"],
-    ["a bad chip field", raw({ chips: [{ f: "label", v: "x" }] }), "chips[0].f is \"label\", not step, assignee, kind or group"],
-    ["a bad chip value", raw({ chips: [{ f: "step", v: "a b" }] }), "chips[0].v is \"a b\", not null or an id"],
-    ["a bad kind chip", raw({ chips: [{ f: "kind", v: "group" }] }), "chips[0].v is \"group\", not task or milestone"],
-    ["a chip with an extra key", raw({ chips: [{ f: "step", v: null, x: 1 }] }), "chips[0] is {f, v, x}, not {f, v}"],
-    ["a repeated chip", raw({ chips: [{ f: "step", v: null }, { f: "step", v: null }] }), "chips[1] repeats step null"],
-    ["33 chips", raw({ chips: Array.from({ length: 33 }, (_, i) => ({ f: "group", v: `g${i}` })) }), "chips holds 33 chips, not at most 32"],
+    ["an unknown scope", old({ scope: "theirs" }), "scope is \"theirs\", not one of open, soon, late, blocked, unscheduled, unassigned, milestones, done, all, mine"],
+    ["a bad chip field", old({ chips: [{ f: "label", v: "x" }] }), "chips[0].f is \"label\", not step, assignee, kind or group"],
+    ["a bad chip value", old({ chips: [{ f: "step", v: "a b" }] }), "chips[0].v is \"a b\", not null or an id"],
+    ["a bad kind chip", old({ chips: [{ f: "kind", v: "group" }] }), "chips[0].v is \"group\", not task or milestone"],
+    ["a chip with an extra key", old({ chips: [{ f: "step", v: null, x: 1 }] }), "chips[0] is {f, v, x}, not {f, v}"],
+    ["a repeated chip", old({ chips: [{ f: "step", v: null }, { f: "step", v: null }] }), "chips[1] repeats step null"],
+    ["33 chips", old({ chips: Array.from({ length: 33 }, (_, i) => ({ f: "group", v: `g${i}` })) }), "chips holds 33 chips, not at most 32"],
     ["a bad group", raw({ group: "kind" }), "group is \"kind\", not outline, step, assignee or none"],
-    ["an extra key", raw({ x: 1 }), "the record is {v, cols, sort, scope, chips, group, x}, not {chips, cols, group, scope, sort, v}"],
-    ["v 3", raw({ v: 3 }), "v is 3, not 1 or 2"],
-    ["v 0", raw({ v: 0 }), "v is 0, not 1 or 2"],
-    ["an array", "[]", "the record is [], not {chips, cols, group, scope, sort, v}"],
+    ["an extra key", raw({ x: 1 }), "the record is {v, cols, sort, group, x}, not {cols, group, sort, v}"],
+    ["a version 2 record without its scope", raw({ v: 2 }), "the record is {v, cols, sort, group}, not {chips, cols, group, scope, sort, v}"],
+    ["a version 3 record with a scope", raw({ scope: "all" }), "the record is {v, cols, sort, group, scope}, not {cols, group, sort, v}"],
+    ["v 4", raw({ v: 4 }), "v is 4, not 1, 2 or 3"],
+    ["v 0", raw({ v: 0 }), "v is 0, not 1, 2 or 3"],
+    ["an array", "[]", "the record is [], not {cols, group, sort, v}"],
   ])("refuses %s with its reason", (_, text, reason) => {
     expect(readListPrefsRecord(text)).toEqual({ ok: false, reason });
   });
@@ -230,9 +264,9 @@ describe("list prefs", () => {
     ["name not first", raw({ cols: [{ id: "step", w: 140 }, { id: "name", w: 300 }], sort: [] }), "cols[0] is step, not name"],
     ["a width of 0", raw({ cols: [{ id: "name", w: 0 }], sort: [] }), "cols[0].w is 0, not null or a whole number from 1 to 4000"],
     ["a sort id outside the columns", raw({ sort: [{ id: "status", dir: "asc" }] }), "sort[0].id is status, which is not among the columns"],
-    ["an unknown scope", raw({ scope: "theirs" }), "scope is \"theirs\", not one of open, soon, late, blocked, unscheduled, unassigned, milestones, done, all, mine"],
-    ["a bad chip", raw({ chips: [{ f: "kind", v: "group" }] }), "chips[0].v is \"group\", not task or milestone"],
-    ["an extra key", raw({ x: 1 }), "the record is {v, cols, sort, scope, chips, group, x}, not {chips, cols, group, scope, sort, v}"],
+    ["an unknown scope", old({ scope: "theirs" }), "scope is \"theirs\", not one of open, soon, late, blocked, unscheduled, unassigned, milestones, done, all, mine"],
+    ["a bad chip", old({ chips: [{ f: "kind", v: "group" }] }), "chips[0].v is \"group\", not task or milestone"],
+    ["an extra key", raw({ x: 1 }), "the record is {v, cols, sort, group, x}, not {cols, group, sort, v}"],
   ])("resets %s, removing only this plan's key, and toasts the reason", async (_, text, reason) => {
     render(<Toasts />);
     window.localStorage.setItem(listKey(PLAN), text);
@@ -287,17 +321,6 @@ describe("list prefs", () => {
     expect(toastTexts()).toEqual([SORT_LIMIT]);
   });
 
-  it("refuses a 33rd chip with a toast and keeps the record, as it does a fourth sort key", () => {
-    render(<Toasts />);
-    const full: ListPrefs = { ...DEFAULT_LIST_PREFS, chips: Array.from({ length: 32 }, (_, i) => ({ f: "group", v: `g${i}` })) };
-    writeListPrefs(window.localStorage, PLAN, full);
-    act(() => {
-      writeListPrefs(window.localStorage, PLAN, { ...full, chips: [...full.chips, { f: "group", v: "g32" }] });
-    });
-    expect(readListPrefs(window.localStorage, PLAN)).toEqual(full);
-    expect(toastTexts()).toEqual([CHIP_LIMIT]);
-  });
-
   it("throws rather than write a record it could not read back", () => {
     expect(() => writeListPrefs(window.localStorage, PLAN, { ...DEFAULT_LIST_PREFS, cols: [{ id: "step", w: 140 }] })).toThrow("cols[0] is step, not name");
     expect(window.localStorage.getItem(listKey(PLAN))).toBeNull();
@@ -307,7 +330,7 @@ describe("list prefs", () => {
     window.localStorage.setItem(listKey(PLAN), JSON.stringify(FULL));
     function Probe() {
       const prefs = useListPrefs(PLAN);
-      return <span data-scope={prefs.scope} />;
+      return <span data-group={prefs.group} />;
     }
     const view = render(
       <>
@@ -315,10 +338,10 @@ describe("list prefs", () => {
         <Probe />
       </>,
     );
-    const scope = (): string | null | undefined => document.querySelector("[data-scope]")?.getAttribute("data-scope");
-    expect(scope()).toBe("late");
-    act(() => writeListPrefs(window.localStorage, PLAN, { ...FULL, scope: "done" }));
-    expect(scope()).toBe("done");
+    const group = (): string | null | undefined => document.querySelector("[data-group]")?.getAttribute("data-group");
+    expect(group()).toBe("step");
+    act(() => writeListPrefs(window.localStorage, PLAN, { ...FULL, group: "none" }));
+    expect(group()).toBe("none");
     window.localStorage.setItem(listKey(PLAN), "{");
     view.rerender(
       <>
@@ -328,6 +351,6 @@ describe("list prefs", () => {
     );
     expect(window.localStorage.getItem(listKey(PLAN))).toBeNull();
     expect(toastTexts()).toEqual([LIST_PREFS_UNREADABLE]);
-    expect(scope()).toBe("open");
+    expect(group()).toBe("outline");
   });
 });

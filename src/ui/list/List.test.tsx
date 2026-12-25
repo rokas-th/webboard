@@ -135,7 +135,6 @@ const OLD_COLUMNS: ListPrefs = {
     { id: "status", w: 110 },
     { id: "deps", w: 180 },
   ],
-  scope: "all",
 };
 
 const seedPrefs = (prefs: ListPrefs): void => {
@@ -176,15 +175,6 @@ const stubHeight = (px: number): (() => void) => {
 
 const SPRINT_MORE: SeedItem[] = [...SPRINT.slice(0, 2), { id: "m", name: "Ship", kind: "milestone", parent: "S", start: "2026-11-20" }, SPRINT[2]];
 
-const scopes = (): (string | null | undefined)[][] =>
-  all(".scope-bar [role='radio']").map((r) => [r.dataset.scope, one(".scope-label", r).textContent, one(".scope-n", r).textContent, r.getAttribute("aria-checked"), r.getAttribute("title")]);
-
-const focusedScope = (): string | undefined => (document.activeElement instanceof HTMLElement ? document.activeElement.dataset.scope : undefined);
-
-const checkedScope = (): string | undefined => one(".scope-bar [aria-checked='true']").dataset.scope;
-
-const chips = (): (string | null | undefined)[][] => all(".chip-row .filter-chip").map((c) => [c.dataset.chip, one(".chip-text", c).textContent, one(".chip-x", c).getAttribute("aria-label")]);
-
 const THOUSAND: SeedItem[] = Array.from({ length: 1000 }, (_, i) => ({ id: `i${i}`, name: `Task ${i}` }));
 
 describe("List", () => {
@@ -196,7 +186,7 @@ describe("List", () => {
     expect(ths.map((e) => e.dataset.col)).toEqual(["name", "step", "assignees", "start", "end", "status"]);
     expect(all("thead th .th-sort").map((b) => b.getAttribute("title"))).toEqual(Array.from({ length: 6 }, () => "Click to sort · Shift-click adds a key"));
     expect(sorted()).toEqual([]);
-    expect(rowIds()).toEqual(["L", "P", "C", "U"]);
+    expect(rowIds()).toEqual(["L", "P", "C", "D", "U"]);
     expect(one("table.list").style.width).toBe("896px");
     expect(all("colgroup col").map((c) => c.style.width)).toEqual(["300px", "140px", "170px", "88px", "88px", "110px"]);
     expect(uiNow().selected).toBeNull();
@@ -206,15 +196,15 @@ describe("List", () => {
     const t = await made(STATUS_SEED);
     await list(t);
     sortBy("start");
-    expect([rowIds(), sorted(), chevrons()]).toEqual([["L", "P", "C", "U"], [["start", "ascending"]], [["start", "▲"]]]);
+    expect([rowIds(), sorted(), chevrons()]).toEqual([["L", "D", "P", "C", "U"], [["start", "ascending"]], [["start", "▲"]]]);
     expect(JSON.parse(window.localStorage.getItem(listKey(TEST_PLAN)) ?? "null").sort).toEqual([{ id: "start", dir: "asc" }]);
     sortBy("start");
-    expect([rowIds(), sorted(), chevrons()]).toEqual([["C", "P", "L", "U"], [["start", "descending"]], [["start", "▼"]]]);
+    expect([rowIds(), sorted(), chevrons()]).toEqual([["C", "P", "D", "L", "U"], [["start", "descending"]], [["start", "▼"]]]);
     sortBy("start");
-    expect([rowIds(), sorted(), chevrons()]).toEqual([["L", "P", "C", "U"], [], []]);
+    expect([rowIds(), sorted(), chevrons()]).toEqual([["L", "P", "C", "D", "U"], [], []]);
     sortBy("name");
     sortBy("name");
-    expect([rowIds(), sorted()]).toEqual([["U", "P", "L", "C"], [["name", "descending"]]]);
+    expect([rowIds(), sorted()]).toEqual([["U", "P", "L", "D", "C"], [["name", "descending"]]]);
     expect(uiNow().selected).toBeNull();
   });
 
@@ -230,7 +220,7 @@ describe("List", () => {
         ["status", "▲1"],
       ],
     ]);
-    expect(rowIds()).toEqual(["C", "L", "P", "U"]);
+    expect(rowIds()).toEqual(["C", "L", "P", "U", "D"]);
     sortBy("name", true);
     expect(chevrons()).toEqual([
       ["name", "▼2"],
@@ -482,155 +472,6 @@ describe("List", () => {
     expect(cells("r")).toEqual(["Review 2", "", "", "", "held", ""]);
   });
 
-  it("shows the nine scopes with counts in one radiogroup, Open chosen, and filters by a clicked scope", async () => {
-    const t = await made(STATUS_SEED);
-    await list(t);
-    const bar = one('.scope-bar[role="radiogroup"][aria-label="Scope"]');
-    expect(scopes()).toEqual([
-      ["open", "Open", "4", "true", "Not done"],
-      ["soon", "Due soon", "2", "false", "Ends within 7 working days"],
-      ["late", "Late", "1", "false", "Past its end and not done"],
-      ["blocked", "Blocked", "1", "false", "Waits on an unfinished predecessor"],
-      ["unscheduled", "Unscheduled", "1", "false", "No start date"],
-      ["unassigned", "Unassigned", "5", "false", "Nobody assigned"],
-      ["milestones", "Milestones", "0", "false", null],
-      ["done", "Done", "1", "false", null],
-      ["all", "All", "5", "false", "Everything in this plan"],
-    ]);
-    expect(all('[role="radio"]', bar).map((r) => r.tabIndex)).toEqual([0, -1, -1, -1, -1, -1, -1, -1, -1]);
-    expect([rowIds(), one(".list-count").textContent]).toEqual([["L", "P", "C", "U"], "4 items"]);
-    act(() => {
-      fireEvent.click(one('[data-scope="done"]'));
-    });
-    expect([rowIds(), one(".list-count").textContent, one('[data-scope="done"]').getAttribute("aria-checked")]).toEqual([["D"], "1 item", "true"]);
-    expect(JSON.parse(window.localStorage.getItem(listKey(TEST_PLAN)) ?? "null").scope).toBe("done");
-    expect(
-      all('[role="radio"]', bar)
-        .filter((r) => r.tabIndex === 0)
-        .map((r) => r.dataset.scope),
-    ).toEqual(["done"]);
-  });
-
-  it("moves the scope with Left and Right from its one tab stop", async () => {
-    const t = await made(STATUS_SEED);
-    await list(t);
-    act(() => {
-      one('[data-scope="open"]').focus();
-      fireEvent.keyDown(one('[data-scope="open"]'), { key: "ArrowRight" });
-    });
-    expect([checkedScope(), focusedScope()]).toEqual(["soon", "soon"]);
-    act(() => {
-      fireEvent.keyDown(one('[data-scope="soon"]'), { key: "ArrowLeft" });
-      fireEvent.keyDown(one('[data-scope="open"]'), { key: "ArrowLeft" });
-    });
-    expect([checkedScope(), focusedScope()]).toEqual(["all", "all"]);
-    expect(rowIds()).toEqual(["L", "P", "C", "D", "U"]);
-  });
-
-  it("shows Mine last once This is me is set, titled with the person, and lists that person's open items", async () => {
-    const t = await made(STATUS_SEED);
-    act(() => {
-      t.session.apply({ t: "person", op: "add", name: "Mira Okafor", initials: "MO", colour: "sky", after: null });
-    });
-    const mira = t.session.view().people.people[0].id;
-    act(() => {
-      t.session.apply({ t: "assign", items: ["P", "D"], person: mira });
-    });
-    window.localStorage.setItem(DEVICE_KEY, JSON.stringify({ ...DEFAULT_DEVICE, me: { [TEST_PLAN]: mira } }));
-    await list(t);
-    expect(scopes().map((s) => s[0])).toEqual(["open", "soon", "late", "blocked", "unscheduled", "unassigned", "milestones", "done", "all", "mine"]);
-    expect(scopes()[9]).toEqual(["mine", "Mine", "1", "false", "Open items assigned to Mira Okafor (This is me)"]);
-    act(() => {
-      one('[data-scope="all"]').focus();
-      fireEvent.keyDown(one('[data-scope="all"]'), { key: "ArrowRight" });
-    });
-    expect([checkedScope(), focusedScope(), rowIds(), one(".list-count").textContent]).toEqual(["mine", "mine", ["P"], "1 item"]);
-    expect(all(".mine-note")).toEqual([]);
-  });
-
-  it("hides Mine without This is me, keeps a stored Mine scope and says it needs This is me, with Choose… opening General", async () => {
-    const t = await made(STATUS_SEED);
-    await list(t);
-    expect(all('[data-scope="mine"]')).toEqual([]);
-    cleanup();
-    window.localStorage.setItem(listKey(TEST_PLAN), JSON.stringify({ ...DEFAULT_LIST_PREFS, scope: "mine" }));
-    await list(t);
-    expect([checkedScope(), scopes()[9]]).toEqual(["mine", ["mine", "Mine", "0", "true", null]]);
-    expect(rowIds()).toEqual([]);
-    expect(one('.list-wrap p.note.mine-note[role="status"] .mine-note-text').textContent).toBe("Mine needs “This is me”. Choose who you are in Settings › General.");
-    expect(all(".list-wrap p.note:not(.mine-note)")).toEqual([]);
-    act(() => {
-      fireEvent.click(one(".mine-note button.mine-choose"));
-    });
-    expect([uiNow().settings, uiNow().settingsRow, document.activeElement?.matches('[data-settings-row="general.me"] button.settings-pick[data-pick="me"]')]).toEqual(["general", null, true]);
-    expect(JSON.parse(window.localStorage.getItem(listKey(TEST_PLAN)) ?? "null").scope).toBe("mine");
-  });
-
-  it("says a removed or unknown me leaves Mine empty", async () => {
-    const t = await made(STATUS_SEED);
-    window.localStorage.setItem(listKey(TEST_PLAN), JSON.stringify({ ...DEFAULT_LIST_PREFS, scope: "mine" }));
-    window.localStorage.setItem(DEVICE_KEY, JSON.stringify({ ...DEFAULT_DEVICE, me: { [TEST_PLAN]: "nobody" } }));
-    await list(t);
-    expect(one(".mine-note").textContent).toBe("The person chosen as you is not in this plan’s people. Mine shows nothing until you choose again.");
-    expect([all(".mine-note button"), rowIds()]).toEqual([[], []]);
-  });
-
-  it("adds a chip through Filter, lists every field's values, and removes the chip by its X", async () => {
-    const t = await made(SPRINT_MORE);
-    await list(t);
-    act(() => {
-      fireEvent.click(one('button.tool-btn[data-list="filter"]'));
-    });
-    const menu = screen.getByRole("menu", { name: "Filter" });
-    expect(all('[role="group"]', menu).map((g) => [g.getAttribute("aria-label"), all('[role="menuitemcheckbox"]', g).map((r) => r.textContent)])).toEqual([
-      ["Step", ["Now", "Next", "Later", "Done", "No step"]],
-      ["Assignee", ["Unassigned"]],
-      ["Kind", ["Task", "Milestone"]],
-      ["Group", ["Sprint 4", "Not in a group"]],
-    ]);
-    act(() => {
-      fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Milestone" }));
-    });
-    expect(chips()).toEqual([["kind:milestone", "Kind is Milestone", "Remove filter Kind is Milestone"]]);
-    expect([rowIds(), one('[data-list="filter"]').textContent, all(".chip-row .link-button")]).toEqual([["m"], "Filter1", []]);
-    expect(JSON.parse(window.localStorage.getItem(listKey(TEST_PLAN)) ?? "null").chips).toEqual([{ f: "kind", v: "milestone" }]);
-    act(() => {
-      fireEvent.click(one(".chip-x"));
-    });
-    expect([chips(), rowIds(), one('[data-list="filter"]').textContent]).toEqual([[], ["r", "m", "x"], "Filter"]);
-  });
-
-  it("ORs two chips of a field, offers Clear all, and words dead values", async () => {
-    seedPrefs({
-      ...DEFAULT_LIST_PREFS,
-      chips: [
-        { f: "group", v: "S" },
-        { f: "group", v: null },
-        { f: "step", v: "gone" },
-        { f: "group", v: "nowhere" },
-        { f: "assignee", v: "nobody" },
-        { f: "assignee", v: null },
-      ],
-    });
-    const t = await made(SPRINT_MORE);
-    await list(t);
-    expect(chips().map((c) => c[1])).toEqual([
-      "Group is Sprint 4",
-      "Group is Not in a group",
-      "Step is a removed step",
-      "Group is a removed group",
-      "Assignee is Former person",
-      "Assignee is Unassigned",
-    ]);
-    expect(rowIds()).toEqual([]);
-    expect(all(".list-wrap .note").map((e) => e.textContent)).toEqual(["Nothing in Open with these filters."]);
-    act(() => {
-      fireEvent.click(screen.getByRole("button", { name: "Clear all" }));
-    });
-    expect([chips(), rowIds()]).toEqual([[], ["r", "m", "x"]]);
-    expect(all(".list-wrap .note")).toEqual([]);
-  });
-
   it("groups by a value chosen from Group by", async () => {
     const t = await made(SPRINT_MORE);
     await list(t);
@@ -694,13 +535,10 @@ describe("List", () => {
     expect(seen).toEqual(["c", "a", "d", "b", "d"]);
   });
 
-  it("names the scopes, the Filter button and the sort keys for assistive tech", async () => {
-    seedPrefs({ ...DEFAULT_LIST_PREFS, sort: [{ id: "status", dir: "asc" }, { id: "name", dir: "desc" }], chips: [{ f: "kind", v: "task" }] });
+  it("names the sort keys for assistive tech", async () => {
+    seedPrefs({ ...DEFAULT_LIST_PREFS, sort: [{ id: "status", dir: "asc" }, { id: "name", dir: "desc" }] });
     const t = await made(STATUS_SEED);
     await list(t);
-    expect(screen.getByRole("radio", { name: "Open, 4 items" }).dataset.scope).toBe("open");
-    expect(screen.getByRole("radio", { name: "Done, 1 item" }).dataset.scope).toBe("done");
-    expect(one('[data-list="filter"]').getAttribute("aria-label")).toBe("Filter, 1 active");
     expect(all("thead .sort-chev").map((c) => c.getAttribute("aria-hidden"))).toEqual(["true", "true"]);
     const described = (col: string): string => {
       const id = one(".th-sort", head(col)).getAttribute("aria-describedby");
@@ -728,15 +566,6 @@ describe("List", () => {
       fireEvent.click(screen.getByRole("button", { name: "By hand" }));
     });
     expect([one(".sort-summary").textContent, sorted(), JSON.parse(window.localStorage.getItem(listKey(TEST_PLAN)) ?? "null").sort]).toEqual(["By hand", [], []]);
-  });
-
-  it("says when a scope holds nothing", async () => {
-    const t = await made([{ name: "a", start: "2026-11-20" }]);
-    await list(t);
-    act(() => {
-      fireEvent.click(one('[data-scope="done"]'));
-    });
-    expect([all(".list-wrap .note").map((e) => e.textContent), rowIds()]).toEqual([["Nothing in Done."], []]);
   });
 
   it("says so for an empty plan", async () => {
@@ -810,15 +639,6 @@ const chooseRow = (title: string): void => {
   act(() => {
     fireEvent.click(rowEl);
   });
-};
-
-const defineOwn = (el: HTMLElement, key: "scrollWidth" | "clientWidth" | "scrollLeft", value: number): void => {
-  Object.defineProperty(el, key, { configurable: true, writable: true, value });
-};
-
-const fades = (): (string | null)[] => {
-  const bar = one(".scope-bar");
-  return [bar.getAttribute("data-fade-start"), bar.getAttribute("data-fade-end")];
 };
 
 describe("List columns with a mouse", () => {
@@ -1101,75 +921,6 @@ describe("List columns with a mouse", () => {
     expect(menuRows()).toHaveLength(6);
   });
 
-  it("fades the clipped ends of the scope bar on scroll and after revealing the chosen scope", async () => {
-    const t = await made(STATUS_SEED);
-    await list(t);
-    expect(fades()).toEqual(["false", "false"]);
-    const bar = one(".scope-bar");
-    defineOwn(bar, "scrollWidth", 600);
-    defineOwn(bar, "clientWidth", 400);
-    defineOwn(bar, "scrollLeft", 0);
-    act(() => {
-      fireEvent.scroll(bar);
-    });
-    expect(fades()).toEqual(["false", "true"]);
-    defineOwn(bar, "scrollLeft", 100);
-    act(() => {
-      fireEvent.scroll(bar);
-    });
-    expect(fades()).toEqual(["true", "true"]);
-    defineOwn(bar, "scrollLeft", 199.5);
-    act(() => {
-      fireEvent.scroll(bar);
-    });
-    expect(fades()).toEqual(["true", "false"]);
-    defineOwn(bar, "scrollLeft", 0.5);
-    act(() => {
-      fireEvent.scroll(bar);
-    });
-    expect(fades()).toEqual(["false", "true"]);
-    const allScope = one('[data-scope="all"]');
-    Object.defineProperty(allScope, "offsetLeft", { configurable: true, value: 520 });
-    Object.defineProperty(allScope, "offsetWidth", { configurable: true, value: 60 });
-    act(() => {
-      fireEvent.click(allScope);
-    });
-    expect([bar.scrollLeft, fades()]).toEqual([188, ["true", "true"]]);
-  });
-
-  it("fades the scope bar again when a ResizeObserver reports it resized", async () => {
-    const seen: ResizeObserverCallback[] = [];
-    class Watching {
-      constructor(cb: ResizeObserverCallback) {
-        seen.push(cb);
-      }
-      observe(): void {}
-      unobserve(): void {}
-      disconnect(): void {}
-    }
-    vi.stubGlobal("ResizeObserver", Watching);
-    try {
-      const t = await made(STATUS_SEED);
-      await list(t);
-      const bar = one(".scope-bar");
-      const resized = (): void => {
-        act(() => {
-          seen.forEach((cb) => cb([], new ResizeObserver(() => undefined)));
-        });
-      };
-      expect(fades()).toEqual(["false", "false"]);
-      defineOwn(bar, "scrollWidth", 600);
-      defineOwn(bar, "clientWidth", 400);
-      defineOwn(bar, "scrollLeft", 0);
-      resized();
-      expect(fades()).toEqual(["false", "true"]);
-      defineOwn(bar, "clientWidth", 600);
-      resized();
-      expect(fades()).toEqual(["false", "false"]);
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
 });
 
 describe("List columns on iPad", () => {

@@ -8,6 +8,7 @@ import { IPAD, MAC, setPlatform, stubVisualViewport } from "../../test/platform"
 import { testSession, type SeedItem, type TestSession } from "../../test/session";
 import { emitFromRust, resetTauri, tauri } from "../../test/tauriMock";
 import { themed } from "../../test/theme";
+import { uiState } from "../../test/ui";
 import { useTheme, type ThemeApi } from "../../design/theme/ThemeContext";
 import { STALE_CONFIRM } from "../common/NativeConfirm";
 import { clearToasts, Toasts } from "../../design/ui/Toast";
@@ -35,30 +36,7 @@ afterEach(async () => {
   setPlatform(MAC);
 });
 
-const UI: UiState = {
-  plan: null,
-  view: "timeline",
-  zoom: "W",
-  fitPpd: null,
-  selected: null,
-  collapsed: new Set(),
-  baseline: null,
-  dialog: null,
-  review: null,
-  reveal: null,
-  follow: null,
-  naming: null,
-  settings: null,
-  settingsRow: null,
-  settingsRoot: false,
-  syncPane: null,
-  sidebarOpen: true,
-  sidebarWidth: null,
-  query: "",
-  searchAsk: 0,
-  columnsAsk: 0,
-  rowAsk: null,
-};
+const UI = uiState();
 
 const SEED: readonly SeedItem[] = [
   { id: "a", name: "Mirror coating", start: "2026-11-10", dur: 3 },

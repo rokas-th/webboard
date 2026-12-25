@@ -3060,7 +3060,7 @@ describe("search in the shell", () => {
     await settle();
     setUiNow({ query: "zebra" });
     expect(document.querySelectorAll("tr[data-lrow]")).toHaveLength(0);
-    expect(screen.getByText("Nothing in Open matches “zebra”.")).toBeTruthy();
+    expect(screen.getByText("Nothing here matches “zebra”.")).toBeTruthy();
   });
 
   it("clears the query when another plan opens", async () => {

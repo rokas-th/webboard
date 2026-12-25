@@ -1,31 +1,24 @@
-import type { ItemId, PersonId } from "../../domain/model";
+import type { ItemId } from "../../domain/model";
 import { projectBoard } from "../../domain/steps";
 import type { PlanView } from "../../store/doc";
-import { rowContext, type NoteText } from "../list/columns";
-import { listModel } from "../list/model";
-import type { ListPrefs } from "../list/prefs";
-import type { UiState } from "../state";
+import { fitting, type Narrow } from "../filter/filter";
+import type { ViewKind } from "../state";
 import { outlineItems } from "../timeline/rows";
-import type { Matcher } from "./match";
 
 export interface SearchCount {
   shown: number;
   total: number;
 }
 
-const counted = (ids: readonly ItemId[], match: Matcher): SearchCount => ({ shown: ids.filter(match).length, total: ids.length });
+const liveOn = (view: PlanView, tab: ViewKind): readonly ItemId[] =>
+  tab === "board"
+    ? [...projectBoard(view.plan, view.derived).columnOf.keys()]
+    : outlineItems(view)
+        .filter((i) => i.kind !== "group")
+        .map((i) => i.id);
 
-export function searchCount(view: PlanView, ui: Pick<UiState, "view">, listPrefs: ListPrefs, notes: NoteText, me: PersonId | null, match: Matcher | null): SearchCount | null {
-  if (match === null) return null;
-  if (ui.view === "list") {
-    const model = listModel(rowContext(view, notes, me, null), listPrefs, match);
-    return { shown: model.shown, total: model.scoped };
-  }
-  if (ui.view === "board") return counted([...projectBoard(view.plan, view.derived).columnOf.keys()], match);
-  return counted(
-    outlineItems(view)
-      .filter((i) => i.kind !== "group")
-      .map((i) => i.id),
-    match,
-  );
+export function searchCount(view: PlanView, tab: ViewKind, narrow: Narrow): SearchCount | null {
+  if (narrow.search === null) return null;
+  const fits = liveOn(view, tab).filter((id) => fitting({ ...narrow, search: null }, id));
+  return { shown: fits.filter((id) => fitting(narrow, id)).length, total: fits.length };
 }

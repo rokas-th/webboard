@@ -138,9 +138,11 @@ export const CHROME = Object.freeze({
   links: ["button.link-text", ".link-remove", ".link-add"],
   linkEdit: [".kind-card", ".link-wait button", ".link-wait input"],
   linkPicker: [".link-picker input", ".link-option"],
-  listBar: [".scope-bar button", ".list-status button", ".chip-x", ".th-sort", ".th-edge", ".cols-btn"],
+  listBar: [".filter-bar button", ".list-status button", ".th-sort", ".th-edge", ".cols-btn"],
+  filterPop: [".filter-pop .popover-close", ".filter-pop .filter-row"],
+  filterSheet: [".sheet-close", ".filter-sheet .filter-row"],
   columnsPop: [".cols-pop .popover-close", ".cols-pop .cols-handle", ".cols-pop .cols-check", ".cols-pop .cols-reset"],
-  phoneList: [`.plist-top ${CONTROL}`, ".plist-top input", ".phone-list .scope-bar button", ".phone-list .psec:first-of-type .prow", ".phone-list .psec:first-of-type button.psec-title"],
+  phoneList: [`.plist-top ${CONTROL}`, ".plist-top input", ".phone-filter button", ".phone-list .psec:first-of-type .prow", ".phone-list .psec:first-of-type button.psec-title"],
   phoneBoard: [".step-bar .step-tab", ".page-head .col-btn", ".page-show", ".board-line .chip-x", ".board-page .move-all", ".board-page .card"],
 });
 const [PB_TABS, PB_HEAD, PB_SHOW, PB_CHIP_X, PB_MOVE_ALL, PB_CARDS] = CHROME.phoneBoard;
@@ -156,8 +158,8 @@ const FONTS = [
 
 const PHONE_NAME_MIN = 90;
 const IOS_EDGE_HALF = 22;
-const PHONE_DOME_ROWS = 2;
-const PHONE_DOME_COUNT = "2 of 20";
+const PHONE_DOME_ROWS = 4;
+const PHONE_DOME_COUNT = "4 of 22";
 const TOAST_TEXT_MIN = 240;
 const UNCAUGHT = "Holiday warm for plan p failed: the holiday service did not answer in time";
 const LISTED = ["WebBoard would show different dates than the .gantt file:", ...Array.from({ length: 40 }, (_, i) => `- Task ${i + 2} Step ${i + 2}: source 2026-09-07 → 2026-09-10, WebBoard 2026-09-07 → 2026-09-11`)].join("\n");
@@ -319,6 +321,7 @@ function states() {
       panes: o.panes === undefined ? null : panesFor(o.place === undefined ? { view: "timeline", zoom: "W" } : o.place, o.panes),
       board: o.board ?? null,
       list: o.list ?? null,
+      filter: o.filter ?? null,
       device: o.device ?? null,
     });
 
@@ -492,74 +495,138 @@ function states() {
     actions: [viewExpect("list"), expect(".list .list-name", "WS01 task 01"), atMost("table.list tbody tr[data-lrow]", 60), count("table.list tbody tr.list-pad", 1), height("table.list tbody tr[data-lrow]", 34, 34)],
   });
   const listPrefs = (o) => ({ v: 1, cols: LIST_HEADS.map(([id]) => ({ id, w: ALL_COLUMNS.find(([c]) => c === id)[1] })), sort: [], scope: "open", chips: [], group: "outline", ...o });
-  const scopeBar = [
+  const filterOf = (o) => ({ v: 1, filter: { values: [], when: "any", only: "any", ...o }, view: null, others: "hide" });
+  const filterButton = (part, text) => expect(`.filter-bar[role="group"][aria-label="Filter"] button[data-filter="${part}"] .filter-btn-text`, text);
+  const filterButtons = (person, step, dates, more) => [filterButton("person", person), filterButton("step", step), filterButton("dates", dates), filterButton("more", more)];
+  const filterBlank = [
     viewExpect("list"),
-    count('.scope-bar[role="radiogroup"] [role="radio"]', 9),
-    expect('.scope-bar [aria-checked="true"] .scope-label', "Open"),
-    expect(".scope-bar .scope-label", "All"),
-    oneLine(".scope-bar", { scrolls: true }),
+    ...filterButtons("Person: all", "Step: all", "Any dates", "More"),
+    count('.filter-bar button[aria-haspopup="dialog"]', 4),
+    count('.filter-bar [data-filter="clear"]', 0),
+    count(".filter-bar .filter-count", 0),
+    count("table.list tbody tr[data-lrow]", 22),
+    expect(".list-status .list-count", "22 items"),
+    unclipped(".filter-bar .filter-btn-text"),
+    oneLine(".filter-bar"),
     oneLine(".list-status"),
   ];
-  add("list/scope-bar/mac", "mesa", { place: listPlace, sizes: "smallest", actions: scopeBar });
-  add("list/scope-bar/linux", "mesa-linux", { place: listPlace, sizes: "panes-1024", actions: scopeBar });
-  add("list/scope-bar/ipad", "mesa-ios-pad", {
+  const filterOn = (shown) => [
+    expect('.filter-bar [data-filter="clear"]', "Clear"),
+    expect('.filter-bar .filter-count[role="status"]', `${shown} of 22 tasks`),
+    count("table.list tbody tr[data-lrow]", shown),
+    count(".list-status .list-count", 0),
+    inWindow(".filter-bar .filter-count"),
+    uncovered(".filter-bar button"),
+  ];
+  const LATE_OPEN = filterOf({ values: [{ f: "kind", v: "task" }], when: "late", only: "open" });
+  add("filter/bar/mac", "mesa", { place: listPlace, sizes: "standard", actions: filterBlank });
+  add("filter/bar/linux", "mesa-linux", { place: listPlace, sizes: "panes-1024", actions: filterBlank });
+  add("filter/bar/smallest", "mesa", { place: listPlace, sizes: "smallest", filter: LATE_OPEN, actions: [...filterButtons("Person: all", "Step: all", "Late", "More: 2 chosen"), count(".filter-bar .tool-btn.on", 2), ...filterOn(1)] });
+  add("filter/bar/ipad", "mesa-ios-pad", {
     place: listPlace,
     sizes: "ipad-11-portrait",
-    list: listPrefs({ cols: LIST_HEADS.filter(([id]) => id !== "step" && id !== "assignees").map(([id]) => ({ id, w: ALL_COLUMNS.find(([c]) => c === id)[1] })), sort: [{ id: "start", dir: "asc" }], chips: [{ f: "kind", v: "task" }] }),
-    actions: [...scopeBar, expect(".chip-row .filter-chip .chip-text", "Kind is Task"), expect(".list-status .link-button", "By hand"), hitChrome("listBar")],
+    filter: LATE_OPEN,
+    list: { v: 3, cols: LIST_HEADS.filter(([id]) => id !== "step" && id !== "assignees").map(([id]) => ({ id, w: null })), sort: [{ id: "start", dir: "asc" }], group: "outline" },
+    actions: [...filterButtons("Person: all", "Step: all", "Late", "More: 2 chosen"), ...filterOn(1), expect(".list-status .link-button", "By hand"), hitChrome("listBar")],
+  });
+  const filterPop = (part, title, rows) => [
+    viewExpect("list"),
+    click(`.filter-bar [data-filter="${part}"]`),
+    count(`.popover.filter-pop[role="dialog"][aria-label="${title}"]`, 1),
+    count(".filter-pop .filter-row", rows),
+    count(".filter-pop .popover-close", 1),
+    inWindow(".popover.filter-pop"),
+    uncovered(".filter-pop .popover-close"),
+    uncovered(".filter-pop .filter-row"),
+  ];
+  const personPop = [
+    ...filterPop("person", "Person", 4),
+    click(".filter-pop .filter-row", "Mira Okafor"),
+    filterButton("person", "Person: Mira Okafor"),
+    click(".filter-pop .filter-row", "Ole Berg"),
+    filterButton("person", "Person: 2 chosen"),
+    count(".filter-pop input:checked", 2),
+    count(".popover.filter-pop", 1),
+    expect(".filter-bar .filter-count", "2 of 22 tasks"),
+    count("table.list tbody tr[data-lrow]", 2),
+  ];
+  add("filter/person-popover", "mesa-people", { place: listPlace, sizes: "smallest", dialog: true, actions: personPop });
+  add("filter/person-popover/ipad", "mesa-people-ios-pad", { place: listPlace, sizes: "ipad-11-portrait", dialog: true, actions: [...personPop, hitChrome("filterPop")] });
+  add("filter/more-popover", "mesa", {
+    place: listPlace,
+    sizes: "standard-and-smallest",
+    dialog: true,
+    actions: [...filterPop("more", "More", 13), expect(".filter-pop legend", "Show"), expect(".filter-pop legend", "Kind"), expect(".filter-pop legend", "Group"), count('.filter-pop input[type="radio"]', 6), count('.filter-pop input[type="checkbox"]', 7)],
+  });
+  add("filter/none-fits/list", "mesa", {
+    place: listPlace,
+    sizes: "standard-and-smallest",
+    filter: filterOf({ values: [{ f: "kind", v: "milestone" }], only: "done" }),
+    actions: [
+      expect(".none-fits p", "No task fits this filter. Press Clear to see all tasks."),
+      expect(".filter-bar .filter-count", "0 of 22 tasks"),
+      count("table.list", 0),
+      count(".list-status", 0),
+      inWindow(".none-fits"),
+      click('.filter-bar [data-filter="clear"]'),
+      count(".none-fits", 0),
+      focusOn('.filter-bar [data-filter="person"]'),
+      count("table.list tbody tr[data-lrow]", 22),
+    ],
+  });
+  add("filter/removed-person", "mesa-people", {
+    place: listPlace,
+    sizes: "standard-and-smallest",
+    dialog: true,
+    filter: filterOf({ values: [{ f: "assignee", v: "dana" }, { f: "assignee", v: "mira" }] }),
+    actions: [
+      expect('.filter-notes p[role="status"]', "This filter names a person, step or group that was removed. That part matches nothing."),
+      inWindow(".filter-notes p"),
+      ...filterPop("person", "Person", 5),
+      expect(".filter-pop .filter-row.removed", "Former: Dana Lee"),
+      count(".filter-pop .filter-row.removed input:checked", 1),
+      click(".filter-pop .filter-row.removed"),
+      count(".filter-pop .filter-row", 4),
+      count(".filter-notes", 0),
+      filterButton("person", "Person: Mira Okafor"),
+      count("table.list tbody tr[data-lrow]", 1),
+    ],
   });
   const ME_MIRA = deviceWith({ me: { planMesa001: "mira" } });
-  const mineBar = [
-    viewExpect("list"),
-    count('.scope-bar[role="radiogroup"] [role="radio"]', 10),
-    expect('.scope-bar [aria-checked="true"] .scope-label', "Mine"),
-    expect('.scope-bar [data-scope="mine"][title="Open items assigned to Mira Okafor (This is me)"] .scope-n', "1"),
-    count("table.list tbody tr[data-lrow]", 1),
-    count(".mine-note", 0),
-    oneLine(".scope-bar", { scrolls: true }),
-    oneLine(".list-status"),
-  ];
-  add("list/scope-bar/mine/mac", "mesa-people", { place: listPlace, sizes: "smallest", device: ME_MIRA, list: listPrefs({ scope: "mine" }), actions: mineBar });
-  add("list/scope-bar/mine/ipad", "mesa-people-ios-pad", { place: listPlace, sizes: "ipad-11-portrait", device: ME_MIRA, list: listPrefs({ scope: "mine" }), actions: [...mineBar, { hit44: [".scope-bar button", ".list-status button"] }] });
+  const mineBar = [viewExpect("list"), ...filterButtons("Person: all", "Step: all", "Any dates", "More: Mine"), ...filterOn(1), expect("table.list tbody tr[data-lrow] .list-name", "Dome shell delivery, crane and bolts"), count(".mine-note", 0), oneLine(".list-status")];
+  add("filter/bar/mine/mac", "mesa-people", { place: listPlace, sizes: "smallest", device: ME_MIRA, list: listPrefs({ scope: "mine" }), actions: mineBar });
+  add("filter/bar/mine/ipad", "mesa-people-ios-pad", { place: listPlace, sizes: "ipad-11-portrait", device: ME_MIRA, list: listPrefs({ scope: "mine" }), actions: [...mineBar, { hit44: [".filter-bar button", ".list-status button"] }] });
   add("list/mine-needs-me", "mesa", {
     place: listPlace,
     sizes: "smallest",
     dialog: true,
     list: listPrefs({ scope: "mine" }),
     actions: [
-      expect(".list-wrap p.note.mine-note"),
-      count('.scope-bar[role="radiogroup"] [role="radio"]', 10),
-      expect('.scope-bar [aria-checked="true"] .scope-label', "Mine"),
-      count("table.list tbody tr[data-lrow]", 0),
-      count(".list-wrap p.note", 1),
-      expect('.list-wrap p.note.mine-note[role="status"] .mine-note-text', "Mine needs “This is me”. Choose who you are in Settings › General."),
-      expect(".list-wrap p.note.mine-note button.mine-choose", "Choose…"),
-      inWindow(".list-wrap p.note.mine-note"),
-      uncovered(".list-wrap p.note.mine-note button.mine-choose"),
-      click(".list-wrap p.note.mine-note button.mine-choose"),
+      filterButton("more", "More: Mine"),
+      expect(".none-fits p", "No task fits this filter. Press Clear to see all tasks."),
+      count("table.list", 0),
+      expect('.filter-notes p.mine-note[role="status"] .mine-note-text', "Mine needs “This is me”. Choose who you are in Settings › General."),
+      expect(".filter-notes button.mine-choose", "Choose…"),
+      inWindow(".filter-notes p.mine-note"),
+      uncovered(".filter-notes button.mine-choose"),
+      click(".filter-notes button.mine-choose"),
       expect(`.modal-settings[data-settings-modal] .modal-head h3`, "General"),
       expect(`.modal-settings[data-settings-modal] section.settings-section:not([hidden]) [data-settings-row="general.me"] button.settings-pick[data-pick="me"]`, "Nobody"),
       focusOn(`.modal-settings[data-settings-modal] section.settings-section:not([hidden]) [data-settings-row="general.me"] button.settings-pick[data-pick="me"]`),
       inWindow(`.modal-settings[data-settings-modal] section.settings-section:not([hidden]) [data-settings-row="general.me"] button.settings-pick[data-pick="me"]`),
     ],
   });
-  add("list/chips", "mesa-people", {
+  add("list/old-chips", "mesa-people", {
     place: listPlace,
     list: listPrefs({ chips: [{ f: "assignee", v: "mira" }, { f: "assignee", v: "dana" }, { f: "kind", v: "task" }, { f: "group", v: "g1" }, { f: "group", v: null }] }),
     actions: [
       viewExpect("list"),
-      count(".chip-row .filter-chip", 5),
-      expect(".filter-chip .chip-text", "Assignee is Mira Okafor"),
-      expect(".filter-chip .chip-text", "Assignee is Former: Dana Lee"),
-      expect(".filter-chip .chip-text", "Kind is Task"),
-      expect(".filter-chip .chip-text", "Group is Site works · dome and pier"),
-      expect(".filter-chip .chip-text", "Group is Not in a group"),
-      expect('.filter-chip .chip-x[aria-label="Remove filter Kind is Task"]'),
-      expect(".chip-row .link-button", "Clear all"),
-      expect('.tool-btn[data-list="filter"] .tool-n', "5"),
+      ...filterButtons("Person: 2 chosen", "Step: all", "Any dates", "More: 4 chosen"),
+      expect('.filter-bar [data-filter="clear"]', "Clear"),
+      expect(".filter-bar .filter-count", "1 of 22 tasks"),
+      expect('.filter-notes p[role="status"]', "This filter names a person, step or group that was removed. That part matches nothing."),
       count("table.list tbody tr[data-lrow]", 1),
       expect("table.list tbody tr[data-lrow] .list-name", "Dome shell delivery, crane and bolts"),
-      height(".chip-row .filter-chip", 24, 24),
     ],
   });
   add("list/group-step", "mesa", {
@@ -652,19 +719,6 @@ function states() {
       count('.context-menu [role="separator"]', 2),
       inWindow(".context-menu"),
     ],
-  });
-  const FADE_END = "linear-gradient(to left, rgba(0, 0, 0, 0), rgb(10, 10, 20) 40px)";
-  const FADE_START = "linear-gradient(to right, rgba(0, 0, 0, 0), rgb(10, 10, 20) 40px)";
-  const fadeEnd = [viewExpect("list"), count('.scope-bar[data-fade-start="false"][data-fade-end="true"]', 1), style(".scope-bar", "mask-image", FADE_END)];
-  const fadeStart = [viewExpect("list"), count('.scope-bar[data-fade-start="true"][data-fade-end="false"]', 1), style(".scope-bar", "mask-image", FADE_START)];
-  add("list/scope-fade/end/mac", "mesa", { place: listPlace, sizes: "smallest", actions: fadeEnd });
-  add("list/scope-fade/end/linux", "mesa-linux", { place: listPlace, sizes: "panes-1024", actions: fadeEnd });
-  add("list/scope-fade/start/mac", "mesa", { place: listPlace, sizes: "smallest", list: listPrefs({ scope: "all" }), actions: fadeStart });
-  add("list/scope-fade/start/linux", "mesa-linux", { place: listPlace, sizes: "panes-1024", list: listPrefs({ scope: "all" }), actions: fadeStart });
-  add("list/scope-fade/none", "mesa", {
-    place: listPlace,
-    sizes: "widest",
-    actions: [viewExpect("list"), count('.scope-bar[data-fade-start="false"][data-fade-end="false"]', 1), style(".scope-bar", "mask-image", "none")],
   });
   const columnsPopover = [
     viewExpect("list"),
@@ -1296,7 +1350,7 @@ function states() {
       askedExactly([[0, ["Nobody ✓", "Mira Okafor", "Ole Berg", "Ana Ruiz"]]]),
     ],
   });
-  const ME_HINT = `For “${PLAN_NAME}” on this device only. Turns on Mine in the List.`;
+  const ME_HINT = `For “${PLAN_NAME}” on this device only. Turns on Mine under More in the filter.`;
   const DEVICE_HINT = "Shown in History and on your other devices. The sync server keeps the name this device joined with.";
   const GENERAL_PULLS = [
     ["tab", ["Timeline ✓", "Board", "List"]],
@@ -2347,7 +2401,8 @@ function states() {
     actions: [
       expect(".phone-list .plist-top .search-field input"),
       expect('.phone-list .plist-top button[data-list="sort"]'),
-      count(".phone-list .scope-bar", 1),
+      count(".phone-filter button", 1),
+      count(".phone-list .scope-bar, .phone-list .chip-row", 0),
       height(".phone-list .prow", 56, 56),
       style(".phone-list .prow-name", "text-overflow", "ellipsis"),
       style(".phone-list .prow-meta", "text-overflow", "ellipsis"),
@@ -2357,6 +2412,47 @@ function states() {
     place: listPlace,
     sizes: "phone",
     actions: [fill(".phone-list .plist-top input", "dome"), count(".phone-list .prow", PHONE_DOME_ROWS), expect(".phone-list .list-status .list-count", PHONE_DOME_COUNT)],
+  });
+  const phoneFilter = [
+    expect(".phone-filter .phone-filter-name", "All tasks"),
+    expect(".phone-filter button", "Filter"),
+    count(".phone-filter .filter-count", 0),
+    count(".phone-list .prow", 22),
+    oneLine(".phone-filter"),
+    unclipped(".phone-filter .phone-filter-name"),
+    { hit44: [".phone-filter button"] },
+  ];
+  const phoneFilterSheet = [
+    click(".phone-filter button"),
+    expect('.sheet[role="dialog"] .sheet-title', "Filter"),
+    still(),
+    count(".filter-sheet .filter-part", 6),
+    ...["Person", "Step", "Dates", "Show", "Kind", "Group"].map((title) => expect(".filter-sheet legend", title)),
+    count('.filter-sheet [data-filter="clear"]', 0),
+    click(".filter-sheet .filter-row", "Mira Okafor"),
+    click(".filter-sheet .filter-row", "Open"),
+    count(".filter-sheet input:checked", 3),
+    expect(".phone-filter .phone-filter-name", "All tasks (changed)"),
+    expect(".phone-filter .filter-count", "1 of 22 tasks"),
+    expect(".phone-filter button", "Filter · 2"),
+    oneLine(".phone-filter"),
+    inWindow(".sheet"),
+    hitChrome("filterSheet"),
+    reveal('.filter-sheet [data-filter="clear"]'),
+    { hit44: ['.filter-sheet [data-filter="clear"]'] },
+  ];
+  [
+    ["", "mesa-people-ios-phone", "phone"],
+    ["/android", "mesa-people-android-phone", "android-phones"],
+  ].forEach(([suffix, fixture, sizes]) => {
+    add(`phone-filter/line${suffix}`, fixture, { place: listPlace, sizes, actions: phoneFilter });
+    add(`phone-filter/sheet${suffix}`, fixture, { place: listPlace, sizes, dialog: true, actions: phoneFilterSheet });
+    add(`phone-filter/none-fits${suffix}`, fixture, {
+      place: listPlace,
+      sizes,
+      filter: filterOf({ values: [{ f: "kind", v: "milestone" }], only: "done" }),
+      actions: [expect(".none-fits p", "No task fits this filter. Press Clear to see all tasks."), count(".phone-list .prow", 0), inWindow(".none-fits"), { hit44: [".none-fits button"] }, click(".none-fits button", "Clear"), count(".phone-list .prow", 22)],
+    });
   });
   add("phone-plans", "phone-plans", {
     place: { plan: PLAN_IDS.long, view: "timeline", zoom: "W" },
@@ -4246,7 +4342,8 @@ function states() {
     "ipad-toolbar/overlay-open",
     "ipad-toolbar/inspector-over-overlay",
     "close/drawer",
-    "list/scope-bar/ipad",
+    "filter/bar/ipad",
+    "filter/person-popover/ipad",
     "list/heads/ipad",
     "list/heads/ipad/sorted",
     "list/columns-popover/ipad",
@@ -4271,7 +4368,6 @@ function states() {
   const MENU_ROW = '[role="menu"] [role^="menuitem"]';
   const touchMenu = (rows) => [htmlMenu(rows), inWindow('[role="menu"]'), inWindow(MENU_ROW), uncovered(MENU_ROW), fontMin(MENU_ROW, 14), { hit44: [MENU_ROW] }];
   const NEVER_SYNCED = [count(".sync-chip", 0), count(SHARED, 0)];
-  const SCOPES = ".phone-list .scope-bar button";
   add("android/phone/platform", "mesa-android-phone", {
     sizes: "android-phones",
     actions: [
@@ -4282,7 +4378,7 @@ function states() {
       hitChrome("phoneBars", "phoneViews"),
     ],
   });
-  add("android/phone/list", "mesa-android-phone", { place: listPlace, sizes: "android-phones", actions: [expect(".phone-list .prow .prow-meta"), hitChrome("phoneBars", "phoneViews"), { hit44: CHROME.phoneList.filter((c) => c !== SCOPES) }, { hit44: [`${SCOPES}:first-child`] }, reveal(`${SCOPES}:last-child`), { hit44: [`${SCOPES}:last-child`] }] });
+  add("android/phone/list", "mesa-android-phone", { place: listPlace, sizes: "android-phones", actions: [expect(".phone-list .prow .prow-meta"), hitChrome("phoneBars", "phoneViews"), { hit44: CHROME.phoneList }] });
   add("android/phone/no-plan", "empty-android-phone", {
     place: null,
     sizes: "android-phones",
@@ -4523,6 +4619,7 @@ const SHIM = String.raw`
   if (P.panes !== null) localStorage.setItem("webboard.panes", JSON.stringify(P.panes));
   if (P.board !== null) localStorage.setItem("webboard.board.planMesa001", JSON.stringify(P.board));
   if (P.list !== null) localStorage.setItem("webboard.list.planMesa001", JSON.stringify(P.list));
+  if (P.filter !== null) localStorage.setItem("webboard.filter.planMesa001", JSON.stringify(P.filter));
   if (P.device !== null) localStorage.setItem("webboard.device", JSON.stringify(P.device));
   window.__PROBE_MISSING__ = [];
   window.__PROBE_TICKETS__ = {};
@@ -7294,6 +7391,7 @@ async function main() {
       panes: state.panes,
       board: state.board,
       list: state.list,
+      filter: state.filter,
       device: state.device,
       fixture: fixtures.get(state.fixture),
       clip: state.clip,

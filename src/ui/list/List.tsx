@@ -22,7 +22,6 @@ import { pointBelow, usePickMenu } from "../common/pickMenu";
 import { EMPTY_PLAN } from "../copy";
 import { useDetail } from "../detail/DetailContext";
 import { useDateStyle, useLook, useMe } from "../DeviceProvider";
-import { mineLine, MineNote } from "./MineNote";
 import { useUiValue } from "../state";
 import { isClick } from "../timeline/gesture";
 import { dropIndex, fitWidth, minWidthOn, moveColumn, resizeColumn, TOUCH_EDGE_OVERHANG } from "./columnOps";
@@ -33,12 +32,16 @@ import { headMenu, runHeadRow } from "./headMenu";
 import { ListBar } from "./ListBar";
 import { listModel, planOrder, sortClick, type ListSection } from "./model";
 import { MAX_WIDTH, useListPrefs, writeListPrefs, type ColumnId, type ListPrefs } from "./prefs";
-import { COLUMN_MENU, COLUMNS_TITLE, nothingText, resizeLabel, SORT_DOWN, SORT_TITLE, SORT_UP, sortDirText, sortRankText } from "./text";
+import { COLUMN_MENU, COLUMNS_TITLE, itemsText, notShownText, resizeLabel, SORT_DOWN, SORT_TITLE, SORT_UP, sortDirText, sortRankText } from "./text";
 import type { RowSpot } from "./rowDrop";
 import { nearBox } from "./useRowDrag";
 import { useRowMoves } from "./useRowMoves";
 import { listWindow, rowPx } from "./window";
 import { searchMatcher } from "../search/match";
+import { countText } from "../search/text";
+import { NoneFits } from "../filter/NoneFits";
+import { emptyListText, type Filtered } from "../filter/useFiltered";
+import { toast } from "../../design/ui/Toast";
 
 type Entry = { kind: "group"; section: ListSection; count: number } | { kind: "row"; id: ItemId };
 
@@ -269,7 +272,12 @@ function Head(p: { cols: readonly Shown[]; prefs: ListPrefs; dragging: ColumnId 
   );
 }
 
-export function List(p: { session: PlanSession }) {
+interface ListProps {
+  session: PlanSession;
+  filtered: Filtered;
+}
+
+function ListTable(p: ListProps) {
   const view = usePlanView(p.session);
   const plan = view.plan.id;
   const prefs = useListPrefs(plan);
@@ -304,7 +312,10 @@ export function List(p: { session: PlanSession }) {
   const me = useMe(plan);
   const ctx: RowContext = useMemo(() => rowContext(view, (id) => session.note(id).toString(), me, style), [view, session, notesSeen, me, style]);
   const match = useMemo(() => searchMatcher(ctx, q), [ctx, q]);
-  const model = useMemo(() => listModel(ctx, prefs, match), [ctx, prefs, match]);
+  const { filtered } = p;
+  const filter = filtered.match;
+  const kept = ui.kept;
+  const model = useMemo(() => listModel(ctx, prefs, { filter, kept, search: match }), [ctx, prefs, filter, kept, match]);
   const listed = useMemo(() => planOrder(ctx).length, [ctx]);
   const cols: Shown[] = useMemo(() => {
     const last = prefs.cols.length - 1;
@@ -818,12 +829,12 @@ export function List(p: { session: PlanSession }) {
   const tableStyle: CSSProperties = { width };
   const line = lineTop();
 
-  const mine = mineLine(prefs.scope, ctx.me);
-  const empty = mine !== null ? null : listed === 0 ? EMPTY_PLAN : model.order.length === 0 ? nothingText(prefs.scope, prefs.chips.length > 0, q) : null;
+  const empty = emptyListText(filtered, EMPTY_PLAN, listed, model.order.length, q);
+  const count = filter !== null ? null : q === "" ? itemsText(model.fits) : countText(model.shown, model.fits);
 
   return (
     <>
-      <ListBar ctx={ctx} prefs={prefs} model={model} searching={q !== ""} tools onPrefs={setPrefs} />
+      <ListBar prefs={prefs} count={count} tools onPrefs={setPrefs} />
       {moves.note}
       <div className="list-body">
         <div className="list-wrap" ref={wrap} onScroll={(e) => setPort(portOf(e.currentTarget))}>
@@ -842,7 +853,6 @@ export function List(p: { session: PlanSession }) {
           </table>
           {drop !== null && <div className="th-drop" style={{ left: drop.left, top: drop.top }} />}
           {line !== null && <div className="row-line" style={{ top: line, width }} />}
-          {mine !== null && <MineNote line={mine} className="note" />}
           {empty !== null && <p className="note">{empty}</p>}
         </div>
         <div className="cols-gutter">
@@ -870,4 +880,43 @@ export function List(p: { session: PlanSession }) {
       {menu.node}
     </>
   );
+}
+
+function ListNoneFits(p: ListProps) {
+  const { ui } = useUiValue();
+  const { plan } = p.filtered.ctx.view;
+  const prefs = useListPrefs(plan.id);
+  const text = useRef<HTMLParagraphElement>(null);
+  const [colsAt, setColsAt] = useState<HTMLElement | null>(null);
+  const columnsAsked = useRef(ui.columnsAsk);
+  const rowAsked = useRef(ui.rowAsk);
+
+  useEffect(() => {
+    if (columnsAsked.current === ui.columnsAsk) return;
+    columnsAsked.current = ui.columnsAsk;
+    if (text.current === null) throw new Error("List: asked for Columns without a place to open them");
+    setColsAt(text.current);
+  }, [ui.columnsAsk]);
+
+  useEffect(() => {
+    const ask = ui.rowAsk;
+    if (rowAsked.current === ask) return;
+    rowAsked.current = ask;
+    if (ask === null) return;
+    const item = plan.items.get(ask.item);
+    if (item === undefined) throw new Error(`List: no item ${ask.item} to move`);
+    toast(notShownText(item.name), "bad");
+  });
+
+  return (
+    <>
+      <NoneFits textRef={text} />
+      {colsAt !== null && <ColumnsPopover prefs={prefs} anchor={colsAt} onPrefs={(next) => writeListPrefs(window.localStorage, plan.id, next)} onClose={() => setColsAt(null)} />}
+    </>
+  );
+}
+
+export function List(p: ListProps) {
+  const { ui } = useUiValue();
+  return p.filtered.empty && ui.kept === null ? <ListNoneFits {...p} /> : <ListTable {...p} />;
 }

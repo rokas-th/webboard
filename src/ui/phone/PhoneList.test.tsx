@@ -9,9 +9,11 @@ import { TEST_PLAN, testSession, fs, type SeedItem, type TestSession } from "../
 import { OpenChoice } from "../run";
 import { UiContext, useUi } from "../state";
 import { clearToasts, Toasts } from "../../design/ui/Toast";
+import { BLANK_FILTER, type PlanFilter } from "../filter/filter";
+import { BLANK_RECORD, readFilter, writeFilter } from "../filter/store";
 import { DEFAULT_LIST_PREFS, listKey } from "../list/prefs";
 import { LONG_PRESS_MS } from "../timeline/touch";
-import { PhoneList } from "./PhoneList";
+import { FilteredList } from "../../test/filtered";
 import { deviced } from "../../test/theme";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
@@ -44,7 +46,7 @@ function Phone(p: { session: PlanSession; onOpen: (item: string) => void }) {
   return deviced(
     <UiContext.Provider value={value}>
       <OpenChoice.Provider value={noChoice}>
-        <PhoneList session={p.session} onOpen={p.onOpen} />
+        <FilteredList session={p.session} onOpen={p.onOpen} />
       </OpenChoice.Provider>
     </UiContext.Provider>
   );
@@ -72,13 +74,11 @@ const one = (sel: string, root: ParentNode = document): HTMLElement => {
 const all = (sel: string, root: ParentNode = document): HTMLElement[] =>
   [...root.querySelectorAll(sel)].filter((e): e is HTMLElement => e instanceof HTMLElement);
 
-const scope = (id: string): HTMLElement => one(`.scope-bar [data-scope="${id}"]`);
-
-const pick = (id: string): void => {
-  act(() => {
-    fireEvent.click(scope(id));
-  });
+const filterBy = (filter: Partial<PlanFilter>): void => {
+  act(() => writeFilter(window.localStorage, TEST_PLAN, { ...BLANK_RECORD, filter: { ...BLANK_FILTER, ...filter } }));
 };
+
+const stored = (): PlanFilter => readFilter(window.localStorage, TEST_PLAN).filter;
 
 const sections = (): [string, string[]][] =>
   all(".psec").map((s) => [s.querySelector(".psec-title")?.textContent ?? "", all(".prow-name", s).map((n) => n.textContent ?? "")]);
@@ -125,7 +125,7 @@ const choose = (menu: HTMLElement, group: string, title: string): void => {
 };
 
 describe("PhoneList", () => {
-  it("puts search and Sort and group first, then the scope bar and the status line", async () => {
+  it("puts search and Sort and group first, then the status line", async () => {
     const t = await made(SPRINT, { clashes: CLASH });
     render(<Phone session={t.session} onOpen={vi.fn()} />);
     const list = one(".phone-list");
@@ -136,32 +136,29 @@ describe("PhoneList", () => {
     expect([input.getAttribute("placeholder"), input.getAttribute("aria-label")]).toEqual(["Search", "Search this plan"]);
     const sort = one('button.icon-button[data-list="sort"]', top);
     expect([sort.getAttribute("aria-label"), sort.getAttribute("title"), sort.getAttribute("aria-haspopup")]).toEqual(["Sort and group", "Sort and group", "menu"]);
-    expect(all(":scope > *", list).map((e) => e.className)).toEqual(["plist-top", "list-bar", "list-status", "psec", "psec", "psec"]);
+    expect(all(":scope > *", list).map((e) => e.className)).toEqual(["plist-top", "list-status", "psec", "psec", "psec"]);
     expect(all('[role="tab"]', list)).toEqual([]);
     expect(all("[data-list=filter], [data-list=group]", list)).toEqual([]);
   });
 
-  it("starts on Open and shows each scope's rows under the outline's sections", async () => {
+  it("starts with all tasks and shows the filter's rows under the outline's sections", async () => {
     const t = await made(SPRINT, { clashes: CLASH });
     render(<Phone session={t.session} onOpen={vi.fn()} />);
-    expect(scope("open").getAttribute("aria-checked")).toBe("true");
     expect(sections()).toEqual([
-      ["Sprint 4", ["Review", "Ship"]],
+      ["Sprint 4", ["Review", "Ship", "Old", "Idea"]],
       ["Sprint 4 › QA", ["Test"]],
       ["Not in a group", ["Notes"]],
     ]);
-    expect(one(".list-status .list-count").textContent).toBe("4 items");
-    pick("done");
+    expect(one(".list-status .list-count").textContent).toBe("6 items");
+    filterBy({ only: "done" });
     expect(sections()).toEqual([["Sprint 4", ["Old", "Idea"]]]);
-    pick("milestones");
-    expect([sections(), dims()]).toEqual([[], ["Nothing in Milestones."]]);
+    expect(all(".list-status .list-count")).toEqual([]);
   });
 
-  it("lists every untrashed item under All, done ones included, and opens rows and group headers", async () => {
+  it("lists every untrashed item, done ones included, and opens rows and group headers", async () => {
     const t = await made(SPRINT, { clashes: CLASH });
     const onOpen = vi.fn();
     render(<Phone session={t.session} onOpen={onOpen} />);
-    pick("all");
     expect(sections()).toEqual([
       ["Sprint 4", ["Review", "Ship", "Old", "Idea"]],
       ["Sprint 4 › QA", ["Test"]],
@@ -175,39 +172,46 @@ describe("PhoneList", () => {
     expect(one("h2.psec-title").textContent).toBe("Not in a group");
   });
 
-  it("empty plan: one dim line under every scope", async () => {
+  it("empty plan: one dim line and no filter, whatever is stored", async () => {
     const t = await made([]);
     render(<Phone session={t.session} onOpen={vi.fn()} />);
-    ["open", "soon", "late", "blocked", "unscheduled", "unassigned", "milestones", "done", "all"].forEach((s) => {
-      pick(s);
-      expect([s, dims(), sections()]).toEqual([s, ["No items yet. Add one with +."], []]);
-    });
+    expect([dims(), sections(), all(".phone-filter")]).toEqual([["No items yet. Add one with +."], [], []]);
+    filterBy({ only: "done" });
+    expect([dims(), sections(), all(".none-fits")]).toEqual([["No items yet. Add one with +."], [], []]);
   });
 
-  it("empty scope: names the scope, and the search when one is set", async () => {
+  it("a filter that nothing fits: one sentence with its own Clear, search and sort still above it", async () => {
     const t = await made([
       { name: "A", start: "2026-12-14" },
       { name: "B", start: "2026-12-21" },
     ]);
     render(<Phone session={t.session} onOpen={vi.fn()} />);
-    expect(dims()).toEqual([]);
-    pick("late");
-    expect([dims(), sections()]).toEqual([["Nothing in Late."], []]);
-    pick("open");
-    search("zz");
-    expect([dims(), sections()]).toEqual([["Nothing in Open matches “zz”."], []]);
+    filterBy({ when: "late" });
+    expect([one(".none-fits p").textContent, sections(), dims(), all(".plist-top").length]).toEqual(["No task fits this filter. Press Clear to see all tasks.", [], [], 1]);
+    fireEvent.click(within(one(".none-fits")).getByRole("button", { name: "Clear" }));
+    expect([stored(), sections().length]).toEqual([BLANK_FILTER, 1]);
   });
 
-  it("empty group: its section is hidden in every scope", async () => {
+  it("an empty search says whether a filter is on", async () => {
+    const t = await made([
+      { name: "A", start: "2026-12-14" },
+      { name: "B", start: "2026-12-21" },
+    ]);
+    render(<Phone session={t.session} onOpen={vi.fn()} />);
+    search("zz");
+    expect([dims(), sections()]).toEqual([["Nothing here matches “zz”."], []]);
+    filterBy({ only: "open" });
+    expect([dims(), sections()]).toEqual([["No task in this filter matches “zz”."], []]);
+  });
+
+  it("empty group: its section is hidden", async () => {
     const t = await made([...SPRINT, { name: "Empty", kind: "group" }], { clashes: CLASH });
     render(<Phone session={t.session} onOpen={vi.fn()} />);
-    expect(sections().map(([n]) => n)).not.toContain("Empty");
-    pick("all");
     expect(sections().map(([n]) => n)).not.toContain("Empty");
     expect(screen.queryByRole("button", { name: "Empty" })).toBeNull();
   });
 
-  it("ghost rows: a trashed item of an open delete choice lists in every scope, dimmed, and opens", async () => {
+  it("ghost rows: a trashed item of an open delete choice lists under every filter, dimmed, and opens", async () => {
     const t = await made(SPRINT, { clashes: CLASH });
     const peer = await t.peer("iphone");
     sessions.push(peer.session);
@@ -218,13 +222,13 @@ describe("PhoneList", () => {
     const onOpen = vi.fn();
     render(<Phone session={t.session} onOpen={onOpen} />);
     expect(sections()).toEqual([
-      ["Sprint 4", ["Review", "Ship"]],
+      ["Sprint 4", ["Review", "Ship", "Old", "Idea"]],
       ["Sprint 4 › QA", ["Test"]],
       ["Not in a group", ["Notes"]],
     ]);
     expect(row("Notes").classList.contains("ghost-row")).toBe(true);
     expect(meta("Notes")).toBe("held");
-    pick("done");
+    filterBy({ only: "done" });
     expect(sections()).toEqual([
       ["Sprint 4", ["Old", "Idea"]],
       ["Not in a group", ["Notes"]],
@@ -301,7 +305,7 @@ describe("PhoneList", () => {
       return (
         <UiContext.Provider value={value}>
           <OpenChoice.Provider value={noChoice}>
-            <PhoneList session={p.session} onOpen={vi.fn()} />
+            <FilteredList session={p.session} onOpen={vi.fn()} />
           </OpenChoice.Provider>
         </UiContext.Provider>
       );
@@ -310,19 +314,23 @@ describe("PhoneList", () => {
     expect(all(".prow.selected").map((r) => one(".prow-name", r).textContent)).toEqual(["Ship"]);
   });
 
-  it("search narrows the rows, highlights the match and counts shown of scoped", async () => {
+  it("search narrows the rows, highlights the match and counts them among the tasks that fit", async () => {
     const t = await made(SPRINT, { clashes: CLASH });
     render(<Phone session={t.session} onOpen={vi.fn()} />);
     search("es");
     expect(sections()).toEqual([["Sprint 4 › QA", ["Test"]], ["Not in a group", ["Notes"]]]);
+    expect(one(".list-status .list-count").textContent).toBe("2 of 6");
+    filterBy({ only: "open" });
     expect(one(".list-status .list-count").textContent).toBe("2 of 4");
+    filterBy({});
     expect(all(".prow-name mark").map((m) => m.textContent)).toEqual(["es", "es"]);
     search("");
-    expect(one(".list-status .list-count").textContent).toBe("4 items");
+    expect(one(".list-status .list-count").textContent).toBe("6 items");
   });
 
   it("Sort and group: sorts by By hand or a shown column, flips the primary, and groups", async () => {
     const t = await made(SPRINT, { clashes: CLASH });
+    filterBy({ only: "open" });
     render(<Phone session={t.session} onOpen={vi.fn()} />);
     const sort = screen.getByRole("button", { name: "Sort and group" });
     expect(sort.getAttribute("aria-expanded")).toBe("false");
@@ -384,7 +392,64 @@ describe("PhoneList", () => {
     act(() => {
       t.session.apply({ t: "move", items: ["Ship"], days: -20 });
     });
-    expect(sections()[0]).toEqual(["Sprint 4", ["Review", "Ship"]]);
+    expect(sections()[0]).toEqual(["Sprint 4", ["Review", "Ship", "Old", "Idea"]]);
+  });
+});
+
+describe("the phone's filter line", () => {
+  const line = (): string | null => one(".phone-filter").textContent;
+
+  const openSheet = (): HTMLElement => {
+    fireEvent.click(within(one(".phone-filter")).getByRole("button"));
+    return screen.getByRole("dialog", { name: "Filter" });
+  };
+
+  const tick = (sheet: HTMLElement, name: string): void => {
+    const label = all("label", sheet).find((l) => l.textContent === name);
+    const input = label?.querySelector("input");
+    if (input === null || input === undefined) throw new Error("no " + name);
+    act(() => input.click());
+  };
+
+  it("says All tasks beside the Filter button, then how many fit and how many parts are in use", async () => {
+    const t = await made(SPRINT);
+    render(<Phone session={t.session} onOpen={vi.fn()} />);
+    expect(line()).toBe("All tasksFilter");
+    filterBy({ only: "open", when: "next", values: [{ f: "kind", v: "task" }] });
+    expect([line(), sections()]).toEqual([
+      "All tasks (changed)3 of 6 tasksFilter · 2",
+      [
+        ["Sprint 4", ["Review"]],
+        ["Sprint 4 › QA", ["Test"]],
+        ["Not in a group", ["Notes"]],
+      ],
+    ]);
+  });
+
+  it("opens a sheet with every part, applies ticks at once, stays open, and clears at its foot", async () => {
+    const t = await made(SPRINT);
+    render(<Phone session={t.session} onOpen={vi.fn()} />);
+    const sheet = openSheet();
+    expect(all("legend", sheet).map((l) => l.textContent)).toEqual(["Person", "Step", "Dates", "Show", "Kind", "Group"]);
+    expect(within(sheet).getByRole("button", { name: "Close" })).toBeInstanceOf(HTMLElement);
+    tick(sheet, "Unassigned");
+    tick(sheet, "Running this week");
+    tick(sheet, "Open");
+    expect(stored()).toEqual({ values: [{ f: "assignee", v: null }], when: "now", only: "open" });
+    expect([line(), sheet.isConnected]).toEqual(["All tasks (changed)3 of 6 tasksFilter · 3", true]);
+    fireEvent.click(within(sheet).getByRole("button", { name: "Clear" }));
+    expect([stored(), line(), within(sheet).queryByRole("button", { name: "Clear" })]).toEqual([BLANK_FILTER, "All tasksFilter", null]);
+    expect(sheet.contains(document.activeElement)).toBe(true);
+  });
+
+  it("names a removed part and the missing person of Mine under the line", async () => {
+    const t = await made(SPRINT);
+    render(<Phone session={t.session} onOpen={vi.fn()} />);
+    filterBy({ values: [{ f: "step", v: "gone1" }], only: "mine" });
+    expect(all(".filter-notes > p").map((p) => p.textContent)).toEqual([
+      "This filter names a person, step or group that was removed. That part matches nothing.",
+      "Mine needs “This is me”. Choose who you are in Settings › General. Choose…",
+    ]);
   });
 });
 

@@ -400,7 +400,7 @@ describe("This is me", () => {
     const onPeople = vi.fn<() => void>();
     generalFor(t.session, { onPeople });
     expect([mePick().textContent, mePick().getAttribute("aria-label"), meStatus().hidden, meStatus().textContent]).toEqual(["Nobody", "This is me: Nobody", true, ""]);
-    expect(hintText(mePick())).toBe("For “Plan” on this device only. Turns on Mine in the List.");
+    expect(hintText(mePick())).toBe("For “Plan” on this device only. Turns on Mine under More in the filter.");
     openMe();
     expect(menuRows()).toEqual([
       ["Nobody", "true"],

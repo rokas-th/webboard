@@ -1,4 +1,4 @@
-import type { PersonId, PlanId } from "../../domain/model";
+import type { PlanId } from "../../domain/model";
 import { AppError } from "../../services/ipc";
 import { q } from "../../actions/copy";
 import type { Clock } from "../../services/clock";
@@ -13,6 +13,9 @@ import { rowContext } from "../list/columns";
 import { listCsv } from "../list/csv";
 import { mineLine } from "../list/MineNote";
 import { readSavedListPrefs } from "../list/prefs";
+import { filterMatcher } from "../filter/filter";
+import type { Viewer } from "../filter/show";
+import { readSavedFilter } from "../filter/store";
 import { earlierText } from "./earlier";
 import { showConverted } from "./ConvertedReport";
 import { icsOf } from "./ics";
@@ -37,6 +40,10 @@ export const LIST_CSV_EMPTY = "The List shows no items, so there is nothing to e
 
 export const LIST_CSV_UNREADABLE = "Saved List settings for this plan could not be read, so nothing was exported. Open the List to reset them.";
 
+export const LIST_CSV_FILTER_UNREADABLE = "The saved filter could not be read, so nothing was exported.";
+
+export const LIST_CSV_NONE_FITS = "No task fits the filter, so there is nothing to export.";
+
 const exporting = new Map<PlanSession, Promise<void>>();
 const exportingCsv = new Map<PlanSession, Promise<void>>();
 let importing: Promise<void> | null = null;
@@ -52,7 +59,7 @@ async function exportOnce(session: PlanSession): Promise<void> {
   );
 }
 
-async function exportCsvOnce(session: PlanSession, me: PersonId | null): Promise<void> {
+async function exportCsvOnce(session: PlanSession, { me, week }: Viewer): Promise<void> {
   const view = session.view();
   const ctx = rowContext(view, (id) => session.note(id).toString(), me, null);
   const saved = readSavedListPrefs(window.localStorage, view.plan.id);
@@ -60,14 +67,21 @@ async function exportCsvOnce(session: PlanSession, me: PersonId | null): Promise
     toast(LIST_CSV_UNREADABLE, "bad", saved.detail);
     return;
   }
-  const mine = mineLine(saved.value.scope, ctx.me);
+  const stored = readSavedFilter(window.localStorage, view.plan.id);
+  if (!stored.ok) {
+    toast(LIST_CSV_FILTER_UNREADABLE, "bad", stored.detail);
+    return;
+  }
+  const { filter } = stored.value;
+  const mine = mineLine(filter.only, ctx.me);
   if (mine !== null) {
     toast(mine.text);
     return;
   }
-  const { text, rows } = listCsv(ctx, saved.value);
+  const match = filterMatcher(ctx, filter, week);
+  const { text, rows } = listCsv(ctx, saved.value, match);
   if (rows === 0) {
-    toast(LIST_CSV_EMPTY);
+    toast(match === null ? LIST_CSV_EMPTY : LIST_CSV_NONE_FITS);
     return;
   }
   const written = await shown(exportListCsv(view.plan.name, text));
@@ -96,10 +110,10 @@ export function exportFlow(session: PlanSession): Promise<void> {
   return run;
 }
 
-export function exportListCsvFlow(session: PlanSession, me: PersonId | null): Promise<void> {
+export function exportListCsvFlow(session: PlanSession, viewer: Viewer): Promise<void> {
   const running = exportingCsv.get(session);
   if (running !== undefined) return running;
-  const run = exportCsvOnce(session, me).finally(() => exportingCsv.delete(session));
+  const run = exportCsvOnce(session, viewer).finally(() => exportingCsv.delete(session));
   exportingCsv.set(session, run);
   return run;
 }

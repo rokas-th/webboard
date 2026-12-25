@@ -1,14 +1,14 @@
 import { act } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { meOf } from "../../domain/me";
 import type { ItemId, PersonId } from "../../domain/model";
 import { peopleOf } from "../../domain/people";
 import { stepsOf } from "../../domain/steps";
 import type { PlanSession } from "../../store/session";
 import { fs, testSession, type SeedItem } from "../../test/session";
 import { columnById, rowContext, type RowContext } from "./columns";
-import { listModel, sortClick, sortRows, toggleChip, type ListModel } from "./model";
-import { DEFAULT_LIST_PREFS, SCOPE_IDS, type ListPrefs, type ScopeId } from "./prefs";
+import { listModel, sortClick, sortRows, type ListModel } from "./model";
+import { DEFAULT_LIST_PREFS, type ListPrefs } from "./prefs";
+import { ALL_SHOWN, BLANK_FILTER, filterMatcher, type Narrow, type PlanFilter } from "../filter/filter";
 import { searchMatcher } from "../search/match";
 import { LOG_STYLE } from "../../domain/dates";
 
@@ -36,6 +36,8 @@ const ctxOf = async (seed: readonly SeedItem[] = SEED): Promise<RowContext> => {
 };
 
 const prefs = (over: Partial<ListPrefs>): ListPrefs => ({ ...DEFAULT_LIST_PREFS, ...over });
+
+const only = (ctx: RowContext, filter: Partial<PlanFilter>): Narrow => ({ ...ALL_SHOWN, filter: filterMatcher(ctx, { ...BLANK_FILTER, ...filter }, 1) });
 
 describe("sortClick", () => {
   it("sorts by a column, reverses on a second click and returns to By hand on a third", () => {
@@ -95,37 +97,45 @@ describe("sortRows", () => {
 });
 
 describe("listModel", () => {
-  it("shows Open by default, skipping done items, under the outline's sections", async () => {
+  it("shows every task by default, done ones included, under the outline's sections", async () => {
     const ctx = await ctxOf();
-    const m = listModel(ctx, DEFAULT_LIST_PREFS, null);
+    const m = listModel(ctx, DEFAULT_LIST_PREFS, ALL_SHOWN);
     expect(m.sections.map((s) => [s.title, s.rows])).toEqual([
       ["G", ["c", "a"]],
-      ["Not in a group", ["b", "e"]],
+      ["Not in a group", ["b", "d", "e"]],
     ]);
     expect(m.sections.map((s) => [s.key, s.group])).toEqual([
       ["outline:g", "g"],
       ["outline:none", null],
     ]);
-    expect([m.order, m.scoped, m.shown]).toEqual([["c", "a", "b", "e"], 4, 4]);
-    expect(m.scopeCounts).toEqual({ open: 4, soon: 3, late: 0, blocked: 0, unscheduled: 1, unassigned: 5, milestones: 0, done: 1, all: 5, mine: 0 });
+    expect([m.order, m.fits, m.shown]).toEqual([["c", "a", "b", "d", "e"], 5, 5]);
   });
 
-  it("sorts inside each section and hides an emptied section", async () => {
+  it("shows what the filter fits, sorts inside each section and hides an emptied section", async () => {
     const ctx = await ctxOf();
-    const m = listModel(ctx, prefs({ scope: "done", sort: [{ id: "name", dir: "desc" }] }), null);
+    const m = listModel(ctx, prefs({ sort: [{ id: "name", dir: "desc" }] }), only(ctx, { only: "done" }));
     expect(m.sections.map((s) => [s.title, s.rows])).toEqual([["Not in a group", ["d"]]]);
-    const all = listModel(ctx, prefs({ scope: "all", sort: [{ id: "name", dir: "desc" }], group: "none" }), null);
+    expect([m.fits, m.shown]).toEqual([1, 1]);
+    const all = listModel(ctx, prefs({ sort: [{ id: "name", dir: "desc" }], group: "none" }), ALL_SHOWN);
     expect(all.sections.map((s) => [s.key, s.title, s.rows])).toEqual([["all", "", ["e", "d", "c", "b", "a"]]]);
   });
 
-  it("narrows the scoped rows to the matches, counts shown of scoped, hides emptied sections and keeps the scope counts", async () => {
+  it("narrows the fitting rows to the search's matches and counts shown of fitting", async () => {
     const ctx = await ctxOf();
-    const match = searchMatcher(ctx, "g");
-    const m = listModel(ctx, DEFAULT_LIST_PREFS, match);
+    const open = only(ctx, { only: "open" });
+    const m = listModel(ctx, DEFAULT_LIST_PREFS, { ...open, search: searchMatcher(ctx, "g") });
     expect(m.sections.map((s) => [s.title, s.rows])).toEqual([["G", ["c", "a"]]]);
-    expect([m.order, m.scoped, m.shown]).toEqual([["c", "a"], 4, 2]);
-    expect(m.scopeCounts).toEqual(listModel(ctx, DEFAULT_LIST_PREFS, null).scopeCounts);
-    expect(listModel(ctx, DEFAULT_LIST_PREFS, searchMatcher(ctx, "zebra")).order).toEqual([]);
+    expect([m.order, m.fits, m.shown]).toEqual([["c", "a"], 4, 2]);
+    expect(listModel(ctx, DEFAULT_LIST_PREFS, { ...open, search: searchMatcher(ctx, "zebra") }).order).toEqual([]);
+  });
+
+  it("shows the kept task in its place without counting it, and not when the search misses it", async () => {
+    const ctx = await ctxOf();
+    const open = { ...only(ctx, { only: "open" }), kept: "d" };
+    const m = listModel(ctx, DEFAULT_LIST_PREFS, open);
+    expect([m.order, m.fits, m.shown]).toEqual([["c", "a", "b", "d", "e"], 4, 4]);
+    const found = listModel(ctx, DEFAULT_LIST_PREFS, { ...open, search: searchMatcher(ctx, "g") });
+    expect([found.order, found.fits, found.shown]).toEqual([["c", "a"], 4, 2]);
   });
 });
 
@@ -216,89 +226,8 @@ const crewOf = async (): Promise<Crew> => {
 
 const rowsOf = (m: ListModel): ItemId[] => m.sections.flatMap((s) => s.rows);
 
-describe("scopes", () => {
-  it("counts and filters each of the ten scopes, Mine empty without a me", async () => {
-    const { ctx } = await crewOf();
-    expect(listModel(ctx, prefs({ scope: "all", group: "none" }), null).scopeCounts).toEqual({
-      open: 5,
-      soon: 2,
-      late: 1,
-      blocked: 1,
-      unscheduled: 2,
-      unassigned: 4,
-      milestones: 1,
-      done: 1,
-      all: 6,
-      mine: 0,
-    });
-    const shown = (scope: ScopeId): ItemId[] => rowsOf(listModel(ctx, prefs({ scope, group: "none" }), null));
-    expect(Object.fromEntries(SCOPE_IDS.map((s) => [s, shown(s)]))).toEqual({
-      open: ["a", "b", "m", "u", "x"],
-      soon: ["b", "m"],
-      late: ["a"],
-      blocked: ["b"],
-      unscheduled: ["u", "x"],
-      unassigned: ["c", "m", "u", "x"],
-      milestones: ["m"],
-      done: ["c"],
-      all: ["a", "b", "c", "m", "u", "x"],
-      mine: [],
-    });
-  });
-
-  it("lists open items whose live assignees include a live me under Mine, and nothing for any other me", async () => {
-    const { ids, session } = await crewOf();
-    act(() => {
-      session.apply({ t: "assign", items: ["c", "u"], person: ids.AR });
-    });
-    const mine = (me: PersonId | null): [ItemId[], number] => {
-      const m = listModel(rowContext(session.view(), (id) => session.note(id).toString(), me, LOG_STYLE), prefs({ scope: "mine", group: "none" }), null);
-      return [rowsOf(m), m.scopeCounts.mine];
-    };
-    expect(mine(ids.AR)).toEqual([["a", "b", "u"], 3]);
-    expect(mine(ids.MO)).toEqual([["b"], 1]);
-    expect(mine(null)).toEqual([[], 0]);
-    expect(mine(ids.DL)).toEqual([[], 0]);
-    expect(mine("nobody")).toEqual([[], 0]);
-    expect([meOf(session.view(), ids.DL).kind, meOf(session.view(), "nobody").kind]).toEqual(["removed", "missing"]);
-  });
-
-  it("counts a former-only item as Unassigned", async () => {
-    const { ctx } = await crewOf();
-    expect(ctx.view.people.assignees.get("m")?.map((a) => a.kind)).toEqual(["former"]);
-    expect(rowsOf(listModel(ctx, prefs({ scope: "unassigned", group: "none" }), null))).toContain("m");
-  });
-
-  it("ends Due soon seven working days on, across a weekend and a closure", async () => {
-    const seed: SeedItem[] = [
-      { id: "past", name: "past", start: "2026-11-05", dur: 1 },
-      { id: "today", name: "today", start: "2026-11-09", dur: 1 },
-      { id: "wed", name: "wed", start: "2026-11-18", dur: 1 },
-      { id: "thu", name: "thu", start: "2026-11-19", dur: 1 },
-      { id: "fri", name: "fri", start: "2026-11-20", dur: 1 },
-      { id: "mon", name: "mon", start: "2026-11-23", dur: 1 },
-      {
-        id: "done",
-        name: "done",
-        start: "2026-11-10",
-        dur: 1,
-        status: "done",
-        progress: 100,
-      },
-    ];
-    const plain = await ctxOf(seed);
-    expect(rowsOf(listModel(plain, prefs({ scope: "soon", group: "none" }), null))).toEqual(["today", "wed"]);
-    const t = await testSession(seed, {
-      calendar: {
-        closures: new Map([["c1", { id: "c1", from: "2026-11-12", to: "2026-11-13", name: "Offsite" }]]),
-      },
-    });
-    sessions.push(t.session);
-    const closed = rowContext(t.session.view(), (id) => t.session.note(id).toString(), null, LOG_STYLE);
-    expect(rowsOf(listModel(closed, prefs({ scope: "soon", group: "none" }), null))).toEqual(["today", "wed", "thu", "fri"]);
-  });
-
-  it("lets a ghost pass every scope and chip without being counted", async () => {
+describe("the filter in the List", () => {
+  it("lets a ghost pass every filter without being counted", async () => {
     const t = await testSession([
       { id: "S", name: "Sprint 4", kind: "group" },
       { id: "r", name: "Review", parent: "S", start: "2026-11-10", dur: 3 },
@@ -319,17 +248,10 @@ describe("scopes", () => {
     p.sync();
     const ctx = rowContext(t.session.view(), (id) => t.session.note(id).toString(), null, LOG_STYLE);
     expect(ctx.ghosts.has("r")).toBe(true);
-    const m = listModel(
-      ctx,
-      prefs({
-        scope: "done",
-        chips: [{ f: "kind", v: "milestone" }],
-        group: "none",
-      }),
-      null,
-    );
-    expect([rowsOf(m), m.scoped, m.shown, m.scopeCounts.done, m.scopeCounts.all]).toEqual([["r"], 0, 0, 0, 0]);
-    expect(listModel(ctx, prefs({ scope: "done", group: "none" }), null).scopeCounts).toMatchObject({ done: 1, all: 1, open: 0 });
+    const m = listModel(ctx, prefs({ group: "none" }), only(ctx, { only: "done", values: [{ f: "kind", v: "milestone" }] }));
+    expect([rowsOf(m), m.fits, m.shown]).toEqual([["r"], 0, 0]);
+    const all = listModel(ctx, prefs({ group: "none" }), ALL_SHOWN);
+    expect([all.order.length, all.fits, all.shown]).toEqual([2, 1, 1]);
   });
 
   it("lets a ghost pass Mine only while a live me is set, since Mine without a live me lists nothing", async () => {
@@ -348,85 +270,9 @@ describe("scopes", () => {
     const mine = (me: PersonId | null): ItemId[] => {
       const ctx = rowContext(t.session.view(), (id) => t.session.note(id).toString(), me, LOG_STYLE);
       expect(ctx.ghosts.has("r")).toBe(true);
-      return rowsOf(listModel(ctx, prefs({ scope: "mine", group: "none" }), null));
+      return rowsOf(listModel(ctx, prefs({ group: "none" }), only(ctx, { only: "mine" })));
     };
     expect([mine(mira), mine(null), mine("nobody")]).toEqual([["r"], [], []]);
-  });
-});
-
-describe("chips", () => {
-  it("ORs chips within a field and ANDs them across fields", async () => {
-    const { ctx, ids } = await crewOf();
-    const shown = (chips: ListPrefs["chips"]): ItemId[] => rowsOf(listModel(ctx, prefs({ scope: "all", group: "none", chips }), null));
-    expect(shown([{ f: "assignee", v: ids.MO }])).toEqual(["b"]);
-    expect(shown([{ f: "assignee", v: ids.AR }])).toEqual(["a", "b"]);
-    expect(
-      shown([
-        { f: "assignee", v: ids.MO },
-        { f: "assignee", v: null },
-      ]),
-    ).toEqual(["b", "c", "m", "u", "x"]);
-    expect(
-      shown([
-        { f: "assignee", v: null },
-        { f: "kind", v: "task" },
-      ]),
-    ).toEqual(["c", "u", "x"]);
-    expect(shown([{ f: "group", v: "g" }])).toEqual(["a", "b"]);
-    expect(
-      shown([
-        { f: "group", v: null },
-        { f: "kind", v: "milestone" },
-      ]),
-    ).toEqual(["m"]);
-    expect(shown([{ f: "step", v: null }])).toEqual(["x"]);
-    expect(shown([{ f: "step", v: "next" }])).toEqual(["u"]);
-    expect(shown([{ f: "step", v: "gone1" }])).toEqual([]);
-    const m = listModel(
-      ctx,
-      prefs({
-        scope: "open",
-        group: "none",
-        chips: [{ f: "kind", v: "task" }],
-      }),
-      null,
-    );
-    expect([m.scoped, m.scopeCounts.open, m.scopeCounts.all, m.scopeCounts.milestones]).toEqual([4, 4, 5, 0]);
-  });
-
-  it("shows the tasks of every subgroup under a group's chip, and only top-level ones under Not in a group", async () => {
-    const ctx = await ctxOf([
-      { id: "site", name: "Site", kind: "group" },
-      { id: "pier", name: "Pier", kind: "group", parent: "site" },
-      { id: "rebar", name: "Rebar", kind: "group", parent: "pier" },
-      { id: "fence", name: "Fence", parent: "site", start: "2026-11-10", dur: 1 },
-      { id: "pour", name: "Pour", parent: "pier", start: "2026-11-11", dur: 2 },
-      { id: "tie", name: "Tie", parent: "rebar" },
-      { id: "debut", name: "Debut", kind: "group" },
-      { id: "open", name: "Opening night", kind: "milestone", parent: "debut", start: "2026-11-30" },
-      { id: "loose", name: "Loose end" },
-    ]);
-    const shown = (...groups: readonly (string | null)[]): ItemId[] =>
-      rowsOf(listModel(ctx, prefs({ scope: "all", group: "none", chips: groups.map((v) => ({ f: "group", v })) }), null)).sort();
-    expect(shown("site")).toEqual(["fence", "pour", "tie"]);
-    expect(shown("pier")).toEqual(["pour", "tie"]);
-    expect(shown("rebar")).toEqual(["tie"]);
-    expect(shown(null)).toEqual(["loose"]);
-    expect(shown("rebar", null)).toEqual(["loose", "tie"]);
-    expect(shown("gone1")).toEqual([]);
-  });
-
-  it("toggles a chip on and off", () => {
-    const one = toggleChip(DEFAULT_LIST_PREFS, { f: "step", v: "next" });
-    const two = toggleChip(one, { f: "step", v: null });
-    expect([one.chips, two.chips, toggleChip(two, { f: "step", v: "next" }).chips]).toEqual([
-      [{ f: "step", v: "next" }],
-      [
-        { f: "step", v: "next" },
-        { f: "step", v: null },
-      ],
-      [{ f: "step", v: null }],
-    ]);
   });
 });
 
@@ -437,11 +283,10 @@ describe("orders", () => {
       listModel(
         ctx,
         prefs({
-          scope: "all",
           group: "none",
           sort: [{ id: "step", dir: "asc" }],
         }),
-        null,
+        ALL_SHOWN,
       ),
     );
     expect(rows[0]).toBe("x");
@@ -456,11 +301,10 @@ describe("orders", () => {
         listModel(
           ctx,
           prefs({
-            scope: "all",
             group: "none",
             sort: [{ id: "assignees", dir }],
           }),
-          null,
+          ALL_SHOWN,
         ),
       );
     expect(by("asc")).toEqual(["b", "a", "m", "c", "u", "x"]);
@@ -471,7 +315,7 @@ describe("orders", () => {
 describe("grouping", () => {
   it("groups by step, No step first, then live steps in workflow order, empty steps hidden", async () => {
     const { ctx } = await crewOf();
-    const m = listModel(ctx, prefs({ scope: "all", group: "step" }), null);
+    const m = listModel(ctx, prefs({ group: "step" }), ALL_SHOWN);
     const keys = m.sections.map((s) => s.key);
     expect(m.sections[0]).toEqual({
       key: "step:none",
@@ -490,7 +334,7 @@ describe("grouping", () => {
 
   it("groups by first live assignee, then former-only people, then Unassigned", async () => {
     const { ctx, ids } = await crewOf();
-    const m = listModel(ctx, prefs({ scope: "all", group: "assignee" }), null);
+    const m = listModel(ctx, prefs({ group: "assignee" }), ALL_SHOWN);
     expect(m.sections.map((s) => [s.key, s.title, s.rows])).toEqual([
       [`person:${ids.MO}`, "Mira Okafor", ["b"]],
       [`person:${ids.AR}`, "Ana Ruiz", ["a"]],
@@ -502,16 +346,16 @@ describe("grouping", () => {
 
   it("groups by the outline and by nothing, hiding emptied sections", async () => {
     const { ctx } = await crewOf();
-    const outline = listModel(ctx, prefs({ scope: "all", group: "outline" }), null);
+    const outline = listModel(ctx, prefs({ group: "outline" }), ALL_SHOWN);
     expect(outline.sections.map((s) => [s.title, s.rows])).toEqual([
       ["Site", ["a", "b"]],
       ["Not in a group", ["c", "m", "u", "x"]],
     ]);
-    const done = listModel(ctx, prefs({ scope: "done", group: "outline" }), null);
+    const done = listModel(ctx, prefs({ group: "outline" }), only(ctx, { only: "done" }));
     expect(done.sections.map((s) => [s.title, s.rows])).toEqual([["Not in a group", ["c"]]]);
-    const none = listModel(ctx, prefs({ scope: "open", group: "none" }), null);
+    const none = listModel(ctx, prefs({ group: "none" }), only(ctx, { only: "open" }));
     expect(none.sections.map((s) => [s.key, s.title, s.rows])).toEqual([["all", "", ["a", "b", "m", "u", "x"]]]);
-    expect([none.scoped, none.shown]).toEqual([5, 5]);
+    expect([none.fits, none.shown]).toEqual([5, 5]);
   });
 
   it("sorts inside each group", async () => {
@@ -519,11 +363,10 @@ describe("grouping", () => {
     const m = listModel(
       ctx,
       prefs({
-        scope: "all",
         group: "assignee",
         sort: [{ id: "name", dir: "desc" }],
       }),
-      null,
+      ALL_SHOWN,
     );
     expect(m.sections.find((s) => s.key === "unassigned")?.rows).toEqual(["u", "x", "c"]);
     expect(m.sections[0].key).toBe(`person:${ids.MO}`);
@@ -539,7 +382,7 @@ describe("grouping", () => {
       session.apply({ t: "placeCard", item: ids[ids.length - 1], step, before: ids[0] });
     });
     const after = rowContext(session.view(), (id) => session.note(id).toString(), null, LOG_STYLE);
-    const shown = (sort: ListPrefs["sort"]): ItemId[] => [...(listModel(after, prefs({ scope: "all", group: "step", sort }), null).sections.find((s) => s.key === `step:${step}`)?.rows ?? [])];
+    const shown = (sort: ListPrefs["sort"]): ItemId[] => [...(listModel(after, prefs({ group: "step", sort }), ALL_SHOWN).sections.find((s) => s.key === `step:${step}`)?.rows ?? [])];
     expect(shown([])).toEqual([ids[ids.length - 1], ...ids.slice(0, -1)]);
     expect(shown([])).toEqual(after.board.columns.find((c) => c.step?.id === step)?.items.map((i) => i.id));
     expect(shown([{ id: "name", dir: "asc" }])).toEqual(sortRows(after, [{ id: "name", dir: "asc" }], ids));

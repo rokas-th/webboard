@@ -8,6 +8,8 @@ import { TEST_PLAN, testSession, type SeedItem, type TestSession } from "../../t
 import { shellFor } from "../../test/shell";
 import { withSync } from "../../test/withSync";
 import { clearToasts } from "../../design/ui/Toast";
+import { BLANK_FILTER } from "../filter/filter";
+import { BLANK_RECORD, writeFilter } from "../filter/store";
 import { LONG_PRESS_MS } from "../timeline/touch";
 import { DEFAULT_LIST_PREFS, listKey, type ListPrefs } from "./prefs";
 
@@ -68,7 +70,7 @@ const wait = async (ms: number): Promise<void> => {
 };
 
 const store = (over: Partial<ListPrefs>): void => {
-  window.localStorage.setItem(listKey(TEST_PLAN), JSON.stringify({ ...DEFAULT_LIST_PREFS, scope: "all", ...over }));
+  window.localStorage.setItem(listKey(TEST_PLAN), JSON.stringify({ ...DEFAULT_LIST_PREFS, ...over }));
 };
 
 const listOf = async (t: TestSession, device?: { deviceId: string; name: string; platform: "ios" | "android" }): Promise<TestSession> => {
@@ -396,13 +398,10 @@ describe("Alt and the arrows", () => {
 
   it("say so when the selected row is not shown", async () => {
     const t = await list(SEED.map((s) => (s.id === "a" ? { ...s, status: "done", progress: 100 } : s)));
-    act(() => {
-      fireEvent.click(one('.scope-bar [data-scope="all"]'));
-    });
     fire("pointerDown", one('tr[data-lrow="a"]'), upper("a"));
     fire("pointerUp", one('tr[data-lrow="a"]'), upper("a"));
     act(() => {
-      fireEvent.click(one('.scope-bar [data-scope="open"]'));
+      writeFilter(window.localStorage, TEST_PLAN, { ...BLANK_RECORD, filter: { ...BLANK_FILTER, only: "open" } });
     });
     key(document.body, "ArrowDown");
     expect(toastText()).toEqual(["“Survey” is not shown in this List, so it cannot be moved here."]);

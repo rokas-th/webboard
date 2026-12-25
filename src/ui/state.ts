@@ -47,6 +47,7 @@ export interface UiState {
   zoom: Zoom;
   fitPpd: number | null;
   selected: ItemId | null;
+  kept: ItemId | null;
   collapsed: ReadonlySet<ItemId>;
   baseline: BaselineId | null;
   dialog: DialogState | null;
@@ -78,12 +79,13 @@ const isZoom = (v: unknown): v is Zoom => typeof v === "string" && ZOOMS.include
 const isIds = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
 const isWidth = (v: unknown): v is number | null => v === null || (typeof v === "number" && Number.isSafeInteger(v) && v > 0);
 
-const DEFAULTS: UiState = {
+export const START_UI: UiState = {
   plan: null,
   view: "timeline",
   zoom: "W",
   fitPpd: null,
   selected: null,
+  kept: null,
   collapsed: new Set(),
   baseline: null,
   dialog: null,
@@ -116,12 +118,12 @@ function readPlace(raw: string): StoredPlace | null {
     throw e;
   }
   if (typeof v !== "object" || v === null || Array.isArray(v)) return null;
-  const plan = "plan" in v ? v.plan : DEFAULTS.plan;
+  const plan = "plan" in v ? v.plan : START_UI.plan;
   const view = "view" in v ? v.view : undefined;
-  const zoom = "zoom" in v ? v.zoom : DEFAULTS.zoom;
+  const zoom = "zoom" in v ? v.zoom : START_UI.zoom;
   const collapsed = "collapsed" in v ? v.collapsed : [];
-  const sidebarOpen = "sidebarOpen" in v ? v.sidebarOpen : DEFAULTS.sidebarOpen;
-  const sidebarWidth = "sidebarWidth" in v ? v.sidebarWidth : DEFAULTS.sidebarWidth;
+  const sidebarOpen = "sidebarOpen" in v ? v.sidebarOpen : START_UI.sidebarOpen;
+  const sidebarWidth = "sidebarWidth" in v ? v.sidebarWidth : START_UI.sidebarWidth;
   if (!(plan === null || typeof plan === "string") || !(view === undefined || isView(view)) || !isZoom(zoom) || !isIds(collapsed)) return null;
   if (typeof sidebarOpen !== "boolean" || !isWidth(sidebarWidth)) return null;
   return { plan, view: view ?? null, zoom, collapsed: new Set(collapsed), sidebarOpen, sidebarWidth };
@@ -133,12 +135,12 @@ export function parsePlace(raw: string, tab: ViewKind): Place | null {
 }
 
 function loadPlace(tab: ViewKind): { state: UiState; unreadable: boolean } {
-  const fresh: UiState = { ...DEFAULTS, view: tab };
+  const fresh: UiState = { ...START_UI, view: tab };
   const raw = window.localStorage.getItem(PLACE_KEY);
   if (raw === null) return { state: fresh, unreadable: false };
   const place = parsePlace(raw, tab);
   if (place === null) return { state: fresh, unreadable: true };
-  return { state: { ...DEFAULTS, ...place }, unreadable: false };
+  return { state: { ...START_UI, ...place }, unreadable: false };
 }
 
 const writePlace = (s: StoredPlace): void => {
@@ -171,6 +173,12 @@ const placeChanged = (a: UiState, b: UiState): boolean =>
   a.sidebarOpen !== b.sidebarOpen ||
   a.sidebarWidth !== b.sidebarWidth;
 
+export function patchUi(prev: UiState, patch: Partial<UiState>): UiState {
+  const next = { ...prev, ...patch };
+  if (next.plan !== prev.plan) return { ...next, query: patch.query === undefined ? "" : patch.query, kept: null };
+  return patch.kept === undefined && next.kept !== next.selected ? { ...next, kept: null } : next;
+}
+
 export type SetUi = (patch: Partial<UiState>) => void;
 
 export interface UiValue {
@@ -201,12 +209,7 @@ export function useUi(tab: ViewKind): [UiState, SetUi] {
     saved.current = ui;
     savePlace(ui);
   }, [ui.plan, ui.view, ui.zoom, ui.collapsed, ui.sidebarOpen, ui.sidebarWidth]);
-  const setUi = useCallback((patch: Partial<UiState>) => {
-    setState((prev) => {
-      const next = { ...prev, ...patch };
-      return next.plan !== prev.plan && patch.query === undefined ? { ...next, query: "" } : next;
-    });
-  }, []);
+  const setUi = useCallback((patch: Partial<UiState>) => setState((prev) => patchUi(prev, patch)), []);
   return [ui, setUi];
 }
 

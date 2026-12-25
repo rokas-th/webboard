@@ -11,13 +11,14 @@ import { testSession, type SeedItem, type TestSession } from "../../test/session
 import { testRegistry } from "../../test/shell";
 import { resetTauri, tauri } from "../../test/tauriMock";
 import { withSync } from "../../test/withSync";
+import { uiState } from "../../test/ui";
 import { DEFAULT_STORE } from "../../design/theme/store";
 import { ThemeProvider } from "../../design/theme/ThemeContext";
 import type { CloseReason } from "../common/dismiss";
 import { STALE_CONFIRM } from "../common/NativeConfirm";
 import { toast } from "../../design/ui/Toast";
 import { OpenChoice } from "../run";
-import { UiContext, type UiState } from "../state";
+import { UiContext } from "../state";
 import { People, type PeopleForm } from "./People";
 import { SettingsView } from "./Settings";
 
@@ -850,30 +851,7 @@ describe("Settings > People on iPad", () => {
 });
 
 describe("People in the phone Settings sheet", () => {
-  const UI: UiState = {
-    plan: null,
-    view: "timeline",
-    zoom: "W",
-    fitPpd: null,
-    selected: null,
-    collapsed: new Set(),
-    baseline: null,
-    dialog: null,
-    review: null,
-    reveal: null,
-    follow: null,
-    naming: null,
-    settings: null,
-    settingsRow: null,
-    settingsRoot: false,
-    syncPane: null,
-    sidebarOpen: true,
-    sidebarWidth: null,
-    query: "",
-    searchAsk: 0,
-    columnsAsk: 0,
-    rowAsk: null,
-  };
+  const UI = uiState();
 
   it("lists the people in the list form on the People page it opens on, with Edit in the bar", async () => {
     const { t, ids } = await crewed();

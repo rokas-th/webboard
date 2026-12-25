@@ -4,6 +4,7 @@ import type { Item, ItemId } from "../../domain/model";
 import { stepOf, type RowContext } from "../list/columns";
 import { heldOf } from "../people/assign";
 import type { Matcher } from "../search/match";
+import type { ViewKind } from "../state";
 import { derivedStatus } from "../status";
 
 export type FilterField = "step" | "assignee" | "kind" | "group";
@@ -34,6 +35,10 @@ export const ONLIES: readonly Only[] = ["any", "open", "soon", "blocked", "unsch
 export const MAX_VALUES = 32;
 
 export const NEXT_DAYS = 30;
+
+const FILTERED_TABS: readonly ViewKind[] = ["list"];
+
+export const isFiltered = (tab: ViewKind): boolean => FILTERED_TABS.includes(tab);
 
 const SOON_WORKDAYS = 7;
 
@@ -144,4 +149,20 @@ export function filterMatcher(ctx: RowContext, f: PlanFilter, week: WeekStart): 
 export function filterCount(ctx: RowContext, match: Matcher): { shown: number; total: number } {
   const all = liveTasks(ctx);
   return { shown: all.filter(match).length, total: all.length };
+}
+
+export interface Narrow {
+  filter: Matcher | null;
+  kept: ItemId | null;
+  search: Matcher | null;
+}
+
+export const ALL_SHOWN: Narrow = Object.freeze({ filter: null, kept: null, search: null });
+
+export const fitting = ({ filter, search }: Narrow, id: ItemId): boolean => (filter === null || filter(id)) && (search === null || search(id));
+
+export function narrowMatcher(n: Narrow): Matcher | null {
+  if (n.filter === null && n.search === null) return null;
+  const kept: Narrow = { ...n, filter: null };
+  return (id) => fitting(n.kept === id ? kept : n, id);
 }

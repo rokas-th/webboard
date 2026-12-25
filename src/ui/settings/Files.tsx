@@ -14,7 +14,7 @@ const SECTION = "files";
 
 export const NO_PLAN_EXPORT = "Open a plan to export it.";
 export const NO_PLAN_ICS = "Open a plan to export its milestones.";
-export const CSV_LINE = "CSV holds the List's columns, sort, scope and filters on this device.";
+export const CSV_LINE = "CSV holds the List's columns and sort, and the tasks the filter shows, on this device.";
 export const BACKUP_HINT = "One .zip with every plan as a .webboard file. Unzip it and import a plan to restore it.";
 
 export const icsHint = (plan: string): string => `Dated milestones of ${q(plan)} as all-day events.`;
@@ -59,7 +59,7 @@ export function Files(p: { session: PlanSession | null; files: PlanFiles; clock:
               <button type="button" onClick={() => void exportFlow(session)}>
                 Export plan…
               </button>
-              <button type="button" onClick={() => void exportListCsvFlow(session, meFor(prefs, session.view().plan.id))}>
+              <button type="button" onClick={() => void exportListCsvFlow(session, { me: meFor(prefs, session.view().plan.id), week: prefs.week })}>
                 Export List as CSV…
               </button>
             </div>

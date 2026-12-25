@@ -12,6 +12,9 @@ import { hold, tauri } from "../../test/tauriMock";
 import { clearToasts, toast } from "../../design/ui/Toast";
 import { closeConverted, showConverted, shownConverted } from "./ConvertedReport";
 import { listKey } from "../list/prefs";
+import { BLANK_FILTER } from "../filter/filter";
+import type { Viewer } from "../filter/show";
+import { BLANK_RECORD, filterKey, writeFilter } from "../filter/store";
 import { backupFlow, exportFlow, exportIcsFlow, exportListCsvFlow, importFlow, updateFlow } from "./fileFlows";
 import { closeUpdate, shownUpdate } from "./UpdatePreview";
 
@@ -183,6 +186,8 @@ describe("exportFlow", () => {
   });
 });
 
+const NOBODY: Viewer = { me: null, week: 1 };
+
 describe("exportListCsvFlow", () => {
   const OPEN_TWO: readonly SeedItem[] = [
     { id: "a", name: "Pour", start: "2026-11-10", dur: 2 },
@@ -194,16 +199,16 @@ describe("exportListCsvFlow", () => {
   it("writes the List's rows under the plan's name and toasts the count and the file", async () => {
     const t = await made(OPEN_TWO);
     vi.mocked(exportListCsv).mockResolvedValueOnce("Plan List.csv");
-    await exportListCsvFlow(t.session, null);
-    expect(vi.mocked(exportListCsv).mock.calls).toEqual([["Plan", "\uFEFFName,Step,Assignees,Start,End,Status\r\nPour,Now,,2026-11-10,2026-11-11,not started\r\nBolt,Now,,2026-11-12,2026-11-12,not started\r\n"]]);
-    expect(toasts()).toEqual([["Exported 2 rows to Plan List.csv"]]);
+    await exportListCsvFlow(t.session, NOBODY);
+    expect(vi.mocked(exportListCsv).mock.calls).toEqual([["Plan", "\uFEFFName,Step,Assignees,Start,End,Status\r\nPour,Now,,2026-11-10,2026-11-11,not started\r\nBolt,Now,,2026-11-12,2026-11-12,not started\r\nSurvey,Done,,2026-11-02,2026-11-02,done\r\n"]]);
+    expect(toasts()).toEqual([["Exported 3 rows to Plan List.csv"]]);
   });
 
   it("reads the List settings this device keeps for the plan", async () => {
     const t = await made(OPEN_TWO);
     window.localStorage.setItem(listKey(t.session.view().plan.id), JSON.stringify({ v: 1, cols: [{ id: "name", w: 300 }], sort: [], scope: "done", chips: [], group: "outline" }));
     vi.mocked(exportListCsv).mockResolvedValueOnce("Plan List.csv");
-    await exportListCsvFlow(t.session, null);
+    await exportListCsvFlow(t.session, NOBODY);
     expect(vi.mocked(exportListCsv).mock.calls).toEqual([["Plan", "\uFEFFName\r\nSurvey\r\n"]]);
     expect(toasts()).toEqual([["Exported 1 row to Plan List.csv"]]);
   });
@@ -213,7 +218,7 @@ describe("exportListCsvFlow", () => {
     const key = listKey(t.session.view().plan.id);
     window.localStorage.setItem(key, "{nope");
     const from = tauri.calls.length;
-    await exportListCsvFlow(t.session, null);
+    await exportListCsvFlow(t.session, NOBODY);
     expect(vi.mocked(exportListCsv)).not.toHaveBeenCalled();
     expect(tauri.calls.slice(from)).toEqual([]);
     expect(toasts()).toHaveLength(1);
@@ -226,8 +231,8 @@ describe("exportListCsvFlow", () => {
     const t = await made(OPEN_TWO);
     window.localStorage.setItem(listKey(t.session.view().plan.id), JSON.stringify({ v: 1, cols: [{ id: "name", w: 300 }], sort: [], scope: "mine", chips: [], group: "outline" }));
     const from = tauri.calls.length;
-    await exportListCsvFlow(t.session, null);
-    await exportListCsvFlow(t.session, "nobody");
+    await exportListCsvFlow(t.session, NOBODY);
+    await exportListCsvFlow(t.session, { me: "nobody", week: 1 });
     expect(vi.mocked(exportListCsv)).not.toHaveBeenCalled();
     expect(tauri.calls.slice(from)).toEqual([]);
     expect(toasts()).toEqual([
@@ -237,18 +242,41 @@ describe("exportListCsvFlow", () => {
   });
 
   it("opens no dialog and says so when the List shows no items", async () => {
-    const t = await made([{ name: "Survey", start: "2026-11-02", dur: 1, status: "done", progress: 100 }]);
+    const t = await made([]);
     const from = tauri.calls.length;
-    await exportListCsvFlow(t.session, null);
+    await exportListCsvFlow(t.session, NOBODY);
     expect(vi.mocked(exportListCsv)).not.toHaveBeenCalled();
     expect(tauri.calls.slice(from)).toEqual([]);
     expect(toasts()).toEqual([[EMPTY]]);
   });
 
+  it("writes the rows the filter shows and says so when it shows none", async () => {
+    const t = await made(OPEN_TWO);
+    const plan = t.session.view().plan.id;
+    writeFilter(window.localStorage, plan, { ...BLANK_RECORD, filter: { ...BLANK_FILTER, when: "now", only: "open" } });
+    vi.mocked(exportListCsv).mockResolvedValueOnce("Plan List.csv");
+    await exportListCsvFlow(t.session, NOBODY);
+    expect(toasts()).toEqual([["Exported 2 rows to Plan List.csv"]]);
+    writeFilter(window.localStorage, plan, { ...BLANK_RECORD, filter: { ...BLANK_FILTER, only: "blocked" } });
+    await exportListCsvFlow(t.session, NOBODY);
+    expect(toasts().slice(1)).toEqual([["No task fits the filter, so there is nothing to export."]]);
+  });
+
+  it("refuses with one error and keeps the record when the saved filter is unreadable", async () => {
+    const t = await made(OPEN_TWO);
+    const key = filterKey(t.session.view().plan.id);
+    window.localStorage.setItem(key, "{nope");
+    await exportListCsvFlow(t.session, NOBODY);
+    expect(vi.mocked(exportListCsv)).not.toHaveBeenCalled();
+    expect(toasts().map((x) => x.slice(0, 2))).toEqual([["The saved filter could not be read, so nothing was exported.", "bad"]]);
+    expect(String(toasts()[0][2])).toContain("The record was: {nope");
+    expect(window.localStorage.getItem(key)).toBe("{nope");
+  });
+
   it("does nothing when the save dialog is cancelled", async () => {
     const t = await made(OPEN_TWO);
     vi.mocked(exportListCsv).mockResolvedValueOnce(null);
-    await exportListCsvFlow(t.session, null);
+    await exportListCsvFlow(t.session, NOBODY);
     expect(toasts()).toEqual([]);
   });
 
@@ -256,7 +284,7 @@ describe("exportListCsvFlow", () => {
     const t = await made(OPEN_TWO);
     const message = "Could not write /Users/x/Plan List.csv: Permission denied.";
     vi.mocked(exportListCsv).mockRejectedValueOnce(new AppError("file.io", message));
-    await exportListCsvFlow(t.session, null);
+    await exportListCsvFlow(t.session, NOBODY);
     expect(toasts()).toEqual([[message, "bad"]]);
   });
 
@@ -264,7 +292,7 @@ describe("exportListCsvFlow", () => {
     const t = await made(OPEN_TWO);
     const bug = new Error("exportListCsv broke");
     vi.mocked(exportListCsv).mockRejectedValueOnce(bug);
-    await expect(exportListCsvFlow(t.session, null)).rejects.toBe(bug);
+    await expect(exportListCsvFlow(t.session, NOBODY)).rejects.toBe(bug);
     expect(toasts()).toEqual([]);
   });
 
@@ -272,10 +300,10 @@ describe("exportListCsvFlow", () => {
     const t = await named(OPEN_TWO);
     tauri.answers.plan_export = () => "MESA 2027 List.csv";
     const from = tauri.calls.length;
-    await exportListCsvFlow(t.session, null);
+    await exportListCsvFlow(t.session, NOBODY);
     const calls = tauri.calls.slice(from);
     expect(calls.map((c) => [c.cmd, new Headers(c.options?.headers).get("x-format"), new Headers(c.options?.headers).get("x-name")])).toEqual([["plan_export", "csv", encodeURIComponent("MESA 2027 List")]]);
-    expect(toasts()).toEqual([["Exported 2 rows to MESA 2027 List.csv"]]);
+    expect(toasts()).toEqual([["Exported 3 rows to MESA 2027 List.csv"]]);
   });
 
   it("calls plan_export once for two exports of a session at once, and again once it settles", async () => {
@@ -285,14 +313,14 @@ describe("exportListCsvFlow", () => {
     tauri.answers.plan_export = () => answers.shift();
     const exports = (): number => tauri.calls.filter((c) => c.cmd === "plan_export").length;
     const from = exports();
-    const first = exportListCsvFlow(t.session, null);
-    const second = exportListCsvFlow(t.session, null);
+    const first = exportListCsvFlow(t.session, NOBODY);
+    const second = exportListCsvFlow(t.session, NOBODY);
     await new Promise<void>((r) => setTimeout(r, 0));
     expect(second).toBe(first);
     expect(exports() - from).toBe(1);
     pick.resolve(null);
     await Promise.all([first, second]);
-    await exportListCsvFlow(t.session, null);
+    await exportListCsvFlow(t.session, NOBODY);
     expect(exports() - from).toBe(2);
   });
 });

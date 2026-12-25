@@ -10,8 +10,9 @@ import { ctxOf } from "../../test/planCtx";
 import { simulate, SIM_TODAY, type SimResult } from "../../test/sim";
 import { searchMatcher } from "../search/match";
 import { rowContext, type RowContext } from "./columns";
+import { BLANK_FILTER, filterMatcher, type Only } from "../filter/filter";
 import { listModel, type ListModel } from "./model";
-import { DEFAULT_LIST_PREFS, type GroupBy, type ListPrefs, type ScopeId } from "./prefs";
+import { DEFAULT_LIST_PREFS, type GroupBy, type ListPrefs } from "./prefs";
 import { aimRow, nudgeRow, type RowAim, type RowSpot } from "./rowDrop";
 
 const ids = vi.hoisted(() => {
@@ -39,7 +40,7 @@ const run = (seed: number): SimResult => {
 interface Try {
   seed: number;
   group: GroupBy;
-  scope: ScopeId;
+  only: Only;
   query: string | null;
   sorted: boolean;
   item: number;
@@ -50,7 +51,7 @@ interface Try {
 const arbTry: fc.Arbitrary<Try> = fc.record({
   seed: fc.integer({ min: 0, max: 80 }),
   group: fc.constantFrom<GroupBy>("outline", "step", "assignee", "none"),
-  scope: fc.constantFrom<ScopeId>("all", "all", "open", "unscheduled"),
+  only: fc.constantFrom<Only>("any", "any", "open", "unscheduled"),
   query: fc.constantFrom(null, null, "a", "e"),
   sorted: fc.constantFrom(false, false, false, true),
   item: fc.nat(1000),
@@ -63,9 +64,9 @@ interface Seen {
   model: ListModel;
 }
 
-const readOf = (log: LogState, prefs: ListPrefs, query: string | null): Seen => {
+const readOf = (log: LogState, prefs: ListPrefs, { only, query }: Try): Seen => {
   const ctx = rowContext(ctxOf(log, "d1", SIM_TODAY).view, () => "", null, LOG_STYLE);
-  return { ctx, model: listModel(ctx, prefs, query === null ? null : searchMatcher(ctx, query)) };
+  return { ctx, model: listModel(ctx, prefs, { filter: filterMatcher(ctx, { ...BLANK_FILTER, only }, 1), kept: null, search: query === null ? null : searchMatcher(ctx, query) }) };
 };
 
 const sectionsOf = (model: ListModel): [string, ItemId[]][] => model.sections.map((s) => [s.key, [...s.rows]]);
@@ -97,9 +98,9 @@ describe("dropping rows in random plans", () => {
     };
     fc.assert(
       fc.property(arbTry, (t) => {
-        const prefs: ListPrefs = { ...DEFAULT_LIST_PREFS, scope: t.scope, group: t.group, sort: t.sorted ? [{ id: "name", dir: "asc" }] : [] };
+        const prefs: ListPrefs = { ...DEFAULT_LIST_PREFS, group: t.group, sort: t.sorted ? [{ id: "name", dir: "asc" }] : [] };
         const { shuffled } = run(t.seed);
-        const before = readOf(shuffled, prefs, t.query);
+        const before = readOf(shuffled, prefs, t);
         if (before.model.order.length === 0) return;
         const item = before.model.order[t.item % before.model.order.length];
         const aim = aimOf(t, prefs, before, item);
@@ -117,7 +118,7 @@ describe("dropping rows in random plans", () => {
           return;
         }
         expect(log.add([built.action]).refused).toEqual([]);
-        const after = readOf(log, prefs, t.query);
+        const after = readOf(log, prefs, t);
         const status = (r: Seen, id: ItemId): Status | undefined => r.ctx.view.derived.status.get(id);
         const followers = [...before.ctx.view.plan.items.values()].filter((i) => i.id !== item && status(before, i.id) !== status(after, i.id));
         if (followers.length > 0) {
@@ -134,7 +135,7 @@ describe("dropping rows in random plans", () => {
         expect(otherRows(others(after.model))).toEqual(otherRows(others(before.model)));
         const lands = keyOf(after.model, item);
         if (lands === null) {
-          count("left the scope");
+          count("left the filter");
         } else if (aim.line !== null) {
           const { row, side } = aim.line;
           count(`line ${t.group}`);

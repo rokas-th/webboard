@@ -15,6 +15,7 @@ import { historyTime, revertText } from "./historyText";
 import { groupOptions, ItemPanel } from "./ItemPanel";
 import { withSync } from "../../test/withSync";
 import { IPAD, LINUX, MAC, WINDOWS, setPlatform } from "../../test/platform";
+import { uiState } from "../../test/ui";
 import { LOG_STYLE } from "../../domain/dates";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
@@ -229,7 +230,7 @@ describe("ItemPanel fields", () => {
         <OpenChoice.Provider value={vi.fn()}>
           <UiContext.Provider
             value={{
-              ui: { plan: null, view: "timeline", zoom: "W", fitPpd: null, selected: "Late", collapsed: new Set(), baseline: null, dialog: null, review: null, reveal: null, follow: null, naming: null, settings: null, settingsRow: null, settingsRoot: false, syncPane: null, sidebarOpen: true, sidebarWidth: null, query: "", searchAsk: 0, columnsAsk: 0, rowAsk: null },
+              ui: uiState({ selected: "Late" }),
               setUi: vi.fn(),
             }}
           >

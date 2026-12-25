@@ -2,8 +2,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Built } from "../actions/intents";
 import type { PlanSession } from "../store/session";
 import { fs, testSession, type SeedItem } from "../test/session";
+import { uiState } from "../test/ui";
 import { clearToasts } from "../design/ui/Toast";
 import { duplicatedItem, duplicateRow } from "./duplicate";
+import { BLANK_FILTER } from "./filter/filter";
+import type { Viewer } from "./filter/show";
+import { BLANK_RECORD, writeFilter } from "./filter/store";
 import { runWith } from "./run";
 import type { UiState } from "./state";
 
@@ -16,30 +20,7 @@ afterEach(async () => {
   await Promise.all(sessions.splice(0).map((s) => s.close()));
 });
 
-const UI: UiState = {
-  plan: null,
-  view: "timeline",
-  zoom: "W",
-  fitPpd: null,
-  selected: null,
-  collapsed: new Set(),
-  baseline: null,
-  dialog: null,
-  review: null,
-  reveal: null,
-  follow: null,
-  naming: null,
-  settings: null,
-  settingsRow: null,
-  settingsRoot: false,
-  syncPane: null,
-  sidebarOpen: true,
-  sidebarWidth: null,
-  query: "",
-  searchAsk: 0,
-  columnsAsk: 0,
-  rowAsk: null,
-};
+const UI = uiState();
 
 const SEED: readonly SeedItem[] = [
   { id: "g1", name: "Group", kind: "group" },
@@ -62,13 +43,15 @@ const nameOf = (s: PlanSession, id: string): string => {
   return it.name;
 };
 
+const NOBODY: Viewer = { me: null, week: 1 };
+
 describe("duplicateRow (product-7)", () => {
   it("selects and follows the copy on the timeline, without naming it", async () => {
     const { session, run, setUi } = await setup();
-    duplicateRow(run, () => session.view(), UI, setUi, "a");
+    duplicateRow(run, () => session.view(), UI, setUi, NOBODY, "a");
     expect(setUi).toHaveBeenCalledTimes(1);
     const patch = setUi.mock.calls[0][0];
-    expect(Object.keys(patch).sort()).toEqual(["follow", "selected"]);
+    expect(Object.keys(patch).sort()).toEqual(["follow", "kept", "selected"]);
     const copy = patch.selected;
     if (typeof copy !== "string") throw new Error("no copy selected");
     expect(patch.follow).toBe(copy);
@@ -77,22 +60,32 @@ describe("duplicateRow (product-7)", () => {
 
   it("only selects in the List and Board views", async () => {
     const { session, run, setUi } = await setup();
-    duplicateRow(run, () => session.view(), { ...UI, view: "list" }, setUi, "a");
-    duplicateRow(run, () => session.view(), { ...UI, view: "board" }, setUi, "b");
-    expect(setUi.mock.calls.map((c) => Object.keys(c[0]))).toEqual([["selected"], ["selected"]]);
+    duplicateRow(run, () => session.view(), { ...UI, view: "list" }, setUi, NOBODY, "a");
+    duplicateRow(run, () => session.view(), { ...UI, view: "board" }, setUi, NOBODY, "b");
+    expect(setUi.mock.calls.map((c) => Object.keys(c[0]))).toEqual([["selected", "kept"], ["selected", "kept"]]);
   });
 
   it("does not follow a copy the timeline has no row for: unscheduled, or under a collapsed group", async () => {
     const { session, run, setUi } = await setup();
-    duplicateRow(run, () => session.view(), UI, setUi, "u");
-    duplicateRow(run, () => session.view(), { ...UI, collapsed: new Set(["g1"]) }, setUi, "a");
-    expect(setUi.mock.calls.map((c) => Object.keys(c[0]))).toEqual([["selected"], ["selected"]]);
+    duplicateRow(run, () => session.view(), UI, setUi, NOBODY, "u");
+    duplicateRow(run, () => session.view(), { ...UI, collapsed: new Set(["g1"]) }, setUi, NOBODY, "a");
+    expect(setUi.mock.calls.map((c) => Object.keys(c[0]))).toEqual([["selected", "kept"], ["selected", "kept"]]);
+  });
+
+  it("keeps a copy that does not fit the List's filter in view, and leaves the other tabs without one", async () => {
+    const { session, run, setUi } = await setup();
+    writeFilter(window.localStorage, session.view().plan.id, { ...BLANK_RECORD, filter: { ...BLANK_FILTER, values: [{ f: "kind", v: "milestone" }] } });
+    duplicateRow(run, () => session.view(), { ...UI, view: "list" }, setUi, NOBODY, "a");
+    duplicateRow(run, () => session.view(), { ...UI, view: "board" }, setUi, NOBODY, "a");
+    const [list, board] = setUi.mock.calls.map((c) => c[0]);
+    expect([list.kept === list.selected, typeof list.kept, board.kept]).toEqual([true, "string", null]);
+    window.localStorage.clear();
   });
 
   it("sets nothing when the duplicate is refused", async () => {
     const { session, run, setUi } = await setup();
     run({ t: "trash", items: ["a"] });
-    duplicateRow(run, () => session.view(), UI, setUi, "a");
+    duplicateRow(run, () => session.view(), UI, setUi, NOBODY, "a");
     expect(setUi).not.toHaveBeenCalled();
   });
 

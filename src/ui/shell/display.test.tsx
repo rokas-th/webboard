@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlanSession } from "../../store/session";
 import { MESA_SEED, testSession, type TestSession } from "../../test/session";
+import { uiState } from "../../test/ui";
 import { boardKey } from "../board/prefs";
 import type { PickSection } from "../common/ContextMenu";
 import { clearToasts } from "../../design/ui/Toast";
@@ -31,30 +32,7 @@ const made = async (): Promise<TestSession> => {
   return t;
 };
 
-const BASE: UiState = {
-  plan: null,
-  view: "timeline",
-  zoom: "W",
-  fitPpd: null,
-  selected: null,
-  collapsed: new Set(),
-  baseline: null,
-  dialog: null,
-  review: null,
-  reveal: null,
-  follow: null,
-  naming: null,
-  settings: null,
-  settingsRow: null,
-  settingsRoot: false,
-  syncPane: null,
-  sidebarOpen: true,
-  sidebarWidth: null,
-  query: "",
-  searchAsk: 0,
-  columnsAsk: 0,
-  rowAsk: null,
-};
+const BASE = uiState();
 
 const seen: { ui: UiState } = { ui: BASE };
 

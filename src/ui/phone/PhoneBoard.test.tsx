@@ -11,6 +11,7 @@ import { IPHONE, MAC, setPlatform, stubVisualViewport } from "../../test/platfor
 import { TEST_PLAN, testSession, type SeedItem, type TestSession } from "../../test/session";
 import { emitFromRust, resetTauri, tauri } from "../../test/tauriMock";
 import { themed } from "../../test/theme";
+import { uiState } from "../../test/ui";
 import { CardBody } from "../board/Card";
 import { boardLayout } from "../board/layout";
 import { boardKey, EMPTY_BOARD_PREFS } from "../board/prefs";
@@ -45,30 +46,7 @@ afterEach(async () => {
   setPlatform(MAC);
 });
 
-const UI: UiState = {
-  plan: null,
-  view: "board",
-  zoom: "W",
-  fitPpd: null,
-  selected: null,
-  collapsed: new Set(),
-  baseline: null,
-  dialog: null,
-  review: null,
-  reveal: null,
-  follow: null,
-  naming: null,
-  settings: null,
-  settingsRow: null,
-  settingsRoot: false,
-  syncPane: null,
-  sidebarOpen: true,
-  sidebarWidth: null,
-  query: "",
-  searchAsk: 0,
-  columnsAsk: 0,
-  rowAsk: null,
-};
+const UI = uiState({ view: "board" });
 
 interface Live {
   ui: UiState;

@@ -1,5 +1,6 @@
 import type { Built, Intent } from "../../actions/intents";
 import { newItemIntent } from "../../actions/newItem";
+import type { WeekStart } from "../../domain/dates";
 import type { Item, ItemId, ItemKind, PersonId, PlanId } from "../../domain/model";
 import { isTouchOs } from "../../platform";
 import type { Clock } from "../../services/clock";
@@ -18,8 +19,8 @@ import { ZOOMS, zoomKeys, zoomStep } from "../shell/zooms";
 import type { PlanListMode } from "../shell/planListMode";
 import { readBoardPrefs } from "../board/prefs";
 import { readListPrefs } from "../list/prefs";
-import { stepPatch, tabOrder, unfoldOnBoard } from "../detail/order";
-import { planMatcher } from "../search/match";
+import { stepPatch, tabSearch, unfoldOnBoard } from "../detail/order";
+import { savedMatcher, showItem } from "../filter/show";
 import { SEARCH_THIS_PLAN } from "../search/text";
 import { STALE_CONFIRM } from "../common/NativeConfirm";
 import { toast } from "../../design/ui/Toast";
@@ -72,6 +73,7 @@ export interface CommandCtx {
   theme: ThemeApi;
   detail: DetailCommands | null;
   me: PersonId | null;
+  week: WeekStart;
 }
 
 export const NEW_NAME: Readonly<Record<ItemKind, string>> = { task: "New task", milestone: "New milestone", group: "New group" };
@@ -121,7 +123,7 @@ function newItem(ctx: CommandCtx, session: PlanSession, run: (i: Intent) => Buil
   const built = run(newItemIntent(session.view(), ctx.clock.today(), kind, NEW_NAME[kind], placeOf(session, ctx.ui.selected)));
   if (built === null) return;
   const id = createdItem(built);
-  ctx.setUi({ selected: id, naming: id });
+  ctx.setUi({ ...showItem(session.view(), ctx.ui.view, ctx, id), naming: id });
 }
 
 const dated = (it: Item): boolean => it.schedule !== null && it.schedule.start !== null;
@@ -165,7 +167,7 @@ function editCommands(ctx: CommandCtx, session: PlanSession, run: (i: Intent) =>
     group: "Edit",
     label: `Duplicate “${it.name}”`,
     keys: ctx.command ? "⌘D" : "Ctrl D",
-    run: () => duplicateRow(run, () => session.view(), ctx.ui, ctx.setUi, sel),
+    run: () => duplicateRow(run, () => session.view(), ctx.ui, ctx.setUi, ctx, sel),
   };
   const nudges = STEPS.map(
     (n): Command => ({
@@ -302,7 +304,16 @@ function planCommands(ctx: CommandCtx, session: PlanSession): Command[] {
       const plan = view.plan.id;
       const notes = (item: ItemId): string => session.note(item).toString();
       const boardPrefs = readBoardPrefs(window.localStorage, plan);
-      const order = tabOrder(view, ctx.ui, boardPrefs, readListPrefs(window.localStorage, plan), notes, ctx.me, planMatcher(view, notes, ctx.ui.query), "desk");
+      const { order } = tabSearch({
+        view,
+        ui: ctx.ui,
+        board: boardPrefs,
+        list: readListPrefs(window.localStorage, plan),
+        filter: savedMatcher(view, ctx.ui.view, ctx),
+        notes,
+        me: ctx.me,
+        surface: "desk",
+      });
       const patch = stepPatch(order, ctx.ui.selected, by, ctx.ui.view === "timeline");
       if (patch === null) return;
       ctx.setUi(patch);

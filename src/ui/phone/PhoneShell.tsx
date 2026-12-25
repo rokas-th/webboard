@@ -15,6 +15,9 @@ import { useSheetOpen } from "../common/Sheet";
 import { toast, Toasts } from "../../design/ui/Toast";
 import { DetailContext, type DetailApi } from "../detail/DetailContext";
 import { stepPatch, tabSearch } from "../detail/order";
+import { isFiltered } from "../filter/filter";
+import { showItem } from "../filter/show";
+import { useFiltered, type Filtered } from "../filter/useFiltered";
 import { ghostIds } from "../ghosts";
 import { useBoardPrefs } from "../board/prefs";
 import type { CalendarStash } from "../calendar/CalendarDialog";
@@ -31,7 +34,8 @@ import { SyncStart } from "../shell/SyncStart";
 import { UpdatePreview } from "../shell/UpdatePreview";
 import { RemovedBanner } from "../sync/RemovedBanner";
 import { SyncActionButtons, syncMessage } from "../sync/SyncPanes";
-import { useMe } from "../DeviceProvider";
+import { meFor } from "../device";
+import { useDevice, useMe } from "../DeviceProvider";
 import { useUiValue, type DialogState, type SyncPane, type ViewKind } from "../state";
 import { useCanHover } from "../../design/ui/ThemePanel";
 import { Settings, type SettingsCloser } from "../settings/Settings";
@@ -41,6 +45,7 @@ import { ChoiceSheet } from "./ChoiceSheet";
 import { RevertDialog } from "../panel/History";
 import { ItemSheet } from "./ItemSheet";
 import { PhoneBoard } from "./PhoneBoard";
+import { PhoneFilter } from "./PhoneFilter";
 import { PhoneList } from "./PhoneList";
 import { useNativeTabBar } from "./nativeTabBar";
 import { PHONE_VIEWS, phoneViewPatch, scrollToStart } from "./views";
@@ -130,14 +135,14 @@ function PhoneViews(p: { value: ViewKind; onPick(v: ViewKind): void }) {
   );
 }
 
-function ViewPanel(p: { view: ViewKind; session: PlanSession; outline: ReturnType<typeof usePhoneOutline>; onOpen(id: ItemId): void }) {
+function ViewPanel(p: { view: ViewKind; session: PlanSession; filtered: Filtered; outline: ReturnType<typeof usePhoneOutline>; onOpen(id: ItemId): void }) {
   switch (p.view) {
     case "timeline":
       return <Timeline session={p.session} outline={p.outline} readOnly />;
     case "board":
       return <PhoneBoard session={p.session} />;
     case "list":
-      return <PhoneList session={p.session} onOpen={p.onOpen} />;
+      return <PhoneList session={p.session} filtered={p.filtered} onOpen={p.onOpen} />;
   }
 }
 
@@ -167,10 +172,21 @@ function OpenPlan(p: { session: PlanSession; registry: Registry; clock: Clock; t
   const notesSeen = useNotes(p.session, view !== "timeline" && query !== "");
   const session = p.session;
   const me = useMe(planView.plan.id);
+  const filtered = useFiltered(planView);
+  const filter = filtered.match;
   const order = useMemo(() => {
     const notes: NoteText = (id) => session.note(id).toString();
-    return tabSearch(planView, { view, collapsed: ui.collapsed, query: ui.query }, boardPrefs, listPrefs, notes, me, "phone").order;
-  }, [planView, view, ui.collapsed, ui.query, boardPrefs, listPrefs, session, notesSeen, me]);
+    return tabSearch({
+      view: planView,
+      ui: { view, collapsed: ui.collapsed, query: ui.query, kept: ui.kept },
+      board: boardPrefs,
+      list: listPrefs,
+      filter,
+      notes,
+      me,
+      surface: "phone",
+    }).order;
+  }, [planView, view, ui.collapsed, ui.query, ui.kept, filter, boardPrefs, listPrefs, session, notesSeen, me]);
   const follows = view === "timeline";
   const detailApi: DetailApi = {
     order,
@@ -187,9 +203,10 @@ function OpenPlan(p: { session: PlanSession; registry: Registry; clock: Clock; t
     },
   };
   const web = webSwitch(p.tabBar);
-  const panel = <ViewPanel view={view} session={p.session} outline={outline} onOpen={(id) => setUi({ selected: id })} />;
+  const panel = <ViewPanel view={view} session={p.session} filtered={filtered} outline={outline} onOpen={(id) => setUi({ selected: id })} />;
   return (
     <DetailContext.Provider value={detailApi}>
+      {isFiltered(view) && <PhoneFilter filtered={filtered} />}
       {web ? (
         <div id={viewPanelId(base)} className="phone-main" role="tabpanel" aria-labelledby={viewTabId(base, view)}>
           {panel}
@@ -307,6 +324,7 @@ function listedName(registry: Registry, main: PlanMain, selected: PlanId | null)
 export function PhoneShell(p: { registry: Registry; clock: Clock; selection: PlanSelection; calendar: RefObject<CalendarStash | null> }) {
   const { ui, setUi } = useUiValue();
   const { main, open, trashOwn } = p.selection;
+  const device = useDevice().prefs;
   const { state: syncState } = useSyncState();
   const name = listedName(p.registry, main, ui.plan);
   const [plans, setPlans] = useState(false);
@@ -394,7 +412,11 @@ export function PhoneShell(p: { registry: Registry; clock: Clock; selection: Pla
           today={() => p.clock.today()}
           onPlans={showPlans}
           onChoose={(choice) => openChoice(choice)}
-          onCreated={(id) => setUi({ selected: id, naming: id })}
+          onCreated={(id) => {
+            if (session === null) throw new Error(`PhoneShell: ${id} was made without an open plan`);
+            const view = session.view();
+            setUi({ ...showItem(view, ui.view, { me: meFor(device, view.plan.id), week: device.week }, id), naming: id });
+          }}
         />
         <PhoneStatus
           session={session}

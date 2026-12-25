@@ -16,6 +16,7 @@ import { NO_STEP } from "../list/text";
 import { OpenChoice, useRun, type Run } from "../run";
 import { useDateStyle } from "../DeviceProvider";
 import { duplicateRow } from "../duplicate";
+import { useViewer } from "../filter/useFiltered";
 import { useUiValue } from "../state";
 import { derivedStatus } from "../status";
 import { LinksEditor } from "./LinksEditor";
@@ -434,6 +435,7 @@ export function ItemPanel(p: { session: PlanSession; item: ItemId; local: string
   const view = usePlanView(p.session);
   const run = useRun(p.session);
   const { ui, setUi } = useUiValue();
+  const viewer = useViewer(p.session.view().plan.id);
   const root = useRef<HTMLDivElement>(null);
   const { naming, onNamed } = p;
   useEffect(() => {
@@ -465,7 +467,7 @@ export function ItemPanel(p: { session: PlanSession; item: ItemId; local: string
         item={it}
         readOnly={readOnly}
         run={run}
-        onDuplicate={() => duplicateRow(run.run, () => p.session.view(), ui, setUi, it.id)}
+        onDuplicate={() => duplicateRow(run.run, () => p.session.view(), ui, setUi, viewer, it.id)}
       />
       {it.kind !== "group" && <LinksEditor view={view} item={it} readOnly={readOnly} frame={p.frame ?? "dialog"} run={run} />}
       <h2>Notes</h2>

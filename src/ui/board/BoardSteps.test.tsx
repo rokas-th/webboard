@@ -7,9 +7,10 @@ import { shellFor } from "../../test/shell";
 import { withSync } from "../../test/withSync";
 import { clearToasts } from "../../design/ui/Toast";
 import { EMPTY_BOARD_PREFS } from "./prefs";
-import { tabOrder } from "../detail/order";
+import { tabSearch } from "../detail/order";
 import { DEFAULT_LIST_PREFS } from "../list/prefs";
-import type { UiState } from "../state";
+import type { ItemId } from "../../domain/model";
+import { uiState } from "../../test/ui";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
 
@@ -116,7 +117,17 @@ const SEED: SeedItem[] = [
   { name: "w" },
 ];
 
-const BOARD: Pick<UiState, "view" | "collapsed"> = { view: "board", collapsed: new Set() };
+const boardOrder = (t: TestSession): readonly ItemId[] =>
+  tabSearch({
+    view: t.session.view(),
+    ui: uiState({ view: "board" }),
+    board: EMPTY_BOARD_PREFS,
+    list: DEFAULT_LIST_PREFS,
+    filter: null,
+    notes: (id) => t.session.note(id).toString(),
+    me: null,
+    surface: "desk",
+  }).order;
 
 describe("Board by steps", () => {
   it("heads columns with the renamed step, keeps three columns and the Done strip, and offers every step in Move to", async () => {
@@ -139,7 +150,7 @@ describe("Board by steps", () => {
     ]);
     expect(offered("mid").filter(([, checked]) => checked)).toEqual([["Review", true]]);
     expect(all(".nnl > .col").map((c) => c.style.getPropertyValue("--step"))).toEqual(["var(--s-cyan)", "var(--s-violet)", "var(--s-slate)"]);
-    expect(tabOrder(t.session.view(), BOARD, EMPTY_BOARD_PREFS, DEFAULT_LIST_PREFS, (id) => t.session.note(id).toString(), null, null, "desk")).toEqual(["soon", "mid", "u", "w", "d1"]);
+    expect(boardOrder(t)).toEqual(["soon", "mid", "u", "w", "d1"]);
   });
 
   it("moves no card when a date changes", async () => {
@@ -190,7 +201,7 @@ describe("Board by steps", () => {
       ["Later", false],
       ["Done", false],
     ]);
-    expect(tabOrder(t.session.view(), BOARD, EMPTY_BOARD_PREFS, DEFAULT_LIST_PREFS, (id) => t.session.note(id).toString(), null, null, "desk")).toEqual(["w", "soon", "mid", "u", "d1"]);
+    expect(boardOrder(t)).toEqual(["w", "soon", "mid", "u", "d1"]);
     const apply = vi.spyOn(t.session, "apply");
     dragTo("soon", "no-step");
     expect(apply).not.toHaveBeenCalled();
@@ -234,7 +245,7 @@ describe("Board by steps", () => {
     expect(one(".col-body", col("done")).textContent).toBe("Nothing here.");
     expect(all(".board-line .board-problem").map((e) => e.textContent)).toEqual(["“Later” completes items but holds 1 item that is not done."]);
     expect(all(".col-collapse").map((b) => b.closest<HTMLElement>("[data-col]")?.dataset.col)).toEqual(["now", "next", "done"]);
-    expect(tabOrder(t.session.view(), BOARD, EMPTY_BOARD_PREFS, DEFAULT_LIST_PREFS, (id) => t.session.note(id).toString(), null, null, "desk")).toEqual(["soon", "mid", "u", "w", "d1"]);
+    expect(boardOrder(t)).toEqual(["soon", "mid", "u", "w", "d1"]);
     moveVia("w", "Now");
     expect(cardsIn("now")).toEqual(["soon", "w"]);
     expect(cols()).toEqual(["now", "next", "done"]);

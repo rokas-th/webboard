@@ -7,6 +7,8 @@ import type { PlanSession } from "../../store/session";
 import { fs, testSession, type SeedItem } from "../../test/session";
 import { columnById, rowContext, type RowContext } from "./columns";
 import { csvCell, listCsv } from "./csv";
+import { ALL_SHOWN, BLANK_FILTER, filterMatcher, type PlanFilter } from "../filter/filter";
+import type { Matcher } from "../search/match";
 import { listModel } from "./model";
 import { DEFAULT_LIST_PREFS, type ColumnId, type ListPrefs } from "./prefs";
 import { LOG_STYLE } from "../../domain/dates";
@@ -35,10 +37,11 @@ const COLS: readonly ColumnId[] = ["name", "step", "assignees", "start", "end", 
 const prefs = (over: Partial<ListPrefs> = {}): ListPrefs => ({
   ...DEFAULT_LIST_PREFS,
   cols: COLS.map((id) => ({ id, w: columnById(id).defaultWidth })),
-  scope: "all",
   group: "none",
   ...over,
 });
+
+const only = (ctx: RowContext, filter: Partial<PlanFilter>): Matcher | null => filterMatcher(ctx, { ...BLANK_FILTER, ...filter }, 1);
 
 interface Made {
   ctx: RowContext;
@@ -121,12 +124,12 @@ describe("listCsv", () => {
   it("keeps the headings of the two link columns, whatever the screen calls them", async () => {
     const { ctx } = await made();
     const cols: readonly ColumnId[] = ["deps", "blocks"];
-    expect(lines(listCsv(ctx, prefs({ cols: cols.map((id) => ({ id, w: 180 })) })).text)[0]).toBe("Depends on,Blocks");
+    expect(lines(listCsv(ctx, prefs({ cols: cols.map((id) => ({ id, w: 180 })) }), null).text)[0]).toBe("Depends on,Blocks");
   });
 
   it("writes the shown titles, then one row per item, ISO dates, bare numbers, names and the whole note", async () => {
     const { ctx } = await made();
-    const { text, rows } = listCsv(ctx, prefs());
+    const { text, rows } = listCsv(ctx, prefs(), null);
     expect(rows).toBe(5);
     expect(lines(text)).toEqual([
       "Name,Step,Assignees,Start,End,Days,Progress,Late by,Kind,Note",
@@ -138,18 +141,18 @@ describe("listCsv", () => {
     ]);
   });
 
-  it("follows the column order, the scope, the chips and the sort", async () => {
+  it("follows the column order, the filter and the sort", async () => {
     const { ctx } = await made();
     const cols = (["name", "kind", "start"] as const).map((id) => ({ id, w: columnById(id).defaultWidth }));
-    const open = listCsv(ctx, prefs({ cols, scope: "open", sort: [{ id: "name", dir: "desc" }] }));
+    const open = listCsv(ctx, prefs({ cols, sort: [{ id: "name", dir: "desc" }] }), only(ctx, { only: "open" }));
     expect([open.rows, lines(open.text)]).toEqual([4, ["Name,Kind,Start", "Pour the pier,Task,2026-11-02", "Dome set,Milestone,2026-11-13", "Bolt the dome,Task,2026-11-10", "'=SUM(A1),Task,"]]);
-    const milestones = listCsv(ctx, prefs({ cols, chips: [{ f: "kind", v: "milestone" }] }));
+    const milestones = listCsv(ctx, prefs({ cols }), only(ctx, { values: [{ f: "kind", v: "milestone" }] }));
     expect([milestones.rows, lines(milestones.text)]).toEqual([1, ["Name,Kind,Start", "Dome set,Milestone,2026-11-13"]]);
-    const grouped = listCsv(ctx, prefs({ cols, group: "step", scope: "all" }));
+    const grouped = listCsv(ctx, prefs({ cols, group: "step" }), null);
     expect(lines(grouped.text).slice(1).map((l) => l.split(",")[0])).toEqual(["'=SUM(A1)", "Pour the pier", "Dome set", "Bolt the dome", "'-2 spare bolts"]);
   });
 
-  it("writes the tasks of every subgroup under a group's chip, as the List shows them", async () => {
+  it("writes the tasks of every subgroup under a chosen group, as the List shows them", async () => {
     const t = await testSession([
       { id: "site", name: "Site", kind: "group" },
       { id: "pier", name: "Pier", kind: "group", parent: "site" },
@@ -161,9 +164,10 @@ describe("listCsv", () => {
     sessions.push(t.session);
     const ctx = rowContext(t.session.view(), (id) => t.session.note(id).toString(), null, LOG_STYLE);
     const names = (group: string | null): string[] => {
-      const chosen = prefs({ cols: [{ id: "name", w: 300 }], chips: [{ f: "group", v: group }] });
-      const out = listCsv(ctx, chosen);
-      const shown = listModel(ctx, chosen, null).order.map((id) => ctx.view.plan.items.get(id)?.name);
+      const chosen = prefs({ cols: [{ id: "name", w: 300 }] });
+      const filter = only(ctx, { values: [{ f: "group", v: group }] });
+      const out = listCsv(ctx, chosen, filter);
+      const shown = listModel(ctx, chosen, { ...ALL_SHOWN, filter }).order.map((id) => ctx.view.plan.items.get(id)?.name);
       expect([out.rows, lines(out.text)]).toEqual([shown.length, ["Name", ...shown]]);
       return lines(out.text).slice(1).sort();
     };
@@ -174,15 +178,15 @@ describe("listCsv", () => {
   it("writes Mine as the List shows it: the open items of a live me, and nothing for any other me", async () => {
     const { ids, as } = await made();
     const cols = [{ id: "name" as const, w: 300 }];
-    const mine = (me: PersonId | null) => listCsv(as(me), prefs({ cols, scope: "mine" }));
+    const mine = (me: PersonId | null) => listCsv(as(me), prefs({ cols }), only(as(me), { only: "mine" }));
     expect([mine(ids.AR).rows, lines(mine(ids.AR).text)]).toEqual([1, ["Name", "Pour the pier"]]);
     expect([mine(null).rows, mine(ids.DL).rows, mine("nobody").rows]).toEqual([0, 0, 0]);
     expect(lines(mine(null).text)).toEqual(["Name"]);
   });
 
-  it("writes the header alone and counts no rows when nothing is in scope", async () => {
+  it("writes the header alone and counts no rows when nothing fits", async () => {
     const { ctx } = await made();
-    const none = listCsv(ctx, prefs({ scope: "done", chips: [{ f: "kind", v: "milestone" }] }));
+    const none = listCsv(ctx, prefs(), only(ctx, { only: "done", values: [{ f: "kind", v: "milestone" }] }));
     expect(none).toEqual({ text: `${BOM}Name,Step,Assignees,Start,End,Days,Progress,Late by,Kind,Note\r\n`, rows: 0 });
   });
 
@@ -200,7 +204,7 @@ describe("listCsv", () => {
     p.sync();
     const ctx = rowContext(t.session.view(), (id) => t.session.note(id).toString(), null, LOG_STYLE);
     expect(ctx.ghosts.has("r")).toBe(true);
-    const out = listCsv(ctx, prefs({ cols: [{ id: "name", w: 300 }] }));
+    const out = listCsv(ctx, prefs({ cols: [{ id: "name", w: 300 }] }), only(ctx, { only: "open" }));
     expect([out.rows, lines(out.text)]).toEqual([1, ["Name", "Other"]]);
   });
 });

@@ -82,12 +82,12 @@ describe("hideColumn and showColumn", () => {
 
 describe("resetColumns", () => {
   it("restores the default columns and keeps only the sort keys still shown", () => {
-    const p: ListPrefs = { ...BASE, cols: [{ id: "name", w: 400 }, { id: "note", w: 300 }, { id: "end", w: 100 }], sort: [{ id: "note", dir: "asc" }, { id: "end", dir: "desc" }], scope: "all" };
+    const p: ListPrefs = { ...BASE, cols: [{ id: "name", w: 400 }, { id: "note", w: 300 }, { id: "end", w: 100 }], sort: [{ id: "note", dir: "asc" }, { id: "end", dir: "desc" }], group: "step" };
     const r = resetColumns(p);
     expect(r.cols).toEqual(DEFAULT_LIST_PREFS.cols);
     expect(r.cols.every((c) => c.w === null)).toBe(true);
     expect(r.sort).toEqual([{ id: "end", dir: "desc" }]);
-    expect(r.scope).toBe("all");
+    expect(r.group).toBe("step");
   });
 });
 
