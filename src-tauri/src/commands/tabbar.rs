@@ -268,6 +268,24 @@ fn reinstalled_height(height: Option<f64>) -> Result<f64> {
     }
 }
 
+fn retitled(kept: &[Tab], asked: &[Tab]) -> Result<Vec<usize>> {
+    let same_bar = kept.len() == asked.len()
+        && kept
+            .iter()
+            .zip(asked)
+            .all(|(old, new)| old.id == new.id && old.image == new.image);
+    if !same_bar {
+        return Err(mismatch());
+    }
+    Ok(kept
+        .iter()
+        .zip(asked)
+        .enumerate()
+        .filter(|(_, (old, new))| old.title != new.title)
+        .map(|(at, _)| at)
+        .collect())
+}
+
 const HALF_POINT: f64 = 0.5;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -422,7 +440,7 @@ impl Asked for Set {
 
 #[cfg(target_os = "ios")]
 mod uikit {
-    use std::cell::{Cell, OnceCell};
+    use std::cell::{Cell, OnceCell, RefCell};
 
     use objc2::rc::Retained;
     use objc2::runtime::ProtocolObject;
@@ -444,13 +462,13 @@ mod uikit {
     use super::{
         applied, emit_fault, flat_shown, gone, installed_height, measure, mismatch, no_image,
         no_window, not_installed, not_phone, not_root, order_of, out_of_host, picked,
-        reinstalled_height, Applied, BarAsk, BarState, Geometry, Measure, Order, Out, Tab,
-        INSTALLED, LAID_OUT, NOT_SHOWN, NO_CARRIER_VIEW, NO_HOST_VIEW, NO_VIEW, SET,
+        reinstalled_height, retitled, Applied, BarAsk, BarState, Geometry, Measure, Order, Out,
+        Tab, INSTALLED, LAID_OUT, NOT_SHOWN, NO_CARRIER_VIEW, NO_HOST_VIEW, NO_VIEW, SET,
     };
 
     pub(super) struct Ivars {
         window: tauri::WebviewWindow,
-        tabs: Vec<Tab>,
+        tabs: RefCell<Vec<Tab>>,
         content: Retained<UIView>,
         veil: Retained<TabVeil>,
         sent: Cell<f64>,
@@ -553,7 +571,8 @@ mod uikit {
                     .iter()
                     .position(|known| same::<UIViewController>(known, carrier))
             });
-            match picked(&self.ivars().tabs, index, self.selectedIndex()) {
+            let pick = picked(&self.ivars().tabs.borrow(), index, self.selectedIndex());
+            match pick {
                 Ok(out) => self.send(out),
                 Err(fault) => {
                     report(Some(fault));
@@ -632,10 +651,31 @@ mod uikit {
             Some((view, height))
         }
 
-        fn again(&self, tabs: &[Tab], applied: &Applied) -> Result<f64> {
-            if self.ivars().tabs != tabs {
-                return Err(mismatch());
+        fn retitle(&self, tabs: Vec<Tab>) -> Result<()> {
+            let changed = retitled(&self.ivars().tabs.borrow(), &tabs)?;
+            if changed.is_empty() {
+                return Ok(());
             }
+            let items = self
+                .viewControllers()
+                .map(|carriers| {
+                    carriers
+                        .to_vec()
+                        .iter()
+                        .filter_map(|carrier| carrier.tabBarItem())
+                        .collect::<Vec<_>>()
+                })
+                .filter(|items| items.len() == tabs.len())
+                .ok_or_else(mismatch)?;
+            changed
+                .iter()
+                .for_each(|&at| items[at].setTitle(Some(&NSString::from_str(&tabs[at].title))));
+            self.ivars().tabs.replace(tabs);
+            Ok(())
+        }
+
+        fn again(&self, tabs: Vec<Tab>, applied: &Applied) -> Result<f64> {
+            self.retitle(tabs)?;
             self.ivars().faulted.set(false);
             self.apply(&applied.shown());
             let height = self.laid_out().map(|(_, height)| height);
@@ -704,7 +744,7 @@ mod uikit {
         let BarAsk { tabs, state } = ask;
         let applied = applied(&tabs, &state, INSTALLED)?;
         if let Some(host) = installed(INSTALLED)? {
-            return host.again(&tabs, &applied);
+            return host.again(tabs, &applied);
         }
         let Some(content) = controller.view() else {
             return Err(no_window(INSTALLED, NO_VIEW));
@@ -734,7 +774,7 @@ mod uikit {
             main,
             Ivars {
                 window,
-                tabs,
+                tabs: RefCell::new(tabs),
                 content: content.clone(),
                 veil: veil.clone(),
                 sent: Cell::new(0.0),
@@ -774,7 +814,7 @@ mod uikit {
         let Some(host) = installed(SET)? else {
             return Err(not_installed());
         };
-        let applied = applied(&host.ivars().tabs, &state, SET)?;
+        let applied = applied(&host.ivars().tabs.borrow(), &state, SET)?;
         host.apply(&applied);
         Ok(())
     }
@@ -1082,6 +1122,44 @@ mod tests {
         assert_eq!(order_of(3, None, true), Order::Lost);
         assert_eq!(order_of(0, None, true), Order::Lost);
         assert_eq!(order_of(0, None, false), Order::Lost);
+    }
+
+    #[test]
+    fn an_installed_bar_takes_other_titles_in_both_directions() {
+        let english = ask(three()).tabs;
+        let mut german = english.clone();
+        german[0].title = "Zeitachse".to_string();
+        german[2].title = "Liste".to_string();
+        assert_eq!(retitled(&english, &german), Ok(vec![0, 2]));
+        assert_eq!(retitled(&german, &english), Ok(vec![0, 2]));
+        assert_eq!(retitled(&german, &german), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn an_installed_bar_refuses_other_tabs() {
+        let kept = ask(three()).tabs;
+        let changed = |change: fn(&mut Vec<Tab>)| {
+            let mut asked = kept.clone();
+            change(&mut asked);
+            asked
+        };
+        [
+            changed(|tabs| tabs[1].id = "people".to_string()),
+            changed(|tabs| tabs[1].image = "person.2".to_string()),
+            changed(|tabs| tabs.swap(0, 1)),
+            changed(|tabs| tabs.truncate(2)),
+            changed(|tabs| {
+                tabs.push(Tab {
+                    id: "people".to_string(),
+                    title: "People".to_string(),
+                    image: "person.2".to_string(),
+                })
+            }),
+        ]
+        .iter()
+        .for_each(|asked| {
+            assert_eq!(retitled(&kept, asked), Err(mismatch()), "{asked:?}");
+        });
     }
 
     #[test]
