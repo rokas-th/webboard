@@ -1,6 +1,6 @@
 use std::collections::hash_map::Entry;
 use std::collections::HashMap;
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -20,6 +20,9 @@ const LOCK: &str = "lock";
 const LOCK_WAIT: Duration = Duration::from_millis(500);
 const LOCK_RETRY: Duration = Duration::from_millis(10);
 const MAGIC: &[u8; 4] = b"WBS1";
+const SNAPSHOT_HEADER: usize = 12;
+const SEAL: &[u8; 8] = b"WBSCRC32";
+const SEALED: &str = "sealed-";
 const HEADER: usize = 12;
 const TRAILER: usize = 4;
 const PLAN_LIST_LOCKED: &str =
@@ -170,22 +173,91 @@ fn parse_record(rest: &[u8]) -> Parsed<'_> {
     }
 }
 
+fn seal(bytes: &mut Vec<u8>) {
+    bytes.extend_from_slice(SEAL);
+    let crc = crc32fast::hash(bytes);
+    bytes.extend_from_slice(&crc.to_le_bytes());
+}
+
+fn unseal<'a>(path: &Path, bytes: &'a [u8], expected: bool) -> Result<&'a [u8]> {
+    let sealed = bytes
+        .split_last_chunk::<TRAILER>()
+        .and_then(|(covered, crc)| {
+            covered
+                .strip_suffix(SEAL)
+                .map(|plain| (plain, covered, crc))
+        })
+        .filter(|(plain, _, _)| plain.len() >= SNAPSHOT_HEADER);
+    match sealed {
+        Some((plain, covered, crc)) if crc32fast::hash(covered) == u32::from_le_bytes(*crc) => {
+            Ok(plain)
+        }
+        Some(_) => Err(corrupt(path, "snapshot fails its checksum")),
+        None if expected => Err(corrupt(path, "snapshot has lost its checksum")),
+        None => Ok(bytes),
+    }
+}
+
+fn seal_marker(dir: &Path, seq: u64) -> PathBuf {
+    dir.join(format!("{SEALED}{seq}"))
+}
+
+fn file_names(dir: &Path) -> Result<Vec<OsString>> {
+    fs::read_dir(dir)
+        .map_err(|e| io_error("Could not list", dir, e))?
+        .map(|entry| {
+            entry
+                .map(|e| e.file_name())
+                .map_err(|e| io_error("Could not list", dir, e))
+        })
+        .collect()
+}
+
+fn seal_markers(dir: &Path) -> Result<Vec<u64>> {
+    Ok(file_names(dir)?
+        .iter()
+        .filter_map(|name| {
+            let digits = name.to_str()?.strip_prefix(SEALED)?;
+            digits
+                .parse::<u64>()
+                .ok()
+                .filter(|seq| seq.to_string() == digits)
+        })
+        .collect())
+}
+
+fn remove_seal_markers(dir: &Path, keep: Option<u64>) -> Result<()> {
+    seal_markers(dir)?
+        .into_iter()
+        .filter(|seq| Some(*seq) != keep)
+        .map(|seq| seal_marker(dir, seq))
+        .try_for_each(|path| {
+            fs::remove_file(&path)
+                .map_err(|e| io_error("Could not remove the old snapshot marker", &path, e))
+        })
+}
+
 fn read_snapshot(dir: &Path) -> Result<(u64, Vec<u8>)> {
     let path = dir.join(SNAPSHOT);
-    match fs::read(&path) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok((0, Vec::new())),
-        Err(e) => Err(io_error("Could not read", &path, e)),
-        Ok(bytes) if bytes.len() < 12 || &bytes[..4] != MAGIC => {
-            Err(corrupt(&path, "not a WebBoard snapshot"))
-        }
-        Ok(bytes) if bytes.len() - 12 > u32::MAX as usize => {
-            Err(corrupt(&path, "snapshot is larger than 4 GiB"))
-        }
-        Ok(bytes) => Ok((
-            u64::from_le_bytes(bytes[4..12].try_into().expect("8-byte slice")),
-            bytes[12..].to_vec(),
-        )),
+    let bytes = match fs::read(&path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok((0, Vec::new())),
+        Err(e) => return Err(io_error("Could not read", &path, e)),
+        Ok(bytes) => bytes,
+    };
+    if bytes.len() < SNAPSHOT_HEADER || !bytes.starts_with(MAGIC) {
+        return Err(corrupt(&path, "not a WebBoard snapshot"));
     }
+    let seq = u64::from_le_bytes(
+        bytes[MAGIC.len()..SNAPSHOT_HEADER]
+            .try_into()
+            .expect("8-byte slice"),
+    );
+    let expected = seal_markers(dir)?.into_iter().any(|marked| marked >= seq);
+    let body = &unseal(&path, &bytes, expected)?[SNAPSHOT_HEADER..];
+    if body.len() > u32::MAX as usize {
+        return Err(corrupt(&path, "snapshot is larger than 4 GiB"));
+    }
+    Ok((seq, body.to_vec()))
 }
 
 fn segment_first(name: &OsStr, dir: &Path) -> Option<Result<u64>> {
@@ -201,15 +273,7 @@ fn segment_first(name: &OsStr, dir: &Path) -> Option<Result<u64>> {
 }
 
 fn list_segments(dir: &Path) -> Result<Vec<Segment>> {
-    let names = fs::read_dir(dir)
-        .map_err(|e| io_error("Could not list", dir, e))?
-        .map(|entry| {
-            entry
-                .map(|e| e.file_name())
-                .map_err(|e| io_error("Could not list", dir, e))
-        })
-        .collect::<Result<Vec<_>>>()?;
-    let mut segments = names
+    let mut segments = file_names(dir)?
         .iter()
         .filter_map(|name| {
             segment_first(name, dir).map(|first| {
@@ -426,14 +490,29 @@ fn ensure<'a>(
 fn write_snapshot(dir: &Path, seq: u64, body: &[u8]) -> Result<()> {
     let tmp = dir.join(SNAPSHOT_TMP);
     let path = dir.join(SNAPSHOT);
-    let mut bytes = Vec::with_capacity(12 + body.len());
+    let mut bytes = Vec::with_capacity(SNAPSHOT_HEADER + body.len() + SEAL.len() + TRAILER);
     bytes.extend_from_slice(MAGIC);
     bytes.extend_from_slice(&seq.to_le_bytes());
     bytes.extend_from_slice(body);
+    if body.is_empty() {
+        remove_seal_markers(dir, None)?;
+        sync_dir(dir)?;
+    } else {
+        seal(&mut bytes);
+    }
     File::create(&tmp)
         .and_then(|mut f| f.write_all(&bytes).and_then(|()| f.sync_all()))
         .map_err(|e| io_error("Could not write", &tmp, e))?;
     fs::rename(&tmp, &path).map_err(|e| io_error("Could not rename into", &path, e))?;
+    sync_dir(dir)?;
+    if body.is_empty() {
+        return Ok(());
+    }
+    #[cfg(test)]
+    pause(dir, "before-marker");
+    let marker = seal_marker(dir, seq);
+    File::create(&marker).map_err(|e| io_error("Could not create", &marker, e))?;
+    remove_seal_markers(dir, Some(seq))?;
     sync_dir(dir)
 }
 
@@ -1465,6 +1544,142 @@ mod tests {
             let e = corrupt_load(tmp.path());
             assert!(e.message.contains("snapshot.bin"), "{}", e.message);
         });
+    }
+
+    fn compacted(dir: &Path, seq: u64, body: &[u8]) {
+        let mut s = DocStore::open(dir).unwrap();
+        append_range(&mut s, 1..=seq);
+        s.compact(seq, body).unwrap();
+    }
+
+    fn unsealed(seq: u64, body: &[u8]) -> Vec<u8> {
+        [MAGIC.as_slice(), &seq.to_le_bytes(), body].concat()
+    }
+
+    fn marker_names(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .filter(|n| n.starts_with("sealed-"))
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn a_flipped_bit_anywhere_in_a_sealed_snapshot_is_corrupt() {
+        let tmp = TempDir::new().unwrap();
+        let path = tmp.path().join(SNAPSHOT);
+        compacted(tmp.path(), 5, b"a snapshot body");
+        let good = fs::read(&path).unwrap();
+        let mut bytes = good.clone();
+        bytes[14] ^= 0x01;
+        fs::write(&path, &bytes).unwrap();
+        assert_eq!(
+            corrupt_load(tmp.path()).message,
+            format!("{}: snapshot fails its checksum", path.display())
+        );
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        (0..good.len()).for_each(|at| {
+            let mut bytes = good.clone();
+            bytes[at] ^= 0x01;
+            fs::write(&path, &bytes).unwrap();
+            corrupt_load(tmp.path());
+        });
+        fs::write(&path, &good).unwrap();
+        let l = DocStore::open(tmp.path()).unwrap().load().unwrap();
+        assert_eq!(
+            (l.snapshot_seq, l.snapshot),
+            (5, b"a snapshot body".to_vec())
+        );
+    }
+
+    #[test]
+    fn a_sealed_snapshot_with_a_zeroed_tail_is_corrupt() {
+        let tmp = TempDir::new().unwrap();
+        let path = tmp.path().join(SNAPSHOT);
+        compacted(tmp.path(), 5, &[7; 500]);
+        let mut bytes = fs::read(&path).unwrap();
+        let at = bytes.len() - 64;
+        bytes[at..].fill(0);
+        fs::write(&path, &bytes).unwrap();
+        let lost = format!("{}: snapshot has lost its checksum", path.display());
+        assert_eq!(corrupt_load(tmp.path()).message, lost);
+        bytes[4..12].copy_from_slice(&2u64.to_le_bytes());
+        fs::write(&path, &bytes).unwrap();
+        assert_eq!(corrupt_load(tmp.path()).message, lost);
+    }
+
+    #[test]
+    fn a_snapshot_of_an_older_build_loads_and_is_sealed_at_the_next_compaction() {
+        let tmp = TempDir::new().unwrap();
+        let path = tmp.path().join(SNAPSHOT);
+        fs::write(&path, unsealed(3, b"old")).unwrap();
+        let mut s = DocStore::open(tmp.path()).unwrap();
+        let l = s.load().unwrap();
+        assert_eq!((l.snapshot_seq, l.snapshot), (3, b"old".to_vec()));
+        assert_eq!(fs::read(&path).unwrap(), unsealed(3, b"old"));
+        s.append(4, &payload(4)).unwrap();
+        s.compact(4, b"new").unwrap();
+        let mut want = [unsealed(4, b"new").as_slice(), b"WBSCRC32"].concat();
+        let crc = crc32fast::hash(&want);
+        want.extend_from_slice(&crc.to_le_bytes());
+        assert_eq!(fs::read(&path).unwrap(), want);
+        assert_eq!(marker_names(tmp.path()), ["sealed-4"]);
+        let l = s.load().unwrap();
+        assert_eq!((l.snapshot_seq, l.snapshot), (4, b"new".to_vec()));
+    }
+
+    #[test]
+    fn a_later_snapshot_written_by_an_older_build_loads() {
+        let tmp = TempDir::new().unwrap();
+        compacted(tmp.path(), 5, b"sealed");
+        assert_eq!(marker_names(tmp.path()), ["sealed-5"]);
+        fs::write(tmp.path().join(SNAPSHOT), unsealed(9, b"older build")).unwrap();
+        let l = DocStore::open(tmp.path()).unwrap().load().unwrap();
+        assert_eq!((l.snapshot_seq, l.snapshot), (9, b"older build".to_vec()));
+    }
+
+    #[test]
+    fn only_the_newest_marker_stays() {
+        let tmp = TempDir::new().unwrap();
+        let mut s = DocStore::open(tmp.path()).unwrap();
+        append_range(&mut s, 1..=5);
+        s.compact(3, b"S").unwrap();
+        s.compact(5, b"T").unwrap();
+        assert_eq!(marker_names(tmp.path()), ["sealed-5"]);
+        s.compact(5, b"U").unwrap();
+        assert_eq!(marker_names(tmp.path()), ["sealed-5"]);
+        assert_eq!(s.load().unwrap().snapshot, b"U".to_vec());
+    }
+
+    #[test]
+    fn an_empty_snapshot_has_no_seal_and_no_marker() {
+        let tmp = TempDir::new().unwrap();
+        compacted(tmp.path(), 5, b"S");
+        let mut s = DocStore::open(tmp.path()).unwrap();
+        s.compact(5, b"").unwrap();
+        assert_eq!(
+            fs::read(tmp.path().join(SNAPSHOT)).unwrap(),
+            unsealed(5, b"")
+        );
+        assert_eq!(marker_names(tmp.path()), Vec::<String>::new());
+        let l = s.load().unwrap();
+        assert_eq!((l.snapshot_seq, l.snapshot), (5, Vec::new()));
+    }
+
+    #[test]
+    fn a_kill_between_the_rename_and_the_marker_loses_nothing() {
+        let tmp = TempDir::new().unwrap();
+        let dir = tmp.path();
+        spawn_child("compact", dir, SEGMENT_MAX_BYTES, "before-marker", || {});
+        assert_eq!(marker_names(dir), Vec::<String>::new());
+        let mut s = DocStore::open(dir).unwrap();
+        let l = s.load().unwrap();
+        assert_eq!(seqs(&l), (16..=20).collect::<Vec<_>>());
+        assert_eq!((l.snapshot_seq, l.snapshot), (15, snapshot_body(1..=15)));
+        s.compact(20, &snapshot_body(1..=20)).unwrap();
+        assert_eq!(marker_names(dir), ["sealed-20"]);
     }
 
     #[test]

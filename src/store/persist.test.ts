@@ -119,6 +119,20 @@ describe("openPersisted", () => {
     expect(tauri.calls[0]).toMatchObject({ cmd: "store_load", args: { doc: "p1" } });
   });
 
+  it("a snapshot that still carries its seal rebuilds the same document, as version 1.0.0 reads it", async () => {
+    const source = new Y.Doc();
+    source.getMap("m").set("name", "MESA 1.0");
+    source.getText("t").insert(0, "Mirror ☀️ aligned");
+    const snapshot = Y.encodeStateAsUpdate(source);
+    const seal = new Uint8Array([...new TextEncoder().encode("WBSCRC32"), 0xde, 0xad, 0xbe, 0xef]);
+    resetTauri({ store_load: () => encodeLoad({ snapshot: new Uint8Array([...snapshot, ...seal]), lastSeq: 3 }) });
+    const p = await openPersisted("p1");
+    expect(Y.encodeStateAsUpdate(p.ydoc)).toEqual(snapshot);
+    expect(p.ydoc.getMap("m").toJSON()).toEqual({ name: "MESA 1.0" });
+    expect(p.ydoc.getText("t").toJSON()).toBe("Mirror ☀️ aligned");
+    await p.close();
+  });
+
   it("reports a repaired torn tail", async () => {
     resetTauri({ store_load: () => encodeLoad({ torn: true, lastSeq: 0 }) });
     expect((await openPersisted("p1")).repairedTornTail).toBe(true);
