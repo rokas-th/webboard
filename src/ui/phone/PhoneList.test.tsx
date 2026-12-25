@@ -291,6 +291,17 @@ describe("PhoneList", () => {
     expect(screen.getByRole("button", { name: "Pour footings" })).toBe(r);
   });
 
+  it("keeps the dates of the meta in a part of their own, after the step and the people", async () => {
+    const t = await made([...SPRINT, { name: "Footings", start: "2026-11-02" }]);
+    render(<Phone session={t.session} onOpen={vi.fn()} />);
+    const parts = (name: string): [string, string | null][] => [...one(".prow-meta", row(name)).children].map((e) => [e.className, e.textContent]);
+    expect([parts("Footings"), parts("Ship"), parts("Idea")]).toEqual([
+      [["st late", "late"], ["prow-lead", " · Now · Unassigned"], ["prow-when", " · 2 Nov – 4 Nov"]],
+      [["prow-lead", "Next · Unassigned"], ["prow-when", " · 14 Dec – 16 Dec"]],
+      [["prow-lead", "Done · Unassigned"], ["prow-when", " · No dates"]],
+    ]);
+  });
+
   it("leads the meta with a tinted conflict, held or late, and marks the selected row", async () => {
     const t = await made(SPRINT, { clashes: CLASH });
     render(<Phone session={t.session} onOpen={vi.fn()} />);

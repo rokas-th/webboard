@@ -5881,6 +5881,23 @@ function states() {
     list: allAuto,
     actions: [viewExpect("list"), count("table.list thead th", 14), ...deHeads(DE_ALL_HEADS), fitLabels("table.list tbody tr[data-lrow] td.end:not(.nil)", "table.list"), ...german("body", DE_LONG_CELLS)],
   });
+  ["ipad-11-landscape", "ipad-11-portrait"].forEach((sizes) =>
+    addDe(`list/all-columns/${sizes}`, "mesa-people-ios-pad", {
+      place: listPlace,
+      sizes,
+      list: allAuto,
+      actions: [viewExpect("list"), count("table.list thead th", 14), ...deHeads(DE_ALL_HEADS), fitLabels("table.list tbody tr[data-lrow] td.end:not(.nil)", "table.list"), ...german("body", DE_LONG_CELLS)],
+    }),
+  );
+  const deHeadsWhole = (ranks) => [viewExpect("list"), count("table.list thead th", 14), count("table.list thead .sort-rank", ranks), wholeWords("table.list thead", null), unclipped("table.list thead .th-sort"), within_("table.list thead .sort-chev", "th", ranks)];
+  const deAllAtMinimum = { ...allAuto, v: 2, cols: ALL_COLUMNS.map(([id]) => ({ id, w: LIST_MIN[id] })) };
+  [
+    ["desk", "mesa-people", "standard"],
+    ["ipad", "mesa-people-ios-pad", "ipad-11-landscape"],
+  ].forEach(([device, fixture, sizes]) => {
+    addDe(`list/heads/sorted/${device}`, fixture, { place: listPlace, sizes, list: { ...allAuto, sort: ["late", "progress"].map((id) => ({ id, dir: "asc" })) }, actions: deHeadsWhole(2) });
+    SORT_TRIPLES.forEach((sort, i) => addDe(`list/heads/min-sorted/${device}/${i + 1}`, fixture, { place: listPlace, sizes, list: { ...deAllAtMinimum, sort }, actions: deHeadsWhole(sort.length) }));
+  });
   ["desk-toolbar", "ipad-toolbar"].forEach((sizes) =>
     VIEWS.filter(([slug]) => slug !== "timeline-m" && slug !== "timeline-q").forEach(([slug, place]) =>
       addDe(`toolbar/${slug}/${sizes}`, sizes === "desk-toolbar" ? "mesa" : "mesa-ios-pad", { place, sizes, actions: [viewExpect(place.view), ...deBar, ...(sizes === "desk-toolbar" ? [] : [hitChrome("toolbar")]), ...german(".toolbar")] }),
@@ -5913,8 +5930,10 @@ function states() {
   addDe("board/card-menu", "mesa-people", { place: boardPlace, sizes: "standard", actions: [viewExpect("board"), context(T2), expect('.context-menu [role^="menuitem"]', "Duplizieren"), inWindow(".context-menu"), ...german(".context-menu", ["[role=menuitemcheckbox]"])] });
   addDe("board/filtered", "mesa-steps", { place: boardPlace, sizes: "standard-and-smallest", filter: RUNNING, actions: [filterButton("dates", "Läuft diese Woche"), expect(".filter-bar .filter-count", "4 von 22 Aufgaben"), inWindow(".filter-bar .filter-count"), uncovered(".filter-bar button"), ...german()] });
 
+  const DE_NEWER_PLAN = "Dieser Plan enthält Änderungen aus einem neueren WebBoard. Aktualisieren Sie WebBoard, um ihn zu bearbeiten.";
   const DE_ITEM_TITLE = ".slot-panel .detail";
   addDe("panel/plan", "mesa-people", { sizes: "standard-and-smallest", actions: [viewExpect("timeline"), expect(".slot-panel .panel h2", "Plan"), scrollsX(".slot-panel .panel", false), ...german(".slot-panel")] });
+  addDe("panel/plan/no-region", "update", { sizes: "standard-and-smallest", actions: [viewExpect("timeline"), expect('.slot-panel [data-summary-row="working-time"] .summary-row-value', "Keine Feiertagsregion · Mo–Fr"), scrollsX(".slot-panel .panel", false), ...german(".slot-panel", [".summary-name"])] });
   addDe("panel/item", "mesa-people", { sizes: "standard-and-smallest", actions: [viewExpect("timeline"), click(".tl-row .name", T2_NAME), expect(".slot-panel .panel .kind", "AUFGABE"), scrollsX(DE_ITEM_TITLE, false), headRows(".slot-panel .detail-head", 1), ...german(".slot-panel .detail > *")] });
   addDe("panel/milestone", "mesa-people", { sizes: "smallest", actions: [viewExpect("timeline"), click(".tl-row .name", MILESTONE), expect(".slot-panel .panel .kind", "MEILENSTEIN"), scrollsX(DE_ITEM_TITLE, false), ...german(".slot-panel")] });
   addDe("panel/item/sheet", "mesa-people-ios-pad", { sizes: "ipad-narrow-min", dialog: true, actions: [viewExpect("timeline"), tap(".tl-row .name", T2_NAME), still(), expect('[role="dialog"] .kind', "AUFGABE"), inWindow('[role="dialog"]'), ...german('[role="dialog"] .detail > *')] });
@@ -5974,7 +5993,9 @@ function states() {
   addDe("settings/people/filled", "mesa-people", { sizes: "smallest", dialog: true, actions: [...deSettings("people"), count(`${SETTINGS_SHOWN} li.people-row`, 3), ...german(SETTINGS_MODAL)] });
   addDe("settings/store/desk", "store-offer", { sizes: "smallest", dialog: true, actions: [...deSettings("sync"), count(`${SETTINGS_SHOWN} button.sync-product`, 4), inWindow(SETTINGS_MODAL), ...german(SETTINGS_MODAL)] });
   addDe("settings/store/phone", "store-offer-ios-phone", { sizes: "phones", dialog: true, actions: [...dePhoneSection("sync"), count(`${dePage("sync")} button.sync-product`, 4), hitChrome("sheetHead", "store"), ...german(DE_SHEET)] });
-  addDe("settings/subscribed/phone", "store-subscribed-ios-phone", { sizes: "phones", dialog: true, net: { ws: "sync" }, actions: [...dePhoneSection("sync"), count(`${dePage("sync")} li.sync-device`, 2), hitChrome("sheetHead", "store"), ...german(DE_SHEET, [".sync-device"])] });
+  const DE_OTHER_DEVICE = `${dePage("sync")} li.sync-device:nth-child(2) .sync-device-name`;
+  addDe("settings/subscribed/phone", "store-subscribed-ios-phone", { sizes: "phones", dialog: true, net: { ws: "sync" }, actions: [...dePhoneSection("sync"), count(`${dePage("sync")} li.sync-device`, 2), expect(DE_OTHER_DEVICE, "Mac"), width(DE_OTHER_DEVICE, 20, 300), hitChrome("sheetHead", "store"), ...german(DE_SHEET)] });
+  addDe("settings/claim/phone", "store-offer-ios-phone", { sizes: "phones", dialog: true, actions: [...dePhoneSection("sync"), click(`${dePage("sync")} button.sync-have-code`), reveal(`${dePage("sync")} .sync-store button`, "Dieses Gerät verbinden"), height(`${dePage("sync")} .sync-store input`, 44, 60), hitChrome("sheetHead", "store"), ...german(DE_SHEET)] });
 
   const wholeDialog = [inWindow(`${D} .modal-actions button`), uncovered(`${D} .modal-actions button`), uncovered(`${D} .modal-close`), wholeWords(`${D} .modal-actions`, null)];
   const DE_REVIEW = '[role="dialog"][aria-label="Änderungen prüfen"]';
@@ -5987,6 +6008,26 @@ function states() {
   addDe("dialogs/calendar/phone", "mesa-ios-phone", {
     sizes: "phones",
     actions: [...dePhoneSection("working-time"), ...deDayOff(dePage("working-time")), expect('.sheet[aria-label="Änderungen prüfen"] .sheet-title', "Änderungen prüfen"), inWindow('.sheet[aria-label="Änderungen prüfen"] .modal-actions button'), uncovered('.sheet[aria-label="Änderungen prüfen"] .sheet-close'), ...german('.sheet[aria-label="Änderungen prüfen"]')],
+  });
+  addDe("panel/plan/closures", "mesa", {
+    sizes: "standard-and-smallest",
+    actions: [
+      ...deSettings("working-time"),
+      reveal(`${SETTINGS_SHOWN} .closure-add`),
+      fill(`${SETTINGS_SHOWN} .closure-add input[type="text"]`, "Summer break"),
+      fill(`${SETTINGS_SHOWN} .closure-add input[aria-label="Erster Tag"]`, "2027-08-02"),
+      fill(`${SETTINGS_SHOWN} .closure-add input[aria-label="Letzter Tag"]`, "2027-08-06"),
+      click(`${SETTINGS_SHOWN} .closure-add button`, "Hinzufügen"),
+      count(`${SETTINGS_SHOWN} .closure-row`, 1),
+      click(`${SETTINGS_SHOWN} .cal-inline-actions button`, "Änderungen prüfen…"),
+      still(),
+      click(`${DE_REVIEW} .modal-actions .button-primary`, "Anwenden"),
+      still(),
+      click(`${SETTINGS_MODAL} .modal-close`),
+      still(),
+      expect('.slot-panel [data-summary-row="working-time"] .summary-row-value', "CH-ZH · Mo–Fr · Betriebsferien: 1"),
+      ...german(".slot-panel .summary-rows"),
+    ],
   });
   addDe("dialogs/delete-step", "mesa-steps", {
     place: boardPlace,
@@ -6030,6 +6071,65 @@ function states() {
     actions: [click(".phone-head button.phone-more"), reveal(".sheet .history"), click(".sheet .history button", "Zurücknehmen"), still(), expect(".sheet .sheet-title", "Aktion zurücknehmen"), inWindow(".sheet .modal-actions button"), uncovered(".sheet .sheet-close"), hitChrome("dialogActions"), ...german(".sheet:has(.modal-actions)")],
   });
 
+  addDe("dialogs/bring-back/phone", "mesa-ios-phone", {
+    sizes: "phones",
+    dialog: true,
+    actions: [
+      click(".phone-head button.phone-more"),
+      reveal(".sheet .history"),
+      click(".sheet .history button", "Zurücknehmen"),
+      still(),
+      click(".sheet .modal-actions .button-primary", "Anwenden"),
+      still(),
+      reveal(".sheet .history"),
+      click(".sheet .history button", "Wieder übernehmen"),
+      still(),
+      expect(".sheet .sheet-title", "Wieder übernehmen"),
+      inWindow(".sheet .modal-actions button"),
+      uncovered(".sheet .sheet-close"),
+      hitChrome("dialogActions"),
+      ...german(".sheet:has(.modal-actions)"),
+    ],
+  });
+  addDe("dialogs/choices", "choices", {
+    sizes: "standard-and-smallest",
+    dialog: true,
+    actions: [
+      expect(".plan-head .chip-amber", "3 offene Entscheidungen · Wählen…"),
+      wholeWords(".plan-head", ".plan-name-input"),
+      click(".plan-head button.chip-amber", "1 zurückgehalten"),
+      count(`${D} .choice-col`, 3),
+      inWindow(D),
+      uncovered(`${D} .modal-close`),
+      ...german(D, ["details:not([open]) > :not(summary)"]),
+    ],
+  });
+  addDe("dialogs/update-preview", "update", {
+    sizes: "standard-and-smallest",
+    dialog: true,
+    actions: [viewExpect("timeline"), click('.plan-head button[aria-label="Optionen des Plans"]'), click('.plan-head [role="menuitem"]', "Aus Datei aktualisieren…"), count(".update-rows li", 5), expect(`${D} p.update-warn`, "«Rückgängig» bringt alles zurück ausser ersetzten Notizen."), ...wholeDialog, ...german(D, [".update-rows li"])],
+  });
+
+  addDe("notice/unreadable", "unreadable", { sizes: "standard-and-smallest", actions: [expect(".plan-head .forward-lock", DE_NEWER_PLAN), ...german(".plan-head")] });
+  addDe("notice/unreadable/phone", "unreadable-ios-phone", { sizes: "phones", actions: [expect(".phone-status .status-strip .status-text", DE_NEWER_PLAN), inWindow(".phone-status"), hitChrome("phoneBars", "phoneStatus"), ...german()] });
+  ["standard", "narrow"].forEach((sizes) => {
+    addDe(`notice/lapsed/${sizes}`, "share-lapsed", { ...lapse, sizes, clip: [...lapse.clip, ".share-banner"], actions: [viewExpect("timeline"), expect(".share-banner", "Das Abo der Besitzerin oder des Besitzers ist abgelaufen, deshalb wird dieser Plan nicht synchronisiert. Ihre Änderungen bleiben auf diesem Computer und werden gesendet, sobald die Synchronisierung weitergeht."), expect(".toolbar button.sync-chip", "Abo der Besitzer/in abgelaufen"), wholeWords(".toolbar", null), ...german(".toolbar, .share-banner")] });
+    addDe(`notice/access-ended/${sizes}`, "share-removed", { sizes, clip: shareClip, actions: [viewExpect("timeline"), count(".share-banner button", 2), inWindow(".share-banner button"), ...german(".share-banner")] });
+  });
+  addDe("notice/removed/phone", "phone-removed-banner-ios", { sizes: "phones", actions: [count(".removed-banner button", 3), inWindow(".removed-banner button"), ...german(".removed-banner")] });
+  [
+    ["available", "WebBoard 1.0.1 ist verfügbar", []],
+    ["check-failed", `Die Suche nach Aktualisierungen ist fehlgeschlagen: ${UPDATE_CHECK_FAILED}.`, []],
+    ["downloading", "1.0.1 wird geladen… 50 %", [click(".sidebar .update-line button", "Installieren und neu starten")]],
+  ].forEach(([state, text, before]) =>
+    addDe(`notice/update-${state}`, `update-${state}`, {
+      sizes: "standard-and-smallest",
+      panes: OUTLINE_CLOSED,
+      logs: state === "check-failed" ? [UPDATE_CHECK_FAILED] : [],
+      actions: [viewExpect("timeline"), ...before, expect(".sidebar .update-line .update-status", text), inWindow(".sidebar .update-line"), state === "check-failed" ? height(".sidebar .update-line .update-status", 50, 64) : unclipped(".sidebar .update-line .update-status"), count('html[lang="de"]', 1), wholeWords(".sidebar .update-line", state === "check-failed" ? ".update-status" : null)],
+    }),
+  );
+
   addDe("history", "mesa", { sizes: "standard-and-smallest", actions: [click(HISTORY_ROW), reveal(`${H} h2`, "Verlauf"), expect(".slot-panel .history li button", "Zurücknehmen"), scrollsX(`${H} .history`, false), inWindow(".slot-panel .history li:first-child button"), ...german(".slot-panel")] });
   addDe("history/shared", "share-history", { ...historyAt("standard", { net: { ws: "sync" }, actions: [] }), actions: [viewExpect("timeline"), click(HISTORY_ROW), reveal(`${H} h2`, "Verlauf"), expect(`${PILLS} button`, "Alle"), scrollsX(`${H} .history`, false), scrollsX(PILLS, false), ...german(".slot-panel", [".history-who button:not(:first-child)", ".who"])] });
   addDe("history/phone", "mesa-ios-phone", { sizes: "phones", dialog: true, actions: [click(".phone-head button.phone-more"), expect(".sheet .sheet-title", "Plan"), expect(".plan-sheet h2", "Verlauf"), scrollsX(".sheet .history", false), hitChrome("sheetHead"), ...german(".sheet")] });
@@ -6037,7 +6137,7 @@ function states() {
   const dePhone = [expect(PLANS_FIRST, "Pläne"), hitChrome("phoneBars")];
   addDe("phone/tabs", "mesa-android-phone", { sizes: "phones", actions: [...dePhone, ...["Timeline", "Board", "Liste"].map((title) => expect('.phone-views [role="tab"]', title)), oneLine(".phone-views"), oneLine(".phone-filter"), hitChrome("phoneViews"), ...german()] });
   addDe("phone/timeline", "mesa-ios-phone", { sizes: "phones", actions: [...dePhone, expect(".tl-canvas"), badgeClear(), scaleClear(), ...german()] });
-  addDe("phone/list", "mesa-people-ios-phone", { place: listPlace, sizes: "phones", actions: [...dePhone, expect('.phone-filter [data-filter="open"]', "Filter"), expect(PHONE_SELECT, "Auswählen"), partsInLine(".phone-filter"), height(".phone-list .prow", 56, 56), hitChrome("phoneList"), ...german("body", [".prow-meta"])] });
+  addDe("phone/list", "mesa-people-ios-phone", { place: listPlace, sizes: "phones", actions: [...dePhone, expect('.phone-filter [data-filter="open"]', "Filter"), expect(PHONE_SELECT, "Auswählen"), partsInLine(".phone-filter"), height(".phone-list .prow", 56, 56), hitChrome("phoneList"), ...german("body", [".prow-lead"])] });
   addDe("phone/board", "mesa-steps-ios-phone", { place: boardPlace, sizes: "phones", actions: [...dePhone, expect(`${tabOf("no-step")} .step-tab-name`, "Ohne Schritt"), expect(".phone-board .step-bar .step-tab"), boardHit(PB_CARDS), ...german()] });
   addDe("phone/plans", "mesa-templates-ios-phone", { sizes: "phones", dialog: true, actions: [click(PLANS_FIRST, "Pläne"), expect('.sheet[role="dialog"] .sheet-title', "Pläne"), still(), hitChrome("sheetHead", "planList"), ...german(".sheet")] });
   addDe("phone/plan-sheet", "mesa-ios-phone", { sizes: "phones", dialog: true, actions: [click(".phone-head button.phone-more"), still(), expect(".plan-sheet button", "Plan exportieren…"), ...german(".sheet")] });
@@ -6070,7 +6170,7 @@ function states() {
       expect(`${PHONE_NOTICE} [role="status"]`, "Aufgabe «Balance the mirror cell» hinzugefügt."),
       inWindow(PHONE_NOTICE),
       uncovered(`${PHONE_NOTICE} button`),
-      ...german(".phone-list, .phone-filter", [".prow-meta"]),
+      ...german(".phone-list, .phone-filter", [".prow-lead"]),
     ],
   });
   addDe("list/head-menu", "mesa", { place: listPlace, sizes: "smallest", actions: [viewExpect("list"), context(TH("start")), expect('.context-menu [role^="menuitem"]', "Aufsteigend sortieren"), inWindow(".context-menu"), ...german(".context-menu")] });
@@ -6093,6 +6193,15 @@ function states() {
   addDe("filter/dates-popover", "mesa", { place: listPlace, sizes: "smallest", dialog: true, actions: [...filterPop("dates", "Termine", 4), ...german(".filter-pop")] });
   addDe("filter/views-bar", "mesa", { place: listPlace, sizes: "standard-and-smallest", views: TWO_VIEWS, filter: OPEN_CHANGED, actions: [viewExpect("list"), expect(".views-bar .filter-title", "Ansichten"), expect(VIEW_SHOWN, "Open work (geändert)"), oneLine(".views-bar"), click('.views-bar button[aria-label="Optionen der Ansicht"]'), inWindow(".context-menu.headed"), ...german(".views-bar, .filter-bar, .context-menu", [".view-name", ".context-menu-heading"])] });
   addDe("filter/none-fits", "mesa", { place: listPlace, sizes: "smallest", filter: NOTHING, actions: [expect(".none-fits p", "Keine Aufgabe passt zu diesem Filter. Wählen Sie «Zurücksetzen», um alle Aufgaben zu sehen."), inWindow(".none-fits"), ...german(".none-fits, .filter-bar")] });
+  const deFilterRow = [expect(".phone-filter .phone-filter-name", "Alle Aufgaben (geändert)"), expect(".phone-filter .filter-count", "20 von 22 Aufgaben"), width(".phone-filter .view-name", 60, 300), partsInLine(".phone-filter-name"), inWindow(".phone-filter > *"), { hit44: [".phone-filter button"] }, wholeWords(".phone-filter", null)];
+  [
+    ["timeline", null],
+    ["board", boardPlace],
+    ["list", listPlace],
+  ].forEach(([view, place]) =>
+    addDe(`filter/row/phone/${view}`, "mesa-people-ios-phone", { ...(place === null ? {} : { place }), sizes: "phones", filter: DE_ONE_FILTER, actions: [...deFilterRow, ...german("body", [".prow-lead"])] }),
+  );
+  addDe("filter/row/phone/landscape", "mesa-people-ios-phone", { place: listPlace, sizes: "phone-landscape", filter: DE_ONE_FILTER, actions: [...deFilterRow, partsInLine(".phone-filter")] });
   addDe("filter/sheet/phone", "mesa-people-ios-phone", {
     place: listPlace,
     sizes: "phones",
@@ -6100,9 +6209,7 @@ function states() {
     filter: DE_ONE_FILTER,
     actions: [
       expect('.phone-filter [data-filter="open"]', "Filter · 1"),
-      partsInLine(".phone-filter"),
-      inWindow(".phone-filter .filter-count"),
-      wholeWords(".phone-filter", ".view-name"),
+      ...deFilterRow,
       click('.phone-filter [data-filter="open"]'),
       still(),
       expect('.sheet[role="dialog"] .sheet-title', "Filter"),
@@ -6185,7 +6292,8 @@ function states() {
       style("body > .print-sheet", "display", "none"),
     ],
   });
-  addDe("palette", "mesa", { sizes: "standard-and-smallest", dialog: true, actions: [key("k", "KeyK", 4), expect('.palette[role="dialog"]'), expect(".palette-item .palette-label"), inWindow(".palette"), ...german(".palette")] });
+  addDe("palette", "mesa", { sizes: "standard-and-smallest", dialog: true, actions: [key("k", "KeyK", 4), expect('.palette[role="dialog"]'), expect(".palette-item .grp", "Bearbeiten"), inWindow(".palette"), wholeWords(".palette", null), ...german(".palette")] });
+  addDe("palette/item", "mesa", { sizes: "standard-and-smallest", dialog: true, actions: [key("k", "KeyK", 4), fill(".palette input", "Dome set"), expect(".palette-item .grp", "Wechseln zu"), expect(".palette-item .palette-label", "Dome set"), wholeWords(".palette", null), ...german(".palette", [".palette-label"])] });
   addDe("empty", "empty", { place: null, sizes: "both", actions: [expect(".empty-state button", "Neuer Plan"), inWindow(".empty-state button"), ...german()] });
 
 

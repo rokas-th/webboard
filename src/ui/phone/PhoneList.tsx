@@ -51,8 +51,7 @@ const whenText = (ctx: RowContext, id: ItemId): string => {
 
 const ALARMS: Readonly<Partial<Record<StatusLabel, string>>> = { conflict: "st conflict", held: "st held", late: "st late" };
 
-const metaText = (ctx: RowContext, id: ItemId): string =>
-  ctx.ghosts.has(id) ? columnById("status").value(ctx, id) : [columnById("step").value(ctx, id), whoText(ctx, id), whenText(ctx, id)].join(META_SEP);
+const leadText = (ctx: RowContext, id: ItemId): string => [columnById("step").value(ctx, id), whoText(ctx, id)].join(META_SEP);
 
 const sortSection = (prefs: ListPrefs): PickSection => {
   const primary = prefs.sort[0];
@@ -251,13 +250,15 @@ export function PhoneList(p: PhoneListProps) {
             <Highlight text={item.name} q={q} />
           </span>
           <span id={metaId} className="prow-meta">
-            {alarm !== undefined && (
+            {alarm !== undefined && <span className={alarm}>{STATUS_TEXT[label]}</span>}
+            {ghost ? (
+              columnById("status").value(ctx, id)
+            ) : (
               <>
-                <span className={alarm}>{STATUS_TEXT[label]}</span>
-                {META_SEP}
+                <span className="prow-lead">{`${alarm === undefined ? "" : META_SEP}${leadText(ctx, id)}`}</span>
+                <span className="prow-when">{`${META_SEP}${whenText(ctx, id)}`}</span>
               </>
             )}
-            {metaText(ctx, id)}
           </span>
         </button>
       </li>

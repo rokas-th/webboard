@@ -203,7 +203,7 @@ export const share: ShareText = {
     receiving: "Wird empfangen…",
     offline: "Offline",
     waiting: (n) => (n === null ? "Offline – vielleicht sind Änderungen ausstehend" : `Offline – ${pending(n)}`),
-    lapsed: "Synchronisierung pausiert – Abo der Besitzerin oder des Besitzers abgelaufen",
+    lapsed: "Abo der Besitzer/in abgelaufen",
     limited: "Der Server bittet um eine Pause – WebBoard versucht es wieder",
     unreachable: (time) => `Server seit ${time} nicht erreichbar`,
     keychain: "Schlüsselbund nicht verfügbar",

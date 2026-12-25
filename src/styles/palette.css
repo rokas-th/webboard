@@ -78,6 +78,10 @@ html:is([data-os="ios"], [data-os="android"]) .palette-field .palette-close {
   color: var(--dim);
 }
 
+html[lang="de"] .palette-item .grp {
+  width: 96px;
+}
+
 .palette-label {
   flex: 1;
   min-width: 0;

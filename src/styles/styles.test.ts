@@ -1275,6 +1275,17 @@ describe("selecting several tasks", () => {
     expect([".phone .tl-frame.rows-pick .tl-corner .days", ".phone .tl-frame.rows-pick .tl-row .days"].map((sel) => of(sel)["display"])).toEqual(["none", "none"]);
   });
 
+  it("puts the name and the count of the phone's filter line above its buttons in German, with no more weight than the rules that hide the line", () => {
+    const narrow = sheet.rules.filter((r) => r.conditions.includes("@media (max-width: 600px)") && r.selector.includes(".phone-filter"));
+    expect(narrow.map((r) => [r.selector, r.decls["display"] ?? r.decls["grid-area"]])).toEqual([
+      [':where(html[lang="de"]) .phone-filter:where(:has(> .filter-count))', "grid"],
+      ['html[lang="de"] .phone-filter:has(> .filter-count) > .phone-filter-name', "1 / 1 / 2 / 4"],
+      ['html[lang="de"] .phone-filter:has(> .filter-count) > .filter-count', "1 / 4"],
+    ]);
+    const at = (display: string): number => sheet.rules.findIndex((r) => r.selector.endsWith(".phone-filter:where(:has(> .filter-count))") === (display === "grid") && r.selector.includes(".phone-filter") && r.decls["display"] === display);
+    expect([at("flex") < at("grid"), at("grid") < at("none")]).toEqual([true, true]);
+  });
+
   it("cuts the name of the phone's filter line first, then its changed mark, and never its buttons or its count", () => {
     const count = of(".phone-filter .filter-count");
     expect([of(".phone-filter .tool-btn")["flex"], of(".phone-filter-name")["min-width"]]).toEqual(["none", "0"]);

@@ -216,7 +216,8 @@ const GERMAN_SIZES: Partial<Record<ColumnId, Pick<Shape, "minWidth" | "defaultWi
   status: { minWidth: 130, defaultWidth: 136 },
   start: { minWidth: 94, defaultWidth: 100 },
   end: { minWidth: 94, defaultWidth: 100 },
-  late: { minWidth: 96, defaultWidth: 100 },
+  progress: { minWidth: 128, defaultWidth: 128 },
+  late: { minWidth: 112, defaultWidth: 112 },
   kind: { minWidth: 106, defaultWidth: 112 },
 };
 

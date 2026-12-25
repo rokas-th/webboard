@@ -171,6 +171,24 @@ button.sync-chip {
   white-space: nowrap;
 }
 
+html[lang="de"][data-form="phone"] .sync-device {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 10px;
+}
+
+html[lang="de"][data-form="phone"] .sync-device-who {
+  flex-wrap: wrap;
+}
+
+html[lang="de"][data-form="phone"] .sync-device > .dim {
+  grid-area: 2 / 1;
+}
+
+html[lang="de"][data-form="phone"] .sync-device > .sync-remove {
+  grid-area: 1 / 2 / 3 / 3;
+}
+
 .sync-remove.danger {
   padding: var(--pad-button-s);
   font-size: var(--fs-caption);

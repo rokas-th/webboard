@@ -240,10 +240,30 @@ describe("German sentences about files, dates and errors", () => {
       "Den Schritt «Review» gibt es in diesem Plan nicht. Seine Aufgaben kommen in den Schritt «Jetzt».",
       "Heute wird als 24. Dez. angezeigt.",
       "Die Textgrösse konnte nicht geändert werden: Die Datei fehlt. (Disk full.) Die Seite bleibt bei «Klein».",
-      "WebBoard 0.2.0 wird geladen… 40 %",
+      "0.2.0 wird geladen… 40 %",
       "Die letzte Zahlung ist fehlgeschlagen; der App Store versucht es erneut. Bis zum 24. Dez. ist bezahlt.",
       "Disk full. Setzen Sie die Synchronisierung zurück und verbinden Sie das Gerät dann erneut mit einem Code.",
     ]);
+  });
+});
+
+describe("a short German text", () => {
+  it("names closures only when there are some, and never calls them Ferien", () => {
+    const zurich = { src: "openholidays", country: "CH", subdivision: "CH-ZH" } as const;
+    expect([0, 1, 2].map((n) => de.calendar.summary(zurich, "Mo–Fr", n))).toEqual(["CH-ZH · Mo–Fr", "CH-ZH · Mo–Fr · Betriebsferien: 1", "CH-ZH · Mo–Fr · Betriebsferien: 2"]);
+  });
+
+  it("names the groups of the palette by what their commands do", () => {
+    const { create, edit, goTo } = de.palette.group;
+    expect([create, edit, goTo]).toEqual(["Erstellen", "Bearbeiten", "Wechseln zu"]);
+  });
+
+  it("keeps the titles for taking an action back and bringing it again short enough for a phone", () => {
+    expect([de.panel.history.revert, de.panel.history.bringBack]).toEqual(["Aktion zurücknehmen", "Wieder übernehmen"]);
+  });
+
+  it("puts the end of the owner's subscription where the sync chip still shows it", () => {
+    expect(de.share.chip.lapsed).toBe("Abo der Besitzer/in abgelaufen");
   });
 });
 

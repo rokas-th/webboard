@@ -125,7 +125,7 @@ export const shell: ShellText = {
     unpublished: "Für diese Plattform gibt es noch keine Aktualisierung",
     available: (version) => `WebBoard ${version} ist verfügbar`,
     install: "Installieren und neu starten",
-    downloading: (version, percent) => `WebBoard ${version} wird geladen…${percent === null ? "" : ` ${percent} %`}`,
+    downloading: (version, percent) => `${version} wird geladen…${percent === null ? "" : ` ${percent} %`}`,
     installing: (version) => `WebBoard ${version} wird installiert…`,
     checkFailed: (why) => `Die Suche nach Aktualisierungen ist fehlgeschlagen: ${ended(why)}`,
     installFailed: (version, why) => `WebBoard ${version} konnte nicht installiert werden: ${ended(why)}`,

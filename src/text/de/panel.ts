@@ -148,7 +148,7 @@ export const panel: PanelText = {
   history: {
     title: "Verlauf",
     revert: "Aktion zurücknehmen",
-    bringBack: "Diese Aktion wieder übernehmen",
+    bringBack: "Wieder übernehmen",
     revertShort: "Zurücknehmen",
     bringBackShort: "Wieder übernehmen",
     older: "Ältere Änderungen anzeigen",

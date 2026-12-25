@@ -418,10 +418,20 @@ html[lang="de"] .phone-filter {
   gap: 6px;
 }
 
-html[lang="de"] .phone-filter .filter-count {
-  max-width: 11ch;
-  text-align: end;
-  white-space: normal;
+@media (max-width: 600px) {
+  :where(html[lang="de"]) .phone-filter:where(:has(> .filter-count)) {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    row-gap: 8px;
+  }
+
+  html[lang="de"] .phone-filter:has(> .filter-count) > .phone-filter-name {
+    grid-area: 1 / 1 / 2 / 4;
+  }
+
+  html[lang="de"] .phone-filter:has(> .filter-count) > .filter-count {
+    grid-area: 1 / 4;
+  }
 }
 
 .phone-filter ~ .filter-notes {

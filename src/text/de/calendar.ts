@@ -57,7 +57,7 @@ export const calendar: CalendarText = {
   retry: "Erneut versuchen",
   load: "Laden",
   impact,
-  summary: (of, workdays, closed) => `${of === null ? noRegion : region(of)} · ${workdays} · Ferien: ${amount(closed)}`,
+  summary: (of, workdays, closed) => `${of === null ? noRegion : region(of)} · ${workdays}${closed === 0 ? "" : ` · Betriebsferien: ${amount(closed)}`}`,
   regionHead: "Region",
   workdays: "Arbeitstage",
   noWorkday: "Ein Arbeitskalender braucht mindestens einen Arbeitstag.",

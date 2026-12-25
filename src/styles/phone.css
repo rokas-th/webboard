@@ -262,6 +262,24 @@ html:is([data-os="ios"], [data-os="android"]) .prow-name {
   color: var(--dim);
 }
 
+html[lang="de"] .prow:not(.ghost-row) > .prow-meta {
+  display: flex;
+}
+
+html[lang="de"] .prow-meta > .st,
+html[lang="de"] .prow-when {
+  flex: none;
+  white-space: pre;
+}
+
+html[lang="de"] .prow-lead {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
 .prow.ghost-row {
   border-left: 2px dashed rgba(var(--amber-rgb), 0.45);
 }
@@ -449,6 +467,11 @@ html[data-form="phone"] .tl-row .days {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+html[lang="de"] .status-strip .status-text {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .status-more {

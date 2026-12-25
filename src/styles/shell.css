@@ -235,6 +235,15 @@ html:is([data-os="ios"], [data-os="android"]) .templates-trouble .button-small {
   white-space: nowrap;
 }
 
+html[lang="de"] .update-status {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .update-status.amber {
   color: var(--amber);
 }
