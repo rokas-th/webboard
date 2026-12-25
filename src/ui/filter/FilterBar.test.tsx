@@ -403,7 +403,7 @@ describe("the filter bar", () => {
 });
 
 describe("the Select button", () => {
-  it("stands after Save as view and before the count, in the List and on the Board for now", async () => {
+  it("stands after Save as view and before the count, in every view", async () => {
     const { t, ada } = await assigned();
     store({ values: [{ f: "assignee", v: ada }] });
     await show(t);
@@ -411,7 +411,7 @@ describe("the Select button", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Board" }));
     expect(screen.queryByRole("button", { name: "Select" })).not.toBeNull();
     fireEvent.click(screen.getByRole("tab", { name: "Timeline" }));
-    expect(screen.queryByRole("button", { name: "Select" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Select" })).not.toBeNull();
   });
 });
 

@@ -38,7 +38,8 @@
   opacity: 1;
 }
 
-.pick-box[aria-checked="true"] .pick-mark {
+.pick-box[aria-checked="true"] .pick-mark,
+.pick-box.on .pick-mark {
   color: var(--void);
   background: var(--cyan);
   border-color: var(--cyan);
@@ -53,7 +54,8 @@
   }
 
   tr:hover > td > .pick-box .pick-mark,
-  .card:hover > .pick-box .pick-mark {
+  .card:hover > .pick-box .pick-mark,
+  .tl-row:hover > .pick-box .pick-mark {
     opacity: 1;
   }
 
@@ -100,6 +102,14 @@ html:is([data-os="ios"], [data-os="android"]) table.list.rows-pick .row-grip {
   left: var(--tap);
 }
 
+.tl-frame.rows-pick .tl-corner > span:first-child {
+  padding-left: 34px;
+}
+
+html:is([data-os="ios"], [data-os="android"]) .tl-frame.rows-pick .tl-corner > span:first-child {
+  padding-left: 46px;
+}
+
 .cards-pick .card:not(.card-draft) {
   display: grid;
   grid-template-columns: 18px minmax(0, 1fr);
@@ -143,7 +153,7 @@ html:is([data-os="ios"], [data-os="android"]) .card > .pick-box::before {
 .selbar {
   position: absolute;
   right: 0;
-  bottom: 18px;
+  bottom: calc(18px + var(--tray-h, 0px));
   left: 0;
   z-index: var(--z-float);
   display: flex;
@@ -223,13 +233,14 @@ html:is([data-os="ios"], [data-os="android"]) .selbar-close svg {
 }
 
 html[data-selbar] .list-wrap,
-html[data-selbar] .col-body {
+html[data-selbar] .col-body,
+html[data-selbar] .tl-scroll {
   scroll-padding-bottom: calc(30px + var(--selbar-h));
   padding-bottom: calc(30px + var(--selbar-h));
 }
 
 html[data-selbar] .toasts {
-  bottom: calc(30px + env(safe-area-inset-bottom) + var(--selbar-h));
+  bottom: calc(30px + env(safe-area-inset-bottom) + var(--tray-h, 0px) + var(--selbar-h));
 }
 
 @media (max-height: 280px) {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { COLUMN_TINT, HEAD_TINT } from "../design/theme/derive";
 import { TOUCH_EDGE_OVERHANG } from "../ui/list/columnOps";
+import { PICK_PAD } from "../ui/timeline/Grid";
 
 const TOUCH = 'html:is([data-os="ios"], [data-os="android"])';
 
@@ -1203,12 +1204,29 @@ describe("selecting several tasks", () => {
     expect([of(`${TOUCH} .card > .pick-box`)["width"], of(".card > .pick-box::before")["inset"], of(`${TOUCH} .card > .pick-box::before`)["inset"]]).toEqual(["18px", "-6px", "-13px"]);
   });
 
+  it("puts the boxes of the outline in a column left of its rows and its heading", () => {
+    const corner = ".tl-frame.rows-pick .tl-corner > span:first-child";
+    expect([PICK_PAD, of(corner)["padding-left"], of(`${TOUCH} ${corner}`)["padding-left"]]).toEqual([{ desk: 32, touch: 44 }, "34px", "46px"]);
+    expect([of(".pick-box")["left"], of(".pick-box")["width"], of(`${TOUCH} .pick-box`)["width"], of(".pick-box.on .pick-mark")["opacity"]]).toEqual(["0", "26px", "44px", "1"]);
+  });
+
+  it("shows the link handle of a bar picked with others on hover alone", () => {
+    const shows = sheet.rules.filter((r) => r.selector.includes(".selected") && r.selector.endsWith(".nub")).map((r) => [r.selector, r.decls["opacity"] ?? r.decls["pointer-events"]]);
+    expect(shows).toEqual([
+      [".bar.selected:not(.picked) .nub", "1"],
+      [".ms.selected:not(.picked) .nub", "1"],
+      [".bar.selected:not(.picked) .nub", "auto"],
+      [".ms.selected:not(.picked) .nub", "auto"],
+    ]);
+  });
+
   it("wraps the bar inside the view, and lifts the toasts and the last row clear of it", () => {
     expect([of(".view")["position"], of(".selbar")["flex-wrap"], of(".selbar")["max-width"], of(".selbar")["z-index"]]).toEqual(["relative", "wrap", "calc(100% - 20px)", "20"]);
-    expect([of(".app")["padding"], of(".selbar")["bottom"]]).toEqual(["env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)", "18px"]);
-    expect(of("html[data-selbar] .toasts")["bottom"]).toBe("calc(30px + env(safe-area-inset-bottom) + var(--selbar-h))");
+    expect([of(".app")["padding"], of(".selbar")["bottom"]]).toEqual(["env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)", "calc(18px + var(--tray-h, 0px))"]);
+    expect(of("html[data-selbar] .toasts")["bottom"]).toBe("calc(30px + env(safe-area-inset-bottom) + var(--tray-h, 0px) + var(--selbar-h))");
     const clear = "calc(30px + var(--selbar-h))";
-    expect([".list-wrap", ".col-body"].map((sel) => of(`html[data-selbar] ${sel}`)).map((d) => [d["padding-bottom"], d["scroll-padding-bottom"]])).toEqual([
+    expect([".list-wrap", ".col-body", ".tl-scroll"].map((sel) => of(`html[data-selbar] ${sel}`)).map((d) => [d["padding-bottom"], d["scroll-padding-bottom"]])).toEqual([
+      [clear, clear],
       [clear, clear],
       [clear, clear],
     ]);

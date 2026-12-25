@@ -1,7 +1,10 @@
 import { useLayoutEffect, useRef, type MouseEvent } from "react";
 import { useDetail } from "../detail/DetailContext";
 import type { ItemId, LinkType } from "../../domain/model";
+import { isTouchOs, readPlatform } from "../../platform";
 import type { PlanView } from "../../store/doc";
+import { keysOf, OptionMark } from "../pick/PickBox";
+import type { PickApi } from "../pick/usePicks";
 import type { Matcher } from "../search/match";
 import type { SetUi, UiState } from "../state";
 import type { Geometry } from "./geometry";
@@ -19,6 +22,9 @@ export interface Marks {
   dayoff: ReadonlyMap<ItemId, number>;
 }
 
+const PAD = 14;
+export const PICK_PAD = { desk: 32, touch: 44 };
+
 const dotOf = (view: PlanView, marks: Marks, id: ItemId): string => {
   if (marks.early.has(id)) return "dot dot-conflict";
   if (view.derived.late.has(id)) return "dot dot-late";
@@ -26,14 +32,17 @@ const dotOf = (view: PlanView, marks: Marks, id: ItemId): string => {
   return status === "done" ? "dot dot-done" : status === "doing" ? "dot dot-doing" : "dot";
 };
 
-function GridRow(p: { placed: Placed; view: PlanView; geo: Geometry; marks: Marks; ui: UiState; setUi: SetUi; tabStop: boolean; dimmed: boolean }) {
+function GridRow(p: { placed: Placed; view: PlanView; geo: Geometry; marks: Marks; ui: UiState; setUi: SetUi; picks: PickApi | null; tabStop: boolean; dimmed: boolean }) {
   const { row, index } = p.placed;
   const item = p.view.plan.items.get(row.id);
   if (item === undefined) throw new Error(`Timeline row ${row.id} is not in the plan`);
-  const selected = p.ui.selected === row.id;
+  const { os } = readPlatform(window);
+  const pick = p.picks !== null && p.picks.can(row.id) ? p.picks : null;
+  const selected = p.ui.selected === row.id || pick?.has(row.id) === true;
   const dim = row.aside ? " aside" : p.dimmed ? " dimmed" : "";
   const { press } = useDetail();
-  const pad = 14 + row.depth * 16;
+  const base = p.picks === null ? PAD : isTouchOs(os) ? PICK_PAD.touch : PICK_PAD.desk;
+  const pad = base + row.depth * 16;
   const place = {
     "data-index": index,
     role: "option",
@@ -44,7 +53,15 @@ function GridRow(p: { placed: Placed; view: PlanView; geo: Geometry; marks: Mark
     ...place,
     "data-row": row.id,
     tabIndex: p.tabStop ? 0 : -1,
-    onClick: (e: MouseEvent<HTMLDivElement>) => press({ item: row.id, x: e.clientX, y: e.clientY, at: performance.now() }),
+    onMouseDown: (e: MouseEvent<HTMLDivElement>) => {
+      if (pick === null || !e.shiftKey) return;
+      e.preventDefault();
+      e.currentTarget.focus({ preventScroll: true });
+    },
+    onClick: (e: MouseEvent<HTMLDivElement>) => {
+      if (os === "macos" && e.ctrlKey) return;
+      press({ item: row.id, x: e.clientX, y: e.clientY, at: performance.now() }, keysOf(e));
+    },
   };
   if (row.kind === "ghost") {
     return (
@@ -85,6 +102,7 @@ function GridRow(p: { placed: Placed; view: PlanView; geo: Geometry; marks: Mark
   const dur = item.schedule.dur;
   return (
     <div className={`tl-row ${row.kind}${selected ? " selected" : ""}${dim}`} {...(row.aside ? { ...place, "data-aside": row.id, "aria-disabled": true } : common)}>
+      {pick !== null && <OptionMark id={row.id} pick={pick} />}
       <span className={dotOf(p.view, p.marks, row.id)} />
       <span className="name">{item.name}</span>
       <span className="days">{row.kind === "milestone" ? "◆" : `${dur}d`}</span>
@@ -93,8 +111,10 @@ function GridRow(p: { placed: Placed; view: PlanView; geo: Geometry; marks: Mark
 }
 
 export function Grid(p: { id: string; mounted: readonly Placed[]; count: number; view: PlanView; geo: Geometry; marks: Marks; ui: UiState; setUi: SetUi; match: Matcher | null }) {
+  const { pick } = useDetail();
   const live = p.mounted.filter((m) => !m.row.aside);
-  const stop = live.some((m) => m.row.id === p.ui.selected) ? p.ui.selected : live.length === 0 ? null : live[0].row.id;
+  const last = p.ui.selected ?? p.ui.pickAnchor;
+  const stop = live.some((m) => m.row.id === last) ? last : live.length === 0 ? null : live[0].row.id;
   const list = useRef<HTMLDivElement>(null);
   const selected = p.ui.selected;
   useLayoutEffect(() => {
@@ -105,9 +125,9 @@ export function Grid(p: { id: string; mounted: readonly Placed[]; count: number;
   }, [selected, p.mounted]);
   return (
     <div id={p.id} className="tl-grid">
-      <div className="tl-rows" ref={list} role="listbox" aria-label="Plan rows" style={{ height: p.count * ROW }}>
+      <div className="tl-rows" ref={list} role="listbox" aria-label="Plan rows" aria-multiselectable={pick === null ? undefined : true} style={{ height: p.count * ROW }}>
         {p.mounted.map((placed) => (
-          <GridRow key={placed.row.id} placed={placed} view={p.view} geo={p.geo} marks={p.marks} ui={p.ui} setUi={p.setUi} tabStop={placed.row.id === stop} dimmed={p.match !== null && !p.match(placed.row.id)} />
+          <GridRow key={placed.row.id} placed={placed} view={p.view} geo={p.geo} marks={p.marks} ui={p.ui} setUi={p.setUi} picks={pick} tabStop={placed.row.id === stop} dimmed={p.match !== null && !p.match(placed.row.id)} />
         ))}
       </div>
     </div>

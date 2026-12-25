@@ -8,6 +8,31 @@ export const keysOf = (e: { metaKey: boolean; ctrlKey: boolean; shiftKey: boolea
 
 const stop = (e: SyntheticEvent): void => e.stopPropagation();
 
+function Mark() {
+  return (
+    <span className="pick-mark">
+      <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor">
+        <polyline points="3.5,8.5 6.8,11.8 12.5,4.8" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </span>
+  );
+}
+
+export function OptionMark(p: { id: ItemId; pick: PickApi }) {
+  return (
+    <span
+      className={p.pick.has(p.id) ? "pick-box on" : "pick-box"}
+      aria-hidden="true"
+      onClick={(e) => {
+        e.stopPropagation();
+        p.pick.box(p.id, keysOf(e));
+      }}
+    >
+      <Mark />
+    </span>
+  );
+}
+
 export function PickBox(p: { id: ItemId; name: string; pick: PickApi }) {
   return (
     <button
@@ -32,11 +57,7 @@ export function PickBox(p: { id: ItemId; name: string; pick: PickApi }) {
         p.pick.box(p.id, keysOf(e));
       }}
     >
-      <span className="pick-mark">
-        <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor">
-          <polyline points="3.5,8.5 6.8,11.8 12.5,4.8" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      </span>
+      <Mark />
     </button>
   );
 }

@@ -14,6 +14,8 @@ import { isClick } from "../timeline/gesture";
 import { chartWidth } from "../timeline/Timeline";
 import { ALL_DATED, DRAG_HINT, NONE_FITS, TAP_HINT, trayTitle } from "./trayText";
 
+export const TRAY_HEIGHT = "--tray-h";
+
 const COARSE_QUERY = "(pointer: coarse)";
 
 const isCoarse = (): boolean => window.matchMedia(COARSE_QUERY).matches;
@@ -48,6 +50,20 @@ export function Tray(p: { session: PlanSession; filtered: Filtered; readOnly: bo
   const chips = match === null ? unscheduled : unscheduled.filter((i) => match(i.id));
   const fit = unscheduled.filter((i) => fitting(narrow, i.id));
   const chosen = useRef<HTMLSpanElement>(null);
+  const tray = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = tray.current;
+    if (el === null) throw new Error("Tray: rendered without its element");
+    const { style } = document.documentElement;
+    const measure = (): void => style.setProperty(TRAY_HEIGHT, `${el.offsetHeight}px`);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      style.removeProperty(TRAY_HEIGHT);
+    };
+  }, []);
   const selected = ui.selected;
   useLayoutEffect(() => {
     if (selected !== null) chosen.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -100,7 +116,7 @@ export function Tray(p: { session: PlanSession; filtered: Filtered; readOnly: bo
   };
 
   return (
-    <div className="tray">
+    <div ref={tray} className="tray">
       <span className="tray-title">{trayTitle(fit.length, unscheduled.length, match !== null)}</span>
       {chips.map((i) => (
         <span

@@ -523,6 +523,51 @@ describe("touch on tasks a filter sets aside", () => {
   });
 });
 
+describe("touch while selecting", () => {
+  const tapBar = (id: string): void => {
+    const x = parseFloat(barOf(id).style.left) + 4;
+    touch(barOf(id), "down", x, rowY(id));
+    touch(barOf(id), "up", x, rowY(id));
+  };
+
+  const tapBlank = (): void => {
+    touch(chart(), "down", 5, 600);
+    touch(chart(), "up", 5, 600);
+  };
+
+  const picked = (): string[] => [...uiNow()[0].picked].sort();
+
+  it("a tap on a bar toggles it, and a blank tap changes nothing", async () => {
+    await shown();
+    fireEvent.click(screen.getByRole("button", { name: "Select" }));
+    tapBar("Review");
+    tapBar("Ship");
+    expect([picked(), uiNow()[0].dialog]).toEqual([["Review", "Ship"], null]);
+    tapBar("Review");
+    tapBlank();
+    expect([picked(), uiNow()[0].selecting]).toEqual([["Ship"], true]);
+  });
+
+  it("a blank tap ends a set outside select mode", async () => {
+    await shown();
+    act(() => uiNow()[1]({ picked: new Set(["Review", "Ship"]), pickAnchor: "Ship" }));
+    expect(picked()).toEqual(["Review", "Ship"]);
+    tapBlank();
+    expect(picked()).toEqual([]);
+  });
+
+  it("a held picked bar still moves alone", async () => {
+    const t = await shown();
+    fireEvent.click(screen.getByRole("button", { name: "Select" }));
+    tapBar("Review");
+    tapBar("Ship");
+    const apply = vi.spyOn(t.session, "apply");
+    holdAndDrag(barOf("Review"), x0(t) + 60, x0(t) + 100, rowY("Review"));
+    expect(apply.mock.calls).toEqual([[{ t: "move", items: ["Review"], days: 1 }]]);
+    expect(picked()).toEqual(["Review", "Ship"]);
+  });
+});
+
 describe("touch in the Shell (iPad)", () => {
   const tap = (el: Element, moved: number): void => {
     touch(el, "down", 10, 10);

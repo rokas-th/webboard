@@ -22,6 +22,7 @@ import { Chart, itemOf, rowAt, type DropGhost, type Point, type TempLink, type T
 import { fitSpan, geometry, leadFor, pinched, PPD, ROW, type Geometry } from "./geometry";
 import { gestureIntent, isClick, startIntent } from "./gesture";
 import { useDetail } from "../detail/DetailContext";
+import { keysOf } from "../pick/PickBox";
 import { Grid, type Marks, type Placed } from "./Grid";
 import { nothingFits, rowFilter, timelineRows, visibleRange } from "./rows";
 import { Scale } from "./Scale";
@@ -168,7 +169,8 @@ export function Timeline(p: { session: PlanSession; filtered: Filtered; outline:
   const shut = !outline.open || snapped;
   const { view } = p.filtered.ctx;
   const { ui, setUi } = useUiValue();
-  const { press } = useDetail();
+  const { press, pick } = useDetail();
+  const ctrlOpensMenus = readPlatform(window).os === "macos";
   const { run } = useRun(p.session);
   const [width, setWidth] = useState(0);
   const fitWidth = ui.zoom === "F" ? width : undefined;
@@ -415,7 +417,7 @@ export function Timeline(p: { session: PlanSession; filtered: Filtered; outline:
   };
 
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>): void => {
-    if (e.pointerType === "touch" || e.button !== 0 || !(e.target instanceof Element)) return;
+    if (e.pointerType === "touch" || e.button !== 0 || (ctrlOpensMenus && e.ctrlKey) || !(e.target instanceof Element)) return;
     const down = { x: e.clientX, y: e.clientY };
     const nub = e.target.closest("[data-nub]");
     const bar = e.target.closest("[data-bar]");
@@ -504,7 +506,7 @@ export function Timeline(p: { session: PlanSession; filtered: Filtered; outline:
     const up = { x: e.clientX, y: e.clientY };
     const click = isClick(d.down, up);
     if (d.mode === "blank") {
-      if (click) setUi({ selected: null });
+      if (click && !ui.selecting) setUi({ selected: null });
       return;
     }
     if (d.item === null || indexOf(d.item) < 0) return;
@@ -515,11 +517,11 @@ export function Timeline(p: { session: PlanSession; filtered: Filtered; outline:
       const to = target instanceof HTMLElement ? (target.dataset.bar ?? target.dataset.row) : under === null ? undefined : under.row.id;
       const intent = gestureIntent(geo, { kind: "link", item: d.item, dxPx: up.x - d.down.x, target: to });
       if (intent !== null) run(intent);
-      else if (click) press({ item: d.item, x: up.x, y: up.y, at: performance.now() });
+      else if (click) press({ item: d.item, x: up.x, y: up.y, at: performance.now() }, keysOf(e));
       return;
     }
     if (click) {
-      press({ item: d.item, x: up.x, y: up.y, at: performance.now() });
+      press({ item: d.item, x: up.x, y: up.y, at: performance.now() }, keysOf(e));
       return;
     }
     const intent = intentOf(geo, d.mode, d.item, up.x - d.down.x);
@@ -542,7 +544,7 @@ export function Timeline(p: { session: PlanSession; filtered: Filtered; outline:
   );
 
   return (
-    <div className="tl-frame" ref={frame} data-outline={outline.open ? "open" : "collapsed"} style={{ "--grid-w": `${outlineW}px` }}>
+    <div className={["tl-frame", ...(pick === null ? [] : ["rows-pick"]), ...(pick?.active === true ? ["picking"] : [])].join(" ")} ref={frame} data-outline={outline.open ? "open" : "collapsed"} style={{ "--grid-w": `${outlineW}px` }}>
       <div
         className="tl-scroll"
         ref={scroller}

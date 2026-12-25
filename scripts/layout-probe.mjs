@@ -2515,6 +2515,63 @@ function states() {
       count(".tray [data-chip]", 5),
     ],
   });
+  const LINE = (id) => `.tl-row[data-row="${id}"]`;
+  const LINE_NAME = (id) => `${LINE(id)} .name`;
+  const LINE_MARK = (id) => `${LINE(id)} > .pick-box`;
+  const BAR = (id) => `[data-bar="${id}"]`;
+  const linesPicked = (n) => [
+    expect(".selbar .selbar-count", `${n} selected`),
+    count(".tl-row > .pick-box.on", n),
+    count(".tl-row.selected", n),
+    count(".tl-rowline.selected", n),
+    count("[data-bar].selected.picked", n),
+    count(".tl-frame.rows-pick.picking", 1),
+  ];
+  const onTray = [endsAbove(".selbar", ".tray"), ...selbarPlaced];
+  const threeLines = [viewExpect("timeline"), count(".selbar", 0), ...["t2", "t3", "t4"].map((id) => click(LINE_MARK(id))), ...linesPicked(3), ...onTray];
+  const outlineMarks = (w) => [count(".tl-row.group > .pick-box", 0), widths(".tl-row > .pick-box", w, w), widths(".tl-row .pick-mark", 18, 18), aligned()];
+  add("select/timeline/three", "mesa", {
+    place: timelinePlace,
+    sizes: "standard-and-smallest",
+    actions: [
+      viewExpect("timeline"),
+      tap(LINE_NAME("t2"), "Dome shell delivery, crane and bolts"),
+      count(".tl-row.selected", 1),
+      count(".selbar", 0),
+      clickWith(LINE_NAME("t3"), 4),
+      clickWith(LINE_NAME("t4"), 4),
+      ...linesPicked(3),
+      expect(".slot-panel .panel h2", "Plan"),
+      ...outlineMarks(26),
+      oneLine(".selbar"),
+      ...onTray,
+    ],
+  });
+  add("select/timeline/range", "mesa", { place: timelinePlace, sizes: "standard", actions: [viewExpect("timeline"), clickWith(LINE_NAME("t2"), 0), clickWith(LINE_NAME("t4"), 8), ...linesPicked(5), count(".tl-row.group.selected", 0), ...onTray] });
+  add("select/timeline/bars", "mesa", {
+    place: timelinePlace,
+    sizes: "standard",
+    actions: [viewExpect("timeline"), clickWith(BAR("t3"), 0), clickWith(BAR("t5"), 4), ...linesPicked(2), still(), style(`${BAR("t3")} .nub`, "opacity", "0"), count(".tl-links path.hot", 0), ...onTray],
+  });
+  add("select/timeline/three/ipad", "mesa-ios-pad", { place: timelinePlace, sizes: "ipad-11-portrait", actions: [...threeLines, count(".inspector-overlay-layer", 0), ...outlineMarks(44), SELECT_HITS] });
+  add("select/timeline/three/android", "mesa-android-pad", { place: timelinePlace, sizes: "android-tablet-portrait", actions: [...threeLines, count(".inspector-overlay-layer", 0), ...outlineMarks(44), SELECT_HITS] });
+  const LAST_LINE = ".tl-rows > .tl-row:last-child";
+  add("select/timeline/all", "mesa", {
+    place: timelinePlace,
+    sizes: "standard-and-smallest",
+    actions: [viewExpect("timeline"), key("a", "KeyA", 4), ...linesPicked(17), reveal(LAST_LINE), endsAbove(LAST_LINE, ".selbar"), ...onTray],
+  });
+  add("select/timeline/toast", "mesa", {
+    place: timelinePlace,
+    sizes: "standard-and-smallest",
+    actions: [...threeLines, click(BULK("dates")), click(BULK_ROW, "1 day later"), ...linesPicked(3), count(".toasts .toast", 1), endsAbove(".toasts", ".selbar"), ...onTray, inWindow(".toasts")],
+  });
+  add("select/timeline/narrow-outline", "mesa", {
+    place: timelinePlace,
+    sizes: "panes-1440",
+    panes: { w: { outline: 170 } },
+    actions: [...threeLines, width(".tl-grid", 170, 170), ...outlineMarks(26), widths(".tl-row.task .name", 90, null)],
+  });
   add("board/hidden-strip", "mesa-steps", {
     place: boardPlace,
     board: { v: 1, hidden: [STEP_QA], doneOpen: false },

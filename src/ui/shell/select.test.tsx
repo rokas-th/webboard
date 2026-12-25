@@ -5,13 +5,15 @@ import type { ItemId } from "../../domain/model";
 import { READ_ONLY, type PlanSession } from "../../store/session";
 import { seedPanesClosed } from "../../test/panes";
 import { IPAD, LINUX, setPlatform } from "../../test/platform";
-import { testSession, type SeedItem, type TestSession } from "../../test/session";
+import { TEST_PLAN, testSession, type SeedItem, type TestSession } from "../../test/session";
 import { setScreen } from "../../test/setup";
 import { shellFor } from "../../test/shell";
 import { resetTauri } from "../../test/tauriMock";
 import { withSync } from "../../test/withSync";
 import { STALE_CONFIRM } from "../common/NativeConfirm";
 import type { PaneKey } from "../../design/ui/panes";
+import { BLANK_FILTER } from "../filter/filter";
+import { BLANK_RECORD, writeFilter } from "../filter/store";
 import { PLACE_KEY, useUi, type UiState } from "../state";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
@@ -129,13 +131,8 @@ describe("a selection of several tasks", () => {
     expect(picked()).toEqual(["a", "b"]);
   });
 
-  it("ends, with select mode, in a view that cannot pick yet and when the plan turns read-only", async () => {
+  it("ends, with select mode, when the plan turns read-only", async () => {
     const t = await shown();
-    pick("a", "b");
-    setUiNow({ selecting: true });
-    setUiNow({ view: "timeline" });
-    expect([picked(), uiNow().selecting]).toEqual([[], false]);
-    setUiNow({ view: "list" });
     pick("a", "b");
     setUiNow({ selecting: true });
     act(() => t.session.setReadOnly(READ_ONLY));
@@ -666,6 +663,196 @@ describe("picking cards on the Board", () => {
     expect([boxes(), screen.queryByRole("button", { name: "Select" }), document.querySelector(".cards-pick")]).toEqual([[], null, null]);
     pressOn(card("a"));
     pressOn(card("c"), { metaKey: true });
+    expect([picked(), uiNow().selected]).toEqual([[], "c"]);
+  });
+});
+
+const OUTLINED: readonly SeedItem[] = [...SEED, { id: "h", name: "Fit out", kind: "group" }, { id: "e", name: "Hang doors", parent: "h", start: "2026-11-18", dur: 2 }];
+
+const found = (sel: string): HTMLElement => {
+  const el = document.querySelector<HTMLElement>(sel);
+  if (el === null) throw new Error(`no ${sel}`);
+  return el;
+};
+
+const line = (id: ItemId): HTMLElement => found(`.tl-row[data-row="${id}"]`);
+
+const mark = (id: ItemId): HTMLElement => found(`.tl-row[data-row="${id}"] > .pick-box`);
+
+const barOf = (id: ItemId): HTMLElement => found(`[data-bar="${id}"]`);
+
+const lines = (sel: string): (string | undefined)[] => [...document.querySelectorAll<HTMLElement>(`.tl-row${sel}`)].map((r) => r.dataset.row);
+
+const timeline = (o: { seed?: readonly SeedItem[]; ipad?: boolean } = {}): Promise<TestSession> => shown({ seed: OUTLINED, view: "timeline", ...o });
+
+describe("picking rows and bars in the Timeline", () => {
+  it("draws a box on every task and milestone, none on a group, and says the state on the row itself", async () => {
+    await timeline({ seed: [...OUTLINED, { id: "m", name: "Handover", kind: "milestone", start: "2026-11-23" }] });
+    expect(lines("")).toEqual(["g", "a", "b", "c", "h", "e", "m"]);
+    expect([...document.querySelectorAll<HTMLElement>(".pick-box")].map((b) => [b.parentElement?.dataset.row, b.getAttribute("aria-hidden"), b.tabIndex])).toEqual(["a", "b", "c", "e", "m"].map((id) => [id, "true", -1]));
+    expect(boxes()).toEqual([]);
+    expect(found('[role="listbox"]').getAttribute("aria-multiselectable")).toBe("true");
+    fireEvent.click(mark("a"));
+    expect([uiNow().selected, bar(), lines('[aria-selected="true"]')]).toEqual(["a", null, ["a"]]);
+    fireEvent.click(mark("e"));
+    expect([picked(), said(), panelTitle(), lines('[aria-selected="true"]')]).toEqual([["a", "e"], "2 selected", "Plan", ["a", "e"]]);
+    expect(lines(":has(> .pick-box.on)")).toEqual(["a", "e"]);
+    expect(document.querySelector(".tl-frame.rows-pick.picking")).not.toBeNull();
+  });
+
+  it("marks the bars and the lines of the picked rows, and no link of theirs", async () => {
+    await timeline({ seed: [SEED[0], SEED[1], { ...SEED[2], deps: [{ from: "a", type: "FS", lag: 0 }] }, SEED[3]] });
+    fireEvent.click(line("a"));
+    expect([document.querySelectorAll(".tl-links path.hot").length, barOf("a").className]).toEqual([1, expect.not.stringContaining("picked")]);
+    fireEvent.click(line("c"), { metaKey: true });
+    expect([...document.querySelectorAll<HTMLElement>(".bar.selected.picked")].map((b) => b.dataset.bar)).toEqual(["a", "c"]);
+    expect([document.querySelectorAll(".tl-rowline.selected").length, document.querySelectorAll(".tl-links path.hot").length]).toEqual([2, 0]);
+  });
+
+  it("adds with ⌘ on a row or a bar, takes a range of tasks past a group with Shift, and ends the set on a plain click", async () => {
+    await timeline();
+    fireEvent.click(line("b"));
+    pressOn(barOf("c"), { metaKey: true });
+    expect(picked()).toEqual(["b", "c"]);
+    fireEvent.click(line("b"));
+    pressOn(barOf("e"), { shiftKey: true });
+    expect(picked()).toEqual(["b", "c", "e"]);
+    fireEvent.click(mark("a"), { shiftKey: true });
+    expect(picked()).toEqual(["a", "b", "c", "e"]);
+    pressOn(barOf("c"));
+    expect([picked(), uiNow().selected, bar()]).toEqual([[], "c", null]);
+  });
+
+  it("lets a group join by a ⌘ click, and in select mode by a plain one", async () => {
+    await timeline();
+    fireEvent.click(line("c"));
+    fireEvent.click(line("g"), { metaKey: true });
+    expect([picked(), lines('[aria-selected="true"]')]).toEqual([["c", "g"], ["g", "c"]]);
+    key("Escape");
+    fireEvent.click(screen.getByRole("button", { name: "Select" }));
+    fireEvent.click(line("h"));
+    expect([picked(), said()]).toEqual([["h"], "1 selected"]);
+  });
+
+  it("takes a group for a plain click while a filter is on", async () => {
+    writeFilter(window.localStorage, TEST_PLAN, { ...BLANK_RECORD, filter: { ...BLANK_FILTER, only: "open" } });
+    await timeline();
+    fireEvent.click(line("c"));
+    fireEvent.click(line("g"), { metaKey: true });
+    expect([picked(), uiNow().selected]).toEqual([[], "g"]);
+  });
+
+  it("gives no box to a row a search only dims", async () => {
+    await timeline();
+    setUiNow({ query: "footings" });
+    expect([lines(".dimmed").includes("c"), lines(":has(> .pick-box)")]).toEqual([true, ["a"]]);
+  });
+
+  it("never opens the item modal on two quick ⌘ clicks", async () => {
+    await timeline();
+    pressOn(barOf("a"), { metaKey: true });
+    pressOn(barOf("a"), { metaKey: true });
+    expect([uiNow().dialog, uiNow().selected]).toEqual([null, null]);
+  });
+
+  it("leaves a macOS Ctrl click alone and takes it as a pick elsewhere", async () => {
+    await timeline();
+    fireEvent.click(line("a"));
+    fireEvent.click(line("c"), { ctrlKey: true });
+    pressOn(barOf("c"), { ctrlKey: true });
+    pressOn(found(".tl-chart"), { ctrlKey: true });
+    expect([picked(), uiNow().selected]).toEqual([[], "a"]);
+    cleanup();
+    setPlatform(LINUX);
+    await timeline();
+    fireEvent.click(line("a"));
+    pressOn(barOf("c"), { ctrlKey: true });
+    fireEvent.click(line("e"), { ctrlKey: true });
+    expect(picked()).toEqual(["a", "c", "e"]);
+  });
+
+  it("marks no page text on a Shift click, and focuses the row instead", async () => {
+    await timeline();
+    expect(fireEvent.mouseDown(line("b"), { shiftKey: true })).toBe(false);
+    expect(document.activeElement).toBe(line("b"));
+    expect(fireEvent.mouseDown(line("c"))).toBe(true);
+  });
+
+  it("clears the set on a blank click, but not in select mode", async () => {
+    await timeline();
+    pick("a", "c");
+    pressOn(found(".tl-chart"));
+    expect([picked(), bar()]).toEqual([[], null]);
+    fireEvent.click(screen.getByRole("button", { name: "Select" }));
+    pressOn(barOf("a"));
+    pressOn(found(".tl-chart"));
+    expect([picked(), uiNow().selecting]).toEqual([["a"], true]);
+  });
+
+  it("moves the one dragged bar on a drag that starts with a modifier, and keeps the set", async () => {
+    const t = await timeline();
+    pick("a", "c");
+    const apply = vi.spyOn(t.session, "apply");
+    const at = (clientX: number) => ({ button: 0, pointerId: 1, pointerType: "mouse", clientX, clientY: 60, metaKey: true });
+    fireEvent.pointerDown(barOf("a"), at(100));
+    fireEvent.pointerMove(barOf("a"), at(140));
+    fireEvent.pointerUp(barOf("a"), at(140));
+    expect(apply.mock.calls.map(([i]) => i)).toEqual([{ t: "move", items: ["a"], days: 1 }]);
+    expect(picked()).toEqual(["a", "c"]);
+  });
+
+  it("takes ⌘A for the tasks shown, without groups, folded or undated ones", async () => {
+    await timeline();
+    setUiNow({ collapsed: new Set(["h"]) });
+    key("a", { metaKey: true, code: "KeyA" });
+    expect(picked()).toEqual(["a", "b", "c"]);
+  });
+
+  it("keeps the set coming from the List, less what has no dates", async () => {
+    await shown({ seed: OUTLINED });
+    pick("a", "e", "u");
+    setUiNow({ view: "timeline" });
+    expect(picked()).toEqual(["a", "e"]);
+  });
+
+  it("stops Tab at the last picked row", async () => {
+    await timeline();
+    pick("a", "c");
+    expect(lines('[tabindex="0"]')).toEqual(["c"]);
+  });
+
+  it("hands the focus to the last picked row when the bar is closed, and to the plan head when the outline is shut", async () => {
+    await timeline();
+    pick("a", "c");
+    act(() => barButton("Clear selection").focus());
+    fireEvent.click(barButton("Clear selection"));
+    expect(document.activeElement).toBe(line("c"));
+    cleanup();
+    await shown({ seed: OUTLINED, view: "timeline", closed: ["outline"] });
+    pick("a", "c");
+    act(() => barButton("Clear selection").focus());
+    fireEvent.click(barButton("Clear selection"));
+    expect(document.activeElement?.closest(".plan-head")).not.toBeNull();
+  });
+
+  it("tells the page the height of the Tray, which the bar stands on, while it shows", async () => {
+    const heights = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("tray") ? 47 : 0;
+    });
+    await timeline();
+    const height = (): string => document.documentElement.style.getPropertyValue("--tray-h");
+    expect(height()).toBe("47px");
+    setUiNow({ view: "list" });
+    expect(height()).toBe("");
+    heights.mockRestore();
+  });
+
+  it("offers nothing to pick in a read-only plan", async () => {
+    const t = await timeline();
+    act(() => t.session.setReadOnly(READ_ONLY));
+    expect([document.querySelector(".pick-box"), document.querySelector(".rows-pick"), screen.queryByRole("button", { name: "Select" }), found('[role="listbox"]').getAttribute("aria-multiselectable")]).toEqual([null, null, null, null]);
+    fireEvent.click(line("a"));
+    pressOn(barOf("c"), { metaKey: true });
     expect([picked(), uiNow().selected]).toEqual([[], "c"]);
   });
 });

@@ -198,7 +198,7 @@ describe("Review Focus 5: only the rows in view are mounted", () => {
     );
     await shown(SEED);
     const scroll = one('[data-slot="timeline"] .tl-scroll');
-    expect(observed.filter((el) => el.closest("header.toolbar") === null)).toEqual([document.documentElement, scroll, one("#timeline-outline")]);
+    expect(observed.filter((el) => el.closest("header.toolbar") === null)).toEqual([document.documentElement, scroll, one("#timeline-outline"), one(".tray")]);
     const indices = (): number[] => all(".tl-row").map((r) => Number(r.dataset.index));
     expect(indices()).toEqual(Array.from({ length: 29 }, (_, i) => i));
     act(() => {

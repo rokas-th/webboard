@@ -641,8 +641,8 @@ html:is([data-os="ios"], [data-os="android"]) .tl-frame {
   transition: opacity var(--t-fast);
 }
 
-.bar.selected .nub,
-.ms.selected .nub {
+.bar.selected:not(.picked) .nub,
+.ms.selected:not(.picked) .nub {
   opacity: 1;
 }
 
@@ -815,8 +815,8 @@ html:is([data-os="ios"], [data-os="android"]) .tl-frame {
     inset: -19px;
   }
 
-  .bar.selected .nub,
-  .ms.selected .nub {
+  .bar.selected:not(.picked) .nub,
+  .ms.selected:not(.picked) .nub {
     pointer-events: auto;
   }
 

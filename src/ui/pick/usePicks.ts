@@ -4,11 +4,9 @@ import type { DeviceId } from "../../log/types";
 import type { PlanView } from "../../store/doc";
 import type { PlanSession } from "../../store/session";
 import { ghostIds } from "../ghosts";
-import type { SetUi, UiState, ViewKind } from "../state";
+import type { SetUi, UiState } from "../state";
 import { toastRemoteTrashOf } from "../trashed";
 import { clearPicks, howOf, livePicks, pickAll, pickPress, startSelecting, type PickState, type PressKeys } from "./picks";
-
-export const PICK_VIEWS: ReadonlySet<ViewKind> = new Set(["list", "board"]);
 
 export interface PickApi {
   picks: ReadonlySet<ItemId>;

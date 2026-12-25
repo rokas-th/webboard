@@ -9,6 +9,8 @@ import { useBackLayer } from "../common/dismiss";
 import type { Matcher } from "../search/match";
 import type { SetUi, UiState, Zoom } from "../state";
 import { useDetail } from "../detail/DetailContext";
+import { keysOf } from "../pick/PickBox";
+import { NO_PICKS, type PressKeys } from "../pick/picks";
 import { pinched, PPD, ROW, WEEK_TICKS_PPD, type Geometry } from "./geometry";
 import type { Marks, Placed } from "./Grid";
 import { linkPath, type End } from "./linkPath";
@@ -178,7 +180,7 @@ function useTouch(p: ChartProps): {
   const { setUi, touch, zoomAt } = p;
   const { press } = useDetail();
   const swallowed = useRef(false);
-  const lifted = useRef<{ x: number; y: number } | null>(null);
+  const lifted = useRef<{ x: number; y: number; keys: PressKeys } | null>(null);
   const ppd = p.geo.ppd;
   const ppdNow = useRef(ppd);
 
@@ -213,10 +215,10 @@ function useTouch(p: ChartProps): {
         } else if (ev.k === "tap") {
           const up = lifted.current;
           if (ev.item === null) {
-            if (!swallowed.current) setUi({ selected: null });
+            if (!swallowed.current && !p.ui.selecting) setUi({ selected: null });
           } else if (!touch.has(ev.item)) reset.current(live());
           else if (up === null) throw new Error(`Timeline: a tap on ${ev.item} with no pointer-up point`);
-          else press({ item: ev.item, x: up.x, y: up.y, at: performance.now() });
+          else press({ item: ev.item, x: up.x, y: up.y, at: performance.now() }, up.keys);
         } else if (!touch.has(ev.item)) {
           reset.current(live());
         } else if (ev.k === "pickup") {
@@ -298,7 +300,7 @@ function useTouch(p: ChartProps): {
       onPointerUp: (e) => {
         if (e.pointerType !== "touch") return;
         const at = pointOf(e);
-        lifted.current = { x: e.clientX, y: e.clientY };
+        lifted.current = { x: e.clientX, y: e.clientY, keys: keysOf(e) };
         const events = live().up(sample(e, at), rowAt(p.mounted, at.y)?.row.id ?? null);
         ended(e.pointerId);
         handle.current(events);
@@ -399,7 +401,7 @@ function BarLabel(p: { left: number; top: number; bar: number; fit: boolean; fai
   );
 }
 
-function Bar(p: ChartProps & { placed: Placed; slip: ReadonlyMap<ItemId, number> | null }) {
+function Bar(p: ChartProps & { placed: Placed; picks: ReadonlySet<ItemId>; slip: ReadonlyMap<ItemId, number> | null }) {
   const { geo, view } = p;
   const { row, index } = p.placed;
   const y = index * ROW;
@@ -432,7 +434,8 @@ function Bar(p: ChartProps & { placed: Placed; slip: ReadonlyMap<ItemId, number>
   const shared = [
     done && "done",
     conflict && "conflict",
-    p.ui.selected === row.id && "selected",
+    (p.ui.selected === row.id || p.picks.has(row.id)) && "selected",
+    p.picks.has(row.id) && "picked",
     view.held.has(row.id) && "held",
     p.marks.dayoff.has(row.id) && "dayoff",
     p.dragging === row.id && "dragging",
@@ -517,11 +520,12 @@ export function Chart(p: ChartProps) {
   const today = toDay(view.today);
   const live = p.mounted.filter((m) => m.row.kind === "task" || m.row.kind === "milestone");
   const { root, handlers } = useTouch(p);
+  const picks = useDetail().pick?.picks ?? NO_PICKS;
   return (
     <div className="tl-chart" ref={root} style={{ width: geo.width, height }} {...handlers}>
       <Shading geo={geo} />
       {p.mounted.map((m) => (
-        <div key={m.row.id} className={p.ui.selected === m.row.id ? "tl-rowline selected" : "tl-rowline"} style={{ top: m.index * ROW }} />
+        <div key={m.row.id} className={p.ui.selected === m.row.id || picks.has(m.row.id) ? "tl-rowline selected" : "tl-rowline"} style={{ top: m.index * ROW }} />
       ))}
       <div className="tl-today" style={{ left: geo.x(today) + geo.ppd / 2 }} />
       {baseline !== undefined &&
@@ -532,7 +536,7 @@ export function Chart(p: ChartProps) {
         })}
       <Links {...p} height={height} />
       {p.mounted.map((m) => (
-        <Bar key={m.row.id} {...p} placed={m} slip={slip} />
+        <Bar key={m.row.id} {...p} placed={m} picks={picks} slip={slip} />
       ))}
       {p.ghost !== null && (
         <div className="drop-ghost" style={{ left: p.ghost.left, width: p.ghost.width, top: p.ghost.top }}>
