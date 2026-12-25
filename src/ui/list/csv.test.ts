@@ -7,6 +7,7 @@ import type { PlanSession } from "../../store/session";
 import { fs, testSession, type SeedItem } from "../../test/session";
 import { columnById, rowContext, type RowContext } from "./columns";
 import { csvCell, listCsv } from "./csv";
+import { listModel } from "./model";
 import { DEFAULT_LIST_PREFS, type ColumnId, type ListPrefs } from "./prefs";
 import { LOG_STYLE } from "../../domain/dates";
 
@@ -146,6 +147,28 @@ describe("listCsv", () => {
     expect([milestones.rows, lines(milestones.text)]).toEqual([1, ["Name,Kind,Start", "Dome set,Milestone,2026-11-13"]]);
     const grouped = listCsv(ctx, prefs({ cols, group: "step", scope: "all" }));
     expect(lines(grouped.text).slice(1).map((l) => l.split(",")[0])).toEqual(["'=SUM(A1)", "Pour the pier", "Dome set", "Bolt the dome", "'-2 spare bolts"]);
+  });
+
+  it("writes the tasks of every subgroup under a group's chip, as the List shows them", async () => {
+    const t = await testSession([
+      { id: "site", name: "Site", kind: "group" },
+      { id: "pier", name: "Pier", kind: "group", parent: "site" },
+      { id: "rebar", name: "Rebar", kind: "group", parent: "pier" },
+      { id: "fence", name: "Fence", parent: "site" },
+      { id: "tie", name: "Tie", parent: "rebar" },
+      { id: "loose", name: "Loose end" },
+    ]);
+    sessions.push(t.session);
+    const ctx = rowContext(t.session.view(), (id) => t.session.note(id).toString(), null, LOG_STYLE);
+    const names = (group: string | null): string[] => {
+      const chosen = prefs({ cols: [{ id: "name", w: 300 }], chips: [{ f: "group", v: group }] });
+      const out = listCsv(ctx, chosen);
+      const shown = listModel(ctx, chosen, null).order.map((id) => ctx.view.plan.items.get(id)?.name);
+      expect([out.rows, lines(out.text)]).toEqual([shown.length, ["Name", ...shown]]);
+      return lines(out.text).slice(1).sort();
+    };
+    expect(names("site")).toEqual(["Fence", "Tie"]);
+    expect(names(null)).toEqual(["Loose end"]);
   });
 
   it("writes Mine as the List shows it: the open items of a live me, and nothing for any other me", async () => {

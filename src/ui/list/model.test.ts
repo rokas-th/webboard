@@ -394,6 +394,28 @@ describe("chips", () => {
     expect([m.scoped, m.scopeCounts.open, m.scopeCounts.all, m.scopeCounts.milestones]).toEqual([4, 4, 5, 0]);
   });
 
+  it("shows the tasks of every subgroup under a group's chip, and only top-level ones under Not in a group", async () => {
+    const ctx = await ctxOf([
+      { id: "site", name: "Site", kind: "group" },
+      { id: "pier", name: "Pier", kind: "group", parent: "site" },
+      { id: "rebar", name: "Rebar", kind: "group", parent: "pier" },
+      { id: "fence", name: "Fence", parent: "site", start: "2026-11-10", dur: 1 },
+      { id: "pour", name: "Pour", parent: "pier", start: "2026-11-11", dur: 2 },
+      { id: "tie", name: "Tie", parent: "rebar" },
+      { id: "debut", name: "Debut", kind: "group" },
+      { id: "open", name: "Opening night", kind: "milestone", parent: "debut", start: "2026-11-30" },
+      { id: "loose", name: "Loose end" },
+    ]);
+    const shown = (...groups: readonly (string | null)[]): ItemId[] =>
+      rowsOf(listModel(ctx, prefs({ scope: "all", group: "none", chips: groups.map((v) => ({ f: "group", v })) }), null)).sort();
+    expect(shown("site")).toEqual(["fence", "pour", "tie"]);
+    expect(shown("pier")).toEqual(["pour", "tie"]);
+    expect(shown("rebar")).toEqual(["tie"]);
+    expect(shown(null)).toEqual(["loose"]);
+    expect(shown("rebar", null)).toEqual(["loose", "tie"]);
+    expect(shown("gone1")).toEqual([]);
+  });
+
   it("toggles a chip on and off", () => {
     const one = toggleChip(DEFAULT_LIST_PREFS, { f: "step", v: "next" });
     const two = toggleChip(one, { f: "step", v: null });

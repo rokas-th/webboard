@@ -85,6 +85,11 @@ const scopeLive = (ctx: RowContext, scope: ScopeId): boolean => scope !== "mine"
 
 export const inScope = (ctx: RowContext, scope: ScopeId, id: ItemId): boolean => scopeLive(ctx, scope) && (ctx.ghosts.has(id) || SCOPES[scope](ctx, id));
 
+const under = (ctx: RowContext, id: ItemId, group: ItemId): boolean => {
+  const parent = itemOf(ctx, id).place.parent;
+  return parent !== null && (parent === group || under(ctx, parent, group));
+};
+
 const CHIP_TEST: Readonly<Record<ChipField, (ctx: RowContext, id: ItemId, v: string | null) => boolean>> = {
   step: (ctx, id, v) => (stepOf(ctx, id)?.id ?? null) === v,
   assignee: (ctx, id, v) => {
@@ -92,7 +97,7 @@ const CHIP_TEST: Readonly<Record<ChipField, (ctx: RowContext, id: ItemId, v: str
     return v === null ? held.length === 0 : held.includes(v);
   },
   kind: (ctx, id, v) => itemOf(ctx, id).kind === v,
-  group: (ctx, id, v) => itemOf(ctx, id).place.parent === v,
+  group: (ctx, id, v) => (v === null ? itemOf(ctx, id).place.parent === null : under(ctx, id, v)),
 };
 
 const FIELDS: readonly ChipField[] = ["step", "assignee", "kind", "group"];
