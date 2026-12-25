@@ -11,7 +11,7 @@ const EMPTY: ChangeSet = { fileName: "Survey plan.gantt", noMatch: false, added:
 
 const SET: ChangeSet = {
   ...EMPTY,
-  added: [{ id: "a1", name: "Inspect" }],
+  added: [{ id: "a1", name: "Inspect", back: false, note: null }],
   changed: [
     { id: "c1", name: "Survey", fields: [{ field: "name", plan: "Survey", file: "Site survey" }] },
     { id: "c2", name: "Paint", fields: [{ field: "start", plan: "2026-09-14", file: "2026-09-16" }, { field: "duration", plan: "2 days", file: "3 days" }] },
@@ -123,6 +123,25 @@ describe("UpdatePreview", () => {
     const plain = opened(SET);
     expect(plain.dialog.querySelectorAll("p.update-warn")).toHaveLength(0);
     expect(textOf(plain.dialog)).not.toContain("Undo brings back everything except replaced notes.");
+  });
+
+  it("names an item brought back from the Trash, with a row for the note it replaces and one warning", () => {
+    const { dialog } = opened({
+      ...EMPTY,
+      added: [
+        { id: "a1", name: "Survey", back: true, note: { field: "note", plan: "Site access", file: "Gate code at the office" } },
+        { id: "a2", name: "Paint", back: true, note: null },
+        { id: "a3", name: "Inspect", back: false, note: null },
+      ],
+      replaced: [{ item: "a1", plan: "Site access", file: "Gate code at the office" }],
+    });
+    expect([...dialog.querySelectorAll(".update-rows li")].map((li) => li.textContent)).toEqual([
+      "Brought back from the Trash: Survey",
+      "Survey — note: Site access → Gate code at the office",
+      "Brought back from the Trash: Paint",
+      "Added: Inspect",
+    ]);
+    expect(dialog.querySelectorAll("p.update-warn")).toHaveLength(1);
   });
 
   it("shows the same preview in the phone sheet, whose own Close stands for Cancel", async () => {

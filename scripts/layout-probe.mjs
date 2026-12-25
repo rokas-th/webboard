@@ -2737,6 +2737,27 @@ function states() {
     dialog: true,
     actions: [viewExpect("timeline"), click('.plan-head button[aria-label="Plan menu"]'), click('.plan-head [role="menuitem"]', "Update from file…"), ...updateShown],
   });
+  add("update-preview/trash", "update-trash", {
+    sizes: "desktop-and-compact",
+    dialog: true,
+    actions: [
+      viewExpect("timeline"),
+      click('.plan-head button[aria-label="Plan menu"]'),
+      click('.plan-head [role="menuitem"]', "Update from file…"),
+      expect(`${UPDATE_DIALOG} p.update-counts`, "2 added, 2 changed"),
+      count(".update-rows li", 7),
+      expect(".update-rows li", "Brought back from the Trash: Survey"),
+      expect(".update-rows li", "Survey — note: Gate code at the office → Site & access"),
+      expect(".update-rows li", "Added: Inspect"),
+      within_(".update-rows li", UPDATE_DIALOG, 7),
+      unclipped(".update-rows li"),
+      expect(`${UPDATE_DIALOG} p.update-warn`, "Undo brings back everything except replaced notes."),
+      count(`${UPDATE_DIALOG} p.update-warn`, 1),
+      inWindow(UPDATE_CLOSE),
+      uncovered(UPDATE_CLOSE),
+      inWindow(`${UPDATE_DIALOG} .modal-actions`),
+    ],
+  });
   add("update-preview/ipad", "update-ios-pad", {
     sizes: "ipad-all",
     dialog: true,

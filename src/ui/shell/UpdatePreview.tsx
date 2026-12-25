@@ -3,6 +3,7 @@ import { changeCount, type ChangeSet } from "../../actions/update";
 import type { PlanSession } from "../../store/session";
 import { Dialog } from "../common/Dialog";
 import { Sheet } from "../common/Sheet";
+import { addedText, fieldText } from "./updateText";
 
 export const UPDATE_TITLE = "Update from file";
 export const MATCHES = "This plan already matches the file.";
@@ -67,12 +68,13 @@ function Changes(p: { set: ChangeSet }) {
       <p className="update-counts">{countsText(s)}</p>
       {s.people.length === 0 ? null : <p>{`People added: ${s.people.join(", ")}`}</p>}
       <ul className="update-rows">
-        {s.added.map((a) => (
-          <li key={`a:${a.id}`}>{`Added: ${a.name}`}</li>
-        ))}
+        {s.added.flatMap((a) => [
+          <li key={`a:${a.id}`}>{addedText(a)}</li>,
+          ...(a.note === null ? [] : [<li key={`a:${a.id}:note`}>{fieldText(a.name, a.note)}</li>]),
+        ])}
         {s.changed.flatMap((c) =>
           c.fields.map((f) => (
-            <li key={`c:${c.id}:${f.field}`}>{`${c.name} — ${f.field}: ${f.plan} → ${f.file}`}</li>
+            <li key={`c:${c.id}:${f.field}`}>{fieldText(c.name, f)}</li>
           )),
         )}
       </ul>

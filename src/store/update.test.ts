@@ -327,6 +327,73 @@ describe("update from a file", () => {
     expect(session.note(survey).toString()).toBe("Gate code at the office");
   });
 
+  const trashedSurvey = async (planNote: string): Promise<{ session: PlanSession; survey: string }> => {
+    const { session } = await imported(FILE, ORIGINAL());
+    const survey = named(session.view().plan, "Survey").id;
+    const note = session.note(survey);
+    note.delete(0, note.length);
+    note.insert(0, planNote);
+    session.apply({ t: "trash", items: [survey] });
+    return { session, survey };
+  };
+
+  const backRows = (set: ChangeSet) => set.added.map((a) => ({ name: a.name, back: a.back, note: a.note === null ? null : `${a.note.plan} → ${a.note.file}` }));
+
+  it("warns before it replaces the note of an item it brings back from the Trash", async () => {
+    const { session, survey } = await trashedSurvey("Gate code at the office");
+    const file = await readUpdateFile(ORIGINAL(), FILE, "dev-A");
+    const preview = session.previewUpdate(file);
+    expect(backRows(preview.set)).toEqual([{ name: "Survey", back: true, note: "Gate code at the office → Site access" }]);
+    expect(preview.set.replaced).toEqual([{ item: survey, plan: "Gate code at the office", file: "Site access" }]);
+    expect(preview.set.notes).toEqual([]);
+    const result = session.applyUpdate(file, preview);
+    if (result.kind !== "applied") throw new Error("the update was stale");
+    expect(result.built.toast).toBe(`Updated from ${FILE}. Replaced 1 note; Undo does not bring it back.`);
+    expect(named(session.view().plan, "Survey").id).toBe(survey);
+    expect(session.note(survey).toString()).toBe("Site access");
+  });
+
+  it("warns about nothing when the trashed item's note equals the file's, or when the item is new", async () => {
+    const { session, survey } = await trashedSurvey("Site access");
+    const file = await readUpdateFile(source([SURVEY, BUILD, PAINT, HANDOVER, leaf(6, "Inspect", "2026-09-21", "2026-09-22", 2, { info: "<p>Bring the lamp</p>" })]), FILE, "dev-A");
+    const preview = session.previewUpdate(file);
+    expect(backRows(preview.set)).toEqual([
+      { name: "Survey", back: true, note: null },
+      { name: "Inspect", back: false, note: null },
+    ]);
+    expect(preview.set.replaced).toEqual([]);
+    const result = session.applyUpdate(file, preview);
+    if (result.kind !== "applied") throw new Error("the update was stale");
+    expect(result.built.toast).toBe(`Updated from ${FILE}.`);
+    expect(session.note(survey).toString()).toBe("Site access");
+    expect(session.note(named(session.view().plan, "Inspect").id).toString()).toBe("Bring the lamp");
+  });
+
+  it("shows a trashed item's note as replaced by empty when the file has none", async () => {
+    const { session, survey } = await trashedSurvey("Site access");
+    const file = await readUpdateFile(source([{ ...SURVEY, info: "" }, BUILD, PAINT, HANDOVER]), FILE, "dev-A");
+    const preview = session.previewUpdate(file);
+    expect(backRows(preview.set)).toEqual([{ name: "Survey", back: true, note: "Site access → empty" }]);
+    expect(preview.set.replaced).toEqual([{ item: survey, plan: "Site access", file: "" }]);
+    const result = session.applyUpdate(file, preview);
+    if (result.kind !== "applied") throw new Error("the update was stale");
+    expect(session.note(survey).toString()).toBe("");
+  });
+
+  it("a trashed item's note that was empty at the preview and typed before Apply forces a new preview", async () => {
+    const { session, survey } = await trashedSurvey("");
+    const file = await readUpdateFile(ORIGINAL(), FILE, "dev-A");
+    const preview = session.previewUpdate(file);
+    expect(preview.set.replaced).toEqual([]);
+    session.note(survey).insert(0, "Gate code at the office");
+    const historyBefore = session.history().length;
+    const stale = session.applyUpdate(file, preview);
+    if (stale.kind !== "stale") throw new Error("the update was applied from a stale preview");
+    expect(session.history()).toHaveLength(historyBefore);
+    expect(session.note(survey).toString()).toBe("Gate code at the office");
+    expect(stale.preview.set.replaced).toEqual([{ item: survey, plan: "Gate code at the office", file: "Site access" }]);
+  });
+
   it("refuses a file that turns a group into a task, naming the item", async () => {
     const { session } = await imported(FILE, ORIGINAL());
     const file = await readUpdateFile(source([{ ...SURVEY, subtasks: [leaf(8, "Walk", "2026-09-07", "2026-09-11", 5)] }, { ...BUILD, Predecessor: "" }, PAINT, HANDOVER]), FILE, "dev-A");

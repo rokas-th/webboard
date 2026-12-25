@@ -15,6 +15,7 @@ import { projectPlan } from "../plan/project";
 import { planRules } from "../plan/rules";
 import { parseKey, validateWrite } from "../plan/units";
 import { fixedClock } from "../services/clock";
+import { pickUpdateFile } from "../store/file";
 import { decodeAction, encodeAction, PlanDoc } from "../store/doc";
 import { indexRules } from "../store/index-doc";
 import { SPACE_PREFIX } from "../store/plan-id";
@@ -314,6 +315,7 @@ describe("layout fixtures", () => {
       "update-check-failed",
       "update-downloading",
       "update-ios-pad",
+      "update-trash",
     ]);
   });
 
@@ -446,6 +448,26 @@ describe("layout fixtures", () => {
     await manager.start();
     await vi.waitFor(() => expect(chipText(manager.state(), (id) => id)).toBe(says));
     manager.stop();
+  });
+
+  it("update-trash brings Survey back from the Trash and replaces its note", async () => {
+    const f = fixture("update-trash");
+    const file: unknown = f.ipc.plan_import;
+    if (!isRecord(file) || typeof file.__bytes !== "string") throw new Error("update-trash picks no file");
+    const bytes = Uint8Array.from(atob(file.__bytes), (c) => c.charCodeAt(0));
+    resetTauri({ ...answersOf(f), plan_import: () => bytes.buffer });
+    const registry = await Registry.open({ clock: fixedClock("2026-11-09") });
+    openRegistries.push(registry);
+    const session = await registry.session(registry.plans()[0].id);
+    const picked = await pickUpdateFile("mac");
+    if (picked === null) throw new Error("no file was picked");
+    const { set } = session.previewUpdate(picked);
+    expect(set.added.map((a) => [a.name, a.back, a.note])).toEqual([
+      ["Survey", true, { field: "note", plan: "Gate code at the office", file: "Site & access" }],
+      ["Inspect", false, null],
+    ]);
+    expect(set.changed.flatMap((c) => c.fields.map((x) => `${c.name} ${x.field}`))).toEqual(["Build name", "Build start", "Build note", "Handover start"]);
+    expect([set.replaced.length, set.notInFile.length]).toEqual([2, 0]);
   });
 
   it("shares no ipc answers object between states", () => {

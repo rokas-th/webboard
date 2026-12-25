@@ -800,6 +800,14 @@ function updateLog() {
   return log;
 }
 
+function trashedLog() {
+  const survey = derivedItem(PLAN_IDS.update, "t2");
+  const log = updateLog();
+  log.act({ lbl: `Moved ${q("Survey")} to the Trash`, w: [own(`e:${survey}`, { k: "task", t: true })] });
+  log.notes = log.notes.map(([item, text]) => [item, item === survey ? "Gate code at the office" : text]);
+  return log;
+}
+
 function picked(name, file) {
   const encoded = Buffer.from(name, "utf8");
   const length = Buffer.alloc(4);
@@ -818,8 +826,8 @@ function converted(source) {
   };
 }
 
-function updating() {
-  const f = fixtureOf([{ id: PLAN_IDS.update, name: "Probe plan", log: updateLog() }]);
+function updating(log = updateLog()) {
+  const f = fixtureOf([{ id: PLAN_IDS.update, name: "Probe plan", log }]);
   return { ...f, ipc: { ...f.ipc, plan_import: { __bytes: picked(UPDATE_FILE, Buffer.from(JSON.stringify(UPDATE_SOURCE))).toString("base64") } } };
 }
 
@@ -1017,6 +1025,7 @@ export function buildFixtures() {
     "converted-trimmed": converted(GANTT_TRIMMED_SOURCE),
     update: updating(),
     "update-ios-pad": onIosPad(updating()),
+    "update-trash": updating(trashedLog()),
     "sync-receiving": inSpace(unreadable, false),
     "sync-removed": removed,
     "sync-removed-ios-pad": onIosPad(removed),

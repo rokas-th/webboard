@@ -369,7 +369,11 @@ export class PlanSession implements HolidayHost {
   applyUpdate(file: UpdateFile, shown: UpdatePreview): UpdateOutcome {
     this.writable();
     const heads = [...this.log.heads];
-    const notesMoved = shown.set.replaced.some((r) => this.noteText(r.item) !== r.plan);
+    const typedSince = ([item, text]: readonly [ItemId, string]): boolean => {
+      const now = this.noteText(item);
+      return now !== "" && now !== text;
+    };
+    const notesMoved = shown.set.replaced.some((r) => this.noteText(r.item) !== r.plan) || shown.set.notes.some(typedSince);
     if (notesMoved || heads.length !== shown.basis.length || heads.some((h) => !shown.basis.includes(h))) return { kind: "stale", preview: this.previewUpdate(file) };
     if (changeCount(shown.set) === 0) throw new Error("applyUpdate: the preview holds nothing to apply");
     return { kind: "applied", built: this.pushed(buildUpdate(this.ctx(), shown.set, (item) => this.planDoc.hasNote(item))) };

@@ -29,6 +29,11 @@ export interface UpdateItem {
   name: string;
 }
 
+export interface AddedItem extends UpdateItem {
+  back: boolean;
+  note: FieldChange | null;
+}
+
 export interface ChangedItem extends UpdateItem {
   fields: readonly FieldChange[];
 }
@@ -42,7 +47,7 @@ export interface NoteReplacement {
 export interface ChangeSet {
   fileName: string;
   noMatch: boolean;
-  added: readonly UpdateItem[];
+  added: readonly AddedItem[];
   changed: readonly ChangedItem[];
   notInFile: readonly UpdateItem[];
   people: readonly string[];
@@ -216,12 +221,15 @@ export function changeSetOf(plan: PlanState, noteOf: (item: ItemId) => string, f
     });
 
   const itemWrites: Write[] = [];
-  const addedItems: UpdateItem[] = [];
+  const addedItems: AddedItem[] = [];
   const changed: ChangedItem[] = [];
   const notes: (readonly [ItemId, string])[] = [];
   const replaced: NoteReplacement[] = [];
+  const noteRow = (planNote: string, fileNote: string): FieldChange => ({ field: "note", plan: excerpt(planNote), file: excerpt(fileNote) });
   fileItems.forEach((f) => {
     const t = target(f.id);
+    const planNote = noteOf(t);
+    const fileNote = file.notes.get(f.id) ?? "";
     const parent = parentOf(f);
     const wanted = fileAssignees(f);
     const p = planLive(t);
@@ -237,8 +245,10 @@ export function changeSetOf(plan: PlanState, noteOf: (item: ItemId) => string, f
         ...(Object.keys(f.refs).length === 0 ? [] : [own(key.r(t), refs.enc(f.refs))]),
         ...(wanted.length > 0 || hadPeople ? [own(key.pa(t), assignees.enc(wanted.length === 0 ? null : [...wanted].sort(cmp)))] : []),
       );
-      addedItems.push({ id: t, name: f.name });
-      notes.push([t, file.notes.get(f.id) ?? ""]);
+      const overwrites = planNote !== "" && planNote !== fileNote;
+      addedItems.push({ id: t, name: f.name, back: earlier !== undefined, note: overwrites ? noteRow(planNote, fileNote) : null });
+      if (overwrites) replaced.push({ item: t, plan: planNote, file: fileNote });
+      else notes.push([t, fileNote]);
       return;
     }
     const fields: FieldChange[] = [];
@@ -276,10 +286,8 @@ export function changeSetOf(plan: PlanState, noteOf: (item: ItemId) => string, f
       itemWrites.push(own(key.pa(t), assignees.enc(wanted.length === 0 ? null : [...wanted].sort(cmp))));
     }
     fields.push(...(linkRows.get(t) ?? []));
-    const planNote = noteOf(t);
-    const fileNote = file.notes.get(f.id) ?? "";
     if (planNote !== fileNote) {
-      fields.push({ field: "note", plan: excerpt(planNote), file: excerpt(fileNote) });
+      fields.push(noteRow(planNote, fileNote));
       replaced.push({ item: t, plan: planNote, file: fileNote });
     }
     if (fields.length > 0) changed.push({ id: t, name: p.name, fields });
