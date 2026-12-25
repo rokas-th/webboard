@@ -31,6 +31,7 @@ import type { CalendarStash } from "../calendar/CalendarDialog";
 import { ChoiceDialog } from "../choices/ChoiceDialog";
 import { ChoiceStashes, type ChoiceStash } from "../choices/pick";
 import { FilterBar } from "../filter/FilterBar";
+import { SaveView } from "../filter/SaveView";
 import { BLANK_RECORD } from "../filter/store";
 import { useFiltered } from "../filter/useFiltered";
 import { ghostIds } from "../ghosts";
@@ -1110,6 +1111,7 @@ function WideShell(p: WideProps) {
         {session !== null && ui.dialog !== null && ui.dialog.t === "revert" && (
           <RevertDialog key={ui.dialog.id} session={session} id={ui.dialog.id} onClose={() => setUi({ dialog: null })} />
         )}
+        {filtered !== null && ui.dialog !== null && ui.dialog.t === "save-view" && <SaveView key={filtered.ctx.view.plan.id} filtered={filtered} frame="dialog" onClose={closeDialog} />}
         {ui.dialog !== null && ui.dialog.t === "palette" && <Palette commands={commands(ctx)} onClose={closeDialog} />}
         {ui.dialog !== null && ui.dialog.t === "share-join" && <JoinShareDialog onOpened={openPlan} onClose={closeDialog} />}
         {guest !== undefined && ui.dialog !== null && ui.dialog.t === "share-people" && <GuestPeopleDialog key={guest.id} share={guest} name={listing?.name ?? "Shared plan"} onClose={closeDialog} />}

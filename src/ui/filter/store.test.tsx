@@ -3,7 +3,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearToasts, COPY_DETAILS, Toasts } from "../../design/ui/Toast";
 import { DEFAULT_LIST_PREFS, listKey, writeListPrefs, type OldChip, type OldListFilter, type OldScope } from "../list/prefs";
 import { BLANK_FILTER, type PlanFilter } from "./filter";
-import { BLANK_RECORD, carriedFilter, filterKey, readFilter, readFilterRecord, readSavedFilter, useFilter, writeFilter, type FilterRecord } from "./store";
+import {
+  BLANK_RECORD,
+  carriedFilter,
+  dropUnreadableViews,
+  filterKey,
+  readFilter,
+  readFilterRecord,
+  readSavedFilter,
+  readSavedViews,
+  updateViews,
+  useFilter,
+  useViews,
+  viewsKey,
+  writeFilter,
+  type FilterRecord,
+  type SavedView,
+  type ViewsRead,
+} from "./store";
 import { FILTER_UNREADABLE, VALUE_LIMIT } from "./text";
 
 const PLAN = "planMesa001";
@@ -274,6 +291,104 @@ describe("useFilter", () => {
     expect(storage.getItem(filterKey(PLAN))).toBe(JSON.stringify(BLANK_RECORD));
     expect(toastTexts()).toEqual([FILTER_UNREADABLE]);
     expect(seen.every((r) => r.filter.only === "any")).toBe(true);
+  });
+});
+
+describe("the saved views", () => {
+  const ADA: SavedView = { id: "view1", name: "Ada’s open work", tab: "list", filter: filter({ values: [{ f: "assignee", v: "ada" }], only: "open" }) };
+  const LATE: SavedView = { id: "view2", name: "Late", tab: "timeline", filter: filter({ when: "late" }) };
+
+  const saveViews = (views: unknown, v: unknown = 1): string => {
+    const text = JSON.stringify({ v, views });
+    storage.setItem(viewsKey(PLAN), text);
+    return text;
+  };
+
+  const detailOf = (): string => {
+    const read = readSavedViews(storage, PLAN);
+    if (read.k !== "unreadable") throw new Error(`the views read as ${read.k}`);
+    return read.detail;
+  };
+
+  it("are none at first, each plan with its own, and round-trip", () => {
+    expect([viewsKey(PLAN), readSavedViews(storage, PLAN), storage.length]).toEqual(["webboard.views.planMesa001", { k: "ok", views: [] }, 0]);
+    updateViews(storage, PLAN, (now) => [...now, ADA, LATE]);
+    expect(storage.getItem(viewsKey(PLAN))).toBe(JSON.stringify({ v: 1, views: [ADA, LATE] }));
+    expect(readSavedViews(storage, PLAN)).toEqual({ k: "ok", views: [ADA, LATE] });
+    expect(readSavedViews(storage, OTHER)).toEqual({ k: "ok", views: [] });
+  });
+
+  it("keep the views of both writers, since each change starts from what is stored", () => {
+    updateViews(storage, PLAN, (now) => [...now, ADA]);
+    saveViews([ADA, LATE]);
+    updateViews(storage, PLAN, (now) => [...now, { ...LATE, id: "view3", name: "Late too" }]);
+    const read = readSavedViews(storage, PLAN);
+    expect(read.k === "ok" && read.views.map((x) => x.id)).toEqual(["view1", "view2", "view3"]);
+  });
+
+  it.each<[string, unknown, string]>([
+    ["no list", null, "views is null, not a list"],
+    ["a view with an extra key", [{ ...ADA, x: 1 }], "views[0] is {id, name, tab, filter, x}, not {filter, id, name, tab}"],
+    ["an id that is no id", [{ ...ADA, id: "a b" }], 'views[0].id is "a b", not an id'],
+    ["a repeated id", [ADA, { ...LATE, id: "view1" }], "views[1] repeats the id view1"],
+    ["a name of spaces", [{ ...ADA, name: "  " }], 'views[0].name is "  ", not a name of 1 to 80 characters'],
+    ["a name of 81 characters", [{ ...ADA, name: "x".repeat(81) }], `views[0].name is "${"x".repeat(81)}", not a name of 1 to 80 characters`],
+    ["an unknown tab", [{ ...ADA, tab: "chart" }], 'views[0].tab is "chart", not one of timeline, board, list'],
+    ["a broken filter", [ADA, { ...LATE, filter: { ...LATE.filter, when: "soon" } }], 'views[1].filter.when is "soon", not one of any, now, next, late'],
+    ["21 views", Array.from({ length: 21 }, (_, i) => ({ ...ADA, id: `v${i}` })), "views holds 21 views, not at most 20"],
+  ])("say why %s cannot be read and stay stored byte for byte", (_, views, reason) => {
+    const text = saveViews(views);
+    expect(detailOf()).toBe(`${reason}. The record was: ${text}`);
+    expect(() => updateViews(storage, PLAN, (now) => [...now, LATE])).toThrow("cannot be changed");
+    expect(storage.getItem(viewsKey(PLAN))).toBe(text);
+  });
+
+  it("give the whole stored text in the details, however long it is", () => {
+    const text = `{"v":1,"views":[${'"x",'.repeat(400)}`;
+    storage.setItem(viewsKey(PLAN), text);
+    expect(detailOf().endsWith(`The record was: ${text}`)).toBe(true);
+  });
+
+  it("are left alone when a newer WebBoard wrote them", () => {
+    const text = saveViews({ list: [] }, 2);
+    expect(readSavedViews(storage, PLAN)).toEqual({ k: "newer" });
+    expect(() => updateViews(storage, PLAN, () => [])).toThrow("cannot be changed");
+    expect(() => dropUnreadableViews(storage, PLAN)).toThrow("are newer, not unreadable");
+    expect(storage.getItem(viewsKey(PLAN))).toBe(text);
+  });
+
+  it("start over only when they are unreadable", () => {
+    saveViews([ADA]);
+    expect(() => dropUnreadableViews(storage, PLAN)).toThrow("are ok, not unreadable");
+    storage.setItem(viewsKey(PLAN), "{");
+    dropUnreadableViews(storage, PLAN);
+    expect([storage.getItem(viewsKey(PLAN)), readSavedViews(storage, PLAN)]).toEqual([null, { k: "ok", views: [] }]);
+  });
+
+  it("are not written when they would not read back, nor when the change refuses", () => {
+    const text = saveViews([ADA]);
+    expect(() => updateViews(storage, PLAN, (now) => [...now, ADA])).toThrow("views[1] repeats the id view1");
+    expect(() =>
+      updateViews(storage, PLAN, () => {
+        throw new Error("refused");
+      }),
+    ).toThrow("refused");
+    expect(storage.getItem(viewsKey(PLAN))).toBe(text);
+  });
+
+  it("reach the hook: none without a plan, then every change", () => {
+    const seen: ViewsRead[] = [];
+    function Probe(p: { plan: string | null }) {
+      seen.push(useViews(p.plan));
+      return null;
+    }
+    saveViews([ADA]);
+    const view = render(<Probe plan={null} />);
+    expect(seen.slice(-1)).toEqual([{ k: "ok", views: [] }]);
+    view.rerender(<Probe plan={PLAN} />);
+    expect(seen.slice(-1)).toEqual([{ k: "ok", views: [ADA] }]);
+    act(() => updateViews(storage, PLAN, (now) => [LATE, ...now]));
+    expect(seen.slice(-1)).toEqual([{ k: "ok", views: [LATE, ADA] }]);
   });
 });
 

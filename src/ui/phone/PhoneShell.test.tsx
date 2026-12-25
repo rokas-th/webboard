@@ -23,7 +23,7 @@ import { closeConverted, CONVERTED_TITLE, OPEN_PLAN, shownConverted } from "../s
 import { exportFlow, importFlow } from "../shell/fileFlows";
 import { DEFAULT_LIST_PREFS, writeListPrefs } from "../list/prefs";
 import { BLANK_FILTER } from "../filter/filter";
-import { BLANK_RECORD, readFilter, writeFilter } from "../filter/store";
+import { BLANK_RECORD, readFilter, readSavedViews, updateViews, writeFilter, type SavedView } from "../filter/store";
 import { PLACE_KEY, useUi, type UiState, type ViewKind } from "../state";
 import { DEFAULT_DEVICE, saveDevice } from "../device";
 import { orderedSides } from "../choices/order";
@@ -411,6 +411,68 @@ describe('PhoneShell, data-form="phone"', () => {
     await shown(t);
     fireEvent.click(screen.getByRole("button", { name: "Filter" }));
     expect(within(screen.getByRole("dialog", { name: "Filter" })).queryByRole("group", { name: "Other tasks" })).toBeNull();
+  });
+
+  describe("saved views", () => {
+    const LATE: SavedView = { id: "view1", name: "Late", tab: "timeline", filter: { ...BLANK_FILTER, only: "open" } };
+    const planOf = (t: TestSession): PlanId => t.session.view().plan.id;
+    const lineName = (): string | null | undefined => document.querySelector(".phone-filter-name")?.textContent;
+    const filterSheet = (): HTMLElement => screen.getByRole("dialog", { name: "Filter" });
+    const viewRows = (): [string | null, string | null][] => [...filterSheet().querySelectorAll("[data-view-id]")].map((b) => [b.textContent, b.getAttribute("aria-pressed")]);
+    const openSheet = (): void => {
+      const open = document.querySelector<HTMLElement>('.phone-filter [data-filter="open"]');
+      if (open === null) throw new Error("no Filter button");
+      open.focus();
+      fireEvent.click(open);
+    };
+
+    it("lists them first in the sheet, shows one with its tab and without the search, and names it on the line", async () => {
+      const t = await made();
+      updateViews(window.localStorage, planOf(t), () => [LATE]);
+      await shown(t);
+      setUiNow({ query: "ship" });
+      openSheet();
+      expect([filterSheet().querySelector("legend")?.textContent, viewRows()]).toEqual(["Views", [["✓All tasks", "true"], ["Late", "false"]]]);
+      fireEvent.click(within(filterSheet()).getByRole("button", { name: "Late" }));
+      expect([lastUi().view, lastUi().query, lineName(), viewRows()]).toEqual(["timeline", "", "Late", [["All tasks", "false"], ["✓Late", "true"]]]);
+      fireEvent.click(within(filterSheet()).getByRole("checkbox", { name: "Milestone" }));
+      expect(lineName()).toBe("Late (changed)");
+      fireEvent.click(within(filterSheet()).getByRole("button", { name: "Clear" }));
+      expect([lineName(), readFilter(window.localStorage, planOf(t))]).toEqual(["All tasks", BLANK_RECORD]);
+    });
+
+    it("saves one in a sheet over the filter sheet and gives the focus to it", async () => {
+      const t = await made();
+      await shown(t);
+      openSheet();
+      expect(within(filterSheet()).queryByRole("button", { name: "Save as view…" })).toBeNull();
+      fireEvent.click(within(filterSheet()).getByRole("radio", { name: "Open" }));
+      const ask = within(filterSheet()).getByRole("button", { name: "Save as view…" });
+      ask.focus();
+      fireEvent.click(ask);
+      const save = screen.getByRole("dialog", { name: "Save as view" });
+      expect([save.classList.contains("sheet"), save.querySelectorAll(".sheet-close").length]).toEqual([true, 1]);
+      fireEvent.change(within(save).getByRole("textbox", { name: "Name" }), { target: { value: "Still open" } });
+      fireEvent.click(within(save).getByRole("button", { name: "Save" }));
+      const read = readSavedViews(window.localStorage, planOf(t));
+      expect(read.k === "ok" && read.views.map((v) => [v.name, v.tab, v.filter.only])).toEqual([["Still open", "list", "open"]]);
+      expect([screen.queryByRole("dialog", { name: "Save as view" }), lineName(), viewRows()]).toEqual([null, "Still open", [["All tasks", "false"], ["✓Still open", "true"]]]);
+      expect(document.activeElement?.textContent).toBe("✓Still open");
+    });
+
+    it("deletes one through the system's own menu", async () => {
+      const t = await made();
+      updateViews(window.localStorage, planOf(t), () => [LATE]);
+      writeFilter(window.localStorage, planOf(t), { ...BLANK_RECORD, filter: LATE.filter, view: "view1" });
+      await shown(t);
+      openSheet();
+      fireEvent.click(within(filterSheet()).getByRole("button", { name: "View menu" }));
+      await settle();
+      const ask = newAsk();
+      expect(ask.sections.flatMap((s) => s.rows.map((r) => r.title))).toEqual(["Delete this view"]);
+      chooseNew(ask, "Delete this view");
+      expect([readSavedViews(window.localStorage, planOf(t)), lineName(), toastTexts()]).toEqual([{ k: "ok", views: [] }, "All tasks", ["View “Late” deleted. No task was changed."]]);
+    });
   });
 
   it("the read-only Timeline zooms by pinch, and a hold opens the item's sheet", async () => {

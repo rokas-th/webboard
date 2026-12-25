@@ -25,7 +25,7 @@ const SECTIONS: readonly PickSection[] = [
 
 const rows = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('.context-menu [role^="menuitem"]')];
 
-function shown(at: Point = { x: 40, y: 50 }, sections: readonly PickSection[] = SECTIONS) {
+function shown(at: Point = { x: 40, y: 50 }, sections: readonly PickSection[] = SECTIONS, heading?: string) {
   const chosen = vi.fn<(id: string) => void>();
   const closed = vi.fn<() => void>();
   const anchor = document.createElement("button");
@@ -34,7 +34,7 @@ function shown(at: Point = { x: 40, y: 50 }, sections: readonly PickSection[] = 
   render(
     <>
       <button type="button">outside</button>
-      <ContextMenu label="Now options" at={at} anchor={anchor} sections={sections} onChosen={chosen} onClose={closed} />
+      <ContextMenu label="Now options" heading={heading} at={at} anchor={anchor} sections={sections} onChosen={chosen} onClose={closed} />
     </>,
   );
   return { chosen, closed, anchor };
@@ -266,5 +266,80 @@ describe("ContextMenu", () => {
     expect(clampedAt({ x: 40, y: 50 }, { width: 200, height: 120 }, view)).toEqual({ x: 40, y: 50 });
     expect(clampedAt({ x: 1000, y: 690 }, { width: 200, height: 120 }, view)).toEqual({ x: 768, y: 548 });
     expect(clampedAt({ x: -20, y: -5 }, { width: 200, height: 120 }, view)).toEqual({ x: 20, y: 38 });
+  });
+
+  describe("with a heading", () => {
+    const HEADING = "Ada’s open work";
+    const headed = () => shown({ x: 40, y: 50 }, SECTIONS, HEADING);
+    const close = (): HTMLElement => screen.getByRole("button", { name: "Close" });
+
+    it("stands under its title and a close button, which are not rows of the menu", () => {
+      headed();
+      const menu = screen.getByRole("menu", { name: "Now options" });
+      const box = menu.parentElement;
+      expect(box?.className).toBe("context-menu headed");
+      expect([box?.style.left, box?.style.top]).toEqual(["40px", "50px"]);
+      expect(document.querySelector(".context-menu-heading")?.textContent).toBe(HEADING);
+      expect([close().className, menu.contains(close()), box?.contains(close())]).toEqual(["menu-close", false, true]);
+      expect(document.activeElement).toBe(rows()[0]);
+    });
+
+    it("closes with the button and gives the focus back to its opener", () => {
+      const opener = document.createElement("button");
+      document.body.append(opener);
+      opener.focus();
+      const { closed, chosen } = headed();
+      fireEvent.pointerDown(close());
+      fireEvent.click(close(), { detail: 1 });
+      expect([closed.mock.calls.length, chosen.mock.calls.length]).toEqual([1, 0]);
+      close().focus();
+      cleanup();
+      expect(document.activeElement).toBe(opener);
+    });
+
+    it("keeps every key but Escape and Tab on the close button from the page", () => {
+      const { closed } = headed();
+      const page = vi.fn<(e: KeyboardEvent) => void>();
+      window.addEventListener("keydown", page);
+      close().focus();
+      ["Delete", "Backspace", "2", "ArrowDown", "Enter"].forEach((key) => fireEvent.keyDown(close(), { key }));
+      expect([page.mock.calls.length, closed.mock.calls.length, document.activeElement === close()]).toEqual([0, 0, true]);
+      fireEvent.keyDown(close(), { key: "Escape" });
+      window.removeEventListener("keydown", page);
+      expect([page.mock.calls.length, closed.mock.calls.length]).toEqual([0, 1]);
+    });
+
+    it("goes from the rows to the close button and back with Tab, and stays open", () => {
+      const { closed } = headed();
+      fireEvent.keyDown(rows()[0], { key: "Tab" });
+      expect(document.activeElement).toBe(close());
+      fireEvent.keyDown(close(), { key: "Tab" });
+      expect(document.activeElement).toBe(rows()[0]);
+      expect(closed).not.toHaveBeenCalled();
+    });
+
+    it("moves through its rows with the arrow keys", () => {
+      headed();
+      fireEvent.keyDown(rows()[0], { key: "ArrowUp" });
+      expect(document.activeElement).toBe(rows()[3]);
+    });
+
+    it("does not close from the tap that ends the hold which opened it", () => {
+      const { closed } = headed();
+      fireEvent.click(close(), { detail: 1 });
+      expect(closed).not.toHaveBeenCalled();
+      fireEvent.click(close(), { detail: 0 });
+      expect(closed).toHaveBeenCalledTimes(1);
+    });
+
+    it("focuses the menu itself under a finger on Android, so its keys stay in the menu", () => {
+      setPlatform(ANDROID_PHONE);
+      const opener = document.createElement("button");
+      document.body.append(opener);
+      opener.focus();
+      vi.spyOn(opener, "matches").mockReturnValue(false);
+      headed();
+      expect(document.activeElement).toBe(screen.getByRole("menu"));
+    });
   });
 });

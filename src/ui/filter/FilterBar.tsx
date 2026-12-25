@@ -4,9 +4,12 @@ import { useUiValue } from "../state";
 import { FilterNotes } from "./FilterNotes";
 import { OthersSwitch } from "./FilterParts";
 import { FilterPopover } from "./FilterPopover";
-import { CLEAR, FILTER, tasksText } from "./text";
+import { CLEAR, FILTER, SAVE_AS_VIEW, tasksText } from "./text";
 import { useFilterEdit, type Filtered } from "./useFiltered";
 import { FILTER_PARTS, partLabel, type FilterPart } from "./values";
+import { deskTab, useFocusAfterSave, useViewEdit } from "./views";
+import { ViewsBar } from "./ViewsBar";
+import { ViewsTrouble } from "./ViewsTrouble";
 
 interface Opened {
   part: FilterPart;
@@ -16,8 +19,11 @@ interface Opened {
 export function FilterBar({ filtered }: { filtered: Filtered }) {
   const [opened, setOpened] = useState<Opened | null>(null);
   const bar = useRef<HTMLDivElement>(null);
+  const viewsBar = useRef<HTMLDivElement>(null);
   const { ui } = useUiValue();
   const edit = useFilterEdit(filtered);
+  const views = useViewEdit(filtered, deskTab);
+  useFocusAfterSave(viewsBar, views.savable);
   const { ctx, record, match, count } = filtered;
   if (count.total === 0) return null;
 
@@ -30,6 +36,8 @@ export function FilterBar({ filtered }: { filtered: Filtered }) {
 
   return (
     <>
+      <ViewsBar edit={views} root={viewsBar} />
+      <ViewsTrouble plan={ctx.view.plan.id} read={views.read} root={viewsBar} frame="dialog" />
       <div ref={bar} className="filter-bar" role="group" aria-label={FILTER}>
         <span className="filter-title" aria-hidden="true">
           {FILTER}
@@ -56,6 +64,11 @@ export function FilterBar({ filtered }: { filtered: Filtered }) {
         {match !== null && (
           <button type="button" className="tool-btn" data-filter="clear" onClick={clear}>
             {CLEAR}
+          </button>
+        )}
+        {views.savable && (
+          <button type="button" className="tool-btn save-view" data-filter="save" aria-haspopup="dialog" onClick={views.ask}>
+            {SAVE_AS_VIEW}
           </button>
         )}
         {match !== null && (

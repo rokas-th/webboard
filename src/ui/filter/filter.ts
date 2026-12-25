@@ -35,6 +35,10 @@ export const ONLIES: readonly Only[] = ["any", "open", "soon", "blocked", "unsch
 
 export const MAX_VALUES = 32;
 
+export const MAX_VIEWS = 20;
+
+export const MAX_VIEW_NAME = 80;
+
 export const NEXT_DAYS = 30;
 
 const SOON_WORKDAYS = 7;

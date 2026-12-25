@@ -44,6 +44,7 @@ import { ChoiceSheet } from "./ChoiceSheet";
 import { RevertDialog } from "../panel/History";
 import { ItemSheet } from "./ItemSheet";
 import { PhoneBoard } from "./PhoneBoard";
+import { SaveView } from "../filter/SaveView";
 import { PhoneFilter, PhoneNoneFits } from "./PhoneFilter";
 import { PhoneList } from "./PhoneList";
 import { useNativeTabBar } from "./nativeTabBar";
@@ -52,7 +53,7 @@ import { PhoneStatus } from "./PhoneStatus";
 import { PhoneTopBar } from "./PhoneTopBar";
 import { CreateError, ImportButton, NEW_PLAN, PlansSheet } from "./PlansSheet";
 
-function PlanDialog(p: { session: PlanSession; dialog: DialogState; local: string; onClose(): void }): ReactElement | null {
+function PlanDialog(p: { session: PlanSession; filtered: Filtered; dialog: DialogState; local: string; onClose(): void }): ReactElement | null {
   const d = p.dialog;
   switch (d.t) {
     case "choice":
@@ -68,6 +69,8 @@ function PlanDialog(p: { session: PlanSession; dialog: DialogState; local: strin
       );
     case "revert":
       return <RevertDialog key={d.id} session={p.session} id={d.id} frame="sheet" onClose={p.onClose} />;
+    case "save-view":
+      return <SaveView filtered={p.filtered} frame="sheet" onClose={p.onClose} />;
     case "palette":
     case "item":
     case "share-join":
@@ -229,7 +232,7 @@ function OpenPlan(p: { session: PlanSession; registry: Registry; clock: Clock; t
         </ViewIds.Provider>
       )}
       {dialog !== null ? (
-        <PlanDialog session={p.session} dialog={dialog} local={local} onClose={closeDialog} />
+        <PlanDialog session={p.session} filtered={filtered} dialog={dialog} local={local} onClose={closeDialog} />
       ) : (
         selected !== null && ui.settings === null && ui.review === null && (
           <ItemSheet

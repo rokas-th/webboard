@@ -386,6 +386,7 @@ describe("the Cyberdeck look", () => {
       [`${TOUCH} .popover-close::after`]: `${TOUCH} .popover-close`,
       [`${TOUCH} .popover-close::before`]: `${TOUCH} .popover-close`,
       [`${TOUCH} .palette-close::before`]: `${TOUCH} .palette-close`,
+      [`${TOUCH} .menu-close::after`]: `${TOUCH} .menu-close`,
       [`${TOUCH} .panel .actions button::before`]: `${TOUCH} .panel .actions button`,
       [`${TOUCH} .sync-tabs button::before`]: `${TOUCH} .sync-tabs button`,
       [`${TOUCH} .sync-buttons button::before`]: `${TOUCH} .sync-buttons button`,
@@ -1052,6 +1053,7 @@ const BUTTON_HOVERS = [
   ".inspector-close:hover:not(:disabled)",
   ".popover-close:hover:not(:disabled)",
   ".palette-close:hover:not(:disabled)",
+  ".menu-close:hover:not(:disabled)",
 ];
 
 describe("iOS presses", () => {
@@ -1094,6 +1096,42 @@ describe("iOS presses", () => {
   it("renders every field on iOS at 16 px or more, so focusing one does not zoom", () => {
     const fields = sheet.rules.filter((r) => r.selector.startsWith(`${TOUCH} `) && r.decls["font-size"] !== undefined && /^(input|select|textarea)$/.test(r.selector.slice(TOUCH.length + 1)));
     expect(fields.map((r) => [r.selector, r.decls["font-size"], r.conditions])).toEqual(["input", "select", "textarea"].map((f) => [`${TOUCH} ${f}`, "max(16px, 1em) !important", []]));
+  });
+});
+
+describe("a menu with a heading", () => {
+  const of = (sel: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 0).map((r) => r.decls));
+
+  it("stays inside the window and scrolls its rows under the title and the close button", () => {
+    expect([of(".context-menu.headed")["display"], of(".context-menu.headed")["flex-direction"], of(".context-menu.headed")["max-height"]]).toEqual([
+      "flex",
+      "column",
+      "calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom))",
+    ]);
+    expect([of(".context-menu-head")["flex"], of(".context-menu-list")["min-height"], of(".context-menu-list")["overflow-y"], of(".context-menu-heading")["overflow-wrap"]]).toEqual(["none", "0", "auto", "anywhere"]);
+  });
+
+  it("has a close button of 28 px, 44 px on touch", () => {
+    expect([".menu-close", `${TOUCH} .menu-close`].map((sel) => [of(sel)["width"], of(sel)["height"]])).toEqual([
+      ["28px", "28px"],
+      ["44px", "44px"],
+    ]);
+  });
+});
+
+describe("the saved views", () => {
+  const of = (sel: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 0).map((r) => r.decls));
+
+  it("scroll sideways in one row, a long name cut and its changed mark never", () => {
+    expect([of(".views-row")["overflow-x"], of(".views-row")["min-width"], of(".view-btn")["flex"], of(".view-btn")["max-width"]]).toEqual(["auto", "0", "none", "260px"]);
+    [".view-btn .view-name", ".phone-filter-name .view-name"].forEach((sel) => expect([sel, of(sel)["overflow"], of(sel)["text-overflow"]]).toEqual([sel, "hidden", "ellipsis"]));
+    expect([of(".view-changed")["flex"], of(".view-changed")["white-space"]]).toEqual(["none", "pre"]);
+  });
+
+  it("underline the view that is shown, and take 44 px on touch", () => {
+    expect(of('.view-btn[aria-pressed="true"]')["border-bottom-color"]).toBe(of(".save-view")["color"]);
+    expect([".view-btn", ".views-bar .view-more"].map((sel) => of(`${TOUCH} ${sel}`)["height"])).toEqual(["44px", "44px"]);
+    expect([of(`${TOUCH} .views-trouble .button-small`)["min-height"], of(`${TOUCH} .filter-sheet .view-more`)["min-width"]]).toEqual(["44px", "44px"]);
   });
 });
 

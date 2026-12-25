@@ -140,6 +140,7 @@ describe("dialogIn", () => {
   it.each<[DialogState, boolean]>([
     [{ t: "choice", id: "c1", side: "a" }, true],
     [{ t: "revert", id: "e1" }, true],
+    [{ t: "save-view" }, true],
     [{ t: "palette" }, false],
     [{ t: "item" }, false],
     [{ t: "share-join" }, false],

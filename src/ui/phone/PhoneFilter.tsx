@@ -3,16 +3,24 @@ import { Sheet } from "../common/Sheet";
 import { FilterNotes } from "../filter/FilterNotes";
 import { MoreParts, OthersRadios, ValueTicks, WhenRadios } from "../filter/FilterParts";
 import { NoneFits } from "../filter/NoneFits";
-import { ALL_TASKS, ALL_TASKS_CHANGED, CLEAR, DATES, FILTER, filterButton, OTHER_TASKS, PERSON, STEP, tasksText } from "../filter/text";
+import { ALL_TASKS, CLEAR, DATES, FILTER, filterButton, OTHER_TASKS, PERSON, SAVE_AS_VIEW, STEP, tasksText } from "../filter/text";
 import { useFilterEdit, type Filtered } from "../filter/useFiltered";
 import { partsInUse } from "../filter/values";
+import { ViewName } from "../filter/ViewName";
+import { ViewRows } from "../filter/ViewRows";
+import { useFocusAfterSave, useViewEdit, type TabPatch } from "../filter/views";
 import { useUiValue } from "../state";
+import { phoneViewPatch } from "./views";
+
+const phoneTab: TabPatch = (from, to) => phoneViewPatch(from, to) ?? {};
 
 export function PhoneFilter({ filtered }: { filtered: Filtered }) {
   const [open, setOpen] = useState(false);
   const parts = useRef<HTMLDivElement>(null);
   const { ui } = useUiValue();
   const edit = useFilterEdit(filtered);
+  const views = useViewEdit(filtered, phoneTab);
+  useFocusAfterSave(parts, views.savable);
   const { ctx, record, match, count } = filtered;
   if (count.total === 0) return null;
 
@@ -26,7 +34,9 @@ export function PhoneFilter({ filtered }: { filtered: Filtered }) {
   return (
     <>
       <div className="phone-filter">
-        <span className="phone-filter-name">{match === null ? ALL_TASKS : ALL_TASKS_CHANGED}</span>
+        <span className="phone-filter-name">
+          <ViewName name={views.active === null ? ALL_TASKS : views.active.name} changed={views.changed} />
+        </span>
         <button type="button" className={match === null ? "tool-btn" : "tool-btn on"} data-filter="open" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
           {filterButton(partsInUse(ctx, record.filter))}
         </button>
@@ -39,6 +49,7 @@ export function PhoneFilter({ filtered }: { filtered: Filtered }) {
       <FilterNotes filtered={filtered} />
       <Sheet open={open} title={FILTER} onClose={() => setOpen(false)}>
         <div ref={parts} className="filter-sheet">
+          <ViewRows plan={ctx.view.plan.id} edit={views} root={parts} />
           <fieldset className="filter-part">
             <legend>{PERSON}</legend>
             <ValueTicks filtered={filtered} edit={edit} field="assignee" />
@@ -63,6 +74,11 @@ export function PhoneFilter({ filtered }: { filtered: Filtered }) {
               <button type="button" className="button-small" data-filter="clear" onClick={clear}>
                 {CLEAR}
               </button>
+              {views.savable && (
+                <button type="button" className="button-small save-view" data-filter="save" aria-haspopup="dialog" onClick={views.ask}>
+                  {SAVE_AS_VIEW}
+                </button>
+              )}
             </div>
           )}
         </div>

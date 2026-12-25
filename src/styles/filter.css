@@ -8,6 +8,119 @@
   padding: 12px 24px 0;
 }
 
+.views-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px 24px 0;
+}
+
+.views-row {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
+.view-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  box-sizing: border-box;
+  max-width: 260px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  font-family: var(--prose);
+  font-size: var(--fs-body);
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--dim);
+}
+
+.view-btn[aria-pressed="true"] {
+  border-bottom-color: var(--cyan);
+  color: var(--text);
+}
+
+.view-btn:focus-visible {
+  outline-offset: -2px;
+}
+
+.view-btn .view-name,
+.phone-filter-name .view-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.view-changed {
+  flex: none;
+  white-space: pre;
+}
+
+.views-bar .view-more {
+  flex: none;
+  justify-content: center;
+  min-width: 28px;
+  padding: 0 6px;
+}
+
+.save-view {
+  color: var(--cyan);
+  border-color: var(--cyan-dim);
+}
+
+.views-trouble {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 24px 0;
+}
+
+.views-trouble p {
+  margin: 0;
+  font-family: var(--prose);
+  font-size: var(--fs-small);
+  line-height: 1.5;
+  color: var(--dim);
+}
+
+.filter-sheet .views-trouble {
+  padding: 8px 0 0;
+}
+
+.view-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.view-row .filter-row {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.view-row .view-more {
+  flex: none;
+}
+
+.view-form .view-note {
+  margin: 12px 0 0;
+  font-size: var(--fs-small);
+  color: var(--dim);
+}
+
 .filter-title {
   flex: none;
   min-width: 52px;
@@ -217,6 +330,9 @@ html:is([data-os="ios"], [data-os="android"]) .filter-others .seg button {
 }
 
 .filter-sheet .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-top: 16px;
 }
 
@@ -230,10 +346,8 @@ html:is([data-os="ios"], [data-os="android"]) .filter-others .seg button {
 }
 
 .phone-filter-name {
+  display: flex;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-family: var(--prose);
   font-size: var(--fs-body-l);
   color: var(--text);
@@ -263,5 +377,19 @@ html:is([data-os="ios"], [data-os="android"]) .filter-pop-title {
 
 html:is([data-os="ios"], [data-os="android"]) .none-fits .button-small,
 html:is([data-os="ios"], [data-os="android"]) .filter-sheet .button-small {
+  min-height: var(--tap);
+}
+
+html:is([data-os="ios"], [data-os="android"]) .view-btn,
+html:is([data-os="ios"], [data-os="android"]) .views-bar .view-more {
+  height: var(--tap);
+}
+
+html:is([data-os="ios"], [data-os="android"]) .views-bar .view-more,
+html:is([data-os="ios"], [data-os="android"]) .filter-sheet .view-more {
+  min-width: var(--tap);
+}
+
+html:is([data-os="ios"], [data-os="android"]) .views-trouble .button-small {
   min-height: var(--tap);
 }

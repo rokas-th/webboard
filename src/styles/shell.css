@@ -568,6 +568,103 @@ html:is([data-os="ios"], [data-os="android"]) .popover > .popover-close {
   outline-offset: 0;
 }
 
+.context-menu.headed {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+}
+
+.context-menu-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px 0 12px;
+}
+
+.context-menu-heading {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--prose);
+  font-size: var(--fs-body);
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text);
+}
+
+.context-menu-list {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.context-menu-list:focus {
+  outline: none;
+}
+
+.menu-close {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--dim);
+  background: transparent;
+  border: none;
+  border-radius: var(--r-round);
+  isolation: isolate;
+}
+
+.menu-close svg {
+  width: 12px;
+  height: 12px;
+}
+
+.menu-close:focus-visible {
+  outline-offset: -2px;
+}
+
+@media (hover: hover) {
+  .menu-close:hover:not(:disabled) {
+    color: var(--cyan);
+    background: transparent;
+    border-color: transparent;
+  }
+}
+
+:where(html:is([data-os="ios"], [data-os="android"])) .menu-close:active:not(:disabled) {
+  color: var(--cyan);
+  background: transparent;
+  border-color: transparent;
+}
+
+html:is([data-os="ios"], [data-os="android"]) .menu-close {
+  position: relative;
+  width: var(--tap);
+  height: var(--tap);
+}
+
+html:is([data-os="ios"], [data-os="android"]) .menu-close::after {
+  content: "";
+  position: absolute;
+  inset: 7px;
+  z-index: -1;
+  border-radius: var(--r-round);
+  background: rgba(var(--line-rgb), 0.9);
+}
+
+html:is([data-os="ios"], [data-os="android"]) .menu-close svg {
+  width: 14px;
+  height: 14px;
+}
+
+html:is([data-os="ios"], [data-os="android"]) .menu-close:focus-visible {
+  outline-offset: -8px;
+}
+
 .modal p {
   font-family: var(--prose);
   font-size: var(--fs-body-l);

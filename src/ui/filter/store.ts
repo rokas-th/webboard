@@ -3,7 +3,8 @@ import { toast } from "../../design/ui/Toast";
 import type { PlanId } from "../../domain/model";
 import { listKey, readListRecord, useListPrefs, type OldListFilter, type OldScope } from "../list/prefs";
 import { recordText } from "../list/text";
-import { BLANK_FILTER, FILTER_FIELDS, isBlank, MAX_VALUES, ONLIES, OTHERS, sameValue, WHENS, type FilterField, type FilterValue, type Others, type PlanFilter } from "./filter";
+import type { ViewKind } from "../state";
+import { BLANK_FILTER, FILTER_FIELDS, isBlank, MAX_VALUES, MAX_VIEW_NAME, MAX_VIEWS, ONLIES, OTHERS, sameValue, WHENS, type FilterField, type FilterValue, type Others, type PlanFilter } from "./filter";
 import { FILTER_UNREADABLE } from "./text";
 
 export interface FilterRecord {
@@ -17,6 +18,17 @@ export const BLANK_RECORD: FilterRecord = Object.freeze({ v: 1, filter: BLANK_FI
 
 export const filterKey = (plan: PlanId): string => `webboard.filter.${plan}`;
 
+export interface SavedView {
+  id: string;
+  name: string;
+  tab: ViewKind;
+  filter: PlanFilter;
+}
+
+export type ViewsRead = { k: "ok"; views: readonly SavedView[] } | { k: "unreadable"; detail: string } | { k: "newer" };
+
+export const viewsKey = (plan: PlanId): string => `webboard.views.${plan}`;
+
 type Read<T> = { ok: true; value: T } | { ok: false; reason: string };
 
 const MAX_CARRIED = MAX_VALUES + 1;
@@ -25,6 +37,9 @@ const ID = /^[A-Za-z0-9_-]+$/;
 const RECORD_KEYS: readonly string[] = ["filter", "others", "v", "view"];
 const PLAN_FILTER_KEYS: readonly string[] = ["only", "values", "when"];
 const VALUE_KEYS: readonly string[] = ["f", "v"];
+const VIEWS_KEYS: readonly string[] = ["v", "views"];
+const VIEW_KEYS: readonly string[] = ["filter", "id", "name", "tab"];
+const TABS: readonly ViewKind[] = ["timeline", "board", "list"];
 const KINDS: readonly unknown[] = ["task", "milestone"];
 
 const fail = (reason: string): { ok: false; reason: string } => ({ ok: false, reason });
@@ -90,14 +105,19 @@ function readPlanFilter(v: unknown): Read<PlanFilter> {
   return { ok: true, value: { values: values.value, when: when.value, only: only.value } };
 }
 
-export function readFilterRecord(raw: string): Read<FilterRecord> {
-  let v: unknown;
+function readJson(raw: string): Read<unknown> {
   try {
-    v = JSON.parse(raw);
+    return { ok: true, value: JSON.parse(raw) };
   } catch (e) {
     if (e instanceof SyntaxError) return fail(`it is not JSON (${e.message})`);
     throw e;
   }
+}
+
+export function readFilterRecord(raw: string): Read<FilterRecord> {
+  const json = readJson(raw);
+  if (!json.ok) return json;
+  const v = json.value;
   if (!isObject(v) || !hasExactKeys(v, RECORD_KEYS)) return fail(`the record is ${keysOf(v)}, not ${shape(RECORD_KEYS)}`);
   const version = field(v, "v");
   if (version !== 1) return fail(`v is ${JSON.stringify(version)}, not 1`);
@@ -108,6 +128,46 @@ export function readFilterRecord(raw: string): Read<FilterRecord> {
   const others = readOneOf(OTHERS, field(v, "others"), "others");
   if (!others.ok) return others;
   return { ok: true, value: { v: 1, filter: filter.value, view: view.value, others: others.value } };
+}
+
+function readView(v: unknown, at: string, before: readonly SavedView[]): Read<SavedView> {
+  if (!isObject(v) || !hasExactKeys(v, VIEW_KEYS)) return fail(`${at} is ${keysOf(v)}, not ${shape(VIEW_KEYS)}`);
+  const id = field(v, "id");
+  if (!isId(id)) return fail(`${at}.id is ${JSON.stringify(id)}, not an id`);
+  if (before.some((b) => b.id === id)) return fail(`${at} repeats the id ${id}`);
+  const name = field(v, "name");
+  if (typeof name !== "string" || name.trim() === "" || name.length > MAX_VIEW_NAME) return fail(`${at}.name is ${JSON.stringify(name)}, not a name of 1 to ${MAX_VIEW_NAME} characters`);
+  const tab = readOneOf(TABS, field(v, "tab"), `${at}.tab`);
+  if (!tab.ok) return tab;
+  const filter = readPlanFilter(field(v, "filter"));
+  return filter.ok ? { ok: true, value: { id, name, tab: tab.value, filter: filter.value } } : fail(`${at}.${filter.reason}`);
+}
+
+function readViewList(v: unknown): Read<readonly SavedView[]> {
+  if (!Array.isArray(v)) return fail(`views is ${JSON.stringify(v)}, not a list`);
+  if (v.length > MAX_VIEWS) return fail(`views holds ${v.length} views, not at most ${MAX_VIEWS}`);
+  const list: readonly unknown[] = v;
+  return list.reduce<Read<readonly SavedView[]>>(
+    (acc, x, i) => {
+      if (!acc.ok) return acc;
+      const read = readView(x, `views[${i}]`, acc.value);
+      return read.ok ? { ok: true, value: [...acc.value, read.value] } : read;
+    },
+    { ok: true, value: [] },
+  );
+}
+
+const isNewer = (version: unknown): boolean => typeof version === "number" && Number.isInteger(version) && version > 1;
+
+function readViewsRecord(raw: string): Read<readonly SavedView[]> | "newer" {
+  const json = readJson(raw);
+  if (!json.ok) return json;
+  const v = json.value;
+  if (!isObject(v)) return fail(`the record is ${keysOf(v)}, not ${shape(VIEWS_KEYS)}`);
+  const version = field(v, "v");
+  if (isNewer(version)) return "newer";
+  if (!hasExactKeys(v, VIEWS_KEYS)) return fail(`the record is ${keysOf(v)}, not ${shape(VIEWS_KEYS)}`);
+  return version === 1 ? readViewList(field(v, "views")) : fail(`v is ${JSON.stringify(version)}, not 1`);
 }
 
 const instead = (chips: readonly FilterValue[], f: FilterField, v: string | null): readonly FilterValue[] => [...chips.filter((c) => c.f !== f), { f, v }];
@@ -158,6 +218,8 @@ const readRaws = (raws: Raws): { ok: true; value: FilterRecord } | { ok: false; 
 
 const listeners = new Set<() => void>();
 
+const tell = (): void => [...listeners].forEach((cb) => cb());
+
 const subscribe = (cb: () => void): (() => void) => {
   listeners.add(cb);
   return () => {
@@ -172,7 +234,7 @@ export function writeFilter(storage: Storage, plan: PlanId, next: FilterRecord):
   const check = readFilterRecord(text);
   if (!check.ok) throw new Error(`The filter for ${plan} would not read back: ${check.reason}`);
   storage.setItem(filterKey(plan), text);
-  [...listeners].forEach((cb) => cb());
+  tell();
 }
 
 export function keepCarried(storage: Storage, plan: PlanId): void {
@@ -212,4 +274,50 @@ export function useFilter(plan: PlanId | null): FilterRecord {
     if (plan !== null) readFilter(window.localStorage, plan);
   }, [plan, bad]);
   return useSyncExternalStore(subscribe, () => (plan === null ? BLANK_RECORD : entryOf(plan).record));
+}
+
+const NO_VIEWS: ViewsRead = Object.freeze({ k: "ok", views: Object.freeze([]) });
+
+const viewsOf = (raw: string | null): ViewsRead => {
+  if (raw === null) return NO_VIEWS;
+  const read = readViewsRecord(raw);
+  if (read === "newer") return { k: "newer" };
+  return read.ok ? { k: "ok", views: read.value } : { k: "unreadable", detail: recordText(read.reason, raw, raw.length) };
+};
+
+export const readSavedViews = (storage: Storage, plan: PlanId): ViewsRead => viewsOf(storage.getItem(viewsKey(plan)));
+
+export function updateViews(storage: Storage, plan: PlanId, change: (now: readonly SavedView[]) => readonly SavedView[]): void {
+  const now = readSavedViews(storage, plan);
+  if (now.k !== "ok") throw new Error(`The saved views for ${plan} are ${now.k} and cannot be changed`);
+  try {
+    const text = JSON.stringify({ v: 1, views: change(now.views) });
+    const check = readViewsRecord(text);
+    if (check === "newer" || !check.ok) throw new Error(`The saved views for ${plan} would not read back: ${check === "newer" ? check : check.reason}`);
+    storage.setItem(viewsKey(plan), text);
+  } finally {
+    tell();
+  }
+}
+
+export function dropUnreadableViews(storage: Storage, plan: PlanId): void {
+  const now = readSavedViews(storage, plan);
+  if (now.k !== "unreadable") throw new Error(`The saved views for ${plan} are ${now.k}, not unreadable`);
+  storage.removeItem(viewsKey(plan));
+  tell();
+}
+
+const viewsCache = new Map<PlanId, { raw: string | null; read: ViewsRead }>();
+
+const cachedViews = (plan: PlanId): ViewsRead => {
+  const raw = window.localStorage.getItem(viewsKey(plan));
+  const cached = viewsCache.get(plan);
+  if (cached !== undefined && cached.raw === raw) return cached.read;
+  const read = viewsOf(raw);
+  viewsCache.set(plan, { raw, read });
+  return read;
+};
+
+export function useViews(plan: PlanId | null): ViewsRead {
+  return useSyncExternalStore(subscribe, () => (plan === null ? NO_VIEWS : cachedViews(plan)));
 }

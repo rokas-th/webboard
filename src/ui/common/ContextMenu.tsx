@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { keyboardShrinks, readPlatform } from "../../platform";
 import type { NativeMenuRow, NativeMenuSection } from "../../services/nativeMenu";
-import { useBackLayer } from "./dismiss";
+import { CloseButton, useBackLayer } from "./dismiss";
 import { moved } from "./menu";
 import { openingFocus } from "./openingFocus";
 import { systemBars } from "./systemBars";
@@ -34,8 +34,18 @@ export function clampedAt(at: Point, size: { width: number; height: number }, vi
   return { x: fit(at.x, size.width, bars.left, view.width - bars.right), y: fit(at.y, size.height, bars.top, view.height - bars.bottom) };
 }
 
-export function ContextMenu(p: { label: string; at: Point; anchor: HTMLElement; sections: readonly PickSection[]; onChosen(id: string): void; onClose(): void }) {
+export function ContextMenu(p: {
+  label: string;
+  heading?: string;
+  at: Point;
+  anchor: HTMLElement;
+  sections: readonly PickSection[];
+  onChosen(id: string): void;
+  onClose(): void;
+}) {
   const box = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const headed = p.heading !== undefined;
   const [placed, setPlaced] = useState<Point>(() => (p.at.edge === "end" ? { x: 0, y: p.at.y } : p.at));
   const [drift, setDrift] = useState<{ at: Point; y: number } | null>(null);
   const [opener] = useState(() => document.activeElement);
@@ -66,7 +76,7 @@ export function ContextMenu(p: { label: string; at: Point; anchor: HTMLElement; 
     if (root === null) throw new Error(`${p.label}: the menu rendered without its element`);
     const first = root.querySelector<HTMLElement>(ROWS);
     if (first === null) throw new Error(`${p.label}: the menu has no row`);
-    openingFocus(root, first).focus({ preventScroll: true });
+    openingFocus(list.current ?? root, first).focus({ preventScroll: true });
     return () => {
       if (!root.contains(document.activeElement)) return;
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
@@ -106,6 +116,8 @@ export function ContextMenu(p: { label: string; at: Point; anchor: HTMLElement; 
   }, []);
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
+    const close = e.currentTarget.querySelector<HTMLElement>(".menu-close");
+    const onClosing = close !== null && document.activeElement === close;
     if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
@@ -114,7 +126,12 @@ export function ContextMenu(p: { label: string; at: Point; anchor: HTMLElement; 
     }
     if (e.key === "Tab") {
       e.preventDefault();
-      onClose.current();
+      if (close === null) onClose.current();
+      else (onClosing ? e.currentTarget.querySelector<HTMLElement>(ROWS) : close)?.focus();
+      return;
+    }
+    if (onClosing) {
+      e.stopPropagation();
       return;
     }
     const items = [...e.currentTarget.querySelectorAll<HTMLElement>(ROWS)];
@@ -127,19 +144,48 @@ export function ContextMenu(p: { label: string; at: Point; anchor: HTMLElement; 
   const loose = p.sections.flatMap((s) => s.rows).find((r) => r.checked && !r.checkable);
   if (loose !== undefined) throw new Error(`${p.label}: the row ${loose.id} is checked but cannot be`);
 
+  // A hold opens the menu as the finger lifts; the tap Android may still send then lands on what came up under it.
+  const fromTheHold = (e: MouseEvent): boolean => e.detail > 0 && !pressed.current;
+
   const choose = (e: MouseEvent, id: string): void => {
-    // A hold opens the menu as the finger lifts; the tap Android may still send then lands on the row that came up under it.
-    if (e.detail > 0 && !pressed.current) return;
+    if (fromTheHold(e)) return;
     onClose.current();
     p.onChosen(id);
   };
 
+  const rows = p.sections.map((s, i) => (
+    <Fragment key={`${i}:${s.title ?? ""}`}>
+      {i > 0 && <div className="context-menu-sep" role="separator" />}
+      <div role="group" aria-label={s.title ?? undefined}>
+        {s.title !== null && (
+          <div className="context-menu-title" aria-hidden="true">
+            {s.title}
+          </div>
+        )}
+        {s.rows.map((r) => (
+          <button
+            key={r.id}
+            type="button"
+            className={r.checked ? "context-menu-row checked" : "context-menu-row"}
+            role={r.checkable ? "menuitemcheckbox" : "menuitem"}
+            aria-checked={r.checkable ? r.checked : undefined}
+            data-row={r.id}
+            tabIndex={-1}
+            onClick={(e) => choose(e, r.id)}
+          >
+            {r.title}
+          </button>
+        ))}
+      </div>
+    </Fragment>
+  ));
+
   return (
     <div
       ref={box}
-      className="context-menu"
-      role="menu"
-      aria-label={p.label}
+      className={headed ? "context-menu headed" : "context-menu"}
+      role={headed ? undefined : "menu"}
+      aria-label={headed ? undefined : p.label}
       style={{ left: `${placed.x}px`, top: `${placed.y}px` }}
       onPointerDown={() => {
         pressed.current = true;
@@ -150,32 +196,24 @@ export function ContextMenu(p: { label: string; at: Point; anchor: HTMLElement; 
       onKeyDown={onKeyDown}
       onContextMenu={(e) => e.preventDefault()}
     >
-      {p.sections.map((s, i) => (
-        <Fragment key={`${i}:${s.title ?? ""}`}>
-          {i > 0 && <div className="context-menu-sep" role="separator" />}
-          <div role="group" aria-label={s.title ?? undefined}>
-            {s.title !== null && (
-              <div className="context-menu-title" aria-hidden="true">
-                {s.title}
-              </div>
-            )}
-            {s.rows.map((r) => (
-              <button
-                key={r.id}
-                type="button"
-                className={r.checked ? "context-menu-row checked" : "context-menu-row"}
-                role={r.checkable ? "menuitemcheckbox" : "menuitem"}
-                aria-checked={r.checkable ? r.checked : undefined}
-                data-row={r.id}
-                tabIndex={-1}
-                onClick={(e) => choose(e, r.id)}
-              >
-                {r.title}
-              </button>
-            ))}
+      {headed ? (
+        <>
+          <div
+            className="context-menu-head"
+            onClickCapture={(e) => {
+              if (fromTheHold(e)) e.stopPropagation();
+            }}
+          >
+            <span className="context-menu-heading">{p.heading}</span>
+            <CloseButton className="menu-close" onPress={() => onClose.current()} />
           </div>
-        </Fragment>
-      ))}
+          <div ref={list} className="context-menu-list" role="menu" aria-label={p.label}>
+            {rows}
+          </div>
+        </>
+      ) : (
+        rows
+      )}
     </div>
   );
 }

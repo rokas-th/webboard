@@ -141,6 +141,7 @@ export const CHROME = Object.freeze({
   listBar: [".filter-bar button", ".list-status button", ".th-sort", ".th-edge", ".cols-btn"],
   filterPop: [".filter-pop .popover-close", ".filter-pop .filter-row"],
   filterSheet: [".sheet-close", ".filter-sheet .filter-row"],
+  viewsBar: [".views-bar button"],
   columnsPop: [".cols-pop .popover-close", ".cols-pop .cols-handle", ".cols-pop .cols-check", ".cols-pop .cols-reset"],
   phoneList: [`.plist-top ${CONTROL}`, ".plist-top input", ".phone-filter button", ".phone-list .psec:first-of-type .prow", ".phone-list .psec:first-of-type button.psec-title"],
   phoneBoard: [".step-bar .step-tab", ".page-head .col-btn", ".page-show", ".board-line .chip-x", ".board-page .move-all", ".board-page .card"],
@@ -322,6 +323,7 @@ function states() {
       board: o.board ?? null,
       list: o.list ?? null,
       filter: o.filter ?? null,
+      views: o.views ?? null,
       device: o.device ?? null,
     });
 
@@ -595,6 +597,128 @@ function states() {
     ],
   });
   const ME_MIRA = deviceWith({ me: { planMesa001: "mira" } });
+  const savedView = (id, name, tab, o) => ({ id, name, tab, filter: filterOf(o).filter });
+  const viewsOf = (views) => ({ v: 1, views });
+  const shownView = (id, o) => ({ ...filterOf(o), view: id });
+  const TWO_VIEWS = viewsOf([savedView("viewOpen", "Open work", "list", { only: "open" }), savedView("viewLate", "Late", "timeline", { when: "late" })]);
+  const OPEN_CHANGED = shownView("viewOpen", { only: "open", values: [{ f: "kind", v: "task" }] });
+  const VIEW_SHOWN = '.views-bar .view-btn[aria-pressed="true"]';
+  const VIEW_MENU = 'button[aria-label="View menu"]';
+  const VIEW_MENU_ROW = '.context-menu.headed [role="menu"] [role="menuitem"]';
+  const CHANGED_ROWS = ["Save the changes", "Undo the changes", "Delete this view"];
+  const viewMenuShown = (name, rows) => [
+    expect(".context-menu.headed .context-menu-heading", name),
+    htmlMenu(rows),
+    count(".context-menu.headed .menu-close", 1),
+    inWindow(".context-menu.headed"),
+    uncovered(".context-menu.headed .menu-close"),
+    uncovered(VIEW_MENU_ROW),
+  ];
+  const viewsBar = [
+    viewExpect("list"),
+    expect(".views-bar .filter-title", "Views"),
+    count(".views-bar .view-btn", 3),
+    expect(VIEW_SHOWN, "Open work (changed)"),
+    expect('.filter-bar [data-filter="save"]', "Save as view…"),
+    oneLine(".views-bar"),
+    scrollsX(".views-row", false),
+    unclipped(".view-btn .view-name"),
+    uncovered(".views-bar button"),
+    inWindow('.filter-bar [data-filter="save"]'),
+  ];
+  const viewsBarMenu = [...viewsBar, click(`.views-bar ${VIEW_MENU}`), ...viewMenuShown("Open work", CHANGED_ROWS)];
+  add("views/bar", "mesa", { place: listPlace, sizes: "standard-and-smallest", views: TWO_VIEWS, filter: OPEN_CHANGED, actions: viewsBarMenu });
+  add("views/bar/linux", "mesa-linux", { place: listPlace, sizes: "panes-1024", views: TWO_VIEWS, filter: OPEN_CHANGED, actions: viewsBarMenu });
+  add("views/bar/ipad", "mesa-ios-pad", {
+    place: listPlace,
+    sizes: "ipad-11-portrait",
+    views: TWO_VIEWS,
+    filter: OPEN_CHANGED,
+    actions: [
+      ...viewsBar,
+      hitChrome("viewsBar"),
+      { hit44: [".filter-bar button"] },
+      click(`.views-bar ${VIEW_MENU}`),
+      asked(CHANGED_ROWS),
+      chooseNative("Delete this view"),
+      expect(".toast", "View “Open work” deleted. No task was changed."),
+      expect(VIEW_SHOWN, "All tasks"),
+      count(".views-bar .view-btn", 2),
+      count("table.list tbody tr[data-lrow]", 22),
+    ],
+  });
+  add("views/bar/android", "mesa-android-pad", {
+    place: listPlace,
+    sizes: "android-tablet-portrait",
+    views: TWO_VIEWS,
+    filter: OPEN_CHANGED,
+    actions: [...viewsBar, hitChrome("viewsBar"), click(`.views-bar ${VIEW_MENU}`), ...viewMenuShown("Open work", CHANGED_ROWS), { hit44: [VIEW_MENU_ROW, ".context-menu.headed .menu-close"] }],
+  });
+  const LONG_VIEWS = Array.from({ length: 20 }, (_, i) => `${i + 1} of the views kept for the long night on the dome, the crane and the bolts`);
+  const twentyViews = [
+    viewExpect("list"),
+    count(".views-bar .view-btn", 21),
+    expect(VIEW_SHOWN, LONG_VIEWS[19]),
+    ellipsed(`${VIEW_SHOWN} .view-name`),
+    widths(".views-bar .view-btn", 0, 260),
+    scrollsX(".views-row", true),
+    oneLine(".views-row", { scrolls: true }),
+    inWindow(VIEW_SHOWN),
+    inWindow(`.views-bar ${VIEW_MENU}`),
+    uncovered(`.views-bar ${VIEW_MENU}`),
+  ];
+  const twenty = { place: listPlace, views: viewsOf(LONG_VIEWS.map((name, i) => savedView(`view${i}`, name, "list", { only: "open" }))), filter: shownView("view19", { only: "open" }), clip: LONG_VIEWS, clipIn: [".view-btn .view-name"], actions: twentyViews };
+  add("views/twenty-long-names", "mesa", { ...twenty, sizes: "standard-and-smallest" });
+  add("views/twenty-long-names/ipad", "mesa-ios-pad", { ...twenty, sizes: "ipad-11-portrait" });
+  const saveView = [
+    viewExpect("list"),
+    click('.filter-bar [data-filter="save"]'),
+    expect('[role="dialog"] h3', "Save as view"),
+    valued('[role="dialog"] .view-field input', "New view"),
+    expect('[role="dialog"] .view-note', "A view keeps the filter and whether you look at Timeline, Board or List. It stays on this device."),
+    count('[role="dialog"] .modal-close', 1),
+    fill('[role="dialog"] .view-field input', "late"),
+    click('[role="dialog"] button.button-primary', "Save"),
+    expect('[role="dialog"] [role="alert"]', "A view named “Late” already exists."),
+    inWindow('[role="dialog"]'),
+    uncovered('[role="dialog"] button'),
+  ];
+  add("views/save-dialog", "mesa", { place: listPlace, sizes: "dialog", dialog: true, views: TWO_VIEWS, filter: filterOf({ only: "open" }), actions: saveView });
+  add("views/save-dialog/ipad", "mesa-ios-pad", { place: listPlace, sizes: "ipad-11-portrait", dialog: true, views: TWO_VIEWS, filter: filterOf({ only: "open" }), actions: [...saveView, hitChrome("dialogHead", "dialogActions")] });
+  const VIEWS_CUT = '{"v":1,"views":[{"id":"viewOpen"';
+  const VIEWS_LOST = "The saved views for this plan could not be read. They were not changed.";
+  const VIEWS_ASK = "Delete the unreadable views of this plan on this device?";
+  const viewsUnreadable = [
+    viewExpect("list"),
+    expect('.views-trouble p[role="status"]', VIEWS_LOST),
+    expect(".views-trouble button", "Copy details"),
+    count(".views-bar .view-btn", 1),
+    count('.filter-bar [data-filter="save"]', 0),
+    inWindow(".views-trouble button"),
+    uncovered(".views-trouble button"),
+    click(".views-trouble button", "Start over…"),
+  ];
+  add("views/unreadable", "mesa", {
+    place: listPlace,
+    sizes: "dialog",
+    dialog: true,
+    views: VIEWS_CUT,
+    filter: filterOf({ only: "open" }),
+    actions: [...viewsUnreadable, expect('[role="dialog"] h3', VIEWS_ASK), expect('[role="dialog"] .modal-actions button', "Cancel"), expect('[role="dialog"] .button-danger', "Delete"), count('[role="dialog"] .modal-close', 1), inWindow('[role="dialog"]')],
+  });
+  add("views/unreadable/ipad", "mesa-ios-pad", {
+    place: listPlace,
+    sizes: "ipad-11-portrait",
+    views: VIEWS_CUT,
+    actions: [{ hit44: [".views-trouble button"] }, ...viewsUnreadable, count('[role="dialog"]', 0), alerted([[VIEWS_ASK, VIEWS_LOST]])],
+  });
+  add("views/newer", "mesa", {
+    place: listPlace,
+    sizes: "smallest",
+    views: '{"v":2,"kept":[]}',
+    filter: filterOf({ only: "open" }),
+    actions: [viewExpect("list"), expect(".views-trouble p", "The saved views for this plan come from a newer WebBoard. Update WebBoard to use them."), inWindow(".views-trouble p"), count('.filter-bar [data-filter="save"]', 0), count(".views-trouble button", 0)],
+  });
   const mineBar = [viewExpect("list"), ...filterButtons("Person: all", "Step: all", "Any dates", "More: Mine"), ...filterOn(1), expect("table.list tbody tr[data-lrow] .list-name", "Dome shell delivery, crane and bolts"), count(".mine-note", 0), oneLine(".list-status")];
   add("filter/bar/mine/mac", "mesa-people", { place: listPlace, sizes: "smallest", device: ME_MIRA, list: listPrefs({ scope: "mine" }), actions: mineBar });
   add("filter/bar/mine/ipad", "mesa-people-ios-pad", { place: listPlace, sizes: "ipad-11-portrait", device: ME_MIRA, list: listPrefs({ scope: "mine" }), actions: [...mineBar, { hit44: [".filter-bar button", ".list-status button"] }] });
@@ -2544,15 +2668,15 @@ function states() {
     count(".phone-filter .filter-count", 0),
     count(".phone-list .prow", 22),
     oneLine(".phone-filter"),
-    unclipped(".phone-filter .phone-filter-name"),
+    unclipped(".phone-filter .view-name"),
     { hit44: [".phone-filter button"] },
   ];
   const phoneFilterSheet = [
     click(".phone-filter button"),
     expect('.sheet[role="dialog"] .sheet-title', "Filter"),
     still(),
-    count(".filter-sheet .filter-part", 6),
-    ...["Person", "Step", "Dates", "Show", "Kind", "Group"].map((title) => expect(".filter-sheet legend", title)),
+    count(".filter-sheet .filter-part", 7),
+    ...["Views", "Person", "Step", "Dates", "Show", "Kind", "Group"].map((title) => expect(".filter-sheet legend", title)),
     count('.filter-sheet [data-filter="clear"]', 0),
     click(".filter-sheet .filter-row", "Mira Okafor"),
     click(".filter-sheet .filter-row", "Open"),
@@ -2566,7 +2690,46 @@ function states() {
     trailsIn(".phone-filter > .filter-count", ".phone-filter", 0, ".phone-filter > button"),
     hitChrome("filterSheet"),
     reveal('.filter-sheet [data-filter="clear"]'),
-    { hit44: ['.filter-sheet [data-filter="clear"]'] },
+    expect('.filter-sheet [data-filter="save"]', "Save as view…"),
+    { hit44: ['.filter-sheet [data-filter="clear"]', '.filter-sheet [data-filter="save"]'] },
+  ];
+  const sheetView = (name) => click(".filter-sheet [data-view-id]", name);
+  const phoneViewsSheet = [
+    click('.phone-filter [data-filter="open"]'),
+    still(),
+    expect(".filter-sheet legend", "Views"),
+    count(".filter-sheet [data-view-id]", 3),
+    expect('.filter-sheet [data-view-id=""][aria-pressed="true"] .view-name', "All tasks"),
+    count(`.filter-sheet ${VIEW_MENU}`, 0),
+    sheetView("Open work"),
+    expect(".phone-filter .phone-filter-name", "Open work"),
+    expect('.filter-sheet [data-view-id="viewOpen"][aria-pressed="true"] .view-name', "Open work"),
+    oneLine(".phone-filter"),
+    { hit44: [".filter-sheet [data-view-id]", `.filter-sheet ${VIEW_MENU}`] },
+    click(`.filter-sheet ${VIEW_MENU}`),
+  ];
+  const phoneViewSave = [
+    click('.phone-filter [data-filter="open"]'),
+    still(),
+    reveal('.filter-sheet [data-filter="save"]'),
+    click('.filter-sheet [data-filter="save"]'),
+    still(),
+    expect(".sheet .sheet-title", "Save as view"),
+    valued(".sheet .view-field input", "New view"),
+    fill(".sheet .view-field input", "All tasks"),
+    click(".view-form .button-primary", "Save"),
+    expect('.view-form [role="alert"]', "“All tasks” is always there. Choose another name."),
+    inWindow(".view-form"),
+    { hit44: [".view-form button"] },
+  ];
+  const phoneLongView = [
+    expect(".phone-filter .phone-filter-name", `${LONG_VIEWS[0]} (changed)`),
+    ellipsed(".phone-filter .view-name"),
+    unclipped(".phone-filter .view-changed"),
+    oneLine(".phone-filter"),
+    inWindow(".phone-filter .filter-count"),
+    trailsIn(".phone-filter > .filter-count", ".phone-filter", 0, ".phone-filter > button"),
+    { hit44: [".phone-filter button"] },
   ];
   [
     ["", "mesa-people-ios-phone", "phone"],
@@ -2574,6 +2737,21 @@ function states() {
   ].forEach(([suffix, fixture, sizes]) => {
     add(`phone-filter/line${suffix}`, fixture, { place: listPlace, sizes, actions: phoneFilter });
     add(`phone-filter/sheet${suffix}`, fixture, { place: listPlace, sizes, dialog: true, actions: phoneFilterSheet });
+    add(`phone-views/sheet${suffix}`, fixture, {
+      place: listPlace,
+      sizes,
+      dialog: true,
+      views: TWO_VIEWS,
+      actions: [...phoneViewsSheet, ...(suffix === "" ? [asked(["Delete this view"])] : [...viewMenuShown("Open work", ["Delete this view"]), { hit44: [VIEW_MENU_ROW, ".context-menu.headed .menu-close"] }])],
+    });
+    add(`phone-views/save${suffix}`, fixture, { place: listPlace, sizes, views: TWO_VIEWS, filter: filterOf({ only: "open" }), actions: phoneViewSave });
+    add(`phone-views/long-name${suffix}`, fixture, {
+      place: listPlace,
+      sizes,
+      views: viewsOf([savedView("view0", LONG_VIEWS[0], "list", { only: "open" })]),
+      filter: shownView("view0", { only: "open", values: [{ f: "kind", v: "task" }] }),
+      actions: phoneLongView,
+    });
     add(`phone-filter/none-fits${suffix}`, fixture, {
       place: listPlace,
       sizes,
@@ -4806,6 +4984,7 @@ const SHIM = String.raw`
   if (P.board !== null) localStorage.setItem("webboard.board.planMesa001", JSON.stringify(P.board));
   if (P.list !== null) localStorage.setItem("webboard.list.planMesa001", JSON.stringify(P.list));
   if (P.filter !== null) localStorage.setItem("webboard.filter.planMesa001", JSON.stringify(P.filter));
+  if (P.views !== null) localStorage.setItem("webboard.views.planMesa001", typeof P.views === "string" ? P.views : JSON.stringify(P.views));
   if (P.device !== null) localStorage.setItem("webboard.device", JSON.stringify(P.device));
   window.__PROBE_MISSING__ = [];
   window.__PROBE_TICKETS__ = {};
@@ -7578,6 +7757,7 @@ async function main() {
       board: state.board,
       list: state.list,
       filter: state.filter,
+      views: state.views,
       device: state.device,
       fixture: fixtures.get(state.fixture),
       clip: state.clip,

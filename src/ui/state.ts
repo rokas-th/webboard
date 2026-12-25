@@ -16,6 +16,7 @@ export type DialogState =
   | { t: "choice"; id: string; side?: string }
   | { t: "palette" }
   | { t: "revert"; id: string }
+  | { t: "save-view" }
   | { t: "item" }
   | { t: "share-join" }
   | { t: "share-people" };
@@ -25,6 +26,7 @@ export type ShellKind = "phone" | "wide";
 const DIALOG_SHELLS: Readonly<Record<DialogState["t"], readonly ShellKind[]>> = {
   choice: ["phone", "wide"],
   revert: ["phone", "wide"],
+  "save-view": ["phone", "wide"],
   palette: ["wide"],
   item: ["wide"],
   "share-join": ["wide"],

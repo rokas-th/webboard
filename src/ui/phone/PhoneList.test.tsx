@@ -430,7 +430,7 @@ describe("the phone's filter line", () => {
     const t = await made(SPRINT);
     render(<Phone session={t.session} onOpen={vi.fn()} />);
     const sheet = openSheet();
-    expect(all("legend", sheet).map((l) => l.textContent)).toEqual(["Person", "Step", "Dates", "Show", "Kind", "Group"]);
+    expect(all("legend", sheet).map((l) => l.textContent)).toEqual(["Views", "Person", "Step", "Dates", "Show", "Kind", "Group"]);
     expect(within(sheet).getByRole("button", { name: "Close" })).toBeInstanceOf(HTMLElement);
     tick(sheet, "Unassigned");
     tick(sheet, "Running this week");

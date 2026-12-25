@@ -1,5 +1,5 @@
 import { q } from "../../actions/copy";
-import { MAX_VALUES, type FilterField, type Only, type Others, type When } from "./filter";
+import { MAX_VALUES, MAX_VIEW_NAME, MAX_VIEWS, type FilterField, type Only, type Others, type When } from "./filter";
 
 export const FILTER_UNREADABLE = "The saved filter for this plan could not be read; it was reset.";
 
@@ -88,6 +88,60 @@ export const keptText = (name: string): string => `${q(name)} does not fit the f
 
 export const ALL_TASKS = "All tasks";
 
-export const ALL_TASKS_CHANGED = "All tasks (changed)";
+export const CHANGED = " (changed)";
+
+export const VIEWS = "Views";
+
+export const VIEW_MENU_GLYPH = "⋯";
+
+export const CHOSEN = "✓";
+
+export const VIEW_MENU = "View menu";
+
+export const SAVE_AS_VIEW = "Save as view…";
+
+export const SAVE_VIEW_TITLE = "Save as view";
+
+export const VIEW_NAME = "Name";
+
+export const NEW_VIEW = "New view";
+
+export const VIEW_KEEPS = "A view keeps the filter and whether you look at Timeline, Board or List. It stays on this device.";
+
+export const SAVE = "Save";
+
+export const SAVE_CHANGES = "Save the changes";
+
+export const UNDO_CHANGES = "Undo the changes";
+
+export const DELETE_VIEW = "Delete this view";
+
+export const viewSaved = (name: string): string => `View ${q(name)} saved.`;
+
+export const viewDeleted = (name: string): string => `View ${q(name)} deleted. No task was changed.`;
+
+export const viewGone = (name: string): string => `View ${q(name)} was deleted in another window. Nothing was changed.`;
+
+export const ENTER_NAME = "Enter a name.";
+
+export const NAME_TOO_LONG = `A name can have at most ${MAX_VIEW_NAME} characters.`;
+
+export const NAME_RESERVED = `${q(ALL_TASKS)} is always there. Choose another name.`;
+
+export const nameTaken = (name: string): string => `A view named ${q(name)} already exists.`;
+
+export const VIEW_LIMIT = `A plan can have at most ${MAX_VIEWS} views on this device. Delete one before saving another.`;
+
+export const VIEWS_UNREADABLE = "The saved views for this plan could not be read. They were not changed.";
+
+export const VIEWS_NEWER = "The saved views for this plan come from a newer WebBoard. Update WebBoard to use them.";
+
+export const START_OVER = "Start over…";
+
+export const START_OVER_ASK = "Delete the unreadable views of this plan on this device?";
+
+export const DELETE = "Delete";
+
+export const copyFailed = (reason: string): string => `Could not copy the details: ${reason}. Nothing was changed.`;
 
 export const filterButton = (n: number): string => (n === 0 ? FILTER : `${FILTER} · ${n}`);

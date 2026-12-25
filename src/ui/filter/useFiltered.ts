@@ -86,6 +86,9 @@ export function useFilterEdit({ ctx, record }: Filtered): FilterEdit {
     when: (when) => write({ ...record.filter, when }),
     only: (only) => write({ ...record.filter, only }),
     others: (others) => writeFilter(window.localStorage, ctx.view.plan.id, { ...record, others }),
-    clear: () => write(BLANK_FILTER),
+    clear: () => {
+      writeFilter(window.localStorage, ctx.view.plan.id, { ...record, filter: BLANK_FILTER, view: null });
+      setUi({ kept: null });
+    },
   };
 }
