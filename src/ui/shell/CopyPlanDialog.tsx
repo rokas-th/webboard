@@ -4,34 +4,38 @@ import { Refused } from "../../actions/intents";
 import { normalizeName } from "../../actions/names";
 import { workCalendar, type Calendar } from "../../domain/calendar";
 import { FIRST_PLAN_DATE, fmtFull, isCalendarDate, LAST_PLAN_DATE, toDay, toIso, type IsoDate } from "../../domain/dates";
-import type { PlanId, PlanState } from "../../domain/model";
+import type { ItemId, PlanId, PlanState } from "../../domain/model";
 import { newId } from "../../log/ids";
 import { isTouchOs, readPlatform } from "../../platform";
 import { CANCEL_LABEL } from "../../services/alert";
 import type { Clock } from "../../services/clock";
 import { AppError } from "../../services/ipc";
 import { copyCalendar, type CopyCalendar } from "../../store/copyCalendar";
-import { buildPlanCopy, copyRefusal, copySpan, hasDates, liveItems, type CopyOptions, type CopySource } from "../../store/copyPlan";
+import { buildPlanCopy, copyRefusal, copySpan, hasDates, type CopyOptions, type CopySource } from "../../store/copyPlan";
 import type { ImportResult } from "../../store/file";
 import type { Registry } from "../../store/registry";
 import { usePlanView, type PlanSession } from "../../store/session";
+import { templatePlan, type Template } from "../../store/templates";
 import { inFlight } from "../../design/ui/inFlight";
 import { toast } from "../../design/ui/Toast";
 import { Dialog } from "../common/Dialog";
 import { Sheet } from "../common/Sheet";
 import { DATE_UNREADABLE } from "../copy";
 import { useDateStyle } from "../DeviceProvider";
-import { COPY_TEXT } from "./copyText";
+import { COPY_TEXT, TEMPLATE_TEXT } from "./copyText";
 import type { Made } from "./madeToast";
 import { messageOf, type PlanFiles } from "./selection";
+import { sourceOf, templateList, useTemplates, type TemplateAsk } from "./templateFlows";
 
-export interface CopyAsk {
+export interface PlanAsk {
   from: "plan";
   id: PlanId;
   name: string;
 }
 
-export function askCopy(session: PlanSession): CopyAsk | null {
+export type CopyAsk = PlanAsk | TemplateAsk;
+
+export function askCopy(session: PlanSession): PlanAsk | null {
   const view = session.view();
   const refused = copyRefusal(view);
   if (refused !== null) {
@@ -93,29 +97,43 @@ function useCopyDates(registry: Registry, plan: PlanState, start: string | null,
   };
 }
 
-interface BodyProps {
-  ask: CopyAsk;
-  session: PlanSession;
+interface Common {
   registry: Registry;
   clock: Clock;
   files: PlanFiles;
+  frame?: "dialog" | "sheet";
   onMade(made: Made): void;
   onClose(): void;
 }
 
+type TakeAlong = Pick<CopyOptions, "people" | "notes" | "progress">;
+
+interface BodyProps extends Common {
+  plan: PlanState;
+  today: IsoDate;
+  preset: { name: string; take: TakeAlong };
+  ticks: readonly (readonly [keyof TakeAlong, string])[];
+  said: readonly string[];
+  noDates: string;
+  confirm: string;
+  label: string;
+  before: PlanId | null;
+  source(): CopySource;
+  made(name: string): string;
+}
+
 function CopyPlanBody(p: BodyProps) {
-  const view = usePlanView(p.session);
-  const { plan } = view;
+  const { plan, today } = p;
   const style = useDateStyle();
   const nameField = useRef<HTMLInputElement>(null);
   const shown = useRef(false);
   const chosen = useRef(false);
-  const [name, setName] = useState(() => COPY_TEXT.nameOf(plan.name));
-  const [start, setStart] = useState<string>(() => workingFrom(plan.calendar, toDay(view.today) + START_IN_DAYS));
-  const [take, setTake] = useState({ people: true, notes: true, progress: false });
+  const [name, setName] = useState(p.preset.name);
+  const [start, setStart] = useState<string>(() => workingFrom(plan.calendar, toDay(today) + START_IN_DAYS));
+  const [take, setTake] = useState(p.preset.take);
   const [error, setError] = useState<string | null>(null);
   const dated = hasDates(plan);
-  const { dates, again } = useCopyDates(p.registry, plan, dated ? start : null, view.today);
+  const { dates, again } = useCopyDates(p.registry, plan, dated ? start : null, today);
   useLayoutEffect(() => {
     if (chosen.current || !dated || dates.k !== "ready") return;
     const { calendar } = dates.value;
@@ -135,11 +153,8 @@ function CopyPlanBody(p: BodyProps) {
   }, []);
 
   const copyOf = (calendar: Calendar): ImportResult => {
-    const refused = copyRefusal(view);
-    if (refused !== null) throw new Refused(refused);
-    const source: CopySource = { plan, notes: new Map(take.notes ? liveItems(plan).map((id) => [id, p.session.note(id).toString()]) : []) };
     const options: CopyOptions = { ...take, name, start: dated ? start : null };
-    return buildPlanCopy(source, options, calendar, { dev: p.registry.device.deviceId, ses: newId(), now: p.clock.now(), lbl: label.copied(plan.name) });
+    return buildPlanCopy(p.source(), options, calendar, { dev: p.registry.device.deviceId, ses: newId(), now: p.clock.now(), lbl: p.label });
   };
   const create = (): void => {
     setError(null);
@@ -154,7 +169,7 @@ function CopyPlanBody(p: BodyProps) {
       (message) => (shown.current ? setError(message) : toast(message, "bad")),
       (id) => {
         p.onClose();
-        p.onMade({ id, before: p.ask.id, text: COPY_TEXT.made(normalizeName(name)) });
+        p.onMade({ id, before: p.before, text: p.made(normalizeName(name)) });
       },
     );
   };
@@ -163,8 +178,8 @@ function CopyPlanBody(p: BodyProps) {
     e.preventDefault();
     create();
   };
-  const tick = (key: keyof typeof take, text: string) => (
-    <label>
+  const tick = (key: keyof TakeAlong, text: string) => (
+    <label key={key}>
       <input type="checkbox" checked={take[key]} onChange={(e) => setTake({ ...take, [key]: e.target.checked })} />
       {text}
     </label>
@@ -203,7 +218,7 @@ function CopyPlanBody(p: BodyProps) {
           />
         </label>
       ) : (
-        <p className="note">{COPY_TEXT.noDates}</p>
+        <p className="note">{p.noDates}</p>
       )}
       <div className="copy-dates" aria-live="polite">
         {dates.k === "loading" && <p className="note">{COPY_TEXT.loading(dates.years)}</p>}
@@ -224,14 +239,17 @@ function CopyPlanBody(p: BodyProps) {
           )}
         </div>
       )}
-      <fieldset className="copy-take">
-        <legend>{COPY_TEXT.takeAlong}</legend>
-        {tick("people", COPY_TEXT.people)}
-        {tick("notes", COPY_TEXT.notes)}
-        {tick("progress", COPY_TEXT.progress)}
-      </fieldset>
-      {view.choices.length > 0 && <p className="note">{COPY_TEXT.openChoices}</p>}
-      <p className="note">{COPY_TEXT.notCopied}</p>
+      {p.ticks.length > 0 && (
+        <fieldset className="copy-take">
+          <legend>{COPY_TEXT.takeAlong}</legend>
+          {p.ticks.map(([key, text]) => tick(key, text))}
+        </fieldset>
+      )}
+      {p.said.map((text) => (
+        <p key={text} className="note">
+          {text}
+        </p>
+      ))}
       {error !== null && (
         <p className="sync-error bad" role="alert">
           {error}
@@ -242,33 +260,97 @@ function CopyPlanBody(p: BodyProps) {
           {CANCEL_LABEL}
         </button>
         <button type="button" className="button-primary" {...inFlight(p.files.creating || dates.k === "loading" || dates.k === "failed", create)}>
-          {COPY_TEXT.confirm}
+          {p.confirm}
         </button>
       </div>
     </div>
   );
 }
 
-export function CopyPlanDialog(p: Omit<BodyProps, "session"> & { session: PlanSession | null; frame?: "dialog" | "sheet" }) {
-  const { ask, files, onClose } = p;
-  const session = p.session !== null && p.session.view().plan.id === ask.id ? p.session : null;
-  const gone = session === null;
+const PLAN_PRESET: TakeAlong = { people: true, notes: true, progress: false };
+const PLAN_TICKS: BodyProps["ticks"] = [
+  ["people", COPY_TEXT.people],
+  ["notes", COPY_TEXT.notes],
+  ["progress", COPY_TEXT.progress],
+];
+const TEMPLATE_PRESET: TakeAlong = { people: false, notes: true, progress: false };
+const TEMPLATE_TICKS: BodyProps["ticks"] = [["notes", COPY_TEXT.notes]];
+
+function FromPlan(p: Common & { ask: PlanAsk; session: PlanSession }) {
+  const { ask, session, ...common } = p;
+  const view = usePlanView(session);
+  const source = (): CopySource => {
+    const refused = copyRefusal(session.view());
+    if (refused !== null) throw new Refused(refused);
+    return sourceOf(session);
+  };
+  return (
+    <CopyPlanBody
+      {...common}
+      plan={view.plan}
+      today={view.today}
+      preset={{ name: COPY_TEXT.nameOf(view.plan.name), take: PLAN_PRESET }}
+      ticks={PLAN_TICKS}
+      said={[...(view.choices.length > 0 ? [COPY_TEXT.openChoices] : []), COPY_TEXT.notCopied]}
+      noDates={COPY_TEXT.noDates}
+      confirm={COPY_TEXT.confirm}
+      label={label.copied(view.plan.name)}
+      before={ask.id}
+      source={source}
+      made={COPY_TEXT.made}
+    />
+  );
+}
+
+const hasNotes = (notes: ReadonlyMap<ItemId, string>): boolean => [...notes.values()].some((text) => text.trim() !== "");
+
+function FromTemplate(p: Common & { ask: TemplateAsk; template: Template }) {
+  const { ask, template, ...common } = p;
+  const content = useMemo(() => templatePlan(template), [template]);
+  return (
+    <CopyPlanBody
+      {...common}
+      plan={content.plan}
+      today={p.clock.today()}
+      preset={{ name: template.name, take: TEMPLATE_PRESET }}
+      ticks={hasNotes(content.notes) ? TEMPLATE_TICKS : []}
+      said={[]}
+      noDates={TEMPLATE_TEXT.noDates}
+      confirm={TEMPLATE_TEXT.useConfirm}
+      label={label.fromTemplate(template.name)}
+      before={ask.before}
+      source={() => content}
+      made={TEMPLATE_TEXT.made}
+    />
+  );
+}
+
+export function CopyPlanDialog(p: Common & { ask: CopyAsk; session: PlanSession | null }) {
+  const { ask, session, ...common } = p;
+  const { files, onClose } = p;
+  const template = templateList(useTemplates(p.registry)).find((t) => t.id === ask.id);
+  const open = session !== null && session.view().plan.id === ask.id ? session : null;
+  const gone = ask.from === "template" ? template === undefined : open === null;
   useEffect(() => {
     if (!gone) return;
-    if (!files.creating) toast(COPY_TEXT.closed(ask.name), "bad");
+    if (!files.creating) toast(ask.from === "template" ? TEMPLATE_TEXT.gone : COPY_TEXT.closed(ask.name), "bad");
     onClose();
   }, [gone]);
-  if (session === null) return null;
-  const body = <CopyPlanBody ask={ask} session={session} registry={p.registry} clock={p.clock} files={files} onMade={p.onMade} onClose={onClose} />;
+  const body =
+    ask.from === "template"
+      ? template !== undefined && <FromTemplate {...common} ask={ask} template={template} />
+      : open !== null && <FromPlan {...common} ask={ask} session={open} />;
+  if (body === false) return null;
+  const title = ask.from === "template" ? TEMPLATE_TEXT.useTitle(ask.name) : COPY_TEXT.title;
   if (p.frame === "sheet") {
     return (
-      <Sheet open title={COPY_TEXT.title} onClose={onClose}>
+      <Sheet open title={title} onClose={onClose}>
         <div className="copy-sheet">{body}</div>
       </Sheet>
     );
   }
   return (
-    <Dialog label={COPY_TEXT.title} onClose={onClose}>
+    <Dialog label={title} onClose={onClose}>
       {body}
     </Dialog>
   );

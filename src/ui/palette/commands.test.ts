@@ -6,6 +6,7 @@ import type { Registry } from "../../store/registry";
 import { READ_ONLY, type PlanSession } from "../../store/session";
 import { fs, MESA_SEED, testSession, type SeedItem, type TestSession } from "../../test/session";
 import { testRegistry } from "../../test/shell";
+import { savedTemplate, templatesReady } from "../../test/templates";
 import { render } from "@testing-library/react";
 import { createElement } from "react";
 import { STALE_CONFIRM } from "../common/NativeConfirm";
@@ -57,6 +58,8 @@ interface Harness {
   newPlan: ReturnType<typeof vi.fn<() => void>>;
   newExample: ReturnType<typeof vi.fn<() => void>>;
   copyPlan: ReturnType<typeof vi.fn<() => void>>;
+  saveTemplate: ReturnType<typeof vi.fn<() => void>>;
+  useTemplate: ReturnType<typeof vi.fn<(id: string) => void>>;
   reveal: ReturnType<typeof vi.fn<(target: string) => void>>;
   print: ReturnType<typeof vi.fn<() => void>>;
   open: ReturnType<typeof vi.fn<(choice: string, side?: string) => void>>;
@@ -74,6 +77,8 @@ function harness(t: TestSession, ui: Partial<UiState> = {}, plans: readonly stri
   const newPlan = vi.fn<() => void>();
   const newExample = vi.fn<() => void>();
   const copyPlan = vi.fn<() => void>();
+  const saveTemplate = vi.fn<() => void>();
+  const useTemplate = vi.fn<(id: string) => void>();
   const reveal = vi.fn<(target: string) => void>();
   const print = vi.fn<() => void>();
   const toggleList = vi.fn<() => void>();
@@ -113,6 +118,8 @@ function harness(t: TestSession, ui: Partial<UiState> = {}, plans: readonly stri
     newPlan,
     newExample,
     copyPlan,
+    saveTemplate,
+    useTemplate,
     reveal,
     print,
     updates: null,
@@ -121,7 +128,7 @@ function harness(t: TestSession, ui: Partial<UiState> = {}, plans: readonly stri
     me: null,
     week: 1,
   };
-  return { ctx, setUi, select, newPlan, newExample, copyPlan, reveal, print, open, useCyberdeck, preview, toggleList, promote, toggleModal, rename };
+  return { ctx, setUi, select, newPlan, newExample, copyPlan, saveTemplate, useTemplate, reveal, print, open, useCyberdeck, preview, toggleList, promote, toggleModal, rename };
 }
 
 const find = (ctx: CommandCtx, id: string) => {
@@ -205,15 +212,16 @@ describe("commands()", () => {
     ]);
   });
 
-  it("lists the File commands together: New plan, Create the example plan, Duplicate plan…, Export plan…, Import plan…, Print…, then sync and sharing", async () => {
+  it("lists the File commands together: New plan, Create the example plan, Duplicate plan…, Save as template…, Export plan…, Import plan…, Print…, then sync and sharing", async () => {
     const t = await made(SMALL);
     const h = harness(t, { selected: "a" }, ["p2"]);
     const all = commands(h.ctx);
     const at = all.findIndex((c) => c.group === "File");
-    expect(all.slice(at, at + 10).map((c) => [c.id, c.group])).toEqual([
+    expect(all.slice(at, at + 11).map((c) => [c.id, c.group])).toEqual([
       ["new-plan", "File"],
       ["example-plan", "File"],
       ["plan-copy", "File"],
+      ["template-save", "File"],
       ["export", "File"],
       ["import", "File"],
       ["print", "File"],
@@ -222,7 +230,7 @@ describe("commands()", () => {
       ["sync-devices", "File"],
       ["share-join", "File"],
     ]);
-    expect(all.filter((c) => c.group === "File")).toHaveLength(10);
+    expect(all.filter((c) => c.group === "File")).toHaveLength(11);
     const none: CommandCtx = { ...h.ctx, session: null, run: null, undo: null, redo: null };
     expect(commands(none).filter((c) => c.group === "File").map((c) => c.id)).toEqual(["new-plan", "example-plan", "import", "sync-setup", "sync-join", "sync-devices", "share-join"]);
   });
@@ -285,6 +293,26 @@ describe("commands()", () => {
     expect(h.copyPlan).toHaveBeenCalledTimes(1);
     t.session.apply({ t: "trash", items: ["g1", "one", "m", "u"] });
     expect(ids(h.ctx)).not.toContain("plan-copy");
+    expect(ids(h.ctx)).not.toContain("template-save");
+  });
+
+  it("runs Save as template… through the shell, and lists one command for each template, with and without a plan", async () => {
+    const seen = await templatesReady([await savedTemplate("t1", "Mirror run", SMALL), await savedTemplate("t2", "Dome run", SMALL)]);
+    const t = await made(SMALL);
+    const h = harness(t, {}, [], { templates: seen });
+    const save = find(h.ctx, "template-save");
+    expect([save.label, save.group]).toEqual(["Save as template…", "File"]);
+    save.run();
+    expect(h.saveTemplate).toHaveBeenCalledTimes(1);
+    const none: CommandCtx = { ...h.ctx, session: null, run: null, undo: null, redo: null };
+    [h.ctx, none].forEach((ctx) =>
+      expect(commands(ctx).filter((c) => c.id.startsWith("template-use:")).map((c) => [c.id, c.group, c.label])).toEqual([
+        ["template-use:t1", "File", "New plan from “Mirror run”…"],
+        ["template-use:t2", "File", "New plan from “Dome run”…"],
+      ]),
+    );
+    find(none, "template-use:t2").run();
+    expect(h.useTemplate.mock.calls).toEqual([["t2"]]);
   });
 
   it("runs new-plan through the shell's one path, once", async () => {

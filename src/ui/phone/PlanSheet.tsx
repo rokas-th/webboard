@@ -18,7 +18,7 @@ import { commitPlanName } from "../panel/planName";
 import { TextField } from "../panel/TextField";
 import { Trash } from "../panel/Trash";
 import { useRun } from "../run";
-import { COPY_TEXT } from "../shell/copyText";
+import { COPY_TEXT, TEMPLATE_TEXT } from "../shell/copyText";
 import { canMoveToSpace } from "../shell/moving";
 import { exportFlow } from "../shell/fileFlows";
 import type { PlanFiles } from "../shell/selection";
@@ -79,13 +79,17 @@ function SyncSection(p: { session: PlanSession; onClose(): void }) {
   );
 }
 
-export function PlanSheet(p: { session: PlanSession; files: PlanFiles; onDuplicate(): void; onClose(): void }) {
+export function PlanSheet(p: { session: PlanSession; files: PlanFiles; onDuplicate(): void; onSaveTemplate(): void; onClose(): void }) {
   const view = usePlanView(p.session);
   const readOnly = useReadOnly(p.session);
   const run = useRun(p.session);
   const { setUi } = useUiValue();
   const week = useDevice().prefs.week;
   const plan = view.plan;
+  const closing = (ask: () => void) => (): void => {
+    p.onClose();
+    ask();
+  };
   const rename = (next: string): boolean => commitPlanName(run, plan.name, next);
   return (
     <Sheet open title="Plan" onClose={p.onClose}>
@@ -112,16 +116,14 @@ export function PlanSheet(p: { session: PlanSession; files: PlanFiles; onDuplica
         <h2>File</h2>
         <div className="actions">
           {liveItems(plan).length > 0 && (
-            <button
-              type="button"
-              className="button-small"
-              onClick={() => {
-                p.onClose();
-                p.onDuplicate();
-              }}
-            >
-              {COPY_TEXT.menu}
-            </button>
+            <>
+              <button type="button" className="button-small" onClick={closing(p.onDuplicate)}>
+                {COPY_TEXT.menu}
+              </button>
+              <button type="button" className="button-small" onClick={closing(p.onSaveTemplate)}>
+                {TEMPLATE_TEXT.saveMenu}
+              </button>
+            </>
           )}
           <button type="button" className="button-small" onClick={() => void exportFlow(p.session)}>
             Export plan…

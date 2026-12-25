@@ -14,7 +14,7 @@ import { useUiValue } from "../state";
 import { PlanSheet } from "./PlanSheet";
 import { useReadOnly } from "../common/readOnly";
 
-function PlanTools(p: { session: PlanSession; files: PlanFiles; today(): IsoDate; onChoose(choice: string): void; onCreated(id: ItemId): void; onDuplicate(): void }) {
+function PlanTools(p: { session: PlanSession; files: PlanFiles; today(): IsoDate; onChoose(choice: string): void; onCreated(id: ItemId): void; onDuplicate(): void; onSaveTemplate(): void }) {
   const view = usePlanView(p.session);
   const readOnly = useReadOnly(p.session);
   const run = useRun(p.session);
@@ -57,7 +57,7 @@ function PlanTools(p: { session: PlanSession; files: PlanFiles; today(): IsoDate
       <button type="button" className="button-small phone-more" aria-label="Plan" aria-haspopup="dialog" onClick={() => setSheet(true)}>
         ⋯
       </button>
-      {sheet && ui.dialog === null && <PlanSheet session={p.session} files={p.files} onDuplicate={p.onDuplicate} onClose={() => setSheet(false)} />}
+      {sheet && ui.dialog === null && <PlanSheet session={p.session} files={p.files} onDuplicate={p.onDuplicate} onSaveTemplate={p.onSaveTemplate} onClose={() => setSheet(false)} />}
     </>
   );
 }
@@ -71,6 +71,7 @@ export function PhoneTopBar(p: {
   onChoose(choice: string): void;
   onCreated(id: ItemId): void;
   onDuplicate(): void;
+  onSaveTemplate(): void;
 }) {
   return (
     <header className="phone-head">
@@ -78,7 +79,16 @@ export function PhoneTopBar(p: {
         Plans
       </button>
       {p.session !== null ? (
-        <PlanTools key={p.session.view().plan.id} session={p.session} files={p.files} today={p.today} onChoose={p.onChoose} onCreated={p.onCreated} onDuplicate={p.onDuplicate} />
+        <PlanTools
+          key={p.session.view().plan.id}
+          session={p.session}
+          files={p.files}
+          today={p.today}
+          onChoose={p.onChoose}
+          onCreated={p.onCreated}
+          onDuplicate={p.onDuplicate}
+          onSaveTemplate={p.onSaveTemplate}
+        />
       ) : (
         <>
           {p.name !== null && <span className="phone-plan-name">{p.name}</span>}

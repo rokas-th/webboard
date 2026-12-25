@@ -7,7 +7,7 @@ import { useBackLayer } from "../common/dismiss";
 import { MENU_LIST, moved, useNativeMenu } from "../common/menu";
 import { openingFocus } from "../common/openingFocus";
 import { SHARE_TEXT } from "../share/text";
-import { COPY_TEXT } from "./copyText";
+import { COPY_TEXT, TEMPLATE_TEXT } from "./copyText";
 import { exportFlow, importFlow, updateFlow } from "./fileFlows";
 
 const mounted = (b: HTMLButtonElement | null, missing: string): HTMLButtonElement => {
@@ -22,15 +22,17 @@ type Props = {
   onOpenChange(open: boolean): void;
   onOpen(id: PlanId): void;
   onDuplicate: (() => void) | null;
+  onSaveTemplate: (() => void) | null;
   onPrint?: () => void;
   onShare?: () => void;
 };
 
-const planRows = (duplicable: boolean): readonly NativeMenuSection[] => [
+const planRows = (p: Props): readonly NativeMenuSection[] => [
   {
     title: null,
     rows: [
-      ...(duplicable ? [{ id: "duplicate", title: COPY_TEXT.menu, checked: false }] : []),
+      ...(p.onDuplicate === null ? [] : [{ id: "duplicate", title: COPY_TEXT.menu, checked: false }]),
+      ...(p.onSaveTemplate === null ? [] : [{ id: "template", title: TEMPLATE_TEXT.saveMenu, checked: false }]),
       { id: "export", title: "Export plan…", checked: false },
       { id: "import", title: "Import plan…", checked: false },
       { id: "update", title: "Update from file…", checked: false },
@@ -40,6 +42,7 @@ const planRows = (duplicable: boolean): readonly NativeMenuSection[] => [
 
 function runRow(p: Props, id: string): void {
   if (id === "duplicate" && p.onDuplicate !== null) p.onDuplicate();
+  else if (id === "template" && p.onSaveTemplate !== null) p.onSaveTemplate();
   else if (id === "export") void exportFlow(p.session);
   else if (id === "import") void importFlow(p.registry, p.onOpen);
   else if (id === "update") void updateFlow(p.session, p.registry);
@@ -75,7 +78,7 @@ function NativePlanMenu(p: Props) {
         onClick={() => {
           onOpenChange(true);
           try {
-            menu.show(toggle.current, planRows(p.onDuplicate !== null), (id) => runRow(latest.current, id));
+            menu.show(toggle.current, planRows(p), (id) => runRow(latest.current, id));
           } catch (e) {
             onOpenChange(false);
             throw e;
@@ -92,6 +95,7 @@ function HtmlPlanMenu(p: Props) {
   const { open, onOpenChange } = p;
   const toggle = useRef<HTMLButtonElement>(null);
   const duplicateItem = useRef<HTMLButtonElement>(null);
+  const templateItem = useRef<HTMLButtonElement>(null);
   const exportItem = useRef<HTMLButtonElement>(null);
   const importItem = useRef<HTMLButtonElement>(null);
   const updateItem = useRef<HTMLButtonElement>(null);
@@ -102,6 +106,7 @@ function HtmlPlanMenu(p: Props) {
 
   const items = (): HTMLButtonElement[] => [
     ...(p.onDuplicate === null ? [] : [mounted(duplicateItem.current, "PlanMenu opened without its Duplicate item")]),
+    ...(p.onSaveTemplate === null ? [] : [mounted(templateItem.current, "PlanMenu opened without its Save as template item")]),
     mounted(exportItem.current, "PlanMenu opened without its Export item"),
     mounted(importItem.current, "PlanMenu opened without its Import item"),
     mounted(updateItem.current, "PlanMenu opened without its Update item"),
@@ -173,14 +178,15 @@ function HtmlPlanMenu(p: Props) {
           onOpenChange(false);
           run();
         };
-  const { onDuplicate } = p;
-  const duplicatePlan =
-    onDuplicate === null
+  const asking = (ask: (() => void) | null): (() => void) | null =>
+    ask === null
       ? null
       : () => {
           close();
-          onDuplicate();
+          ask();
         };
+  const duplicatePlan = asking(p.onDuplicate);
+  const saveTemplate = asking(p.onSaveTemplate);
   const printPlan = closing(p.onPrint);
   const sharePlan = closing(p.onShare);
 
@@ -206,6 +212,11 @@ function HtmlPlanMenu(p: Props) {
           ) : (
             <button type="button" role="menuitem" ref={duplicateItem} className="choice-row" onClick={duplicatePlan}>
               {COPY_TEXT.menu}
+            </button>
+          )}
+          {saveTemplate !== null && (
+            <button type="button" role="menuitem" ref={templateItem} className="choice-row" onClick={saveTemplate}>
+              {TEMPLATE_TEXT.saveMenu}
             </button>
           )}
           <button type="button" role="menuitem" ref={exportItem} className="choice-row" onClick={exportPlan}>

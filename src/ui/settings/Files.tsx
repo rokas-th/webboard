@@ -15,7 +15,7 @@ const SECTION = "files";
 export const NO_PLAN_EXPORT = "Open a plan to export it.";
 export const NO_PLAN_ICS = "Open a plan to export its milestones.";
 export const CSV_LINE = "CSV holds the List's columns and sort, and the tasks the filter shows, on this device.";
-export const BACKUP_HINT = "One .zip with every plan as a .webboard file. Unzip it and import a plan to restore it.";
+export const BACKUP_HINT = "One .zip with every plan as a .webboard file. Unzip it and import a plan to restore it. Templates and saved views are not included.";
 
 export const icsHint = (plan: string): string => `Dated milestones of ${q(plan)} as all-day events.`;
 

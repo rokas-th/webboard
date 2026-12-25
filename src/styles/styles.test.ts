@@ -675,6 +675,12 @@ describe("the Cyberdeck look", () => {
     });
   });
 
+  it("keeps a template's name and its menu in one row, 44 px wide on touch", () => {
+    const decls = (sel: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 0).map((r) => r.decls));
+    expect([decls(".entry.entry-template")["flex-direction"], decls(".entry-template .entry-open")["min-width"], decls(".template-more")["flex"], decls(`${TOUCH} .template-more`)["min-width"]]).toEqual(["row", "0", "none", "44px"]);
+    expect([decls(".templates-trouble p")["overflow-wrap"], decls(`${TOUCH} .templates-trouble .button-small`)["min-height"]]).toEqual(["anywhere", "44px"]);
+  });
+
   it("clamps a board card title to two lines", () => {
     const decls = Object.assign({}, ...sheet.rules.filter((r) => r.selector === ".card-name" && r.conditions.length === 0).map((r) => r.decls));
     expect([decls["display"], decls["-webkit-line-clamp"], decls["-webkit-box-orient"], decls["overflow"], decls["white-space"]]).toEqual(["-webkit-box", "2", "vertical", "hidden", "normal"]);

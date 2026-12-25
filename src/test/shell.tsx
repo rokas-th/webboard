@@ -4,6 +4,7 @@ import type { PlanId } from "../domain/model";
 import { fixedClock, notifyEach } from "../services/clock";
 import { AppError } from "../services/ipc";
 import { Registry } from "../store/registry";
+import { TemplateStore } from "../store/templates";
 import { Shell } from "../ui/shell/Shell";
 import { memoryStore, type MemoryStore } from "./fixtures/store";
 import { TEST_DEVICES, type TestSession } from "./session";
@@ -56,6 +57,7 @@ export function testRegistry(t: TestSession, over: Partial<Registry> = {}): Test
     ...stubs,
     device: { deviceId: "mac", name: "Mac", platform: "macos" },
     holidays: t.holidays,
+    templates: new TemplateStore(),
     plans: () => [{ id, name: t.session.view().plan.name, trashed: false, loaded: true, space: null, example: false }],
     session: (x: string) => (x === id ? Promise.resolve(t.session) : Promise.reject(unknown(x))),
     doc: (x: string) => (x === id ? Promise.resolve(t.doc) : Promise.reject(unknown(x))),

@@ -7,6 +7,7 @@ import { useTheme } from "../../design/theme/ThemeContext";
 import { tokensOf } from "../../design/theme/presets";
 import type { Clock } from "../../services/clock";
 import type { Registry } from "../../store/registry";
+import type { TemplateId } from "../../store/templates";
 import { useNotes, usePlanView, type PlanSession } from "../../store/session";
 import type { SyncState } from "../../sync/manager";
 import { canReload, stopsArrival } from "../../sync/reload";
@@ -32,6 +33,8 @@ import { PurgeConfirm } from "../shell/PurgeConfirm";
 import { usePlanFiles, type PlanFiles, type PlanMain, type PlanSelection } from "../shell/selection";
 import { ExampleButton, NewPlanButton } from "../shell/Sidebar";
 import { SyncStart } from "../shell/SyncStart";
+import { askSave, askTemplate, type SaveAsk } from "../shell/templateFlows";
+import { SaveTemplateDialog } from "../shell/TemplateNameDialog";
 import { UpdatePreview } from "../shell/UpdatePreview";
 import { RemovedBanner } from "../sync/RemovedBanner";
 import { SyncActionButtons, syncMessage } from "../sync/SyncPanes";
@@ -338,6 +341,7 @@ export function PhoneShell(p: { registry: Registry; clock: Clock; selection: Pla
   const [sheetError, setSheetError] = useState<string | null>(null);
   const [purging, setPurging] = useState<PlanId | null>(null);
   const [copying, setCopying] = useState<CopyAsk | null>(null);
+  const [saving, setSaving] = useState<SaveAsk | null>(null);
   const sheetShown = useRef(0);
   const live = useRef(true);
   useEffect(() => {
@@ -393,6 +397,14 @@ export function PhoneShell(p: { registry: Registry; clock: Clock; selection: Pla
     if (session === null) throw new Error("PhoneShell: no open plan to duplicate");
     setCopying(askCopy(session));
   };
+  const saveTemplate = (): void => {
+    if (session === null) throw new Error("PhoneShell: no open plan to save as a template");
+    setSaving(askSave(p.registry, session));
+  };
+  const fromTemplate = (id: TemplateId): void => {
+    closePlans();
+    setCopying(askTemplate(p.registry, id, ui.plan));
+  };
   const hover = useCanHover();
   const settingsCloser = useRef<SettingsCloser | null>(null);
   const openSync = (pane: SyncPane | null): void => {
@@ -435,6 +447,7 @@ export function PhoneShell(p: { registry: Registry; clock: Clock; selection: Pla
             setUi({ ...showItem(view, ui.view, { me: meFor(device, view.plan.id), week: device.week }, id), naming: id });
           }}
           onDuplicate={copyPlan}
+          onSaveTemplate={saveTemplate}
         />
         <PhoneStatus
           session={session}
@@ -471,6 +484,7 @@ export function PhoneShell(p: { registry: Registry; clock: Clock; selection: Pla
             asking={usesNativeAlert() && purging !== null}
             onMoveAll={moveAll}
             onSync={openSync}
+            onTemplate={fromTemplate}
             onClose={closePlans}
           />
         )}
@@ -486,6 +500,9 @@ export function PhoneShell(p: { registry: Registry; clock: Clock; selection: Pla
             onMade={announceMade}
             onClose={() => setCopying((cur) => (cur === copying ? null : cur))}
           />
+        )}
+        {saving !== null && (
+          <SaveTemplateDialog ask={saving} session={session} registry={p.registry} clock={p.clock} frame="sheet" onClose={() => setSaving((cur) => (cur === saving ? null : cur))} />
         )}
         {ui.settings !== null && (
           <Settings

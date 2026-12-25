@@ -48,3 +48,32 @@ export const COPY_TEXT = {
   made: (name: string): string => `Plan ${q(name)} created.`,
   closed: (name: string): string => `${q(name)} is no longer open, so nothing was copied.`,
 } as const;
+
+export const TEMPLATE_TEXT = {
+  heading: "Templates",
+  saveMenu: "Save as template…",
+  saveTitle: "Save as template",
+  saveConfirm: "Save",
+  name: "Name",
+  keeps:
+    "A template keeps groups, tasks, lengths, order, links and notes. It leaves out people, progress and real dates; you pick a start date when you use it. It is kept on this device and is not in “Back up…”.",
+  use: "New plan from this template",
+  useConfirm: "Create",
+  noDates: "This template has no dates, so there is no start to choose.",
+  gone: "The template was deleted, so no plan was created.",
+  rename: "Rename…",
+  renameTitle: "Rename template",
+  renameConfirm: "Rename",
+  remove: "Delete template",
+  retry: "Try again",
+  startNew: "Start a new list",
+  fileKept: "The old file is kept.",
+  nameOf: (plan: string): string => `${plan} template`,
+  useTitle: (name: string): string => `New plan from ${q(name)}`,
+  useCommand: (name: string): string => `New plan from ${q(name)}…`,
+  menuOf: (name: string): string => `Template menu for ${name}`,
+  made: (plan: string): string => `Plan ${q(plan)} created from the template.`,
+  saved: (name: string): string => `Template ${q(name)} saved.`,
+  deleted: (name: string): string => `Template ${q(name)} deleted. No plan was changed.`,
+  planClosed: (name: string): string => `${q(name)} is no longer open, so no template was saved.`,
+} as const;

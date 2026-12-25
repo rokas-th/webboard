@@ -1,7 +1,7 @@
 import * as Y from "yjs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { InvokeArgs } from "@tauri-apps/api/core";
-import { buildFixtures, encodeTuple, HOLIDAYS_OFFLINE, LONG_NAMES, orderKey, OUT_OF_RANGE, SHARE_GONE, SHARE_OLD_SERVER, STEP_GONE, STEP_QA, TABBAR_NO_IMAGE, UNREADABLE_ID, UNREADABLE_LINE, UPDATE_CHECK_FAILED, UPDATE_NO_ENTRY, UPDATE_VERSION } from "../../scripts/layout-fixtures.mjs";
+import { buildFixtures, encodeTuple, HOLIDAYS_OFFLINE, LONG_NAMES, orderKey, OUT_OF_RANGE, SHARE_GONE, SHARE_OLD_SERVER, STEP_GONE, STEP_QA, TABBAR_NO_IMAGE, TEMPLATE_NAMES, TEMPLATES_UNREAD, UNREADABLE_ID, UNREADABLE_LINE, UPDATE_CHECK_FAILED, UPDATE_NO_ENTRY, UPDATE_VERSION } from "../../scripts/layout-fixtures.mjs";
 import { normalizeName } from "../actions/build";
 import { projectDefaults } from "../domain/defaults";
 import { derive } from "../domain/derive";
@@ -21,6 +21,7 @@ import { decodeAction, encodeAction, PlanDoc } from "../store/doc";
 import { indexRules } from "../store/index-doc";
 import { SPACE_PREFIX } from "../store/plan-id";
 import { Registry } from "../store/registry";
+import { templatePlan, TemplateStore } from "../store/templates";
 import { AuthorBook, parseAuthors } from "../sync/authors";
 import { chipText, SyncManager } from "../sync/manager";
 import { fakeFactory } from "./fakeProvider";
@@ -174,9 +175,10 @@ const ANDROID_STATES = {
   "mesa-people-android-phone": { of: "mesa-people", idiom: "phone" },
   "mesa-steps-android-pad": { of: "mesa-steps", idiom: "pad" },
   "mesa-steps-android-phone": { of: "mesa-steps", idiom: "phone" },
+  "mesa-templates-android-phone": { of: "mesa-templates", idiom: "phone" },
 } as const;
 
-const DEVICE_NAMES: Readonly<Record<string, string>> = { "mesa-linux": "Linux", "mesa-windows": "Windows", "mesa-ios-phone": "iPhone", "mesa-no-sync-ios-phone": "iPhone", "mesa-discard-ios-phone": "iPhone", "mesa-tabbar-failed-ios-phone": "iPhone", "mesa-ios-pad": "iPad", "mesa-steps-ios-pad": "iPad", "mesa-steps-ios-phone": "iPhone", "mesa-people-ios-pad": "iPad", "mesa-people-ios-phone": "iPhone", "mesa-defaults-ios-pad": "iPad", "mesa-defaults-ios-phone": "iPhone", "phone-status-ios": "iPhone", "phone-removed-banner-ios": "iPhone", "sync-removed-ios-pad": "iPad", "choices-ios-pad": "iPad", "unreadable-ios-pad": "iPad", "unreadable-ios-phone": "iPhone", "empty-ios-phone": "iPhone", "update-ios-pad": "iPad", "store-offer-ios-phone": "iPhone", "store-subscribed-ios-phone": "iPhone", ...Object.fromEntries(Object.entries(ANDROID_STATES).map(([name, { idiom }]) => [name, idiom === "phone" ? "Android phone" : "Android tablet"])) };
+const DEVICE_NAMES: Readonly<Record<string, string>> = { "mesa-linux": "Linux", "mesa-windows": "Windows", "mesa-ios-phone": "iPhone", "mesa-no-sync-ios-phone": "iPhone", "mesa-discard-ios-phone": "iPhone", "mesa-tabbar-failed-ios-phone": "iPhone", "mesa-ios-pad": "iPad", "mesa-steps-ios-pad": "iPad", "mesa-steps-ios-phone": "iPhone", "mesa-people-ios-pad": "iPad", "mesa-people-ios-phone": "iPhone", "mesa-defaults-ios-pad": "iPad", "mesa-defaults-ios-phone": "iPhone", "phone-status-ios": "iPhone", "phone-removed-banner-ios": "iPhone", "sync-removed-ios-pad": "iPad", "choices-ios-pad": "iPad", "unreadable-ios-pad": "iPad", "unreadable-ios-phone": "iPhone", "mesa-templates-ios-pad": "iPad", "mesa-templates-ios-phone": "iPhone", "empty-ios-phone": "iPhone", "update-ios-pad": "iPad", "store-offer-ios-phone": "iPhone", "store-subscribed-ios-phone": "iPhone", ...Object.fromEntries(Object.entries(ANDROID_STATES).map(([name, { idiom }]) => [name, idiom === "phone" ? "Android phone" : "Android tablet"])) };
 
 const openRegistries: Registry[] = [];
 
@@ -280,6 +282,11 @@ describe("layout fixtures", () => {
       "mesa-store",
       "mesa-store-no-sync",
       "mesa-tabbar-failed-ios-phone",
+      "mesa-templates",
+      "mesa-templates-android-phone",
+      "mesa-templates-failed",
+      "mesa-templates-ios-pad",
+      "mesa-templates-ios-phone",
       "mesa-windows",
       "phone-choice",
       "phone-plans",
@@ -582,7 +589,7 @@ describe("layout fixtures", () => {
       const answered = Object.keys(f.ipc).filter((cmd) => cmd in UIKIT);
       expect([name, answered]).toEqual([name, answers[f.platform.os]]);
     });
-    expect(Object.values(FIXTURES).filter((f) => f.platform.os === "ios")).toHaveLength(21);
+    expect(Object.values(FIXTURES).filter((f) => f.platform.os === "ios")).toHaveLength(23);
   });
 
   it("the store fixtures are the mesa plan in a store build, one with nothing bought and one with a yearly subscription", () => {
@@ -728,6 +735,31 @@ describe("layout fixtures", () => {
     const { plan } = decoded(f, only(planDocs(f)));
     expect(copySpan(plan, "2028-01-10", "2026-11-09", plan.calendar).missing).toEqual([2028]);
     expect(ipcOf(f, "holidays_year")).toMatchObject({ __byArg: "year", map: { 2028: { __reject: HOLIDAYS_OFFLINE } } });
+  });
+
+  const templatesOf = async (name: string) => {
+    const f = fixture(name);
+    expect(f.docs).toEqual(fixture("mesa").docs);
+    resetTauri({ templates_read: () => ipcOf(f, "templates_read") });
+    const store = new TemplateStore();
+    await store.load();
+    return store.state();
+  };
+
+  it.each(["mesa-templates", "mesa-templates-ios-phone", "mesa-templates-ios-pad", "mesa-templates-android-phone"])("%s is mesa with three templates the app can read, one of them with a long name", async (name) => {
+    const state = await templatesOf(name);
+    if (state.k !== "ready") throw new Error(`the templates are ${state.k}`);
+    expect(state.list.map((t) => t.name)).toEqual(TEMPLATE_NAMES);
+    expect(LONG_NAMES).toContain(TEMPLATE_NAMES[1]);
+    state.list.map(templatePlan).forEach(({ plan, notes }) => {
+      expect([plan.items.size, plan.links.size, plan.calendar.region, hasDates(plan)]).toEqual([4, 2, { src: "openholidays", country: "CH", subdivision: "CH-ZH" }, true]);
+      expect([...notes.values()].filter((n) => n !== "")).toHaveLength(1);
+      expect(copySpan(plan, "2026-11-16", "2026-11-09", plan.calendar).missing.every((y) => [2026, 2027].includes(y))).toBe(true);
+    });
+  });
+
+  it("mesa-templates-failed is mesa with a templates file that can only be set aside", async () => {
+    expect(await templatesOf("mesa-templates-failed")).toEqual({ k: "failed", message: TEMPLATES_UNREAD, canReset: true });
   });
 
   it("mesa holds the mockup's items and links in 40 actions", async () => {

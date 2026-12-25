@@ -88,13 +88,13 @@ describe.each([
     await opened(["Alpha"], platform);
     fireEvent.click(more());
     const file = within(planSheet()).getByRole("button", { name: "Export plan…" }).parentElement;
-    expect(Array.from(file?.querySelectorAll("button") ?? []).map((b) => b.textContent)).toEqual(["Duplicate plan…", "Export plan…", "Import plan…"]);
+    expect(Array.from(file?.querySelectorAll("button") ?? []).map((b) => b.textContent)).toEqual(["Duplicate plan…", "Save as template…", "Export plan…", "Import plan…"]);
   });
 
   it("is left out of a plan without items", async () => {
     await opened(["Alpha"], platform, false);
     fireEvent.click(more());
-    expect(within(planSheet()).queryByRole("button", { name: "Duplicate plan…" })).toBeNull();
+    expect(within(planSheet()).queryByRole("button", { name: /Duplicate plan…|Save as template…/ })).toBeNull();
     expect(within(planSheet()).getByRole("button", { name: "Export plan…" })).toBeTruthy();
   });
 

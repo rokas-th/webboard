@@ -2,6 +2,7 @@ import { useRef } from "react";
 import { PLAN_LIST_ID } from "../../design/host";
 import type { PlanId } from "../../domain/model";
 import { isGuestCopy, type PlanListing, type Registry } from "../../store/registry";
+import type { TemplateId } from "../../store/templates";
 import { useSyncState } from "../../sync/SyncProvider";
 import { shareOffered } from "../../sync/offered";
 import { inFlight } from "../../design/ui/inFlight";
@@ -11,6 +12,7 @@ import { EntryFailure } from "./EntryFailure";
 import { EntryTag, LocalLine } from "./LocalLine";
 import { canMoveToSpace } from "./moving";
 import { useRowHandOver } from "./rowHandOver";
+import { TemplatesSection } from "./TemplatesSection";
 import { UpdateLine, useUpdates } from "./UpdateLine";
 
 export function NewPlanButton(p: { creating: boolean; onNew(): void }) {
@@ -45,6 +47,7 @@ interface SidebarProps {
   onMoveAll(ids: readonly PlanId[]): void;
   onJoinShare(): void;
   onPeople(id: PlanId): void;
+  onTemplate(id: TemplateId): void;
 }
 
 export function Sidebar(p: SidebarProps) {
@@ -96,6 +99,7 @@ export function Sidebar(p: SidebarProps) {
       </ul>
       <LocalLine plans={p.plans} shown={canMove} onMoveAll={p.onMoveAll} />
       <EarlierLine registry={p.registry} />
+      <TemplatesSection registry={p.registry} root={nav} frame="dialog" onUse={p.onTemplate} />
       {sharing && <SharedSection registry={p.registry} copies={copies} selected={p.selected} onSelect={p.onSelect} onPeople={p.onPeople} onJoin={p.onJoinShare} />}
       {trashed.length > 0 && (
         <section aria-label="Trash">

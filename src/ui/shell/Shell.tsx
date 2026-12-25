@@ -8,6 +8,7 @@ import { AppError } from "../../services/ipc";
 import { liveItems } from "../../store/copyPlan";
 import { SPACE_PREFIX } from "../../store/plan-id";
 import { isGuestCopy, type PlanListing, type Registry } from "../../store/registry";
+import type { TemplateId } from "../../store/templates";
 import { useNotes, usePlanViewOf, type PlanSession } from "../../store/session";
 import { isTouchOs, readPlatform, shortcutsUseCommand, type Platform } from "../../platform";
 import { openersFrom } from "../common/Dialog";
@@ -94,6 +95,8 @@ import { messageOf, restorePlan, usePlanFiles, usePlanSelection, type PlanSelect
 import { ExampleButton, NewPlanButton, Sidebar } from "./Sidebar";
 import { listAttention } from "./sidebarAttention";
 import { SyncStart } from "./SyncStart";
+import { askSave, askTemplate, type SaveAsk } from "./templateFlows";
+import { SaveTemplateDialog } from "./TemplateNameDialog";
 import { Toolbar } from "./Toolbar";
 import { Tray } from "./Tray";
 import { useUpdates, useUpdateState } from "./UpdateLine";
@@ -281,6 +284,7 @@ function WideShell(p: WideProps) {
   const [printing, setPrinting] = useState(false);
   const [purging, setPurging] = useState<PlanId | null>(null);
   const [copying, setCopying] = useState<CopyAsk | null>(null);
+  const [saving, setSaving] = useState<SaveAsk | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const drawerDroppedFocus = useRef<Drawer | null>(null);
   const selectedItem = useRef<ItemId | null>(ui.selected);
@@ -510,6 +514,17 @@ function WideShell(p: WideProps) {
     if (session === null) throw new Error("Shell: no open plan to duplicate");
     setCopying(askCopy(session));
   };
+  const saveTemplate = (): void => {
+    if (session === null) throw new Error("Shell: no open plan to save as a template");
+    setSaving(askSave(registry, session));
+  };
+  const fromTemplate = (id: TemplateId): void => {
+    flushSync(() => {
+      setSheet(null);
+      closeDrawer();
+    });
+    setCopying(askTemplate(registry, id, ui.plan));
+  };
   const runner = useMemo(() => (session === null ? null : runWith(session, openChoice)), [session, openChoice]);
 
   const reveal = (target: ItemId | "today"): void => {
@@ -627,6 +642,8 @@ function WideShell(p: WideProps) {
     newPlan,
     newExample,
     copyPlan,
+    saveTemplate,
+    useTemplate: fromTemplate,
     reveal,
     print,
     updates,
@@ -773,6 +790,7 @@ function WideShell(p: WideProps) {
               onOpenChange={setOpen}
               onOpen={(id) => openPlan(id)}
               onDuplicate={liveItems(session.view().plan).length === 0 ? null : copyPlan}
+              onSaveTemplate={liveItems(session.view().plan).length === 0 ? null : saveTemplate}
               {...(isTouchOs(platform) ? {} : { onPrint: print })}
               {...(ownPlan === undefined ? {} : { onShare: openPeople })}
             />
@@ -820,6 +838,7 @@ function WideShell(p: WideProps) {
         openPlan(id);
         openPeople();
       }}
+      onTemplate={fromTemplate}
     />
   );
 
@@ -1151,6 +1170,9 @@ function WideShell(p: WideProps) {
         {printing && filtered !== null && <PrintSheet filtered={filtered} onDone={() => setPrinting(false)} />}
         {copying !== null && (
           <CopyPlanDialog ask={copying} session={session} registry={registry} clock={p.clock} files={files} onMade={copyMade} onClose={() => setCopying((cur) => (cur === copying ? null : cur))} />
+        )}
+        {saving !== null && (
+          <SaveTemplateDialog ask={saving} session={session} registry={registry} clock={p.clock} frame="dialog" onClose={() => setSaving((cur) => (cur === saving ? null : cur))} />
         )}
         <Toasts />
       </div>

@@ -510,6 +510,38 @@ function undatedLog() {
   return log;
 }
 
+export const TEMPLATE_NAMES = ["Small instrument", LONG.plan, "Open evening"];
+
+export const TEMPLATES_UNREAD = "Templates could not be read: templates.json does not hold WebBoard templates: templates is not a list.";
+
+const TEMPLATE_ITEMS = [
+  T("ta", "Design", { kind: "group" }),
+  T("tb", "Requirements", { parent: "ta", start: "2001-01-01", dur: 5, note: "Ask the volunteers what they need." }),
+  T("tc", "Build the frame", { parent: "ta", start: "2001-01-08", dur: 10, deps: [fs("tb")] }),
+  T("td", "First night", { kind: "milestone", start: "2001-01-22", deps: [fs("tc")] }),
+];
+
+function templateFile(names) {
+  const at = orders(TEMPLATE_ITEMS);
+  const writes = [
+    ...TEMPLATE_ITEMS.flatMap((item) => itemWrites(item, at.get(item.id))),
+    ...TEMPLATE_ITEMS.flatMap((item) => (item.deps ?? []).map((d) => linkWrite(d.from, item.id, d.type, d.lag))),
+  ];
+  const notes = Object.fromEntries(TEMPLATE_ITEMS.map((item) => [item.id, item.note ?? ""]));
+  const templates = names.map((name, n) => ({
+    id: `template${n + 1}`,
+    name,
+    savedAt: START + n * DAY_MS,
+    writes: [own("pn", name), own("cr", { ...ZH }), own("cw", [1, 2, 3, 4, 5]), ...writes].map((w) => [w.u, w.v]),
+    notes,
+  }));
+  return { v: 1, templates };
+}
+
+const withTemplates = (f) => ({ ...copyOf(f), ipc: { ...copyOf(f).ipc, templates_read: templateFile(TEMPLATE_NAMES), templates_write: null } });
+
+const withBrokenTemplates = (f) => ({ ...copyOf(f), ipc: { ...copyOf(f).ipc, templates_read: { v: 1, templates: "none" }, templates_reset: null } });
+
 function localIndex(plans, trashed) {
   const log = new Log("ixLoc", START);
   log.act({ lbl: "Name device", w: [own("dn:mac", "Mac"), own("dn:iphone", "iPhone")] });
@@ -1041,6 +1073,11 @@ export function buildFixtures() {
     "mesa-android-pad": onAndroidPad(mesaOnMac),
     "mesa-fullscreen": withUpdate(mesaOnMac, { "plugin:window|is_fullscreen": true }),
     "mesa-holidays-failed": withFailedYear(mesaOnMac),
+    "mesa-templates": withTemplates(mesaOnMac),
+    "mesa-templates-ios-phone": withTemplates(onIosPhone(mesaOnMac)),
+    "mesa-templates-ios-pad": withTemplates(onIosPad(mesaOnMac)),
+    "mesa-templates-android-phone": withTemplates(onAndroidPhone(mesaOnMac)),
+    "mesa-templates-failed": withBrokenTemplates(mesaOnMac),
     undated: fixtureOf([{ id: PLAN_IDS.undated, name: "Open evening", log: undatedLog() }]),
     "mesa-steps": mesaSteps,
     "mesa-steps-ios-pad": onIosPad(mesaSteps),

@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { extname, join, normalize } from "node:path";
-import { buildFixtures, CONVERTED_FILE, LONG_NAMES, PLAN_IDS, SHARE_ADOPT_REFUSED, SHARE_CODE, SHARE_END_REFUSED, SHARE_GONE, SHARE_GUEST, SHARE_KEY_KEPT, SHARE_LAPSED, SHARE_OWNER, STEP_QA, UNREADABLE_LINE, UPDATE_CHECK_FAILED, UPDATE_FILE, UPDATE_VERSION } from "./layout-fixtures.mjs";
+import { buildFixtures, CONVERTED_FILE, LONG_NAMES, PLAN_IDS, SHARE_ADOPT_REFUSED, SHARE_CODE, SHARE_END_REFUSED, SHARE_GONE, SHARE_GUEST, SHARE_KEY_KEPT, SHARE_LAPSED, SHARE_OWNER, STEP_QA, TEMPLATE_NAMES, TEMPLATES_UNREAD, UNREADABLE_LINE, UPDATE_CHECK_FAILED, UPDATE_FILE, UPDATE_VERSION } from "./layout-fixtures.mjs";
 
 const DIST = fileURLToPath(new URL("../dist", import.meta.url));
 
@@ -1157,7 +1157,7 @@ function states() {
   const PLAN_NAME = "MESA 1.0";
   const sectionOn = (label) => [expect(`${SETTINGS_MODAL} .modal-head h3`, label), expect(`${SETTINGS_MODAL} .settings-nav-item[aria-current="page"]`, label), count(`${SETTINGS_MODAL} section.settings-section:not([hidden])`, 1)];
   const ICS_HINT = `Dated milestones of “${PLAN_NAME}” as all-day events.`;
-  const BACKUP_HINT = "One .zip with every plan as a .webboard file. Unzip it and import a plan to restore it.";
+  const BACKUP_HINT = "One .zip with every plan as a .webboard file. Unzip it and import a plan to restore it. Templates and saved views are not included.";
   const PEOPLE_EMPTY_LINE = "No people yet. Add someone to assign tasks and milestones.";
   const peopleTable = (scope) => [
     expect(`${scope} [data-settings-row="people.people"] .settings-label`, "People"),
@@ -2835,7 +2835,7 @@ function states() {
         click(".filter-sheet .views-trouble button", "Start over…"),
         ...(suffix === ""
           ? [alerted([[VIEWS_ASK, VIEWS_LOST]])]
-          : [still(), expect(".reload-sheet p", VIEWS_LOST), inWindow(".reload-sheet"), click(".reload-sheet .button-danger", "Delete"), count(".reload-sheet", 0), focusOn('.filter-sheet [data-view-id=""]'), count(".views-trouble", 0)]),
+          : [still(), expect(".reload-sheet p", VIEWS_LOST), inWindow(".reload-sheet"), click(".reload-sheet .button-danger", "Delete"), count(".reload-sheet", 0), count(".views-trouble", 0), focusOn('.filter-sheet [data-view-id=""]'), count(".filter-sheet", 1)]),
       ],
     });
     add(`phone-filter/none-fits${suffix}`, fixture, {
@@ -3248,7 +3248,7 @@ function states() {
   add("update-preview/ipad", "update-ios-pad", {
     sizes: "ipad-all",
     dialog: true,
-    actions: [viewExpect("timeline"), click('.plan-head button[aria-label="Plan menu"]'), asked(["Duplicate plan…", "Export plan…", "Import plan…", "Update from file…"]), chooseNative("Update from file…"), ...updateShown],
+    actions: [viewExpect("timeline"), click('.plan-head button[aria-label="Plan menu"]'), asked(["Duplicate plan…", "Save as template…", "Export plan…", "Import plan…", "Update from file…"]), chooseNative("Update from file…"), ...updateShown],
   });
   const TOGGLE = 'button[aria-label="Plan list"]';
   const hiddenPlace = { view: "timeline", zoom: "W", sidebarOpen: false };
@@ -3401,7 +3401,7 @@ function states() {
   add("ios-fields/phone-settings", "store-offer-ios-phone", { sizes: "phone", dialog: true, actions: phoneSettingsFields });
   const settingsFromMore = [click('.toolbar button[aria-label="More"]'), chooseNative("Settings")];
   const NEW_ROWS = ["New task", "New milestone", "New group"];
-  const PLAN_ROWS = ["Duplicate plan…", "Export plan…", "Import plan…", "Update from file…"];
+  const PLAN_ROWS = ["Duplicate plan…", "Save as template…", "Export plan…", "Import plan…", "Update from file…"];
   const INSPECTOR_DRAWER = '.inspector-overlay[role="dialog"][aria-label="Inspector"]';
   const padItem = [click(".tl-row .name", PICKED), still(), expect(`${INSPECTOR_DRAWER} .panel .kind`, "TASK"), count(".sheet", 0)];
   add("ios44/phone/plan", "mesa-ios-phone", { sizes: "phone", actions: [expect(".phone-head button", "Plans"), hitChrome("phoneBars")] });
@@ -4802,6 +4802,90 @@ function states() {
     ],
   });
 
+  const SAVE_TEMPLATE = '.modal[role="dialog"][aria-label="Save as template"]';
+  add("template/save", "mesa", {
+    dialog: true,
+    actions: [
+      viewExpect("timeline"),
+      click('.plan-head button[aria-label="Plan menu"]'),
+      click('.plan-menu [role="menuitem"]', "Save as template…"),
+      expect(`${SAVE_TEMPLATE} h3`, "Save as template"),
+      count(`${SAVE_TEMPLATE} .modal-close`, 1),
+      valued(`${SAVE_TEMPLATE} input[type="text"]`, "MESA 1.0 template"),
+      expect(`${SAVE_TEMPLATE} .view-note`, "A template keeps groups, tasks, lengths, order, links and notes. It leaves out people, progress and real dates; you pick a start date when you use it. It is kept on this device and is not in “Back up…”."),
+      unclipped(`${SAVE_TEMPLATE} .view-note`),
+      scrollsX(SAVE_TEMPLATE, false),
+      inWindow(SAVE_TEMPLATE),
+      uncovered(`${SAVE_TEMPLATE} .modal-actions button`),
+      expect(`${SAVE_TEMPLATE} .modal-actions button.button-primary`, "Save"),
+    ],
+  });
+  const TEMPLATES = '.sidebar section[aria-label="Templates"]';
+  const TEMPLATE_MORE = `${TEMPLATES} .template-more`;
+  const templatesListed = [
+    expect(`${TEMPLATES} .group-title`, "Templates"),
+    count(`${TEMPLATES} .entry-template`, TEMPLATE_NAMES.length),
+    ...TEMPLATE_NAMES.map((name) => expect(`${TEMPLATES} .entry-name`, name)),
+    count(TEMPLATE_MORE, TEMPLATE_NAMES.length),
+    within_(TEMPLATE_MORE, `${TEMPLATES} .entry-template`, TEMPLATE_NAMES.length),
+    scrollsX(".sidebar", false),
+  ];
+  const templateMenu = [click(TEMPLATE_MORE), ...viewMenuShown(TEMPLATE_NAMES[0], ["Rename…", "Delete template"])];
+  add("template/sidebar", "mesa-templates", {
+    sizes: "both",
+    clip: true,
+    actions: [viewExpect("timeline"), ...templatesListed, inWindow(`${TEMPLATES} .entry-template`), uncovered(`${TEMPLATES} .entry-open`), uncovered(TEMPLATE_MORE), ...templateMenu],
+  });
+  add("template/sidebar/overlay", "mesa-templates-ios-pad", {
+    sizes: "ipad-overlay-open",
+    dialog: true,
+    clip: true,
+    actions: [...overlayOpened, ...templatesListed, inWindow(`${TEMPLATES} .entry-template`), uncovered(TEMPLATE_MORE), hitChrome("planList", "drawerHead"), click(TEMPLATE_MORE), asked(["Rename…", "Delete template"])],
+  });
+  add("template/use", "mesa-templates", {
+    sizes: "both",
+    dialog: true,
+    actions: [
+      viewExpect("timeline"),
+      click(`${TEMPLATES} .entry-open`, TEMPLATE_NAMES[0]),
+      expect('.modal[role="dialog"] h3', `New plan from “${TEMPLATE_NAMES[0]}”`),
+      count('.modal[role="dialog"] .modal-close', 1),
+      valued('.modal[role="dialog"] input[type="text"]', TEMPLATE_NAMES[0]),
+      valued('.modal[role="dialog"] input[type="date"]', "2026-11-16"),
+      count('.modal[role="dialog"] .copy-take input[type="checkbox"]', 1),
+      count('.modal[role="dialog"] .copy-range', 1),
+      inWindow('.modal[role="dialog"]'),
+      expect('.modal[role="dialog"] .modal-actions button.button-primary', "Create"),
+    ],
+  });
+  add("template/phone", "mesa-templates-ios-phone", {
+    sizes: "phone",
+    dialog: true,
+    clip: true,
+    actions: [
+      click(".phone-head button", "Plans"),
+      expect('.sheet[role="dialog"] .sheet-title', "Plans"),
+      reveal(TEMPLATES),
+      ...templatesListed,
+      hitChrome("sheetHead", "planList"),
+    ],
+  });
+  add("template/failed", "mesa-templates-failed", {
+    sizes: "both",
+    actions: [
+      viewExpect("timeline"),
+      expect(`${TEMPLATES} .group-title`, "Templates"),
+      expect(`${TEMPLATES} .templates-trouble p.bad`, TEMPLATES_UNREAD),
+      expect(`${TEMPLATES} .templates-trouble button`, "Try again"),
+      expect(`${TEMPLATES} .templates-trouble button`, "Start a new list"),
+      expect(`${TEMPLATES} .templates-trouble p`, "The old file is kept."),
+      unclipped(`${TEMPLATES} .templates-trouble p`),
+      inWindow(`${TEMPLATES} .templates-trouble button`),
+      uncovered(`${TEMPLATES} .templates-trouble button`),
+      scrollsX(".sidebar", false),
+    ],
+  });
+
   const androidToo = (sizes, names, o = {}) =>
     names.forEach((name) => {
       const ios = out.find((s) => s.name === name);
@@ -4816,6 +4900,7 @@ function states() {
     "ios44/phone/settings",
     "ios44/phone/plan-sheet",
     "plan-copy/phone",
+    "template/phone",
     "ios-fields/phone-item",
     "phone/detent-medium",
     "phone/detent-large",

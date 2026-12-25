@@ -99,7 +99,7 @@ describe("Duplicate plan… in the plan menu", () => {
     await opened(["Alpha"]);
     fireEvent.click(toggle());
     const rows = within(menu()).getAllByRole("menuitem");
-    expect(rows.slice(0, 2).map((b) => b.textContent)).toEqual(["Duplicate plan…", "Export plan…"]);
+    expect(rows.slice(0, 2).map((b) => b.textContent)).toEqual(["Duplicate plan…", "Save as template…"]);
     expect(document.activeElement).toBe(rows[0]);
   });
 

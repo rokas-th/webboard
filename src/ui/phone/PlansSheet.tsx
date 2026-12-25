@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { PlanId } from "../../domain/model";
 import { isGuestCopy, type PlanListing, type Registry } from "../../store/registry";
+import type { TemplateId } from "../../store/templates";
 import type { SyncState } from "../../sync/manager";
 import { syncOffered } from "../../sync/offered";
 import { canReload } from "../../sync/reload";
@@ -13,6 +14,7 @@ import { restorePlan, type PlanFiles } from "../shell/selection";
 import { EntryTag, LocalLine } from "../shell/LocalLine";
 import { canMoveToSpace } from "../shell/moving";
 import { NewPlanButton } from "../shell/Sidebar";
+import { TemplatesSection } from "../shell/TemplatesSection";
 import { lastSection } from "../settings/lastSection";
 import { useUiValue, type SyncPane } from "../state";
 
@@ -117,9 +119,11 @@ export function PlansSheet(p: {
   asking?: boolean;
   onMoveAll(ids: readonly PlanId[]): void;
   onSync(pane: SyncPane): void;
+  onTemplate(id: TemplateId): void;
   onClose(): void;
 }) {
   const { state } = useSyncState();
+  const nav = useRef<HTMLElement>(null);
   const [name, setName] = useState(NEW_PLAN);
   const registry = p.registry;
   const plans = registry.plans();
@@ -130,7 +134,7 @@ export function PlansSheet(p: {
   const trashed = plans.filter((l) => l.trashed);
   return (
     <Sheet open title="Plans" onClose={p.onClose}>
-      <nav className="sidebar plans-sheet" aria-label="Plans">
+      <nav ref={nav} className="sidebar plans-sheet" aria-label="Plans">
         <div className="sidebar-new plans-new">
           <input type="text" aria-label="Plan name" value={name} onChange={(e) => setName(e.target.value)} />
           <NewPlanButton creating={p.files.creating} onNew={() => p.onNew(name)} />
@@ -156,6 +160,7 @@ export function PlansSheet(p: {
         </ul>
         <LocalLine plans={plans} shown={canMove} onMoveAll={p.onMoveAll} />
         <EarlierLine registry={registry} />
+        <TemplatesSection registry={registry} root={nav} frame="sheet" onUse={p.onTemplate} />
         {trashed.length > 0 && (
           <section aria-label="Trash">
             <div className="group-title">Trash</div>
