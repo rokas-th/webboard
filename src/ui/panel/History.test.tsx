@@ -160,6 +160,7 @@ const pills = (): [string | null, string | null][] => [...panel().querySelectorA
 const pill = (name: string): HTMLElement => within(screen.getByRole("group", { name: SHARE_TEXT.changesBy })).getByRole("button", { name });
 const notes = (): [string | null, string | null][] => [...panel().querySelectorAll(".history-note")].map((n) => [n.textContent, n.getAttribute("role")]);
 const plainRow = (id: string, device: string, name: string): void => expect(textOf(row(id))).toBe(`14:02 · ${device} · Renamed the plan to “${name}”`);
+const parts = (): string[] => [...panel().querySelectorAll("h2, .history-who, .history-note, ul.history")].map((el) => (el.tagName === "H2" ? "heading" : el.classList[0]));
 const reads = (): number => commandsWith(0, "share_authors", { shareId: S });
 
 const offline = (): void => {
@@ -309,6 +310,7 @@ describe("the history of a shared plan without all the names", () => {
     await shown({ held: (d) => namesOf(d, CHANGES.slice(0, 3)) });
     expect(who()).toEqual([SHARE_TEXT.nameComing, "Noor", "You", "Dana (removed)", SHARE_TEXT.nameComing]);
     expect([notes(), reads()]).toEqual([[[SHARE_TEXT.namesOffline, null]], 0]);
+    expect(parts()).toEqual(["heading", "history-who", "history-note", "history"]);
   });
 
   it("offline without saved names stays as it is and says so", async () => {
@@ -316,12 +318,20 @@ describe("the history of a shared plan without all the names", () => {
     await shown();
     plainRow("c-ben", "Mac", "Harbour 2");
     expect([pills(), notes(), reads()]).toEqual([[], [[SHARE_TEXT.namesOfflineNone, null]], 0]);
+    expect(parts()).toEqual(["heading", "history-note", "history"]);
   });
 
   it("names a failed read with its reason", async () => {
     await shown({ names: fail({ code: "share.http", message: "The server answered 500." }) });
     plainRow("c-ben", "Mac", "Harbour 2");
     expect([pills(), notes()]).toEqual([[], [[SHARE_TEXT.namesFailed("The server answered 500."), "alert"]]]);
+  });
+
+  it("tries a failed read again by itself and then names the people", async () => {
+    const w = await shown({ names: fail({ code: "share.http", message: "The server answered 500." }) });
+    tauri.answers.share_authors = () => namesOf(w.doc, CHANGES);
+    await pass(30_000);
+    expect([notes(), who()[0]]).toEqual([[], "Mira"]);
   });
 
   it("names both a failed read and saved names that cannot be read", async () => {

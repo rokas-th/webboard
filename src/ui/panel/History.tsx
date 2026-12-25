@@ -111,7 +111,7 @@ function authorName(a: Author): string {
 
 const authored = (r: AuthoredEntry): HistoryEntry => r.entry;
 
-function NamedHistory(p: HistoryProps & { own: string; book: AuthorBook; entries: readonly AuthoredEntry[] }) {
+function NamedHistory(p: HistoryProps & { own: string; book: AuthorBook; entries: readonly AuthoredEntry[]; notes: ReactNode }) {
   const [asked, setAsked] = useState(EVERYONE);
   const people = authorChoices(p.entries, p.book);
   const choices = [{ key: EVERYONE, text: SHARE_TEXT.everyone }, { key: YOU, text: SHARE_TEXT.you }, ...people.map((m) => ({ key: m.id, text: nameOf(m) }))];
@@ -127,6 +127,7 @@ function NamedHistory(p: HistoryProps & { own: string; book: AuthorBook; entries
           </button>
         ))}
       </div>
+      {p.notes}
       {rows.length === 0 && <p className="history-note dim">{SHARE_TEXT.noChangesByYou}</p>}
       <HistoryList key={chosen} named session={p.session} readOnly={p.readOnly} rows={rows} entryOf={authored}>
         {({ entry, author }, time) => (
@@ -146,14 +147,16 @@ function NamedHistory(p: HistoryProps & { own: string; book: AuthorBook; entries
 
 function SharedHistory(p: HistoryProps & { named: NamedShare }) {
   const { named, notes } = useHistoryAuthors(p.session, p.named);
+  const sentences = notes.map((n) => (
+    <p key={n.text} className="history-note dim" role={n.failed ? "alert" : undefined}>
+      {n.text}
+    </p>
+  ));
+  if (named !== null) return <NamedHistory session={p.session} readOnly={p.readOnly} own={p.named.own} book={named.book} entries={named.entries} notes={sentences} />;
   return (
     <>
-      {notes.map((n) => (
-        <p key={n.text} className="history-note dim" role={n.failed ? "alert" : undefined}>
-          {n.text}
-        </p>
-      ))}
-      {named === null ? <PlainHistory session={p.session} readOnly={p.readOnly} /> : <NamedHistory session={p.session} readOnly={p.readOnly} own={p.named.own} book={named.book} entries={named.entries} />}
+      {sentences}
+      <PlainHistory session={p.session} readOnly={p.readOnly} />
     </>
   );
 }

@@ -3,10 +3,12 @@ import { AppError } from "../../services/appError";
 import { notifyEach } from "../../services/clock";
 import type { AuthorBook } from "../../sync/authors";
 import { rateWait } from "../../sync/link";
+import { endsShare } from "../../sync/shares";
 
 export const QUIET_MS = 3_000;
 export const LATEST_MS = 10_000;
 export const APART_MS = 10_000;
+const RETRY_MS: readonly number[] = [30_000, 60_000, 120_000, 300_000];
 
 export const OLD_SERVER = "share.old_server";
 
@@ -37,6 +39,8 @@ export class NameReader {
   private wanted: Wanted | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private notBefore = -Infinity;
+  private retryAt = Infinity;
+  private failures = 0;
   private busy = true;
   private allowed = false;
   private refused = false;
@@ -60,6 +64,8 @@ export class NameReader {
     this.busy = true;
     this.refused = false;
     this.notBefore = -Infinity;
+    this.retryAt = Infinity;
+    this.failures = 0;
     void this.open(this.run);
   }
 
@@ -78,6 +84,7 @@ export class NameReader {
   }
 
   wake(): void {
+    if (this.failures > 0) this.notBefore = -Infinity;
     this.wanted = AT_ONCE;
     this.plan();
   }
@@ -100,8 +107,10 @@ export class NameReader {
 
   private plan(): void {
     this.calm();
-    if (this.busy || !this.allowed || this.refused || this.wanted === null) return;
-    const due = Math.max(Math.min(this.wanted.last + QUIET_MS, this.wanted.first + LATEST_MS), this.notBefore);
+    if (this.busy || !this.allowed || this.refused) return;
+    const asked = this.wanted === null ? Infinity : Math.min(this.wanted.last + QUIET_MS, this.wanted.first + LATEST_MS);
+    const due = Math.max(Math.min(asked, this.retryAt), this.notBefore);
+    if (due === Infinity) return;
     this.timer = setTimeout(() => void this.read(this.run), Math.max(0, due - this.source.now()));
   }
 
@@ -123,6 +132,7 @@ export class NameReader {
     this.timer = null;
     this.busy = true;
     this.wanted = null;
+    this.retryAt = Infinity;
     const asked = this.source.present();
     let read: Partial<Names>;
     try {
@@ -135,15 +145,22 @@ export class NameReader {
     this.busy = false;
     this.notBefore = this.source.now() + APART_MS;
     if (read.error) this.failed(read.error);
+    else this.failures = 0;
     this.show(read);
     this.plan();
   }
 
   private failed(e: AppError): void {
     if (e.code === OLD_SERVER) this.refused = true;
-    const wait = rateWait(e.message);
-    if (e.code !== "share.rate_limited" || wait === null) return;
-    this.notBefore = this.source.now() + wait;
-    this.wanted = AT_ONCE;
+    if (e.code === OLD_SERVER || endsShare(e.code)) return;
+    const wait = e.code === "share.rate_limited" ? rateWait(e.message) : null;
+    if (wait !== null) {
+      this.failures = 0;
+      this.notBefore = this.source.now() + wait;
+      this.wanted = AT_ONCE;
+      return;
+    }
+    this.retryAt = this.source.now() + RETRY_MS[Math.min(this.failures, RETRY_MS.length - 1)];
+    this.failures += 1;
   }
 }

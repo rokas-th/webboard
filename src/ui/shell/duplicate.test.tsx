@@ -132,6 +132,17 @@ describe("Duplicate plan… in the plan menu", () => {
     expect(registry.plans().map((l) => l.id)).toEqual(expect.arrayContaining(ids));
   });
 
+  it("puts the focus on the name of the copy, as New plan does", async () => {
+    await opened(["Alpha", "Beta"]);
+    openCopy();
+    await create();
+    const name = document.querySelector('.plan-head input[aria-label="Plan name"]');
+    if (!(name instanceof HTMLInputElement)) throw new Error("no Plan name field in the heading");
+    expect(name.value).toBe("Alpha copy");
+    expect(document.activeElement).toBe(name);
+    expect([name.selectionStart, name.selectionEnd]).toEqual([0, "Alpha copy".length]);
+  });
+
   it("goes back to the plan before on Undo and keeps the copy in the Trash", async () => {
     const { registry } = await opened(["Alpha", "Beta", "Gamma"]);
     fireEvent.click(within(plans()).getByText("Beta"));

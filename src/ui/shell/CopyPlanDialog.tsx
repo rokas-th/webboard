@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { label } from "../../actions/copy";
 import { Refused } from "../../actions/intents";
 import { normalizeName } from "../../actions/names";
@@ -41,11 +41,9 @@ export function askCopy(session: PlanSession): CopyAsk | null {
   return { from: "plan", id: view.plan.id, name: view.plan.name };
 }
 
-const NAME_MAX = 80;
-
 const START_IN_DAYS = 7;
 
-const firstStart = (calendar: Calendar, today: IsoDate): IsoDate => toIso(workCalendar(calendar).snapF(toDay(today) + START_IN_DAYS));
+const workingFrom = (calendar: Calendar, day: number): IsoDate => toIso(workCalendar(calendar).snapF(day));
 
 type CopyDates =
   | { k: "unreadable" }
@@ -111,12 +109,18 @@ function CopyPlanBody(p: BodyProps) {
   const style = useDateStyle();
   const nameField = useRef<HTMLInputElement>(null);
   const shown = useRef(false);
+  const chosen = useRef(false);
   const [name, setName] = useState(() => COPY_TEXT.nameOf(plan.name));
-  const [start, setStart] = useState<string>(() => firstStart(plan.calendar, view.today));
+  const [start, setStart] = useState<string>(() => workingFrom(plan.calendar, toDay(view.today) + START_IN_DAYS));
   const [take, setTake] = useState({ people: true, notes: true, progress: false });
   const [error, setError] = useState<string | null>(null);
   const dated = hasDates(plan);
   const { dates, again } = useCopyDates(p.registry, plan, dated ? start : null, view.today);
+  useLayoutEffect(() => {
+    if (chosen.current || !dated || dates.k !== "ready") return;
+    const { calendar } = dates.value;
+    setStart((preset) => workingFrom(calendar, toDay(preset)));
+  }, [dates, dated]);
   useEffect(() => {
     shown.current = true;
     return () => {
@@ -174,7 +178,6 @@ function CopyPlanBody(p: BodyProps) {
           ref={nameField}
           type="text"
           autoComplete="off"
-          maxLength={NAME_MAX}
           value={name}
           onChange={(e) => {
             setName(e.target.value);
@@ -192,6 +195,7 @@ function CopyPlanBody(p: BodyProps) {
             max={LAST_PLAN_DATE}
             value={start}
             onChange={(e) => {
+              chosen.current = true;
               setStart(e.target.value);
               setError(null);
             }}
@@ -204,12 +208,9 @@ function CopyPlanBody(p: BodyProps) {
       <div className="copy-dates" aria-live="polite">
         {dates.k === "loading" && <p className="note">{COPY_TEXT.loading(dates.years)}</p>}
         {range !== null && <p className="note copy-range">{COPY_TEXT.range(fmtFull(range.from, style), fmtFull(range.to, style))}</p>}
-        {dates.k === "ready" &&
-          dates.value.failed.map((f) => (
-            <p key={f.year} className="note bad">
-              {COPY_TEXT.yearFailed(f.year, f.error.message)}
-            </p>
-          ))}
+        {dates.k === "ready" && dates.value.failed.length > 0 && (
+          <p className="note bad">{COPY_TEXT.yearsFailed(dates.value.failed.map((f) => ({ year: f.year, reason: f.error.message })))}</p>
+        )}
       </div>
       {dates.k === "failed" && (
         <div className="sync-buttons">

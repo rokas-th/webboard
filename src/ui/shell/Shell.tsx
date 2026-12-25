@@ -85,7 +85,7 @@ import { NOT_A_PANE_OVERLAY, PaneOverlay } from "./PlanOverlay";
 import { useShellShape, type PlanListMode, type ToolbarTier } from "./planListMode";
 import { ConvertedReport } from "./ConvertedReport";
 import { askCopy, CopyPlanDialog, type CopyAsk } from "./CopyPlanDialog";
-import { useMadeToast } from "./madeToast";
+import { useMadeToast, type Made } from "./madeToast";
 import { shownUpdate, UpdatePreview } from "./UpdatePreview";
 import { PurgeConfirm } from "./PurgeConfirm";
 import { ReloadConfirm } from "./ReloadConfirm";
@@ -502,6 +502,10 @@ function WideShell(p: WideProps) {
 
   useEffect(() => withdrawToastActions, [session]);
   const announceMade = useMadeToast(registry, p.selection, ui.plan);
+  const copyMade = (made: Made): void => {
+    announceMade(made);
+    setNamingPlan(made.id);
+  };
   const copyPlan = (): void => {
     if (session === null) throw new Error("Shell: no open plan to duplicate");
     setCopying(askCopy(session));
@@ -1146,7 +1150,7 @@ function WideShell(p: WideProps) {
         {purging !== null && <PurgeConfirm registry={registry} id={purging} onClose={() => setPurging((cur) => (cur === purging ? null : cur))} />}
         {printing && filtered !== null && <PrintSheet filtered={filtered} onDone={() => setPrinting(false)} />}
         {copying !== null && (
-          <CopyPlanDialog ask={copying} session={session} registry={registry} clock={p.clock} files={files} onMade={announceMade} onClose={() => setCopying((cur) => (cur === copying ? null : cur))} />
+          <CopyPlanDialog ask={copying} session={session} registry={registry} clock={p.clock} files={files} onMade={copyMade} onClose={() => setCopying((cur) => (cur === copying ? null : cur))} />
         )}
         <Toasts />
       </div>

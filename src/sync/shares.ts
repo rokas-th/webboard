@@ -79,6 +79,8 @@ const ENDS: ReadonlyMap<string, Over> = new Map([
   ["share.ended", "ended"],
 ]);
 
+export const endsShare = (code: string): boolean => ENDS.has(code);
+
 const FAULTS: ReadonlyMap<string, ErrorCode> = new Map([
   ["share.lapsed", "lapsed"],
   ["share.rate_limited", "limited"],

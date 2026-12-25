@@ -133,11 +133,102 @@ describe("NameReader", () => {
     w.reader.wake();
     await pass(10_000);
     expect(w.reader.names()).toEqual({ book: READ, asked: new Set(["a1"]), heldError: null, error: DOWN });
-    await pass(60_000);
-    expect(w.read).toHaveBeenCalledTimes(2);
     w.reader.changed();
-    await pass(3_000);
-    expect(w.reader.names().error).toBeNull();
+    await pass(10_000);
+    expect([w.read.mock.calls.length, w.reader.names().error]).toEqual([3, null]);
+    await pass(600_000);
+    expect(w.read).toHaveBeenCalledTimes(3);
+  });
+
+  it("tries a failed read again after 30 s, 1 min, 2 min and then every 5 min", async () => {
+    const w = world();
+    w.read.mockRejectedValue(DOWN);
+    await opened(w);
+    for (const [i, pause] of [30_000, 60_000, 120_000, 300_000, 300_000].entries()) {
+      await pass(pause - 1);
+      expect(w.read).toHaveBeenCalledTimes(i + 1);
+      await pass(1);
+      expect(w.read).toHaveBeenCalledTimes(i + 2);
+    }
+  });
+
+  it("starts with the short pause again after a read that worked", async () => {
+    const w = world();
+    w.read.mockRejectedValueOnce(DOWN).mockRejectedValueOnce(DOWN);
+    await opened(w);
+    await pass(90_000);
+    expect([w.read.mock.calls.length, w.reader.names().error]).toEqual([3, null]);
+    await pass(10_000);
+    w.read.mockRejectedValueOnce(DOWN);
+    w.reader.wake();
+    await pass(0);
+    expect(w.read).toHaveBeenCalledTimes(4);
+    await pass(30_000);
+    expect(w.read).toHaveBeenCalledTimes(5);
+  });
+
+  it.each<[string, (r: NameReader) => void]>([
+    [
+      "the computer is online again",
+      (r) => {
+        r.allow(false);
+        r.allow(true);
+      },
+    ],
+    ["the connection to the server is back", (r) => r.wake()],
+    [
+      "the page is opened again",
+      (r) => {
+        r.stop();
+        r.start();
+        r.allow(true);
+      },
+    ],
+  ])("tries a failed read again at once when %s", async (_name, back) => {
+    const w = world();
+    w.read.mockRejectedValueOnce(DOWN);
+    await opened(w);
+    await pass(1_000);
+    back(w.reader);
+    await pass(0);
+    expect([w.read.mock.calls.length, w.reader.names().error]).toEqual([2, null]);
+  });
+
+  it("does not shorten the wait of a limit when the connection returns", async () => {
+    const w = world();
+    w.read.mockRejectedValueOnce(DOWN).mockRejectedValueOnce(new AppError("share.rate_limited", "Names were read too often. Try again in 3 minutes."));
+    await opened(w);
+    await pass(30_000);
+    w.reader.allow(false);
+    w.reader.allow(true);
+    w.reader.wake();
+    await pass(179_999);
+    expect(w.read).toHaveBeenCalledTimes(2);
+    await pass(1);
+    expect(w.read).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not try again while offline or after the page was closed", async () => {
+    const w = world();
+    w.read.mockRejectedValue(DOWN);
+    await opened(w);
+    w.reader.allow(false);
+    await pass(600_000);
+    expect(w.read).toHaveBeenCalledTimes(1);
+    w.reader.allow(true);
+    await pass(0);
+    expect(w.read).toHaveBeenCalledTimes(2);
+    w.reader.stop();
+    await pass(600_000);
+    expect(w.read).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["share.access_ended", "share.revoked", "share.ended"])("does not try again by itself after %s", async (code) => {
+    const w = world();
+    w.read.mockRejectedValue(new AppError(code, "This plan is no longer shared with you."));
+    await opened(w);
+    await pass(600_000);
+    expect(w.read).toHaveBeenCalledTimes(1);
   });
 
   it("waits as long as a limit says and tries again by itself", async () => {

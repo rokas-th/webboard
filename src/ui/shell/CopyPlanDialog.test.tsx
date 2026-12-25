@@ -9,7 +9,7 @@ import { AppError } from "../../services/ipc";
 import type { ImportResult } from "../../store/file";
 import type { PlanSession } from "../../store/session";
 import { clearToasts, Toasts } from "../../design/ui/Toast";
-import { CH_ZH, holidayYear } from "../../test/fixtures/calendars";
+import { CH_ZH, CH_ZH_2026, CH_ZH_2027, holidayYear } from "../../test/fixtures/calendars";
 import { ANDROID_TABLET, IPAD, MAC, setPlatform } from "../../test/platform";
 import { testSession, type SeedItem, type TestSession, type TestSessionOpts } from "../../test/session";
 import { testRegistry } from "../../test/shell";
@@ -129,6 +129,8 @@ type YearAnswers = ReadonlyMap<number, HolidayYear | AppError>;
 
 const ZH_2028 = holidayYear("oh:CH:CH-ZH", 2028, []);
 const withRegion: TestSessionOpts = { calendar: CH_ZH };
+const NEW_YEAR: TestSessionOpts = { calendar: { ...CH_ZH, holidays: new Map([[2026, CH_ZH_2026]]) }, today: "2026-12-25" };
+const failedLines = (): (string | null)[] => Array.from(dialog().querySelectorAll(".copy-dates .bad")).map((e) => e.textContent);
 
 describe("the Duplicate plan dialog", () => {
   it("shows the approved fields, texts and ticks, with one close control", async () => {
@@ -137,7 +139,7 @@ describe("the Duplicate plan dialog", () => {
     expect(d.getAttribute("aria-modal")).toBe("true");
     expect(within(d).getAllByRole("button", { name: "Close" })).toHaveLength(1);
     expect(nameField().value).toBe("Plan copy");
-    expect(nameField().maxLength).toBe(80);
+    expect(nameField().hasAttribute("maxlength")).toBe(false);
     expect(startField().type).toBe("date");
     expect(startField().value).toBe("2026-11-16");
     expect(within(d).getByText("The new plan runs from 16 Nov 2026 to 25 Nov 2026. Task lengths in working days stay the same.")).toBeTruthy();
@@ -394,6 +396,50 @@ describe("the holidays of the copy", () => {
     expect(s.created).toHaveLength(1);
   });
 
+  it("names several failed years once, with each reason once", async () => {
+    const t = await made([{ id: "a", name: "Pour the pier", start: "2026-11-02", dur: 1300 }], withRegion);
+    vi.spyOn(t.holidays, "draftYears").mockImplementation(async (_region, years) => new Map(years.map((y) => [y, new AppError("holidays.offline", "No connection.")])));
+    await shown(t);
+    type(startField(), "2030-01-07");
+    await settle();
+    expect(failedLines()).toEqual(["Holidays for 2028 to 2034 could not be loaded: No connection. The dates are worked out without them."]);
+  });
+
+  it("moves the preset off a holiday that was loaded after the dialog opened", async () => {
+    const t = await made(SEED, NEW_YEAR);
+    const wait = deferred<YearAnswers>();
+    vi.spyOn(t.holidays, "draftYears").mockReturnValue(wait.promise);
+    const s = await shown(t);
+    expect(startField().value).toBe("2027-01-01");
+    await act(async () => wait.resolve(new Map([[2027, CH_ZH_2027]])));
+    await settle();
+    expect(startField().value).toBe("2027-01-04");
+    expect(within(dialog()).getByText(/The new plan runs from 4 Jan 2027 to 13 Jan 2027\./)).toBeTruthy();
+    await press();
+    expect(writesOf(s.created[0], "s:").map((v) => (v as unknown[])[0])).toEqual(["2027-01-04", "2027-01-11", null]);
+  });
+
+  it("leaves a start alone that was chosen while the holidays loaded", async () => {
+    const t = await made(SEED, NEW_YEAR);
+    const wait = deferred<YearAnswers>();
+    vi.spyOn(t.holidays, "draftYears").mockReturnValue(wait.promise);
+    await shown(t);
+    type(startField(), "2027-01-02");
+    type(startField(), "2027-01-01");
+    await act(async () => wait.resolve(new Map([[2027, CH_ZH_2027]])));
+    await settle();
+    expect(startField().value).toBe("2027-01-01");
+    expect(within(dialog()).getByText(/The new plan runs from 4 Jan 2027/)).toBeTruthy();
+  });
+
+  it("leaves the preset alone when the year could not be loaded", async () => {
+    const t = await made(SEED, NEW_YEAR);
+    vi.spyOn(t.holidays, "draftYears").mockResolvedValue(new Map([[2027, new AppError("holidays.offline", "No connection.")]]));
+    await shown(t);
+    expect(startField().value).toBe("2027-01-01");
+    expect(failedLines()).toHaveLength(1);
+  });
+
   it("shows a load that failed as a whole, does not create, and tries again", async () => {
     const t = await made(SEED, withRegion);
     vi.spyOn(t.holidays, "draftYears")
@@ -419,6 +465,30 @@ describe("the holidays of the copy", () => {
     expect(within(dialog()).getByText(/The new plan runs from 16 Nov 2026 to 26 Nov 2026\./)).toBeTruthy();
     await press();
     expect(JSON.stringify(s.created[0].action.w)).toContain("Moving day");
+  });
+});
+
+describe("the sentence about failed holiday years", () => {
+  const failed = (years: readonly number[], reason: (y: number) => string = () => "No connection") => years.map((year) => ({ year, reason: reason(year) }));
+  const said = (years: string, reason: string): string => `Holidays for ${years} could not be loaded: ${reason} The dates are worked out without them.`;
+
+  it.each([
+    [[2028], "2028"],
+    [[2028, 2029], "2028 and 2029"],
+    [[2030, 2028], "2028 and 2030"],
+    [[2030, 2031, 2032, 2033, 2034, 2035], "2030 to 2035"],
+    [[2028, 2030, 2031, 2032, 2034], "2028, 2030 to 2032 and 2034"],
+  ])("names %j", (years, text) => {
+    expect(COPY_TEXT.yearsFailed(failed(years))).toBe(said(text, "No connection."));
+  });
+
+  it("gives different reasons once each", () => {
+    expect(COPY_TEXT.yearsFailed([...failed([2028, 2029]), ...failed([2030], () => "The source is busy.")])).toBe(said("2028 to 2030", "No connection. The source is busy."));
+  });
+
+  it("joins reasons that differ only in the year they name", () => {
+    const range = (y: number): string => `OpenHolidays has CH holidays for 2020–2028, not ${y}.`;
+    expect(COPY_TEXT.yearsFailed([...failed([2028]), ...failed([2029, 2030, 2031], range)])).toBe(said("2028 to 2031", "No connection. OpenHolidays has CH holidays for 2020–2028, not 2029 to 2031."));
   });
 });
 
