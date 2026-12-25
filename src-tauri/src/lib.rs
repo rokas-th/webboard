@@ -334,6 +334,10 @@ pub fn run() {
             #[cfg(not(any(mobile, feature = "store")))]
             commands::sync::share_view,
             #[cfg(not(any(mobile, feature = "store")))]
+            commands::sync::share_authors,
+            #[cfg(not(any(mobile, feature = "store")))]
+            commands::sync::share_authors_held,
+            #[cfg(not(any(mobile, feature = "store")))]
             commands::sync::share_invite,
             #[cfg(not(any(mobile, feature = "store")))]
             commands::sync::share_cancel_invite,
@@ -982,7 +986,7 @@ mod tests {
             .windows(2)
             .filter(|w| w[1].starts_with("commands::sync::share_"))
             .collect();
-        assert_eq!(named.len(), 15);
+        assert_eq!(named.len(), 17);
         named.into_iter().for_each(|w| {
             assert_eq!(
                 w[0], DIRECT,
@@ -995,7 +999,7 @@ mod tests {
                 .iter()
                 .filter(|l| l.starts_with("commands::sync::"))
                 .count(),
-            31,
+            33,
             "a command in commands/sync.rs is neither a sync nor a share command"
         );
     }

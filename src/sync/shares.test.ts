@@ -53,6 +53,8 @@ interface World {
   list: () => unknown;
   ticket: () => unknown;
   view: () => unknown;
+  names: () => unknown;
+  held: () => unknown;
   online: boolean;
 }
 
@@ -68,11 +70,15 @@ function world(list: readonly Membership[], role: GuestRole = "editor"): World {
         share_list: () => w.list(),
         share_ticket: () => w.ticket(),
         share_view: () => w.view(),
+        share_authors: () => w.names(),
+        share_authors_held: () => w.held(),
       },
     }),
     list: () => list,
     ticket: () => ({ ticket: "tk_share", expiresAt: 0 }),
     view: () => viewOf(role),
+    names: () => ({ members: [], authors: [] }),
+    held: () => null,
     online: true,
   };
   w.sync.status = () => ({ space: null, revoked: false });
@@ -851,6 +857,74 @@ describe("ShareManager: joining, people and leaving", () => {
     await settle();
     expect(prov(f)).not.toBe(p);
     expect(m.stopped(S)).toBe(false);
+  });
+});
+
+describe("ShareManager: the names next to changes", () => {
+  const NOOR = { id: "memberBBBBB", name: "Noor", removed: false };
+  const NAMES = { members: [NOOR], authors: [{ member: NOOR.id, spans: [[7, 0, 3]] }] };
+
+  it("reads the names from the server, and the kept ones without it", async () => {
+    const w = world([guest("editor")]);
+    const { m } = await start(w);
+    expect(await m.authorsHeld(S)).toBeNull();
+    w.names = () => NAMES;
+    expect((await m.authors(S)).memberAt({ client: 7, clock: 2 })).toEqual(NOOR);
+    const from = tauri.calls.length;
+    w.held = () => NAMES;
+    expect((await m.authorsHeld(S))?.memberAt({ client: 7, clock: 0 })).toEqual(NOOR);
+    expect(commandsWith(from, "share_authors", { shareId: S })).toBe(0);
+    expect(commandsWith(from, "share_authors_held", { shareId: S })).toBe(1);
+  });
+
+  it("names of another shape are refused under the command that sent them", async () => {
+    const w = world([guest("editor")]);
+    const { m } = await start(w);
+    w.names = () => ({ members: [] });
+    w.held = () => ({ members: [], authors: [{ member: NOOR.id, spans: [] }] });
+    await expect(m.authors(S)).rejects.toMatchObject({ code: "ipc.shape", message: "share_authors answered an unexpected shape" });
+    await expect(m.authorsHeld(S)).rejects.toMatchObject({ code: "ipc.shape", message: "share_authors_held answered an unexpected shape" });
+  });
+
+  it.each([
+    ["share.access_ended", "removed"],
+    ["share.revoked", "device-removed"],
+    ["share.ended", "ended"],
+  ] as const)("a read of the names that hears %s reads the list again", async (code, state) => {
+    const w = world([guest("editor")]);
+    seedPlan(w.sync.mem, S, "Harbour");
+    const { r, m } = await start(w);
+    w.names = fail({ code, message: "m" });
+    w.list = () => [guest("editor", { state })];
+    await expect(m.authors(S)).rejects.toMatchObject({ code });
+    expect(copyIn(r).share?.state).toBe(state);
+  });
+
+  it("a server that does not know the names yet changes nothing about the share", async () => {
+    const w = world([guest("editor")]);
+    const { r, f, m } = await start(w);
+    await up(prov(f));
+    const from = tauri.calls.length;
+    w.names = fail({ code: "share.old_server", message: "The sync server does not send names yet." });
+    await expect(m.authors(S)).rejects.toMatchObject({ code: "share.old_server" });
+    expect(commandsWith(from, "share_list", {})).toBe(0);
+    expect([copyIn(r).share?.state, m.state(S)]).toEqual(["live", { kind: "synced" }]);
+  });
+
+  it("knows which own changes the server has not confirmed", async () => {
+    const w = world([guest("editor")]);
+    seedPlan(w.sync.mem, S, "Harbour", { items: ["A"], dev: "dev-B" });
+    const { r, f, m } = await start(w);
+    const p = prov(f);
+    await up(p);
+    const others = headsOf(p.ydoc)[0];
+    p.answers = false;
+    const mine = (await r.session(S)).apply(create("Mine")).action.id;
+    expect([m.unsent(S, mine), m.unsent(S, others), m.unsent(S, "no such change")]).toEqual([true, false, false]);
+    await advance(CONFIRM_AFTER_MS);
+    p.answer();
+    expect(m.unsent(S, mine)).toBe(false);
+    expect(m.unsent("s-shareBBBBBB", mine)).toBe(false);
   });
 });
 

@@ -228,7 +228,7 @@ mod share {
     use tauri::State;
     use webboard_core::error::Result;
     use webboard_core::share::{
-        InviteAsk, InviteCode, MemberEdit, MemberState, Membership, ShareRole, ShareStage,
+        Authors, InviteAsk, InviteCode, MemberEdit, MemberState, Membership, ShareRole, ShareStage,
         ShareView,
     };
     use webboard_core::sync::Ticket;
@@ -314,6 +314,30 @@ mod share {
         let sync = sync.get()?;
         sync.shares
             .view(&share_id)
+            .await
+            .map_err(CommandError::from)
+    }
+
+    #[tauri::command]
+    pub async fn share_authors(
+        sync: State<'_, Started<SyncState>>,
+        share_id: String,
+    ) -> Result<Authors> {
+        let sync = sync.get()?;
+        sync.shares
+            .authors(&share_id)
+            .await
+            .map_err(CommandError::from)
+    }
+
+    #[tauri::command]
+    pub async fn share_authors_held(
+        sync: State<'_, Started<SyncState>>,
+        share_id: String,
+    ) -> Result<Option<Authors>> {
+        let sync = sync.get()?;
+        sync.shares
+            .authors_held(&share_id)
             .await
             .map_err(CommandError::from)
     }
@@ -487,6 +511,10 @@ mod tests {
                 share_ticket,
                 #[cfg(not(any(mobile, feature = "store")))]
                 share_view,
+                #[cfg(not(any(mobile, feature = "store")))]
+                share_authors,
+                #[cfg(not(any(mobile, feature = "store")))]
+                share_authors_held,
                 #[cfg(not(any(mobile, feature = "store")))]
                 share_invite,
                 #[cfg(not(any(mobile, feature = "store")))]
@@ -688,6 +716,7 @@ mod tests {
         for (cmd, args) in [
             ("share_ticket", json!({ "shareId": id })),
             ("share_view", json!({ "shareId": id })),
+            ("share_authors", json!({ "shareId": id })),
             (
                 "share_invite",
                 json!({ "shareId": id, "ask": { "kind": "person", "name": "Ben", "role": "viewer" } }),
@@ -715,6 +744,26 @@ mod tests {
         ] {
             assert_eq!(invoke(&h, cmd, args), ended.clone(), "{cmd}");
         }
+        assert_eq!(
+            invoke(&h, "share_authors_held", json!({ "shareId": id })),
+            Ok(Value::Null)
+        );
+        let names = json!({
+            "members": [{ "id": "memberAAAAA", "name": "Noor", "removed": false }],
+            "authors": [{ "member": "memberAAAAA", "spans": [[2_063_065_126, 12, 5]] }]
+        });
+        let mut stored = names.clone();
+        stored["v"] = json!(1);
+        stored["next"] = json!(9);
+        fs::write(
+            h.tmp.path().join("share-authors-s-shareAAAAAA.json"),
+            stored.to_string(),
+        )
+        .expect("write");
+        assert_eq!(
+            invoke(&h, "share_authors_held", json!({ "shareId": id })),
+            Ok(names)
+        );
         assert_eq!(
             invoke(&h, "share_forget", json!({ "shareId": id })),
             Ok(Value::Null)

@@ -1,8 +1,11 @@
 import type * as Y from "yjs";
 import { Refused } from "../actions/intents";
+import type { ActionId } from "../log/types";
 import { notifyEach } from "../services/clock";
 import {
   AppError,
+  shareAuthors,
+  shareAuthorsHeld,
   shareClaim,
   shareClearEndedTokens,
   shareForget,
@@ -23,6 +26,7 @@ import type { PersistedDoc } from "../store/persist";
 import { isPlanId, isShareId } from "../store/plan-id";
 import { PlanGone, RegistryClosed, type Registry } from "../store/registry";
 import { SHARE_TEXT } from "../ui/share/text";
+import { AuthorBook, parseAuthors } from "./authors";
 import { backOffMs, LATER_MS, Links, rateWait, ticketOf, type Asked, type Link } from "./link";
 import { graver, outranksOffline, type ErrorCode, type Fault, type OwnRooms, type SyncState } from "./manager";
 import { LIST, OwnShares, type OwnStart, type OwnWork, type ShareFault, type StopRisk, type StopRiskKind } from "./owned";
@@ -412,34 +416,45 @@ export class ShareManager {
     throw new AppError("share.own_plan", left === null ? SHARE_TEXT.ownPlan : SHARE_TEXT.ownPlanLeft(left.message), left);
   }
 
-  async view(shareId: string): Promise<GuestView> {
+  private async noticingTheEnd<T>(ask: () => Promise<T>): Promise<T> {
     const gen = this.gen;
-    let seen: GuestView;
     try {
-      seen = parseGuestView(await shareView(shareId));
+      return await ask();
     } catch (e) {
       if (e instanceof AppError && this.endOf(e) !== null && gen === this.gen) await this.readList();
       throw e;
     }
+  }
+
+  async view(shareId: string): Promise<GuestView> {
+    const gen = this.gen;
+    const seen = await this.noticingTheEnd(async () => parseGuestView(await shareView(shareId)));
     if (gen === this.gen && this.learnOwner(shareId, seen)) this.publish();
     return seen;
   }
 
   async ownView(shareId: string): Promise<OwnerView> {
     const gen = this.gen;
-    let seen: OwnerView;
-    try {
-      seen = parseOwnerView(await shareView(shareId));
-    } catch (e) {
-      if (e instanceof AppError && this.endOf(e) !== null && gen === this.gen) await this.readList();
-      throw e;
-    }
+    const seen = await this.noticingTheEnd(async () => parseOwnerView(await shareView(shareId)));
     const count = seen.members.filter((m) => !m.removed).length;
     if (gen !== this.gen || (this.counts.get(shareId) === count && !this.countFaults.has(shareId))) return seen;
     this.counts.set(shareId, count);
     this.countFaults.delete(shareId);
     this.emit();
     return seen;
+  }
+
+  authors(shareId: string): Promise<AuthorBook> {
+    return this.noticingTheEnd(async () => new AuthorBook(parseAuthors(await shareAuthors(shareId), "share_authors")));
+  }
+
+  async authorsHeld(shareId: string): Promise<AuthorBook | null> {
+    const held = await shareAuthorsHeld(shareId);
+    return held === null ? null : new AuthorBook(parseAuthors(held, "share_authors_held"));
+  }
+
+  unsent(shareId: string, id: ActionId): boolean {
+    return this.links.get(shareId)?.waiting.waits(id) ?? false;
   }
 
   private async count(shareId: string): Promise<void> {

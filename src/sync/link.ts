@@ -60,6 +60,10 @@ class Waiting {
       });
   }
 
+  waits(id: ActionId): boolean {
+    return this.mine.has(id) && !this.covered.has(id);
+  }
+
   heads(): ActionId[] {
     const parents = new Set([...this.par.values()].flat());
     return [...this.par.keys()].filter((id) => !parents.has(id));

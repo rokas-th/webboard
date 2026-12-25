@@ -1,5 +1,6 @@
 import { invoke, type InvokeArgs, type InvokeOptions } from "@tauri-apps/api/core";
 import { readPlatform } from "../platform";
+import type { ShareAuthors } from "../sync/authors";
 import { AppError } from "./appError";
 import { base64Of } from "./base64";
 
@@ -252,6 +253,10 @@ export const shareClaim = (server: string, code: string, deviceName: string): Pr
 export const shareTicket = (shareId: string): Promise<Ticket> => call<Ticket>("share_ticket", { shareId });
 
 export const shareView = (shareId: string): Promise<ShareView> => call<ShareView>("share_view", { shareId });
+
+export const shareAuthors = (shareId: string): Promise<ShareAuthors> => call<ShareAuthors>("share_authors", { shareId });
+
+export const shareAuthorsHeld = (shareId: string): Promise<ShareAuthors | null> => call<ShareAuthors | null>("share_authors_held", { shareId });
 
 export const shareInvite = (shareId: string, ask: InviteAsk): Promise<InviteCode> => call<InviteCode>("share_invite", { shareId, ask });
 

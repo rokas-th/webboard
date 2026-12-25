@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::PathBuf;
@@ -16,8 +17,12 @@ use crate::sync::{
     SyncClient, SyncError, Ticket, TokenStore, SYNC_OFF, TIMEOUT,
 };
 
+type Span = (u64, u64, u64);
+
 const FILE: &str = "shares.json";
 const VERSION: u32 = 1;
+const NAMES_VERSION: u32 = 1;
+const LAST_NUMBER: u64 = (1 << 53) - 1;
 const SHARE_PREFIX: &str = "s-";
 const ID_LEN: usize = 11;
 
@@ -29,6 +34,9 @@ const DEVICE_REMOVED: &str = "This device was removed from the shared plan.";
 const ENDED: &str = "The owner has ended this share.";
 const OWN_PLAN: &str = "This plan is already yours.";
 const OWNER_VIEW: &str = "The server named this computer the owner of a plan it joined.";
+const OLD_SERVER: &str = "The sync server does not send names yet.";
+const REPEATED: &str = "The server repeated a page of names.";
+const UNFIT: &str = "The server sent names that do not fit together.";
 const NOT_OWNED: &str = "This computer does not hold this shared plan as its owner.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -159,6 +167,87 @@ pub struct MemberState {
     pub role: ShareRole,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AuthorName {
+    pub id: String,
+    pub name: String,
+    pub removed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AuthorSpans {
+    pub member: String,
+    pub spans: Vec<Span>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Authors {
+    pub members: Vec<AuthorName>,
+    pub authors: Vec<AuthorSpans>,
+}
+
+#[derive(Deserialize)]
+struct AuthorsPage {
+    members: Vec<AuthorName>,
+    authors: Vec<AuthorSpans>,
+    from: u64,
+    next: u64,
+    more: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct StoredAuthors {
+    v: u32,
+    next: u64,
+    members: Vec<AuthorName>,
+    authors: Vec<AuthorSpans>,
+}
+
+impl StoredAuthors {
+    fn empty() -> Self {
+        Self {
+            v: NAMES_VERSION,
+            next: 0,
+            members: Vec::new(),
+            authors: Vec::new(),
+        }
+    }
+
+    fn take(&mut self, page: AuthorsPage) {
+        for fresh in page.authors {
+            match self.authors.iter_mut().find(|a| a.member == fresh.member) {
+                Some(known) => {
+                    let spans = std::mem::take(&mut known.spans);
+                    known.spans = joined(spans.into_iter().chain(fresh.spans).collect());
+                }
+                None => self.authors.push(AuthorSpans {
+                    spans: joined(fresh.spans),
+                    ..fresh
+                }),
+            }
+        }
+        let lost: Vec<AuthorName> = self
+            .members
+            .iter()
+            .filter(|m| page.members.iter().all(|now| now.id != m.id))
+            .filter(|m| self.authors.iter().any(|a| a.member == m.id))
+            .map(|m| AuthorName {
+                removed: true,
+                ..m.clone()
+            })
+            .collect();
+        self.members = page.members.into_iter().chain(lost).collect();
+        self.next = page.next;
+    }
+
+    fn told(self) -> Authors {
+        Authors {
+            members: self.members,
+            authors: self.authors,
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 struct Stored {
     v: u32,
@@ -258,6 +347,50 @@ fn unsynced(holder: &Holder, e: impl std::fmt::Display) -> SyncError {
             Holder::Owner { .. } => format!("The plan is shared, but WebBoard could not make sure the disk keeps the key: {e}. Try again."),
         },
     )
+}
+
+fn names_failed(did: &str, detail: impl std::fmt::Display) -> SyncError {
+    SyncError::new(
+        "share.io",
+        format!("Could not {did} the saved names: {detail}"),
+    )
+}
+
+fn names_file(share_id: &str) -> Result<String, SyncError> {
+    if !is_share_id(share_id) {
+        return Err(unknown());
+    }
+    Ok(format!("share-authors-{share_id}.json"))
+}
+
+fn joined(mut spans: Vec<Span>) -> Vec<Span> {
+    spans.sort_unstable();
+    spans
+        .into_iter()
+        .fold(Vec::new(), |mut all: Vec<Span>, (client, clock, length)| {
+            match all.last_mut() {
+                Some(last) if last.0 == client && clock <= last.1 + last.2 => {
+                    last.2 = last.2.max(clock + length - last.1);
+                }
+                _ => all.push((client, clock, length)),
+            }
+            all
+        })
+}
+
+fn fit(members: &[AuthorName], authors: &[AuthorSpans]) -> bool {
+    let ids: HashSet<&str> = members.iter().map(|m| m.id.as_str()).collect();
+    ids.len() == members.len()
+        && authors.iter().all(|a| {
+            ids.contains(a.member.as_str())
+                && a.spans.iter().all(|(client, clock, length)| {
+                    *client <= LAST_NUMBER
+                        && *length > 0
+                        && clock
+                            .checked_add(*length)
+                            .is_some_and(|end| end <= LAST_NUMBER)
+                })
+        })
 }
 
 fn read_failed(detail: impl std::fmt::Display) -> SyncError {
@@ -503,8 +636,46 @@ impl Local {
             .position(|m| m.share_id == share_id)
             .ok_or_else(unknown)?;
         shares.remove(at);
+        match fs::remove_file(self.dir.join(names_file(share_id)?)) {
+            Ok(()) => {}
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Err(e) => return Err(names_failed("delete", e)),
+        }
         self.write(shares)?;
         self.tokens.delete(share_id)
+    }
+
+    fn names(&self, share_id: &str) -> Result<Option<StoredAuthors>, SyncError> {
+        let file = names_file(share_id)?;
+        let bytes = match fs::read(self.dir.join(&file)) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(names_failed("read", e)),
+        };
+        let stored: StoredAuthors =
+            serde_json::from_slice(&bytes).map_err(|e| names_failed("read", e))?;
+        if stored.v != NAMES_VERSION {
+            return Err(names_failed(
+                "read",
+                format!("{file} has version {}, not {NAMES_VERSION}", stored.v),
+            ));
+        }
+        if !fit(&stored.members, &stored.authors) {
+            return Err(names_failed(
+                "read",
+                format!("the parts of {file} do not fit together"),
+            ));
+        }
+        Ok(Some(stored))
+    }
+
+    fn keep_names(&self, share_id: &str, names: &StoredAuthors) -> Result<(), SyncError> {
+        let _guard = self.guard()?;
+        if self.read()?.iter().all(|m| m.share_id != share_id) {
+            return Err(unknown());
+        }
+        let json = serde_json::to_vec(names).map_err(|e| names_failed("write", e))?;
+        replace_file(&self.dir, &names_file(share_id)?, &json).map_err(|e| names_failed("write", e))
     }
 
     fn clear_tokens(&self) -> Result<(), SyncError> {
@@ -919,6 +1090,61 @@ impl ShareClient {
             .map(|m| m.name.clone());
         self.off(move |l| l.learn(&held, role, owner)).await?;
         Ok(view)
+    }
+
+    async fn authors_page(&self, held: &Held, after: u64) -> Result<AuthorsPage, SyncError> {
+        let mut url = share_url(&held.server, &[&held.share_id, "authors"])?;
+        url.query_pairs_mut()
+            .append_pair("after", &after.to_string());
+        let request = self.bearer(Method::GET, &url, &held.token);
+        let page: AuthorsPage = self
+            .exchange(&url, request, Caller::Share(held))
+            .await
+            .map_err(|refusal| match SyncError::from(refusal) {
+                e if e.code == "share.not_found" => SyncError::new("share.old_server", OLD_SERVER),
+                e => e,
+            })?;
+        if !fit(&page.members, &page.authors) {
+            return Err(http(UNFIT));
+        }
+        Ok(page)
+    }
+
+    pub async fn authors(&self, share_id: &str) -> Result<Authors, SyncError> {
+        let held = self.held(share_id).await?;
+        let id = held.share_id.clone();
+        let saved = self
+            .off(move |l| Ok(l.names(&id)))
+            .await?
+            .unwrap_or_default();
+        let mut names = saved.clone().unwrap_or_else(StoredAuthors::empty);
+        let mut restarted = false;
+        loop {
+            let page = self.authors_page(&held, names.next).await?;
+            let again = page.from != names.next;
+            let lost = again && (restarted || page.from != 0);
+            if lost || page.next < page.from || (page.more && page.next == page.from) {
+                return Err(http(REPEATED));
+            }
+            restarted |= again;
+            let more = page.more;
+            names.take(page);
+            if !more {
+                break;
+            }
+        }
+        if saved.as_ref() != Some(&names) {
+            let kept = names.clone();
+            self.off(move |l| l.keep_names(&held.share_id, &kept))
+                .await?;
+        }
+        Ok(names.told())
+    }
+
+    pub async fn authors_held(&self, share_id: &str) -> Result<Option<Authors>, SyncError> {
+        let id = share_id.to_string();
+        let names = self.off(move |l| l.names(&id)).await?;
+        Ok(names.map(StoredAuthors::told))
     }
 
     pub async fn invite(&self, share_id: &str, ask: &InviteAsk) -> Result<InviteCode, SyncError> {
@@ -2020,5 +2246,350 @@ mod tests {
             f.client().ticket(SHARE).await.expect_err("no server").code,
             "share.http"
         );
+    }
+
+    const NOOR: &str = "memberBBBBB";
+    const ILSE: &str = "memberCCCCC";
+
+    fn person(id: &str, name: &str, removed: bool) -> Value {
+        json!({ "id": id, "name": name, "removed": removed })
+    }
+
+    fn people() -> Value {
+        json!([person(MEMBER, "Ada", false), person(NOOR, "Noor", false)])
+    }
+
+    fn page(authors: Value, from: u64, next: u64, more: bool) -> Value {
+        json!({ "members": people(), "authors": authors, "from": from, "next": next, "more": more })
+    }
+
+    fn names_path(f: &Fixture) -> PathBuf {
+        f.dir.path().join(format!("share-authors-{SHARE}.json"))
+    }
+
+    fn names_stored(f: &Fixture) -> Value {
+        serde_json::from_slice(&fs::read(names_path(f)).expect("read the names"))
+            .expect("the names are JSON")
+    }
+
+    fn save_names(f: &Fixture, next: u64, authors: Value) -> Value {
+        let stored = json!({ "v": 1, "next": next, "members": people(), "authors": authors });
+        fs::write(names_path(f), stored.to_string()).expect("write the names");
+        stored
+    }
+
+    async fn names_after(f: &mut Fixture, after: u64, status: usize, body: Value) -> Mock {
+        f.answer(
+            "GET",
+            &at(&format!("/authors?after={after}")),
+            TOKEN,
+            status,
+            body,
+        )
+        .await
+    }
+
+    fn told(authors: &Authors) -> Value {
+        serde_json::to_value(authors).expect("json")
+    }
+
+    #[tokio::test]
+    async fn names_are_read_page_by_page_merged_and_kept_with_the_last_cursor() {
+        let mut f = Fixture::new().await;
+        f.hold(f.guest("viewer", "live"));
+        let client = f.client();
+        assert_eq!(client.authors_held(SHARE).await, Ok(None));
+        let first = names_after(
+            &mut f,
+            0,
+            200,
+            page(
+                json!([{ "member": MEMBER, "spans": [[7, 12, 5], [9, 0, 2]] }]),
+                0,
+                40,
+                true,
+            ),
+        )
+        .await;
+        let second = names_after(
+            &mut f,
+            40,
+            200,
+            json!({
+                "members": [person(MEMBER, "Ada Lind", false), person(NOOR, "Noor", true)],
+                "authors": [
+                    { "member": NOOR, "spans": [[7, 30, 1]] },
+                    { "member": MEMBER, "spans": [[7, 17, 3], [7, 10, 4], [7, 21, 1]] }
+                ],
+                "from": 40, "next": 55, "more": false
+            }),
+        )
+        .await;
+        let names = client.authors(SHARE).await.expect("names");
+        first.assert_async().await;
+        second.assert_async().await;
+        let members = json!([
+            person(MEMBER, "Ada Lind", false),
+            person(NOOR, "Noor", true)
+        ]);
+        let authors = json!([
+            { "member": MEMBER, "spans": [[7, 10, 10], [7, 21, 1], [9, 0, 2]] },
+            { "member": NOOR, "spans": [[7, 30, 1]] }
+        ]);
+        assert_eq!(
+            told(&names),
+            json!({ "members": members, "authors": authors })
+        );
+        assert_eq!(
+            names_stored(&f),
+            json!({ "v": 1, "next": 55, "members": members, "authors": authors })
+        );
+        assert_eq!(f.client().authors_held(SHARE).await, Ok(Some(names)));
+    }
+
+    #[tokio::test]
+    async fn the_next_read_asks_from_the_kept_cursor_and_writes_nothing_when_nothing_is_new() {
+        let mut f = Fixture::new().await;
+        f.hold(f.owner("shared"));
+        let stored = save_names(&f, 55, json!([{ "member": NOOR, "spans": [[7, 30, 1]] }]));
+        let text = serde_json::to_string_pretty(&stored).expect("json");
+        fs::write(names_path(&f), &text).expect("write the names");
+        let asked = names_after(&mut f, 55, 200, page(json!([]), 55, 55, false)).await;
+        let names = f.client().authors(SHARE).await.expect("names");
+        asked.assert_async().await;
+        assert_eq!(told(&names)["authors"], stored["authors"]);
+        assert_eq!(
+            fs::read_to_string(names_path(&f)).expect("read the names"),
+            text
+        );
+    }
+
+    #[tokio::test]
+    async fn a_server_that_went_back_is_read_again_and_the_kept_names_stay() {
+        let mut f = Fixture::new().await;
+        f.hold(f.owner("shared"));
+        let mut stored = save_names(
+            &f,
+            900,
+            json!([{ "member": ILSE, "spans": [[3, 0, 4]] }, { "member": NOOR, "spans": [[7, 30, 1]] }]),
+        );
+        stored["members"] = json!([
+            person(MEMBER, "Ada", false),
+            person(NOOR, "Noor", false),
+            person(ILSE, "Ilse", false)
+        ]);
+        fs::write(names_path(&f), stored.to_string()).expect("write the names");
+        names_after(
+            &mut f,
+            900,
+            200,
+            page(
+                json!([{ "member": NOOR, "spans": [[7, 31, 2]] }]),
+                0,
+                12,
+                false,
+            ),
+        )
+        .await;
+        f.client().authors(SHARE).await.expect("names");
+        assert_eq!(
+            names_stored(&f),
+            json!({
+                "v": 1,
+                "next": 12,
+                "members": [person(MEMBER, "Ada", false), person(NOOR, "Noor", false), person(ILSE, "Ilse", true)],
+                "authors": [{ "member": ILSE, "spans": [[3, 0, 4]] }, { "member": NOOR, "spans": [[7, 30, 3]] }]
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn a_page_that_leads_nowhere_is_refused_and_nothing_is_kept() {
+        for (from, next, more) in [(0, 0, true), (5, 9, false), (0, 40, true)] {
+            let mut f = Fixture::new().await;
+            f.hold(f.guest("editor", "live"));
+            names_after(&mut f, 0, 200, page(json!([]), from, next, more)).await;
+            names_after(&mut f, 40, 200, page(json!([]), 40, 30, false)).await;
+            assert_eq!(
+                f.client().authors(SHARE).await,
+                Err(SyncError::new(
+                    "share.http",
+                    "The server repeated a page of names."
+                )),
+                "{from} {next} {more}"
+            );
+            assert!(!names_path(&f).exists());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_server_that_starts_again_twice_is_refused() {
+        let mut f = Fixture::new().await;
+        f.hold(f.guest("editor", "live"));
+        save_names(&f, 900, json!([]));
+        names_after(&mut f, 900, 200, page(json!([]), 0, 40, true)).await;
+        names_after(&mut f, 40, 200, page(json!([]), 0, 40, true)).await;
+        assert_eq!(
+            f.client().authors(SHARE).await.expect_err("a loop"),
+            SyncError::new("share.http", "The server repeated a page of names.")
+        );
+    }
+
+    #[tokio::test]
+    async fn names_the_app_could_never_read_are_refused_before_they_are_kept() {
+        for authors in [
+            json!([{ "member": ILSE, "spans": [[7, 0, 1]] }]),
+            json!([{ "member": NOOR, "spans": [[7, 0, 0]] }]),
+            json!([{ "member": NOOR, "spans": [[7, 9_007_199_254_740_991_u64, 1]] }]),
+            json!([{ "member": NOOR, "spans": [[u64::MAX, 0, 1]] }]),
+        ] {
+            let mut f = Fixture::new().await;
+            f.hold(f.guest("editor", "live"));
+            names_after(&mut f, 0, 200, page(authors.clone(), 0, 4, false)).await;
+            assert_eq!(
+                f.client().authors(SHARE).await,
+                Err(SyncError::new(
+                    "share.http",
+                    "The server sent names that do not fit together."
+                )),
+                "{authors}"
+            );
+            assert!(!names_path(&f).exists());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_server_without_the_names_says_so_and_the_share_stays_live() {
+        let mut f = Fixture::new().await;
+        f.hold(f.guest("editor", "live"));
+        let stored = save_names(&f, 55, json!([{ "member": NOOR, "spans": [[7, 30, 1]] }]));
+        names_after(&mut f, 55, 404, refusal("not_found")).await;
+        assert_eq!(
+            f.client().authors(SHARE).await,
+            Err(SyncError::new(
+                "share.old_server",
+                "The sync server does not send names yet."
+            ))
+        );
+        assert_eq!(f.stored()["shares"], json!([f.guest("editor", "live")]));
+        assert_eq!(f.token().as_deref(), Some(TOKEN));
+        assert_eq!(names_stored(&f), stored);
+    }
+
+    #[tokio::test]
+    async fn an_end_of_access_settles_the_share_and_keeps_the_names() {
+        for (status, error, code, state) in [
+            (403, "access_ended", "share.access_ended", "removed"),
+            (403, "revoked", "share.revoked", "device-removed"),
+            (410, "share_ended", "share.ended", "ended"),
+        ] {
+            let mut f = Fixture::new().await;
+            f.hold(f.guest("editor", "live"));
+            let stored = save_names(&f, 55, json!([{ "member": NOOR, "spans": [[7, 30, 1]] }]));
+            let asked = names_after(&mut f, 55, status, refusal(error)).await;
+            let client = f.client();
+            for _ in 0..2 {
+                assert_eq!(
+                    client.authors(SHARE).await.expect_err("it is over").code,
+                    code
+                );
+            }
+            asked.assert_async().await;
+            assert_eq!(f.stored()["shares"], json!([f.guest("editor", state)]));
+            assert_eq!(f.token(), None);
+            assert_eq!(names_stored(&f), stored);
+            let held = client.authors_held(SHARE).await.expect("held");
+            assert_eq!(
+                held.map(|names| told(&names)["authors"].clone()),
+                Some(stored["authors"].clone())
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn names_that_cannot_be_read_are_reported_and_replaced_by_the_next_read() {
+        let unknown = json!({ "v": 1, "next": 5, "members": people(), "authors": [{ "member": ILSE, "spans": [[7, 0, 1]] }] });
+        for text in [
+            "{".to_string(),
+            json!({ "v": 2, "next": 5, "members": [], "authors": [] }).to_string(),
+            unknown.to_string(),
+        ] {
+            let mut f = Fixture::new().await;
+            f.hold(f.guest("editor", "live"));
+            fs::write(names_path(&f), &text).expect("write the names");
+            let e = f
+                .client()
+                .authors_held(SHARE)
+                .await
+                .expect_err("unreadable names");
+            assert_eq!(e.code, "share.io", "{text}");
+            assert!(
+                e.message.starts_with("Could not read the saved names: "),
+                "{}",
+                e.message
+            );
+            names_after(&mut f, 0, 200, page(json!([]), 0, 4, false)).await;
+            f.client().authors(SHARE).await.expect("names");
+            assert_eq!(names_stored(&f)["next"], json!(4));
+        }
+    }
+
+    #[tokio::test]
+    async fn forgetting_a_share_deletes_its_names() {
+        let f = Fixture::new().await;
+        f.hold(f.guest("viewer", "ended"));
+        save_names(&f, 5, json!([]));
+        assert_eq!(f.client().forget(SHARE).await, Ok(()));
+        assert!(!names_path(&f).exists());
+        assert_eq!(f.stored(), json!({ "v": 1, "shares": [] }));
+    }
+
+    #[tokio::test]
+    async fn names_that_cannot_be_deleted_keep_the_share_so_that_it_can_be_tried_again() {
+        let f = Fixture::new().await;
+        f.hold(f.guest("viewer", "live"));
+        fs::create_dir(names_path(&f)).expect("a folder in the way");
+        let e = f.client().forget(SHARE).await.expect_err("in the way");
+        assert_eq!(e.code, "share.io");
+        assert!(
+            e.message.starts_with("Could not delete the saved names: "),
+            "{}",
+            e.message
+        );
+        assert_eq!(f.stored()["shares"], json!([f.guest("viewer", "live")]));
+        assert_eq!(f.token().as_deref(), Some(TOKEN));
+    }
+
+    #[tokio::test]
+    async fn names_that_arrive_after_the_share_was_forgotten_are_not_kept() {
+        let mut f = Fixture::new().await;
+        f.hold(f.guest("editor", "live"));
+        let client = f.client();
+        let local = Arc::clone(&client.local);
+        let body = page(json!([]), 0, 4, false).to_string();
+        f.server
+            .mock("GET", at("/authors?after=0").as_str())
+            .with_body_from_request(move |_| {
+                local.forget(SHARE).expect("forget");
+                body.clone().into_bytes()
+            })
+            .create_async()
+            .await;
+        assert_eq!(
+            client.authors(SHARE).await,
+            Err(SyncError::new("share.unknown", UNKNOWN))
+        );
+        assert!(!names_path(&f).exists());
+    }
+
+    #[tokio::test]
+    async fn names_of_something_that_is_no_share_are_not_looked_up() {
+        let f = Fixture::new().await;
+        for id in ["../sync", "planAAAAAAA", ""] {
+            assert_eq!(
+                f.client().authors_held(id).await,
+                Err(SyncError::new("share.unknown", UNKNOWN))
+            );
+        }
     }
 }

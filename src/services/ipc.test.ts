@@ -26,6 +26,8 @@ import {
   shareList,
   shareStart,
   shareAdopt,
+  shareAuthors,
+  shareAuthorsHeld,
   shareClaim,
   shareTicket,
   shareView,
@@ -258,6 +260,7 @@ describe("sync commands", () => {
     const view = { plan: "planAAAAAAA", role: "owner", members: [], invites: [] };
     const code = { id: "0123456789abcdef", code: "ABCD-EFGH-JKLM", expiresAt: 5 };
     const member = { memberId: "memberBBBBB", name: "Ben", role: "editor" };
+    const names = { members: [{ id: "memberBBBBB", name: "Ben", removed: false }], authors: [{ member: "memberBBBBB", spans: [[7, 12, 5]] }] };
     resetTauri({
       share_list: () => [own, joined],
       share_clear_ended_tokens: () => null,
@@ -266,6 +269,8 @@ describe("sync commands", () => {
       share_claim: () => joined,
       share_ticket: () => ({ ticket: "tk_1", expiresAt: 6 }),
       share_view: () => view,
+      share_authors: () => names,
+      share_authors_held: () => null,
       share_invite: () => code,
       share_cancel_invite: () => null,
       share_edit_member: () => member,
@@ -282,6 +287,8 @@ describe("sync commands", () => {
     await expect(shareClaim("https://webboard.rokass.org", "ABCD-EFGH-JKLM", "Mac")).resolves.toEqual(joined);
     await expect(shareTicket(id)).resolves.toEqual({ ticket: "tk_1", expiresAt: 6 });
     await expect(shareView(id)).resolves.toEqual(view);
+    await expect(shareAuthors(id)).resolves.toEqual(names);
+    await expect(shareAuthorsHeld(id)).resolves.toBeNull();
     await expect(shareInvite(id, { kind: "person", name: "Ben", role: "viewer" })).resolves.toEqual(code);
     await expect(shareCancelInvite(id, "0123456789abcdef")).resolves.toBeUndefined();
     await expect(shareEditMember(id, "memberBBBBB", { role: "editor" })).resolves.toEqual(member);
@@ -298,6 +305,8 @@ describe("sync commands", () => {
       ["share_claim", { server: "https://webboard.rokass.org", code: "ABCD-EFGH-JKLM", deviceName: "Mac" }],
       ["share_ticket", { shareId: id }],
       ["share_view", { shareId: id }],
+      ["share_authors", { shareId: id }],
+      ["share_authors_held", { shareId: id }],
       ["share_invite", { shareId: id, ask: { kind: "person", name: "Ben", role: "viewer" } }],
       ["share_cancel_invite", { shareId: id, invite: "0123456789abcdef" }],
       ["share_edit_member", { shareId: id, member: "memberBBBBB", role: "editor" }],
