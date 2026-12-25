@@ -1,7 +1,8 @@
 import { useId } from "react";
 import type { PlanView } from "../../store/doc";
+import { T } from "../../text";
 
-export const CALENDAR_BANNER = "The calendar was changed on two devices. Nothing moves until you choose.";
+export const { calendarBanner: CALENDAR_BANNER } = T.choices;
 
 export function CalendarBanner(p: { view: PlanView; onChoose(choice: string): void }) {
   const textId = useId();
@@ -13,7 +14,7 @@ export function CalendarBanner(p: { view: PlanView; onChoose(choice: string): vo
         {CALENDAR_BANNER}
       </span>
       <button type="button" className="button-small" aria-describedby={textId} onClick={() => p.onChoose(c.id)}>
-        Choose…
+        {T.choices.chooseMore}
       </button>
     </div>
   );

@@ -319,7 +319,7 @@ describe("the owner's People dialog", () => {
       home.invites = [];
       return null;
     };
-    await click(button(SHARE_TEXT.inviteCancelOf("Ben"), d));
+    await click(button(SHARE_TEXT.inviteCancelOf({ k: "person", name: "Ben" }), d));
     expect(sent("share_cancel_invite")).toEqual([{ shareId: HOME_SHARE, invite: "inviteAAAAA" }]);
     expect(within(d).queryByRole("region", { name: SHARE_TEXT.invitesTitle })).toBeNull();
   });

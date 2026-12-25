@@ -8,7 +8,10 @@ import { projectPlan } from "../plan/project";
 import { planRules } from "../plan/rules";
 import { stateWrites, validateWrite } from "../plan/units";
 import { notifyEach } from "../services/clock";
+import { worded } from "../services/appError";
+import { errorWhole, wordedAround } from "../services/errorSaid";
 import { AppError, templatesRead, templatesReset, templatesWrite } from "../services/ipc";
+import { T } from "../text";
 import { copyState, type CopySource } from "./copyPlan";
 
 export type TemplateId = string;
@@ -28,20 +31,11 @@ interface TemplateFile {
   templates: readonly Template[];
 }
 
-const TEXT = {
-  newer: "These templates were saved by a newer WebBoard. Update to use them.",
-  unread: (reason: string): string => `Templates could not be read: ${reason}`,
-  foreign: (reason: string): string => `templates.json does not hold WebBoard templates: ${reason}.`,
-  unreadable: (name: string, reason: string): string => `“${name}” cannot be read: ${reason}`,
-  gone: "This template was already deleted.",
-  listed: (name: string): string => `“${name}” is already in the list of templates.`,
-};
+const TEXT = T.plans.template;
 
 const START = "2001-01-01";
 const CORRUPT = "templates.corrupt";
 const NEWER = "templates.newer";
-
-const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> => typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -99,11 +93,11 @@ export function templatePlan(t: Template): CopySource {
   try {
     return contentOf(t);
   } catch (e) {
-    throw new AppError("templates.unreadable", TEXT.unreadable(t.name, messageOf(e)), e);
+    throw wordedAround("templates.unreadable", (why) => TEXT.unreadable(t.name, why), e);
   }
 }
 
-const foreign = (reason: string): AppError => new AppError(CORRUPT, TEXT.foreign(reason));
+const foreign = (reason: string): AppError => worded(CORRUPT, TEXT.foreign(reason));
 
 function entryOf(raw: unknown, n: number): Template {
   if (!isRecord(raw)) throw foreign(`entry ${n + 1} is not an object`);
@@ -116,7 +110,7 @@ function entryOf(raw: unknown, n: number): Template {
 function parseTemplates(raw: unknown): readonly Template[] {
   if (raw === null) return [];
   if (!isRecord(raw)) throw foreign("it is not an object");
-  if (typeof raw.v === "number" && raw.v > 1) throw new AppError(NEWER, TEXT.newer);
+  if (typeof raw.v === "number" && raw.v > 1) throw worded(NEWER, TEXT.newer);
   if (raw.v !== 1) throw foreign("its version is not 1");
   if (!Array.isArray(raw.templates)) throw foreign("templates is not a list");
   const list = raw.templates.map(entryOf);
@@ -130,19 +124,19 @@ async function readState(): Promise<TemplatesState> {
     return { k: "ready", list: parseTemplates(await templatesRead()) };
   } catch (e) {
     if (!(e instanceof AppError)) throw e;
-    if (e.code === NEWER) return { k: "failed", message: e.message, canReset: false };
-    return { k: "failed", message: TEXT.unread(e.message), canReset: e.code === CORRUPT };
+    if (e.code === NEWER) return { k: "failed", message: errorWhole(e), canReset: false };
+    return { k: "failed", message: TEXT.unread(errorWhole(e)), canReset: e.code === CORRUPT };
   }
 }
 
 const placeOf = (list: readonly Template[], id: TemplateId): number => {
   const at = list.findIndex((t) => t.id === id);
-  if (at === -1) throw new AppError("templates.gone", TEXT.gone);
+  if (at === -1) throw worded("templates.gone", TEXT.gone);
   return at;
 };
 
 const inserted = (list: readonly Template[], t: Template, at: number): readonly Template[] => {
-  if (list.some((o) => o.id === t.id)) throw new AppError("templates.listed", TEXT.listed(t.name));
+  if (list.some((o) => o.id === t.id)) throw worded("templates.listed", TEXT.listed(t.name));
   return [...list.slice(0, at), t, ...list.slice(at)];
 };
 
@@ -201,7 +195,7 @@ export class TemplateStore {
     return this.queued(async () => {
       const s = this.current;
       if (s.k !== "failed") throw new Error("The templates can be read, so their file stays in place");
-      if (!s.canReset) throw new AppError("templates.unread", s.message);
+      if (!s.canReset) throw worded("templates.unread", s.message);
       await templatesReset();
       this.show({ k: "ready", list: [] });
     });
@@ -220,7 +214,7 @@ export class TemplateStore {
   private listed(): readonly Template[] {
     const s = this.current;
     if (s.k === "loading") throw new Error("The templates were never loaded");
-    if (s.k === "failed") throw new AppError("templates.unread", s.message);
+    if (s.k === "failed") throw worded("templates.unread", s.message);
     return s.list;
   }
 

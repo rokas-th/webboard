@@ -2,15 +2,17 @@ import { refusal } from "../../actions/copy";
 import type { StepId } from "../../domain/model";
 import { stepModeOf, stepsOf, type Step } from "../../domain/steps";
 import { usePlanView, type PlanSession } from "../../store/session";
+import { T } from "../../text";
 import { newItemsByDates, newItemsDefault, newItemsText } from "../board/text";
 import { pointBelow, pointBelowEnd, usePickMenu } from "../common/pickMenu";
 import { useRun } from "../run";
 import { checkRow, DefaultsPick, idOfRow, setDefault } from "./defaultsPick";
 import { DEFAULTS_LABELS } from "./sections";
+import { stepLabel } from "../../text/step";
 
 const STEP_PICK_LABEL = DEFAULTS_LABELS.step;
 
-export const FIRST_OPEN_STEP = "First open step";
+export const FIRST_OPEN_STEP = T.settings.defaults.firstOpenStep;
 
 const LATER: StepId = "later";
 
@@ -28,7 +30,7 @@ export function NewStepPick(p: { session: PlanSession; readOnly: boolean; align:
   if (stepModeOf(view.plan) === "dates") {
     const later = steps.find((s) => s.id === LATER);
     if (later === undefined) throw new Error("NewStepPick: a by-dates plan has no Later step");
-    return <p className="settings-line workflow-new">{newItemsByDates(later.name)}</p>;
+    return <p className="settings-line workflow-new">{newItemsByDates(stepLabel(later))}</p>;
   }
   const chosen = view.defaults.step;
   const chosenStep = chosen === null ? null : (steps.find((s) => s.id === chosen) ?? null);
@@ -47,22 +49,22 @@ export function NewStepPick(p: { session: PlanSession; readOnly: boolean; align:
   };
 
   const open = (anchor: HTMLElement): void => {
-    const rows = [checkRow(FIRST_ROW, FIRST_OPEN_STEP, chosen === null), ...openSteps(steps).map((s) => checkRow(`${STEP_ROW}${s.id}`, s.name, s.id === chosen))];
+    const rows = [checkRow(FIRST_ROW, FIRST_OPEN_STEP, chosen === null), ...openSteps(steps).map((s) => checkRow(`${STEP_ROW}${s.id}`, stepLabel(s), s.id === chosen))];
     menu.open("step", anchor, p.align === "end" ? pointBelowEnd(anchor) : pointBelow(anchor), [{ title: null, rows }], onChosen);
   };
 
   const line =
     chosenStep !== null ? (
-      <p className="settings-line workflow-new">{newItemsDefault(chosenStep.name)}</p>
+      <p className="settings-line workflow-new">{newItemsDefault(stepLabel(chosenStep))}</p>
     ) : first === undefined ? (
       <p className="settings-line workflow-new board-problem">{refusal.noOpenStep}</p>
     ) : (
-      <p className="settings-line workflow-new">{newItemsText(first.name)}</p>
+      <p className="settings-line workflow-new">{newItemsText(stepLabel(first))}</p>
     );
 
   return (
     <>
-      <DefaultsPick field="step" label={STEP_PICK_LABEL} value={chosenStep === null ? FIRST_OPEN_STEP : chosenStep.name} expanded={menu.openFor === "step"} disabled={p.readOnly} onOpen={open} />
+      <DefaultsPick field="step" label={STEP_PICK_LABEL} value={chosenStep === null ? FIRST_OPEN_STEP : stepLabel(chosenStep)} expanded={menu.openFor === "step"} disabled={p.readOnly} onOpen={open} />
       {line}
       {menu.node}
     </>

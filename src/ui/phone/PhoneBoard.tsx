@@ -52,6 +52,7 @@ import { boardPages, keptPage, pageAt, pageOfItem, type BoardPage } from "./boar
 import { PAGE_DWELL_MS, pageSide, scrollBy, scrollSpeed, type Side } from "../common/dragEdge";
 import { useReadOnly } from "../common/readOnly";
 import { PhoneNoneFits } from "./PhoneFilter";
+import { stepLabel } from "../../text/step";
 
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 
@@ -59,7 +60,7 @@ const NO_STEP_STYLE: CSSProperties = { "--step": "var(--amber)" };
 
 const pageStyle = (pg: BoardPage): CSSProperties => (pg.step === null ? NO_STEP_STYLE : { "--step": `var(--s-${pg.step.colour})` });
 
-const tabName = (pg: BoardPage): string => (pg.step === null ? NO_STEP_TAB : pg.step.name);
+const tabName = (pg: BoardPage): string => (pg.step === null ? NO_STEP_TAB : stepLabel(pg.step));
 
 const pastLimit = (pg: BoardPage): boolean => pg.limit !== null && pg.count > pg.limit;
 
@@ -619,17 +620,17 @@ function BoardPages(p: PhoneBoardProps) {
     return (
       <div className={lit === pg.key ? "page-head lit" : "page-head"}>
         <span className="swatch" />
-        <h2>{step.name.toLocaleUpperCase()}</h2>
+        <h2>{stepLabel(step).toLocaleUpperCase()}</h2>
         <span className={past ? "col-count over" : "col-count"} title={past && pg.limit !== null ? (filter === null ? overLimit(pg.limit) : overLimitInAll(pg.count, pg.limit)) : undefined}>
           {badge(pg)}
         </span>
         {pg.kind === "step" && !readOnly && (
-          <button type="button" className="col-btn col-add" aria-label={addLabel(step.name)} title={addLabel(step.name)} onClick={() => add(step)}>
+          <button type="button" className="col-btn col-add" aria-label={addLabel(stepLabel(step))} title={addLabel(stepLabel(step))} onClick={() => add(step)}>
             <AddGlyph />
           </button>
         )}
         {pg.kind === "step" && pg.completing && prefs.doneOpen && pg.items.every((i) => statusOf(view, i.id) === "done") && (
-          <button type="button" className="col-btn col-collapse" aria-label={collapseLabel(step.name)} title={collapseLabel(step.name)} onClick={() => setPrefs({ ...prefs, doneOpen: false })}>
+          <button type="button" className="col-btn col-collapse" aria-label={collapseLabel(stepLabel(step))} title={collapseLabel(stepLabel(step))} onClick={() => setPrefs({ ...prefs, doneOpen: false })}>
             <CollapseGlyph />
           </button>
         )}
@@ -660,7 +661,7 @@ function BoardPages(p: PhoneBoardProps) {
           <>
             <p className="page-folded">{foldedText(pg.count)}</p>
             {left(pg)}
-            <button type="button" className="page-show" aria-label={doneStripLabel(step.name, pg.count)} onClick={() => setPrefs({ ...prefs, doneOpen: true })}>
+            <button type="button" className="page-show" aria-label={doneStripLabel(stepLabel(step), pg.count)} onClick={() => setPrefs({ ...prefs, doneOpen: true })}>
               {EXPAND}
             </button>
           </>
@@ -674,7 +675,7 @@ function BoardPages(p: PhoneBoardProps) {
             <button
               type="button"
               className="page-show"
-              aria-label={hiddenStripLabel(step.name, pg.count)}
+              aria-label={hiddenStripLabel(stepLabel(step), pg.count)}
               onClick={() => setPrefs({ ...prefs, hidden: prefs.hidden.filter((h) => h !== step.id) })}
             >
               {SHOW}

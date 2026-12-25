@@ -1,12 +1,13 @@
-import { fmtShort, LOG_STYLE } from "../domain/dates";
 import type { ItemId, PlanState } from "../domain/model";
 import type { LogState } from "../log/state";
 import { OWNER_CAUSES, type ActionId, type DeviceId, type UnitKey, type Write } from "../log/types";
+import { sideLabel, type SideDevice, type SideSay } from "./side";
 import { decodeAs, key, parseKey, type Existence, type UnitKind } from "./units";
 
 export interface ChoiceSide {
   key: string;
   label: string;
+  said: SideSay;
   actions: readonly ActionId[];
   values: ReadonlyMap<UnitKey, unknown>;
 }
@@ -58,8 +59,6 @@ export function fnv1a64(s: string): string {
     .replace(/\//g, "_")
     .replace(/=+$/, "");
 }
-
-const deviceName = (devices: ReadonlyMap<DeviceId, string>, dev: DeviceId): string => devices.get(dev) ?? `Device ${dev.slice(0, 4)}`;
 
 const successor = (u: UnitKey): ItemId => {
   const k = parseKey(u);
@@ -392,24 +391,23 @@ const startTag = (s: Start): string => (s.kind === "none" ? "none" : `start ${s.
 
 const later = (a: Start, b: Start): boolean => a.kind === "start" && b.kind === "start" && a.start !== null && b.start !== null && a.start > b.start;
 
-const resultLabels = (r: Reader, g: Found, sides: readonly Side[], values: readonly ReadonlyMap<UnitKey, unknown>[]): string[] => {
+const resultsSaid = (r: Reader, g: Found, sides: readonly Side[], values: readonly ReadonlyMap<UnitKey, unknown>[]): SideSay[] => {
   const othersOf = (i: number) => new Set(sides.filter((_, j) => j !== i).flatMap((s) => s.actions));
   const startIn = (i: number, u: UnitKey): Start => startOf(u, values[i].has(u) ? { v: values[i].get(u) } : null);
   const named = g.units.find((u) => parseKey(u).kind === "s" && new Set(sides.map((_, i) => startTag(startIn(i, u)))).size > 1);
-  if (named === undefined) return sides.map((s) => r.action(s.actions[0]).lbl);
+  if (named === undefined) return sides.map((s) => ({ k: "action", lbl: r.action(s.actions[0]).lbl }));
   const item = parseKey(named).arg;
   const written = unique(g.parts.flatMap((p) => r.action(p).w.map((x) => x.u))).filter((u) => parseKey(u).kind === "s" && u !== named);
   const starts = written.map((u) => sides.map((s, i) => startOf(u, valueOn(r, s, othersOf(i), u))));
-  return sides.map((_, i) => {
+  return sides.map((_, i): SideSay => {
     const start = startIn(i, named);
     if (start.kind === "none") throw new Error(`Side ${sides[i].actions[0]} has no value for ${named}`);
-    const head = start.start === null ? `“${itemName(r.plan, item)}” has no start` : `“${itemName(r.plan, item)}” starts ${fmtShort(start.start, LOG_STYLE)}`;
-    const n = starts.filter((row) => row.some((other, j) => j !== i && later(row[i], other))).length;
-    return n === 0 ? head : n === 1 ? `${head}, 1 item moves` : `${head}, ${n} items move`;
+    const moves = starts.filter((row) => row.some((other, j) => j !== i && later(row[i], other))).length;
+    return { k: "start", item: itemName(r.plan, item), start: start.start, moves };
   });
 };
 
-const deviceLabels = (r: Reader, sides: readonly Side[], devices: ReadonlyMap<DeviceId, string>): string[] => {
+const devicesSaid = (r: Reader, sides: readonly Side[], devices: ReadonlyMap<DeviceId, string>): SideSay[] => {
   const devs = sides.map((s) => unique(s.actions.map((a) => r.action(a).dev)));
   const deepest = new Map(
     unique(devs.flat()).map((d): [DeviceId, number] => {
@@ -422,15 +420,14 @@ const deviceLabels = (r: Reader, sides: readonly Side[], devices: ReadonlyMap<De
       return [d, holding.length > 1 ? best : -1];
     }),
   );
-  return devs.map((ds, i) =>
-    ds
-      .map((d) => {
-        const best = deepest.get(d);
-        if (best === undefined) throw new Error(`Device ${d} has no deepest side`);
-        return best === -1 || best === i ? deviceName(devices, d) : `${deviceName(devices, d)} — earlier copy`;
-      })
-      .join(" + "),
-  );
+  return devs.map((ds, i) => ({
+    k: "devices",
+    of: ds.map((d): SideDevice => {
+      const best = deepest.get(d);
+      if (best === undefined) throw new Error(`Device ${d} has no deepest side`);
+      return { id: d, name: devices.get(d) ?? null, earlier: best !== -1 && best !== i };
+    }),
+  }));
 };
 
 const touched = (r: Reader, id: ActionId): UnitKey[] =>
@@ -455,7 +452,7 @@ const build = (r: Reader, found: Found, devices: ReadonlyMap<DeviceId, string>):
       }),
     );
   });
-  const labels = kind === "resolutions" ? resultLabels(r, g, sides, values) : deviceLabels(r, sides, devices);
+  const said = kind === "resolutions" ? resultsSaid(r, g, sides, values) : devicesSaid(r, sides, devices);
   const items =
     kind === "activity"
       ? itemsOf(g.units.flatMap((u) => touched(r, parseKey(u).arg)))
@@ -465,7 +462,7 @@ const build = (r: Reader, found: Found, devices: ReadonlyMap<DeviceId, string>):
     kind,
     units: g.units,
     items,
-    sides: sides.map((s, i) => ({ key: s.actions[0], label: labels[i], actions: s.actions, values: values[i] })),
+    sides: sides.map((s, i) => ({ key: s.actions[0], label: sideLabel(said[i]), said: said[i], actions: s.actions, values: values[i] })),
   };
 };
 
@@ -505,21 +502,27 @@ export function choiceHolding(choices: readonly Choice[], plan: PlanState, item:
   return c.id;
 }
 
-export function sideText(choice: Choice, side: string, plan: PlanState): string {
+export type SideState =
+  | { k: "side"; side: SideSay }
+  | { k: "stays"; item: string }
+  | { k: "movedOut"; item: string }
+  | { k: "restored"; item: string; side: SideSay };
+
+export function sideState(choice: Choice, side: string, plan: PlanState): SideState {
   const s = choice.sides.find((x) => x.key === side);
   if (s === undefined) throw new Error(`Choice ${choice.id} has no side ${side}`);
-  if (choice.kind !== "delete") return s.label;
+  if (choice.kind !== "delete") return { k: "side", side: s.said };
   const eu = choice.units.find((u) => parseKey(u).kind === "e");
   if (eu === undefined) throw new Error(`Delete choice ${choice.id} has no existence unit`);
   const x = parseKey(eu).arg;
   if (!s.values.has(eu)) throw new Error(`Side ${side} of choice ${choice.id} has no value for ${eu}`);
-  if (decodeAs("existence", eu, s.values.get(eu)).t) return `“${itemName(plan, x)}” stays in the Trash`;
+  if (decodeAs("existence", eu, s.values.get(eu)).t) return { k: "stays", item: itemName(plan, x) };
   const out = choice.units.find((u) => {
     const k = parseKey(u);
     return k.kind === "p" && k.arg !== x && s.values.has(u) && !insideFrom(plan, decodeAs("place", u, s.values.get(u)).parent, x);
   });
-  if (out !== undefined) return `“${itemName(plan, parseKey(out).arg)}” is moved out of it`;
-  return `“${itemName(plan, x)}” is restored with the ${s.label}'s edit`;
+  if (out !== undefined) return { k: "movedOut", item: itemName(plan, parseKey(out).arg) };
+  return { k: "restored", item: itemName(plan, x), side: s.said };
 }
 
 export function choiceOf(choices: readonly Choice[], u: UnitKey): Choice | null {

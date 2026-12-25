@@ -1,12 +1,15 @@
 import { workCalendar, type Calendar, type ListedDay, type Tuning } from "../../domain/calendar";
 import { fmtFull, toDay, toIso, yearOf, type Day, type IsoDate } from "../../domain/dates";
+import { T } from "../../text";
 import { useDateStyle } from "../DeviceProvider";
 import { NOT_AVAILABLE, noticeText, type HolidayNotice } from "../../services/holidays";
 import { originLabel } from "./origin";
+import type { Said } from "../../services/appError";
+import { SaidText } from "../common/SaidText";
 
-export type DraftYear = { k: "loading" } | { k: "failed"; message: string; tried: string };
+export type DraftYear = { k: "loading" } | { k: "failed"; said: Said; tried: string };
 
-const NOT_LOADED = "not loaded — dates use weekdays and closures";
+const TEXT = T.calendar.days;
 
 function scopeOf(cal: Calendar, day: ListedDay): string | null {
   if (day.kind === "added" || day.kind === "closure") return null;
@@ -19,12 +22,12 @@ function scopeOf(cal: Calendar, day: ListedDay): string | null {
 function action(day: ListedDay, t: Tuning | undefined): { label: string; next: Tuning | null } | null {
   switch (day.kind) {
     case "public":
-      return t?.kind === "work" ? { label: "Count as a day off", next: null } : { label: "Work this day", next: { kind: "work" } };
+      return t?.kind === "work" ? { label: TEXT.off, next: null } : { label: TEXT.work, next: { kind: "work" } };
     case "optional":
     case "half":
-      return t?.kind === "off" ? { label: "Work this day", next: null } : { label: "Count as a day off", next: { kind: "off" } };
+      return t?.kind === "off" ? { label: TEXT.work, next: null } : { label: TEXT.off, next: { kind: "off" } };
     case "added":
-      return { label: "Remove", next: null };
+      return { label: TEXT.remove, next: null };
     case "closure":
       return null;
   }
@@ -54,16 +57,16 @@ export function DayList(p: {
   return (
     <div className="day-list-wrap">
       <p className="dimp">
-        Days off and holidays, {fmtDay(toIso(p.from))} – {fmtDay(toIso(p.to))}
+        {TEXT.span(fmtDay(toIso(p.from)), fmtDay(toIso(p.to)))}
       </p>
-      <ul className="day-list" aria-label="Days off and holidays">
+      <ul className="day-list" aria-label={TEXT.title}>
         {missing.map((y) => {
           const drafted = p.draftYears.get(y);
           const loading = drafted === undefined ? p.own && p.notices.some((n) => n.year === y && n.k === "loading") : drafted.k === "loading";
           if (loading) {
             return (
               <li key={`missing ${y}`} className="day-missing">
-                <span className="day-year">{`${y} · loading…`}</span>
+                <span className="day-year">{TEXT.loading(y)}</span>
               </li>
             );
           }
@@ -73,19 +76,21 @@ export function DayList(p: {
           const notice = notices.find((n) => n.k === "failed");
           return (
             <li key={`missing ${y}`} className="day-missing">
-              <span className="day-year">{`${y} · ${NOT_LOADED}`}</span>
+              <span className="day-year">{TEXT.notLoaded(y)}</span>
               {own && notices.length === 0 && (
                 <span className="day-detail">
                   <button type="button" className="button-small" onClick={() => p.onLoad(y)}>
-                    Load
+                    {T.calendar.load}
                   </button>
                 </span>
               )}
               {failure !== undefined && (
                 <span className="day-detail">
-                  <span>{failure.message}</span> <span>{`Tried ${failure.tried}`}</span>
+                  <span>
+                    <SaidText of={failure.said} />
+                  </span> <span>{TEXT.tried(failure.tried)}</span>
                   <button type="button" className="button-small" onClick={() => p.onRetryDraft(y)}>
-                    Try again
+                    {T.calendar.retry}
                   </button>
                 </span>
               )}
@@ -94,7 +99,7 @@ export function DayList(p: {
                   <span>{noticeText(notice).detail}</span>
                   {retryable(notice) && (
                     <button type="button" className="button-small" onClick={() => p.onLoad(y)}>
-                      Try again
+                      {T.calendar.retry}
                     </button>
                   )}
                 </span>
@@ -117,7 +122,7 @@ export function DayList(p: {
             </li>
           );
         })}
-        {missing.length === 0 && days.length === 0 && <li className="day-row">Nothing listed in this span.</li>}
+        {missing.length === 0 && days.length === 0 && <li className="day-row">{TEXT.none}</li>}
       </ul>
     </div>
   );

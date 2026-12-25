@@ -7,12 +7,12 @@ import { resetColumns } from "../list/columnOps";
 import { useListPrefs, writeListPrefs, type GroupBy, type ListPrefs } from "../list/prefs";
 import { COLUMNS_MORE, GROUP_BY, GROUP_LABELS, RESET_COLUMNS } from "../list/text";
 import { useUiValue, type ViewKind } from "../state";
+import { T } from "../../text";
+import { stepLabel } from "../../text/step";
 
-export const DISPLAY_OPTIONS = "Display options";
+export const { displayOptions: DISPLAY_OPTIONS } = T.shell.toolbar;
 
-const EXPAND_DONE = "Expand the Done column";
-
-const STEPS_TITLE = "Steps";
+const { expandDone: EXPAND_DONE, steps: STEPS_TITLE } = T.shell.toolbar;
 
 export interface DisplayMenu {
   sections: readonly PickSection[];
@@ -48,7 +48,7 @@ function listDisplay(prefs: ListPrefs, write: (next: ListPrefs) => void, askColu
 function boardDisplay(steps: readonly Step[], completing: boolean, prefs: BoardPrefs, write: (next: BoardPrefs) => void): DisplayMenu {
   const done: PickSection[] = completing ? [{ title: null, rows: [row("done-open", EXPAND_DONE, prefs.doneOpen)] }] : [];
   return {
-    sections: [...done, { title: STEPS_TITLE, rows: steps.map((s) => row(`${STEP_ROW}${s.id}`, s.name, !prefs.hidden.includes(s.id))) }],
+    sections: [...done, { title: STEPS_TITLE, rows: steps.map((s) => row(`${STEP_ROW}${s.id}`, stepLabel(s), !prefs.hidden.includes(s.id))) }],
     run: (id) => {
       const step = steps.find((s) => `${STEP_ROW}${s.id}` === id);
       if (step !== undefined) write({ ...prefs, hidden: prefs.hidden.includes(step.id) ? prefs.hidden.filter((h) => h !== step.id) : [...prefs.hidden, step.id] });

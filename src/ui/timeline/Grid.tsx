@@ -3,6 +3,7 @@ import { useDetail } from "../detail/DetailContext";
 import type { ItemId, LinkType } from "../../domain/model";
 import { isTouchOs, readPlatform } from "../../platform";
 import type { PlanView } from "../../store/doc";
+import { T } from "../../text";
 import { keysOf, OptionMark } from "../pick/PickBox";
 import type { PickApi } from "../pick/usePicks";
 import type { Matcher } from "../search/match";
@@ -21,6 +22,8 @@ export interface Marks {
   badLinks: ReadonlySet<string>;
   dayoff: ReadonlyMap<ItemId, number>;
 }
+
+const TEXT = T.timeline;
 
 const PAD = 14;
 export const PICK_PAD = { desk: 32, touch: 44 };
@@ -84,7 +87,7 @@ function GridRow(p: { placed: Placed; view: PlanView; geo: Geometry; marks: Mark
           type="button"
           className="caret"
           aria-expanded={open}
-          aria-label={`${open ? "Collapse" : "Expand"} ${item.name}`}
+          aria-label={open ? TEXT.collapse(item.name) : TEXT.expand(item.name)}
           onClick={(e) => {
             e.stopPropagation();
             toggle();
@@ -93,7 +96,7 @@ function GridRow(p: { placed: Placed; view: PlanView; geo: Geometry; marks: Mark
           {open ? "▾" : "▸"}
         </button>
         <span className="name">{item.name}</span>
-        <span className="days">{span === null ? "" : `${p.geo.cal.workBetween(span.start, span.end)}d`}</span>
+        <span className="days">{span === null ? "" : TEXT.days(p.geo.cal.workBetween(span.start, span.end))}</span>
       </div>
     );
   }
@@ -104,7 +107,7 @@ function GridRow(p: { placed: Placed; view: PlanView; geo: Geometry; marks: Mark
       {pick !== null && <OptionMark id={row.id} pick={pick} />}
       <span className={dotOf(p.view, p.marks, row.id)} />
       <span className="name">{item.name}</span>
-      <span className="days">{row.kind === "milestone" ? "◆" : `${dur}d`}</span>
+      <span className="days">{row.kind === "milestone" ? "◆" : TEXT.days(dur)}</span>
     </div>
   );
 }
@@ -125,7 +128,7 @@ export function Grid(p: { id: string; mounted: readonly Placed[]; count: number;
   }, [selected, p.mounted]);
   return (
     <div id={p.id} className="tl-grid">
-      <div className="tl-rows" ref={list} role="listbox" aria-label="Plan rows" aria-multiselectable={pick === null ? undefined : true} style={{ height: p.count * ROW }}>
+      <div className="tl-rows" ref={list} role="listbox" aria-label={TEXT.rows} aria-multiselectable={pick === null ? undefined : true} style={{ height: p.count * ROW }}>
         {p.mounted.map((placed) => (
           <GridRow key={placed.row.id} placed={placed} view={p.view} geo={p.geo} marks={p.marks} ui={p.ui} setUi={p.setUi} picks={pick} pad={pad} tabStop={placed.row.id === stop} dimmed={p.match !== null && !p.match(placed.row.id)} />
         ))}

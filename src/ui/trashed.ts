@@ -1,6 +1,7 @@
 import type { ItemId } from "../domain/model";
 import type { DeviceId } from "../log/types";
 import type { PlanSession } from "../store/session";
+import { T } from "../text";
 import { toast } from "../design/ui/Toast";
 import { PICK_TEXT } from "./pick/text";
 
@@ -18,7 +19,7 @@ export function toastRemoteTrash(s: PlanSession, id: ItemId, device: DeviceId): 
   if (a.dev === device) return;
   const rootItem = s.view().plan.items.get(root);
   if (rootItem === undefined) throw new Error(`No item ${root}`);
-  toast(`“${rootItem.name}” was moved to the Trash on ${a.device}. Restore it from the Trash.`);
+  toast(T.common.trashedElsewhere(rootItem.name, a.device));
 }
 
 export function toastRemoteTrashOf(s: PlanSession, ids: readonly ItemId[], device: DeviceId): void {

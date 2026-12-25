@@ -6,29 +6,33 @@ import * as updater from "./services/updates";
 import { guardWindowClose } from "./services/window";
 import { Registry } from "./store/registry";
 import { createUpdates, type Updates } from "./store/updates";
-import { toast } from "./design/ui/Toast";
 import { stopSync, syncPending, SyncProvider } from "./sync/SyncProvider";
 import { followSystemBack } from "./ui/common/systemBack";
 import { Shell } from "./ui/shell/Shell";
 import { UpdatesContext } from "./ui/shell/UpdateLine";
+import { errorSaid, saidFor, saidPlainly } from "./services/errorSaid";
+import { SaidText } from "./ui/common/SaidText";
+import { toastError } from "./ui/common/toastError";
+import type { Said } from "./services/appError";
+import { T } from "./text";
 
-export const RESET_SETTINGS_LINE = "Plan names and the last region are rebuilt; the old file is kept.";
-export const REBUILD_LIST_LINE = "Plans on this device are listed again; trashed plans come back; the old list is kept.";
+export const RESET_SETTINGS_LINE = T.common.start.resetSettingsNote;
+export const REBUILD_LIST_LINE = T.common.start.rebuildListNote;
 
-export const foreignFolderLine = (path: string): string =>
-  `A folder in WebBoard's data that WebBoard did not make: ${path}. Move it away and start again.`;
+export const foreignFolderLine = T.common.start.foreignFolder;
 
-export const closeFailedLine = (message: string): string =>
-  `WebBoard could not save everything before closing: ${message} Close the window again to quit.`;
+export const closeFailedLine = T.common.start.closeFailed;
 
 type Recovery = "reset" | "rebuild" | null;
 
-type Start = { k: "opening" } | { k: "open"; registry: Registry } | { k: "failed"; message: string; recovery: Recovery };
+type Start = { k: "opening" } | { k: "open"; registry: Registry } | { k: "failed"; said: Said; recovery: Recovery };
 
-const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-
-const startMessageOf = (e: unknown): string =>
-  e instanceof AppError && e.code === "store.foreign" ? foreignFolderLine(e.message) : messageOf(e);
+const startSaid = (e: unknown): Said => {
+  if (!(e instanceof AppError)) return errorSaid(e);
+  if (e.code === "store.foreign") return saidPlainly(foreignFolderLine(e.message));
+  if (e.code === "store.corrupt") return saidFor(T.errors.damagedList(e.message), e.message);
+  return errorSaid(e);
+};
 
 const recoveryOf = (e: unknown): Recovery => {
   if (!(e instanceof AppError)) return null;
@@ -92,7 +96,7 @@ export default function App() {
       },
       (e: unknown) => {
         console.error(e);
-        setStart({ k: "failed", message: startMessageOf(e), recovery: recoveryOf(e) });
+        setStart({ k: "failed", said: startSaid(e), recovery: recoveryOf(e) });
       },
     );
   };
@@ -115,7 +119,7 @@ export default function App() {
     warmed.current = registry;
     registry.warm().catch((e: unknown) => {
       console.error(e);
-      toast(messageOf(e), "bad");
+      toastError(e);
     });
   }, [registry]);
 
@@ -125,7 +129,7 @@ export default function App() {
       const s = updates.state();
       if (s.k !== "closeFailed" && s.k !== "restartFailed" && s.k !== "installerFailed") return;
       live.current = null;
-      setStart({ k: "failed", message: s.line, recovery: null });
+      setStart({ k: "failed", said: saidPlainly(s.line), recovery: null });
     });
     updates.start();
     return () => {
@@ -137,13 +141,13 @@ export default function App() {
   useEffect(() => {
     const unguarded = (e: unknown): void => {
       console.error(e);
-      toast(messageOf(e), "bad");
+      toastError(e);
     };
     const closeFailed = (e: unknown): void => {
       console.error(e);
-      toast(messageOf(e), "bad");
+      toastError(e);
       live.current = null;
-      setStart({ k: "failed", message: closeFailedLine(messageOf(e)), recovery: null });
+      setStart({ k: "failed", said: { ...errorSaid(e), text: closeFailedLine(errorSaid(e).text) }, recovery: null });
     };
     let off: (() => void) | null = null;
     let gone = false;
@@ -171,25 +175,27 @@ export default function App() {
   const recovery = start.recovery;
   const recover = (cmd: "settings_reset" | "store_set_aside"): void => {
     const run = cmd === "settings_reset" ? call<null>("settings_reset") : call<null>("store_set_aside", { doc: "local" });
-    run.then(open, (e: unknown) => setStart({ k: "failed", message: messageOf(e), recovery }));
+    run.then(open, (e: unknown) => setStart({ k: "failed", said: errorSaid(e), recovery }));
   };
 
   return (
     <div className="app">
       <main className="start-failed">
-        <p className="start-bad">{start.message}</p>
+        <p className="start-bad">
+          <SaidText of={start.said} />
+        </p>
         <div className="start-actions">
           <button type="button" className="button-primary" onClick={open}>
-            Try again
+            {T.common.tryAgain}
           </button>
           {recovery === "reset" && (
             <button type="button" onClick={() => recover("settings_reset")}>
-              Reset settings
+              {T.common.start.resetSettings}
             </button>
           )}
           {recovery === "rebuild" && (
             <button type="button" onClick={() => recover("store_set_aside")}>
-              Rebuild the plan list
+              {T.common.start.rebuildList}
             </button>
           )}
         </div>

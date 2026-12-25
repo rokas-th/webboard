@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Calendar, HolidayYear } from "../domain/calendar";
 import { toDay } from "../domain/dates";
 import { derive } from "../domain/derive";
@@ -9,6 +9,7 @@ import { applyWrites, projectPlan } from "../plan/project";
 import { planRules } from "../plan/rules";
 import { act } from "../test/act";
 import { ctxOf, FIXTURE_DEVICES } from "../test/planCtx";
+import { T } from "../text";
 import { buildAction, initialAction, normalizeName, planAfter, withDerived } from "./build";
 import { HeldRefused, Refused, type Built, type Ctx, type Intent } from "./intents";
 import { buildUndo } from "./undo";
@@ -106,7 +107,8 @@ const refusal = (ctx: Ctx, intent: Intent): Refused => {
 };
 
 const refusedWith = (ctx: Ctx, intent: Intent, message: string): void => {
-  expect(refusal(ctx, intent).message).toBe(message);
+  const e = refusal(ctx, intent);
+  expect([e.message, e.kind]).toEqual([message, message === "Nothing to change." ? "nothing" : "other"]);
 };
 
 const PUSHED = ["s:Spec", "s:Build", "s:Review", "s:Ship"];
@@ -1122,6 +1124,18 @@ describe("buildAction: duplicate (product-7)", () => {
     expect(after.view.plan.links.get(`P>${copy}`)).toEqual({ from: "P", to: copy, type: "SS", lag: 2 });
     expect(after.view.plan.baselines.get("B1")?.dates[copy]).toBeUndefined();
     expect(after.view.plan.items.get("X")?.schedule).toEqual(ctx.view.plan.items.get("X")?.schedule);
+  });
+
+  it("takes the whole name of the copy from the text table, in the plan and in the label", () => {
+    const said = vi.spyOn(T.actions, "copyName").mockImplementation((name) => `Kopie von «${name}»`);
+    try {
+      const ctx = ctxFrom(TASKS);
+      const b = buildAction(ctx, { t: "duplicate", item: "X" });
+      expect(names(applied(ctx, b), null)).toEqual(["Prep", "Fit the worktop", "Kopie von «Fit the worktop»", "Next"]);
+      expect(b.action.lbl).toBe("Duplicated task “Fit the worktop” as “Kopie von «Fit the worktop»” with 1 link");
+    } finally {
+      said.mockRestore();
+    }
   });
 
   it("lands between a tied pair, and one undo restores every key", () => {

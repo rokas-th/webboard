@@ -3,11 +3,15 @@ import { newId } from "../log/ids";
 import type { LogState } from "../log/state";
 import type { Action, ActionId, UnitKey, Write } from "../log/types";
 import { projectPlan } from "../plan/project";
+import { T } from "../text";
 import { decodeAs, key, parseKey, type UnitKind } from "../plan/units";
 import { previewOf } from "./build";
-import { deviceName, linkText, q, toastOf } from "./copy";
+import { deviceName, labelToast, refusal } from "./copy";
 import { Refused, type Built, type Ctx } from "./intents";
-import { baselineName, personNameIn, stepNameIn } from "./names";
+import { labelOf, writeLabel, type Label, type Subject } from "./logLabel";
+import { baselineName, personNameIn, shownStepNameIn } from "./names";
+
+export type KeptSubject = Extract<Subject, { k: "item" | "calendar" | "planName" | "defaults" | "baseline" | "step" | "person" }> | { k: "link"; from: string; to: string };
 
 export interface Offer {
   choice: string;
@@ -18,7 +22,7 @@ export class OfferRefused extends Refused {
   readonly offer: Offer;
 
   constructor(offer: Offer) {
-    super("This change is one side of an open choice. Keep the other version to undo it.");
+    super(refusal.openChoice);
     this.name = "OfferRefused";
     this.offer = offer;
   }
@@ -28,10 +32,10 @@ const ITEM_KINDS: ReadonlySet<UnitKind> = new Set<UnitKind>(["e", "n", "s", "p",
 const CALENDAR_KINDS: ReadonlySet<UnitKind> = new Set<UnitKind>(["cr", "cw", "cc", "ct", "ch"]);
 const ORPHAN_UNITS = [key.n, key.s, key.p] as const;
 
-const targetOf = (ctx: Ctx, target: ActionId, what: "undone" | "reverted"): Action => {
+const targetOf = (ctx: Ctx, target: ActionId, first: string): Action => {
   const a = ctx.log.get(target);
   if (a === undefined) throw new Error(`Action ${target} is not in this plan`);
-  if (a.par.length === 0) throw new Refused(`The action that created this plan cannot be ${what}.`);
+  if (a.par.length === 0) throw new Refused(first);
   return a;
 };
 
@@ -52,34 +56,27 @@ const nameOf = (log: LogState, plans: readonly PlanState[], id: ItemId): string 
   return decodeAs("name", u, x.v);
 };
 
-interface Subject {
+const GONE = { name: null, removed: true } as const;
+
+interface Touched {
   id: string;
   item: ItemId | null;
-  text: string;
-  plural: boolean;
+  what: KeptSubject;
 }
 
-const subjectOf = (log: LogState, plans: readonly PlanState[], w: Write): Subject => {
+const touchedBy = (log: LogState, plans: readonly PlanState[], w: Write): Touched => {
   const k = parseKey(w.u);
-  if (ITEM_KINDS.has(k.kind)) return { id: "i:" + k.arg, item: k.arg, text: q(nameOf(log, plans, k.arg)), plural: false };
-  if (CALENDAR_KINDS.has(k.kind)) return { id: "calendar", item: null, text: "The calendar", plural: false };
-  if (k.kind === "pn") return { id: "pn", item: null, text: "The plan name", plural: false };
-  if (k.kind === "pd") return { id: "pd", item: null, text: "The plan’s defaults", plural: true };
+  if (ITEM_KINDS.has(k.kind)) return { id: "i:" + k.arg, item: k.arg, what: { k: "item", name: nameOf(log, plans, k.arg) } };
+  if (CALENDAR_KINDS.has(k.kind)) return { id: "calendar", item: null, what: { k: "calendar" } };
+  if (k.kind === "pn") return { id: "pn", item: null, what: { k: "planName" } };
+  if (k.kind === "pd") return { id: "pd", item: null, what: { k: "defaults" } };
   if (k.kind === "l") {
     if (k.to === undefined) throw new Error(`Link ${w.u} has no successor`);
-    return { id: w.u, item: null, text: `The link ${linkText(nameOf(log, plans, k.arg), nameOf(log, plans, k.to))}`, plural: false };
+    return { id: w.u, item: null, what: { k: "link", from: nameOf(log, plans, k.arg), to: nameOf(log, plans, k.to) } };
   }
-  if (k.kind === "b") return { id: w.u, item: null, text: `Baseline ${q(baselineName(log, plans, w.u, k.arg))}`, plural: false };
-  if (k.kind === "ws") {
-    const step = stepNameIn(log, plans, w.u, k.arg);
-    if (step === null) return { id: w.u, item: null, text: "A removed step", plural: false };
-    return { id: w.u, item: null, text: step.removed ? `The removed step ${q(step.name)}` : `The step ${q(step.name)}`, plural: false };
-  }
-  if (k.kind === "pp") {
-    const person = personNameIn(log, plans, k.arg);
-    if (person === null) return { id: w.u, item: null, text: "A removed person", plural: false };
-    return { id: w.u, item: null, text: person.removed ? `The removed person ${q(person.name)}` : `The person ${q(person.name)}`, plural: false };
-  }
+  if (k.kind === "b") return { id: w.u, item: null, what: { k: "baseline", name: baselineName(log, plans, w.u, k.arg) } };
+  if (k.kind === "ws") return { id: w.u, item: null, what: { k: "step", ...(shownStepNameIn(log, plans, w.u, k.arg) ?? GONE) } };
+  if (k.kind === "pp") return { id: w.u, item: null, what: { k: "person", ...(personNameIn(log, plans, k.arg) ?? GONE) } };
   throw new Error(`No subject for ${w.u}`);
 };
 
@@ -93,9 +90,9 @@ const liveWriter = (log: LogState, u: UnitKey): Action => {
 
 const fromDevice = (ctx: Ctx, log: LogState, u: UnitKey): string => deviceName(ctx.devices, liveWriter(log, u).dev);
 
-const placedBy = (ctx: Ctx, log: LogState, u: UnitKey): string => {
+const placedBy = (ctx: Ctx, log: LogState, u: UnitKey): string | null => {
   const dev = liveWriter(log, u).dev;
-  return dev === ctx.dev ? "" : ` on the ${deviceName(ctx.devices, dev)}`;
+  return dev === ctx.dev ? null : deviceName(ctx.devices, dev);
 };
 
 const trashedBy = (log: LogState, a: Action, item: ItemId): UnitKey | undefined => {
@@ -118,15 +115,10 @@ const keptLines = (ctx: Ctx, fork: LogState, after: PlanState, flipped: readonly
         if (frontierHolds(holder, w.u, x)) return;
         const k = parseKey(w.u);
         if ((k.kind === "wi" || k.kind === "wr" || k.kind === "pa") && !after.items.has(k.arg)) return;
-        const s = subjectOf(fork, plans, w);
+        const s = touchedBy(fork, plans, w);
         if (lines.has(s.id)) return;
         const orphan = s.item === null ? undefined : trashedBy(fork, a, s.item);
-        lines.set(
-          s.id,
-          orphan === undefined
-            ? `${s.text} ${s.plural ? "were" : "was"} changed since on the ${fromDevice(ctx, fork, w.u)} — kept`
-            : `${s.text} ${s.plural ? "were" : "was"} changed since on the ${fromDevice(ctx, fork, orphan)} — moved to the Trash`,
-        );
+        lines.set(s.id, orphan === undefined ? T.actions.kept.changed(s.what, fromDevice(ctx, fork, w.u)) : T.actions.kept.trashed(s.what, fromDevice(ctx, fork, orphan)));
       });
   });
   const removed = new Set([...ctx.view.plan.items.keys()].filter((id) => !after.items.has(id)));
@@ -138,13 +130,13 @@ const keptLines = (ctx: Ctx, fork: LogState, after: PlanState, flipped: readonly
       if (st === undefined) return;
       const parent = decodeAs("place", u, st.value).parent;
       if (parent === null || !removed.has(parent)) return;
-      lines.set("i:" + it.id, `${q(it.name)} was placed inside it${placedBy(ctx, fork, u)} — moved to the top level`);
+      lines.set("i:" + it.id, T.actions.kept.leftGroup(it.name, placedBy(ctx, fork, u)));
     });
   return [...lines.values()];
 };
 
-const built = (ctx: Ctx, w: readonly Write[], lbl: string, meta: NonNullable<Action["meta"]>): Built => {
-  const action: Action = { id: newId(), dev: ctx.dev, ses: ctx.ses, at: ctx.now, par: [...ctx.log.heads], lbl, w, meta };
+const built = (ctx: Ctx, w: readonly Write[], label: Label, meta: NonNullable<Action["meta"]>): Built => {
+  const action: Action = { id: newId(), dev: ctx.dev, ses: ctx.ses, at: ctx.now, par: [...ctx.log.heads], lbl: writeLabel(label), w, meta };
   const fork = ctx.log.fork();
   const delta = fork.add([action]);
   if (delta.refused.length > 0) throw new Error(delta.refused.map((r) => r.message).join("; "));
@@ -152,7 +144,7 @@ const built = (ctx: Ctx, w: readonly Write[], lbl: string, meta: NonNullable<Act
   const flipped = fork.order().filter((id) => delta.activity.has(id));
   const kept = keptLines(ctx, fork, after, flipped);
   const sentences = kept.map((k) => k + ".");
-  return { action, newNotes: [], toast: toastOf(lbl, sentences), sentences, preview: previewOf(ctx, after, { push: null, recal: null }, kept) };
+  return { action, newNotes: [], toast: labelToast(label, sentences), sentences, preview: previewOf(ctx, after, { push: null, recal: null }, kept) };
 };
 
 const baseOf = (log: LogState, a: Action): Action => {
@@ -163,9 +155,11 @@ const baseOf = (log: LogState, a: Action): Action => {
   return baseOf(log, b);
 };
 
-const historyLabel = (log: LogState, target: Action, w: readonly Write[]): string => {
+const historyLabel = (log: LogState, target: Action, w: readonly Write[]): Label => {
   const base = baseOf(log, target);
-  return w.some((x) => x.u === key.a(base.id) && x.v === true) ? "Redid: " + base.lbl : "Undid: " + target.lbl;
+  return w.some((x) => x.u === key.a(base.id) && x.v === true)
+    ? [...labelOf("redid"), ...labelOf("recorded", base.lbl)]
+    : [...labelOf("undid"), ...labelOf("recorded", target.lbl)];
 };
 
 const historyWrites = (log: LogState, a: Action): Write[] => {
@@ -184,17 +178,17 @@ export function undoChanges(log: LogState, target: ActionId): boolean {
 }
 
 export function buildUndo(ctx: Ctx, target: ActionId): Built {
-  const a = targetOf(ctx, target, "undone");
+  const a = targetOf(ctx, target, refusal.undoFirst);
   if (!ctx.log.active(target)) throw new Error(`Action ${target} is already undone`);
-  if (!isHistoryAction(a)) return built(ctx, [{ u: key.a(target), v: false, c: "undo" }], "Undid: " + a.lbl, { undo: target });
+  if (!isHistoryAction(a)) return built(ctx, [{ u: key.a(target), v: false, c: "undo" }], [...labelOf("undid"), ...labelOf("recorded", a.lbl)], { undo: target });
   const w = historyWrites(ctx.log, a);
   return built(ctx, w, historyLabel(ctx.log, a, w), { redo: target });
 }
 
 export function buildRevert(ctx: Ctx, target: ActionId): Built {
-  const a = targetOf(ctx, target, "reverted");
+  const a = targetOf(ctx, target, refusal.revertFirst);
   const active = ctx.log.active(target);
-  return built(ctx, [{ u: key.a(target), v: !active, c: "revert" }], (active ? "Reverted: " : "Brought back: ") + a.lbl, { revert: target });
+  return built(ctx, [{ u: key.a(target), v: !active, c: "revert" }], [...labelOf(active ? "reverted" : "broughtBack"), ...labelOf("recorded", a.lbl)], { revert: target });
 }
 
 export function undoOffer(ctx: Ctx, target: ActionId): Offer | null {

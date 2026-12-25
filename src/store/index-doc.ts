@@ -6,6 +6,7 @@ import { newId } from "../log/ids";
 import { LogState } from "../log/state";
 import type { Action, ActionId, DeviceId, Rules, SessionId, UnitKey, Write } from "../log/types";
 import { notifyEach } from "../services/clock";
+import { T } from "../text";
 import { LOCAL, PlanDoc } from "./doc";
 import type { PersistedDoc } from "./persist";
 import { isShareId, SPACE_PREFIX } from "./plan-id";
@@ -271,12 +272,12 @@ export class IndexDoc {
     const devices = this.devices();
     const marks = [...this.markMap.entries()]
       .filter(([, v]) => markOf(v) === null)
-      .map(([plan]) => ({ id: `shares.${plan}`, message: `The plan list holds a sharing entry for plan ${plan} that could not be read. Update WebBoard on this device.` }));
+      .map(([plan]) => ({ id: `shares.${plan}`, message: T.plans.unreadSharing(plan) }));
     const actions = [...this.bad]
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
       .map(([id, b]) => ({
         id,
-        message: `A change to the plan list from ${b.dev === null ? "another device" : deviceName(devices, b.dev)} could not be read: ${b.error}. Update WebBoard on this device.`,
+        message: T.plans.unreadListChange(b.dev === null ? null : deviceName(devices, b.dev), b.error),
       }));
     return [...actions, ...marks];
   }

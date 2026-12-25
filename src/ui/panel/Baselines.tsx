@@ -1,11 +1,16 @@
-import { fmtFull, fmtShort, LOG_STYLE, type IsoDate } from "../../domain/dates";
+import { fmtFull, fmtShort, LOG_STYLE, type DateStyle, type IsoDate } from "../../domain/dates";
 import type { PlanView } from "../../store/doc";
+import { BOOT, T } from "../../text";
 import type { Run } from "../run";
 import { useDateStyle } from "../DeviceProvider";
 import { useUiValue } from "../state";
 import { TextField } from "./TextField";
 
-export const baselineDefault = (today: IsoDate): string => `Baseline ${fmtFull(today, LOG_STYLE)}`;
+const TEXT = T.panel.baselines;
+
+const NAME_STYLE: DateStyle = BOOT.lang === "de" ? { format: "system", order: "dm-de" } : LOG_STYLE;
+
+export const baselineDefault = (today: IsoDate): string => T.names.baseline(fmtFull(today, NAME_STYLE));
 
 export function Baselines(p: { view: PlanView; readOnly: boolean; run: Run; titled: boolean }) {
   const { ui, setUi } = useUiValue();
@@ -13,7 +18,7 @@ export function Baselines(p: { view: PlanView; readOnly: boolean; run: Run; titl
   const list = [...p.view.plan.baselines.values()].sort((a, b) => (a.at === b.at ? (a.id < b.id ? -1 : 1) : a.at < b.at ? -1 : 1));
   return (
     <>
-      {p.titled && <h2>Baselines</h2>}
+      {p.titled && <h2>{TEXT.title}</h2>}
       {list.length > 0 && (
         <div className="baselines">
           {list.map((b) => {
@@ -22,18 +27,18 @@ export function Baselines(p: { view: PlanView; readOnly: boolean; run: Run; titl
               <div key={b.id} className={shown ? "baseline-row shown" : "baseline-row"} data-baseline={b.id}>
                 <TextField
                   className="baseline-name"
-                  label="Baseline name"
+                  label={TEXT.name}
                   value={b.name}
                   readOnly={p.readOnly}
                   onCommit={(next) => p.run.run({ t: "baseline", op: "rename", id: b.id, name: next }) !== null}
                 />
                 <span className="baseline-at">{fmtShort(b.at, style)}</span>
                 <button type="button" className="button-small" aria-pressed={shown} onClick={() => setUi({ baseline: shown ? null : b.id })}>
-                  {shown ? "Hide" : "Show"}
+                  {shown ? TEXT.hide : TEXT.show}
                 </button>
                 {!p.readOnly && (
                   <button type="button" className="button-small" onClick={() => p.run.run({ t: "baseline", op: "remove", id: b.id })}>
-                    Remove
+                    {TEXT.remove}
                   </button>
                 )}
               </div>
@@ -44,7 +49,7 @@ export function Baselines(p: { view: PlanView; readOnly: boolean; run: Run; titl
       {!p.readOnly && (
         <div className="actions">
           <button type="button" className="button-small" onClick={() => p.run.run({ t: "baseline", op: "save", name: baselineDefault(p.view.today) })}>
-            Save baseline
+            {TEXT.save}
           </button>
         </div>
       )}

@@ -18,6 +18,7 @@ import { newId } from "../log/ids";
 import { LogState } from "../log/state";
 import type { ActionId, DeviceId, SessionId, UnitKey } from "../log/types";
 import { choices, heldItems, type Choice } from "../plan/choices";
+import { T } from "../text";
 import { defaultNames, formerPeople } from "../plan/former";
 import { projectPlan } from "../plan/project";
 import { planRules } from "../plan/rules";
@@ -60,10 +61,7 @@ export interface PlacedEntry extends HistoryEntry {
   place: Place;
 }
 
-export const READ_ONLY = "This device was removed from the space; its plans are read-only.";
-export const NEWER_PLAN = "This plan has changes from a newer WebBoard. Update to edit.";
-const SETTLED = "This choice was settled meanwhile.";
-const REPAIRED = "The last change before WebBoard stopped was cut off while saving and was not kept.";
+export const { readOnly: READ_ONLY, newer: NEWER_PLAN } = T.plans;
 
 export interface TableHolidays {
   key: string;
@@ -230,7 +228,7 @@ export class PlanSession implements HolidayHost {
       today,
       unreadable: [...this.bad].map(([id, b]) => ({
         id,
-        message: `A change from ${b.dev === null ? "another device" : deviceName(this.devices, b.dev)} could not be read: ${b.error}. Update WebBoard on this device.`,
+        message: T.plans.unreadChange(b.dev === null ? null : deviceName(this.devices, b.dev), b.error),
       })),
       newer: this.undecoded.size > 0,
     };
@@ -340,7 +338,7 @@ export class PlanSession implements HolidayHost {
 
   private choice(id: string): Choice {
     const found = this.current.choices.find((c) => c.id === id);
-    if (found === undefined) throw new Refused(SETTLED);
+    if (found === undefined) throw new Refused(T.plans.settled, "settled");
     return found;
   }
 
@@ -510,7 +508,7 @@ export class PlanSession implements HolidayHost {
   takeRepairNotice(): string | null {
     if (!this.repairPending) return null;
     this.repairPending = false;
-    return REPAIRED;
+    return T.plans.repaired;
   }
 
   history(): readonly HistoryEntry[] {

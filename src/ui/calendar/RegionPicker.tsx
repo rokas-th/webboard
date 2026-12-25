@@ -2,14 +2,17 @@ import { useEffect, useRef, useState } from "react";
 import type { RegionRef, Tuning } from "../../domain/calendar";
 import { fmtFull, isCalendarDate, type IsoDate } from "../../domain/dates";
 import { AppError, call } from "../../services/ipc";
+import { T } from "../../text";
+import type { Division } from "../../text/en/calendar";
 import { toast } from "../../design/ui/Toast";
 import { useDateStyle } from "../DeviceProvider";
-import { regionText } from "../panel/calendarText";
-import { messageOf } from "./message";
+import { errorSaid } from "../../services/errorSaid";
+import { SaidText } from "../common/SaidText";
+import type { Said } from "../../services/appError";
 
-type Source = "none" | "openholidays" | "govuk" | "opm" | "ics";
+const TEXT = T.calendar.region;
 
-type Division = Extract<RegionRef, { src: "govuk" }>["division"];
+type Source = "none" | RegionRef["src"];
 
 interface Country {
   code: string;
@@ -28,15 +31,9 @@ interface IcsEvent {
   name: string;
 }
 
-type Load<T> = { k: "loading" } | { k: "ok"; value: T } | { k: "failed"; message: string };
+type Load<T> = { k: "loading" } | { k: "ok"; value: T } | { k: "failed"; said: Said };
 
-const SOURCES: readonly { value: Source; label: string }[] = [
-  { value: "none", label: "No holiday region" },
-  { value: "openholidays", label: "OpenHolidays" },
-  { value: "govuk", label: "GOV.UK" },
-  { value: "opm", label: "US federal (OPM)" },
-  { value: "ics", label: "Calendar link (ICS)" },
-];
+const SOURCES: readonly Source[] = ["none", "openholidays", "govuk", "opm", "ics"];
 
 const DIVISIONS: readonly Division[] = ["england-and-wales", "scotland", "northern-ireland"];
 
@@ -50,9 +47,9 @@ export const divisionOf = (v: string): Division | null => {
 };
 
 const sourceOf = (v: string): Source => {
-  const found = SOURCES.find((s) => s.value === v);
+  const found = SOURCES.find((s) => s === v);
   if (found === undefined) throw new Error(`No holiday source ${v}`);
-  return found.value;
+  return found;
 };
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -107,7 +104,7 @@ function useLoad<T>(key: string | null, fetch: (key: string) => Promise<T>): { s
         if (live) setGot({ key, attempt, state: { k: "ok", value } });
       },
       (e: unknown) => {
-        if (live) setGot({ key, attempt, state: { k: "failed", message: messageOf(e) } });
+        if (live) setGot({ key, attempt, state: { k: "failed", said: errorSaid(e) } });
         if (!(e instanceof AppError)) throw e;
       },
     );
@@ -119,12 +116,14 @@ function useLoad<T>(key: string | null, fetch: (key: string) => Promise<T>): { s
   return { state, retry: () => setAttempt((a) => a + 1) };
 }
 
-function Failed(p: { message: string; onRetry(): void }) {
+function Failed(p: { said: Said; onRetry(): void }) {
   return (
     <div className="cal-failed">
-      <span className="note bad">{p.message}</span>
+      <span className="note bad">
+        <SaidText of={p.said} />
+      </span>
       <button type="button" className="button-small" onClick={p.onRetry}>
-        Try again
+        {T.calendar.retry}
       </button>
     </div>
   );
@@ -167,7 +166,7 @@ export function RegionPicker(p: {
     const name = icsName.trim();
     const address = webAddress(link);
     if (address === null || name === "") {
-      toast("A calendar link needs a web address and a name.", "bad");
+      toast(TEXT.linkIncomplete, "bad");
       return;
     }
     const consumer = consumerHost(address);
@@ -181,7 +180,7 @@ export function RegionPicker(p: {
         onPick({ src: "ics", url: link, name });
       },
       (e: unknown) => {
-        if (icsRequest.current === request) setIcs({ k: "failed", message: messageOf(e) });
+        if (icsRequest.current === request) setIcs({ k: "failed", said: errorSaid(e) });
         if (!(e instanceof AppError)) throw e;
       },
     );
@@ -201,19 +200,19 @@ export function RegionPicker(p: {
 
   return (
     <div className="region-picker">
-      <p className="region-now">{region === null ? "No holiday region" : `Region: ${regionText(region)}`}</p>
-      <select aria-label="Holiday source" value={source} onChange={(e) => pickSource(sourceOf(e.target.value))}>
+      <p className="region-now">{TEXT.now(region)}</p>
+      <select aria-label={TEXT.source} value={source} onChange={(e) => pickSource(sourceOf(e.target.value))}>
         {SOURCES.map((s) => (
-          <option key={s.value} value={s.value}>
-            {s.label}
+          <option key={s} value={s}>
+            {TEXT.sources[s]}
           </option>
         ))}
       </select>
-      {source === "openholidays" && cs !== null && cs.k === "loading" && <span className="note">Loading countries…</span>}
-      {source === "openholidays" && cs !== null && cs.k === "failed" && <Failed message={cs.message} onRetry={countries.retry} />}
+      {source === "openholidays" && cs !== null && cs.k === "loading" && <span className="note">{TEXT.countriesLoading}</span>}
+      {source === "openholidays" && cs !== null && cs.k === "failed" && <Failed said={cs.said} onRetry={countries.retry} />}
       {source === "openholidays" && cs !== null && cs.k === "ok" && (
-        <select aria-label="Country" value={country} onChange={(e) => setCountry(e.target.value)}>
-          <option value="">Choose a country…</option>
+        <select aria-label={TEXT.country} value={country} onChange={(e) => setCountry(e.target.value)}>
+          <option value="">{TEXT.countryChoose}</option>
           {cs.value.map((c) => (
             <option key={c.code} value={c.code}>
               {c.name}
@@ -221,11 +220,11 @@ export function RegionPicker(p: {
           ))}
         </select>
       )}
-      {source === "openholidays" && subs !== null && subs.k === "loading" && <span className="note">Loading regions…</span>}
-      {source === "openholidays" && subs !== null && subs.k === "failed" && <Failed message={subs.message} onRetry={subdivisions.retry} />}
+      {source === "openholidays" && subs !== null && subs.k === "loading" && <span className="note">{TEXT.subdivisionsLoading}</span>}
+      {source === "openholidays" && subs !== null && subs.k === "failed" && <Failed said={subs.said} onRetry={subdivisions.retry} />}
       {source === "openholidays" && subs !== null && subs.k === "ok" && subs.value.length > 0 && (
         <select
-          aria-label="Subdivision"
+          aria-label={TEXT.subdivision}
           value={picked === null ? "" : (picked.subdivision ?? WHOLE)}
           onChange={(e) => {
             const v = e.target.value;
@@ -233,8 +232,8 @@ export function RegionPicker(p: {
             onPick({ src: "openholidays", country, subdivision: v === WHOLE ? null : v });
           }}
         >
-          <option value="">Choose a region…</option>
-          <option value={WHOLE}>Whole country</option>
+          <option value="">{TEXT.subdivisionChoose}</option>
+          <option value={WHOLE}>{TEXT.whole}</option>
           {flatten(subs.value, 0).map((s) => (
             <option key={s.code} value={s.code}>
               {s.label}
@@ -244,34 +243,34 @@ export function RegionPicker(p: {
       )}
       {source === "govuk" && (
         <select
-          aria-label="Division"
+          aria-label={TEXT.division}
           value={region !== null && region.src === "govuk" ? region.division : ""}
           onChange={(e) => {
             const division = divisionOf(e.target.value);
             if (division !== null) onPick({ src: "govuk", division });
           }}
         >
-          <option value="">Choose a division…</option>
+          <option value="">{TEXT.divisionChoose}</option>
           {DIVISIONS.map((d) => (
             <option key={d} value={d}>
-              {regionText({ src: "govuk", division: d })}
+              {TEXT.name({ src: "govuk", division: d })}
             </option>
           ))}
         </select>
       )}
       {source === "ics" && (
         <div className="ics-load">
-          <input type="text" aria-label="Calendar link" placeholder="https://…" value={url} onChange={(e) => setUrl(e.target.value)} />
-          <input type="text" aria-label="Calendar name" placeholder="Name, e.g. Company holidays" value={icsName} onChange={(e) => setIcsName(e.target.value)} />
+          <input type="text" aria-label={TEXT.link} placeholder={TEXT.linkExample} value={url} onChange={(e) => setUrl(e.target.value)} />
+          <input type="text" aria-label={TEXT.linkName} placeholder={TEXT.linkNameExample} value={icsName} onChange={(e) => setIcsName(e.target.value)} />
           <button type="button" className="button-small" onClick={loadIcs}>
-            Load
+            {T.calendar.load}
           </button>
         </div>
       )}
-      {source === "ics" && ics !== null && ics.k === "loading" && <span className="note">Loading the calendar…</span>}
-      {source === "ics" && ics !== null && ics.k === "failed" && <Failed message={ics.message} onRetry={loadIcs} />}
+      {source === "ics" && ics !== null && ics.k === "loading" && <span className="note">{TEXT.linkLoading}</span>}
+      {source === "ics" && ics !== null && ics.k === "failed" && <Failed said={ics.said} onRetry={loadIcs} />}
       {source === "ics" && ics !== null && ics.k === "ok" && (
-        <ul className="ics-events" aria-label="Calendar events">
+        <ul className="ics-events" aria-label={TEXT.linkEvents}>
           {ics.value.events.map((ev) => {
             const consumer = ics.value.consumer;
             return (

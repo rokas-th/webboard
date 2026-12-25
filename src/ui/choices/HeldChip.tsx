@@ -1,4 +1,5 @@
 import type { PlanView } from "../../store/doc";
+import { T } from "../../text";
 import { heldChoice } from "./describe";
 
 export function HeldChip(p: { view: PlanView; onChoose(choice: string): void }) {
@@ -11,7 +12,7 @@ export function HeldChip(p: { view: PlanView; onChoose(choice: string): void }) 
   };
   return (
     <button type="button" className="chip chip-amber" onClick={open}>
-      {view.held.size} held
+      {T.choices.held(view.held.size)}
     </button>
   );
 }

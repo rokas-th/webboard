@@ -2,6 +2,7 @@ import { afterEach, beforeEach, vi } from "vitest";
 import { installMatchMedia, resetMediaQueries } from "./matchMedia";
 import { setPlatform } from "./platform";
 import { takeRefusals } from "./tauriMock";
+import { LANGUAGE_KEY } from "../text/lang";
 
 vi.mock("../design/theme/apply", async (importOriginal) => {
   const real = await importOriginal<typeof import("../design/theme/apply")>();
@@ -84,6 +85,7 @@ afterEach(() => {
   if (refused.length > 0) throw new Error(`the Tauri mock refused native calls the product must never send:\n${refused.join("\n")}`);
   window.localStorage.removeItem("webboard.theme");
   window.localStorage.removeItem("webboard.device");
+  window.localStorage.removeItem(LANGUAGE_KEY);
   document.documentElement.removeAttribute("style");
   delete document.documentElement.dataset.scheme;
   delete document.documentElement.dataset.density;

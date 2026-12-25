@@ -1,11 +1,10 @@
 import { memo } from "react";
 import { toDay, toIso, weekday, yearOf, type Day, type WeekStart } from "../../domain/dates";
-import { WEEKDAYS } from "./dayText";
+import { T } from "../../text";
 import { BADGE_WIDTH, DAY_TICKS_PPD, underBadge, WEEK_NUMBER_PPD, WEEK_TICKS_PPD, type Geometry } from "./geometry";
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
-
-export const nodataTitle = (year: number): string => `No holiday data for ${year} — dates use weekdays and closures`;
+const TEXT = T.timeline;
+const { months: MONTHS, weekdays: WEEKDAYS } = T.dates;
 
 const dateOf = (d: Day): number => Number(toIso(d).slice(8, 10));
 
@@ -40,15 +39,15 @@ export const Scale = memo(function Scale(p: { geo: Geometry; today: Day; missing
   const tx = geo.x(p.today) + geo.ppd / 2;
   const compact = geo.ppd < WEEK_NUMBER_PPD;
   const monthText = (mo: Month): string => (compact && mo.m !== 1 && mo.day !== geo.origin ? MONTHS[mo.m - 1] : `${MONTHS[mo.m - 1]} ${mo.y}`);
-  const weekText = (week: number, d: Day): string => (compact ? "" : geo.ppd >= WEEK_TICKS_PPD ? `W${week} · ${dateOf(d)}` : String(week));
+  const weekText = (week: number, d: Day): string => (compact ? "" : geo.ppd >= WEEK_TICKS_PPD ? TEXT.week(week, dateOf(d)) : String(week));
   const tickClass = (base: string, text: string, d: Day, room: number): string => (underBadge(text, geo.x(d), room, tx) ? `${base} covered` : base);
   return (
     <div className="tl-head">
       <div className="tl-corner">
-        <span>Task</span>
-        <span className="days">Days</span>
+        <span>{TEXT.task}</span>
+        <span className="days">{TEXT.daysHead}</span>
         {p.onHide !== null && (
-          <button type="button" className="outline-collapse" aria-label="Hide the outline" title="Hide the outline" onClick={p.onHide}>
+          <button type="button" className="outline-collapse" aria-label={TEXT.hideOutline} title={TEXT.hideOutline} onClick={p.onHide}>
             ‹
           </button>
         )}
@@ -61,7 +60,7 @@ export const Scale = memo(function Scale(p: { geo: Geometry; today: Day; missing
               key={mo.day}
               className={nodata ? "tl-month nodata" : "tl-month"}
               style={{ left: geo.x(mo.day), width: geo.x(mo.next) - geo.x(mo.day) }}
-              title={nodata ? nodataTitle(mo.y) : undefined}
+              title={nodata ? TEXT.noHolidays(mo.y) : undefined}
             >
               <span className="tl-month-text">{monthText(mo)}</span>
             </div>
@@ -89,7 +88,7 @@ export const Scale = memo(function Scale(p: { geo: Geometry; today: Day; missing
                 );
               })}
         <div className="tl-today-label" style={{ left: tx, width: BADGE_WIDTH }}>
-          TODAY
+          {TEXT.today}
         </div>
       </div>
     </div>

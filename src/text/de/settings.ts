@@ -1,0 +1,155 @@
+import type { SettingsText } from "../en/settings";
+import { amount, ended, quoted as q } from "./words";
+
+const textSize = { small: "Klein", default: "Standard" };
+
+const general = "Allgemein";
+
+const mine = "Meine";
+
+const quitThenStart = "Schliessen Sie das Fenster noch einmal, um WebBoard zu beenden, und starten Sie es dann neu.";
+
+const quitAndStart = "Beenden Sie WebBoard und starten Sie es neu.";
+
+export const settings: SettingsText = {
+  title: "Einstellungen",
+  open: "Einstellungen…",
+  unreadable: `Der zuletzt geöffnete Bereich der Einstellungen konnte nicht gelesen werden; die Einstellungen beginnen mit ${q(general)}.`,
+  search: "Einstellungen durchsuchen",
+  sectionList: "Bereiche der Einstellungen",
+  none: (query) => `Keine Einstellung passt zur Suche ${q(query)}.`,
+  found: (n) => (n === 1 ? "1 Bereich passt." : `${amount(n)} Bereiche passen.`),
+  app: "App",
+  back: { settings: "Zurück zu den Einstellungen", people: "Zurück zu den Personen", workflow: "Zurück zum Arbeitsablauf" },
+  edit: "Bearbeiten",
+  done: "Fertig",
+  tryAgain: "Erneut versuchen",
+  section: {
+    general,
+    theme: "Farbschema",
+    sync: "Synchronisierung",
+    files: "Import und Export",
+    overview: "Übersicht",
+    people: "Personen",
+    workflow: "Arbeitsablauf",
+    "working-time": "Arbeitszeit",
+    defaults: "Standardwerte",
+    baselines: "Basispläne",
+    danger: "Plan löschen",
+  },
+  row: {
+    general: {
+      language: "Sprache",
+      tab: "Ansicht beim Start",
+      week: "Woche beginnt am",
+      dates: "Datumsformat",
+      me: "Das bin ich",
+      device: "Gerätename",
+      updates: "Aktualisierungen",
+      about: "Über WebBoard",
+    },
+    theme: {
+      themes: "Farbschemas",
+      follow: "Dem System folgen",
+      colours: "Farben",
+      import: "Farben importieren",
+      readability: "Lesbarkeit",
+      save: "Farbschema speichern",
+    },
+    look: { density: "Dichte", "text-size": "Textgrösse", glow: "Leuchten verringern" },
+    sync: { status: "Status" },
+    files: { import: "Importieren", table: "Tabelle importieren", export: "Exportieren", ics: "Kalender (ICS)", backup: "Alle Pläne sichern" },
+    overview: { name: "Name" },
+    people: { people: "Personen", add: "Person hinzufügen" },
+    workflow: { steps: "Schritte", add: "Schritt hinzufügen", newItems: "Neue Einträge" },
+    workingTime: { region: "Region", days: "Arbeitstage", closures: "Betriebsferien", daysOff: "Freie Tage und Feiertage" },
+    defaults: {
+      duration: "Dauer neuer Aufgaben",
+      dated: "Termine neuer Einträge",
+      assignee: "Zuständig für neue Einträge",
+      group: "Gruppe für «+» im Board",
+      step: "Schritt für neue Einträge ohne Termine",
+    },
+    baselines: { baselines: "Basispläne" },
+    danger: { trash: "In den Papierkorb verschieben", delete: "Endgültig löschen" },
+  },
+  updatesFrom: {
+    "snap-store": "Aktualisierungen kommen aus dem Snap Store.",
+    "microsoft-store": "Aktualisierungen kommen aus dem Microsoft Store.",
+    website: "Neue Versionen finden Sie auf rokass.org.",
+  },
+  updateFailed: {
+    installedNotSaved: (version, why) => `WebBoard ${version} ist installiert, aber vor dem Neustart liess sich nicht alles speichern: ${ended(why)} ${quitThenStart}`,
+    restart: (version, why) => `WebBoard ${version} ist installiert und alles ist gespeichert, aber WebBoard konnte nicht neu starten: ${ended(why)} ${quitAndStart}`,
+    downloadedNotSaved: (version, why) => `WebBoard ${version} ist nicht installiert, weil sich vorher nicht alles speichern liess: ${ended(why)} ${quitThenStart}`,
+    installer: (version, why) => `Alles ist gespeichert, aber WebBoard konnte das Installationsprogramm für ${version} nicht starten: ${ended(why)} ${quitAndStart}`,
+  },
+  general: {
+    languages: { system: "System", en: "English", de: "Deutsch" },
+    languageHint: "WebBoard lädt neu, um die Sprache zu wechseln. «Rückgängig» beginnt danach leer. Namen in Ihren Plänen bleiben, wie sie sind. Die Seite «Farbschema» und einige Schaltflächen sind auf Englisch.",
+    tabs: { timeline: "Timeline", board: "Board", list: "Liste" },
+    weeks: { monday: "Montag", sunday: "Sonntag" },
+    dates: { system: "System", iso: "ISO", dmy: "T.M.JJJJ" },
+    tabHint: "Gilt, wenn WebBoard keine zuletzt verwendete Ansicht öffnen kann.",
+    weekHint: "Die Timeline, gedruckte Wochen und die Arbeitstage beginnen mit diesem Tag. Die Datumsauswahl folgt dem System.",
+    todayReads: (date) => `Heute wird als ${date} angezeigt.`,
+    csvKeepsIso: "In CSV-Dateien bleibt das ISO-Format.",
+    nobody: "Niemand",
+    noPlanMe: "Öffnen Sie einen Plan, um zu wählen, wer Sie darin sind.",
+    meHint: (plan) => `Gilt nur für ${q(plan)} auf diesem Gerät. Damit lässt sich ${q(mine)} im Filter unter «Mehr» verwenden.`,
+    deviceHint: "Erscheint im Verlauf und auf Ihren anderen Geräten. Der Sync-Server behält den Namen, mit dem dieses Gerät verbunden wurde.",
+    deviceHintLocal: "Erscheint im Verlauf.",
+  },
+  look: {
+    density: { comfortable: "Luftig", compact: "Kompakt" },
+    textSize,
+    glowHint: "Feste Umrisse statt Neonlicht. Mit «Kontrast erhöhen» im System gelten sie immer.",
+    textSizeFailed: (why, kept) => `Die Textgrösse konnte nicht geändert werden: ${ended(why)} Die Seite bleibt bei ${q(textSize[kept])}.`,
+  },
+  themeDraft: { title: "Änderungen am Farbschema verwerfen?", message: "Ihre Änderungen an den Farben sind noch nicht gespeichert." },
+  files: {
+    noPlanExport: "Öffnen Sie einen Plan, um ihn zu exportieren.",
+    noPlanIcs: "Öffnen Sie einen Plan, um seine Meilensteine zu exportieren.",
+    icsHint: (plan) => `Meilensteine mit Datum aus ${q(plan)} als ganztägige Termine.`,
+    icsExport: "Meilensteine exportieren…",
+    planExport: "Plan exportieren…",
+    csvExport: "Liste als CSV exportieren…",
+    csvLine: "Die CSV-Datei enthält die Spalten und die Sortierung der Liste sowie die Aufgaben, die der Filter auf diesem Gerät zeigt.",
+    backupHint:
+      "Eine ZIP-Datei mit jedem Plan als .webboard-Datei. Entpacken Sie sie und importieren Sie einen Plan, um ihn wiederherzustellen. Vorlagen und gespeicherte Ansichten sind nicht enthalten.",
+    backUp: "Sichern…",
+  },
+  overview: { planName: "Name des Plans" },
+  danger: {
+    trashLine: (plan) => `Verschiebt ${q(plan)} in den Papierkorb. Dort können Sie den Plan über die Planliste wiederherstellen.`,
+    deleteLine: "Um diesen Plan endgültig zu löschen, verschieben Sie ihn zuerst in den Papierkorb und wählen Sie dort «Endgültig löschen».",
+  },
+  person: { name: "Name", initials: "Kürzel", colour: "Farbe", items: "Einträge" },
+  step: { name: "Name", colour: "Farbe", limit: "Limit", items: "Einträge" },
+  defaults: {
+    firstOpenStep: "Erster offener Schritt",
+    durField: "Dauer neuer Aufgaben in Arbeitstagen",
+    durUnit: "Arbeitstage",
+    durHint: "So lange dauert eine neue Aufgabe, sobald sie Termine hat.",
+    shorter: "Kürzer",
+    longer: "Länger",
+    datedHint: "Einträge mit Terminen beginnen am nächsten Arbeitstag.",
+    dated: "Mit Terminen",
+    undated: "Ohne Termine",
+    nobody: "Niemand",
+    planRoot: "Oberste Ebene",
+    gone: {
+      who: (name) => (name === null ? "Die Person, die für neue Einträge zuständig war, wurde entfernt." : `${q(name)} war für neue Einträge zuständig und wurde aus den Personen entfernt.`),
+      groupTrashed: (name) => (name === null ? "Die Gruppe für neue Einträge ist im Papierkorb." : `Die Gruppe ${q(name)} ist im Papierkorb.`),
+      groupKind: (name) => (name === null ? "Als Gruppe für neue Einträge ist ein Eintrag gewählt, der keine Gruppe ist." : `${q(name)} ist keine Gruppe.`),
+      groupDeleted: (name) => (name === null ? "Die Gruppe für neue Einträge wurde gelöscht." : `Die Gruppe ${q(name)} wurde gelöscht.`),
+      stepCompletes: (name) => (name === null ? "Der Schritt für neue Einträge schliesst Einträge ab." : `Der Schritt ${q(name)} schliesst Einträge ab.`),
+      stepDeleted: (name) => (name === null ? "Der Schritt für neue Einträge wurde gelöscht." : `Der Schritt ${q(name)} wurde gelöscht.`),
+    },
+    instead: {
+      who: "Neue Einträge sind niemandem zugewiesen, bis Sie jemand anderen wählen.",
+      group: "«+» im Board fügt Einträge auf der obersten Ebene ein, bis Sie eine andere Gruppe wählen.",
+      step: (firstOpen) => `Neue Einträge ohne Termine kommen in ${q(firstOpen)}, bis Sie einen anderen Schritt wählen.`,
+    },
+  },
+};

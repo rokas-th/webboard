@@ -482,6 +482,11 @@ describe("the sentence about failed holiday years", () => {
     expect(COPY_TEXT.yearsFailed(failed(years))).toBe(said(text, "No connection."));
   });
 
+  it("joins the years of one reason that follows a translated sentence in brackets", () => {
+    const range = (y: number): string => `Die Feiertagsquelle enthält dieses Jahr nicht. (OpenHolidays has holidays for 2020–2027, not ${y}.)`;
+    expect(COPY_TEXT.yearsFailed(failed([2028, 2029, 2030], range))).toBe(said("2028 to 2030", "Die Feiertagsquelle enthält dieses Jahr nicht. (OpenHolidays has holidays for 2020–2027, not 2028 to 2030.)"));
+  });
+
   it("gives different reasons once each", () => {
     expect(COPY_TEXT.yearsFailed([...failed([2028, 2029]), ...failed([2030], () => "The source is busy.")])).toBe(said("2028 to 2030", "No connection. The source is busy."));
   });

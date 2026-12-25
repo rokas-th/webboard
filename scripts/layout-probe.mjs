@@ -73,9 +73,9 @@ const TEXT_ZOOM = { small: constIn("src/ui/device.ts", "SMALL_TEXT_ZOOM", DEVICE
 const FORM_TS = readFileSync(new URL("../src/ui/shell/formFactor.ts", import.meta.url), "utf8");
 const FULL_MIN_WIDTH = constIn("src/ui/shell/formFactor.ts", "FULL_MIN_WIDTH", FORM_TS, "\\d+");
 const COLUMNS_TSX = readFileSync(new URL("../src/ui/list/columns.tsx", import.meta.url), "utf8");
-const LIST_MIN = Object.fromEntries([...COLUMNS_TSX.matchAll(/\{ id: "([a-z]+)", title: (?:"[^"]+"|HEADING\.[a-z]+), minWidth: (\d+), defaultWidth: \d+/g)].map((m) => [m[1], Number(m[2])]));
+const LIST_MIN = Object.fromEntries([...COLUMNS_TSX.matchAll(/\{ id: "([a-z]+)", title: (?:"[^"]+"|[A-Z]+(?:\.[a-z]+)+), minWidth: (\d+), defaultWidth: \d+/g)].map((m) => [m[1], Number(m[2])]));
 if (Object.keys(LIST_MIN).length !== 14) throw new Error(`layout-probe: src/ui/list/columns.tsx gave ${Object.keys(LIST_MIN).length} column minimums, not 14`);
-const LIST_DEFAULT = Object.fromEntries([...COLUMNS_TSX.matchAll(/\{ id: "([a-z]+)", title: (?:"[^"]+"|HEADING\.[a-z]+), minWidth: \d+, defaultWidth: (\d+)/g)].map((m) => [m[1], Number(m[2])]));
+const LIST_DEFAULT = Object.fromEntries([...COLUMNS_TSX.matchAll(/\{ id: "([a-z]+)", title: (?:"[^"]+"|[A-Z]+(?:\.[a-z]+)+), minWidth: \d+, defaultWidth: (\d+)/g)].map((m) => [m[1], Number(m[2])]));
 if (Object.keys(LIST_DEFAULT).length !== 14) throw new Error(`layout-probe: src/ui/list/columns.tsx gave ${Object.keys(LIST_DEFAULT).length} column default widths, not 14`);
 const COLUMN_OPS_TS = readFileSync(new URL("../src/ui/list/columnOps.ts", import.meta.url), "utf8");
 const TOUCH_HEAD_MIN = constIn("src/ui/list/columnOps.ts", "TOUCH_HEAD_MIN", COLUMN_OPS_TS, "\\d+");
@@ -1828,13 +1828,17 @@ function states() {
   });
   const ME_HINT = `For “${PLAN_NAME}” on this device only. Turns on Mine under More in the filter.`;
   const DEVICE_HINT = "Shown in History and on your other devices. The sync server keeps the name this device joined with.";
+  const LANGUAGE_HINT = "WebBoard reloads to change the language. Undo starts empty. Names in your plans stay as they are. The Theme page and a few buttons are in English.";
   const GENERAL_PULLS = [
+    ["language", ["System ✓", "English", "Deutsch"]],
     ["tab", ["Timeline ✓", "Board", "List"]],
     ["week", ["Monday ✓", "Sunday"]],
     ["dates", ["System ✓", "ISO", "D.M.YYYY"]],
   ];
   const generalRows = (scope, device, rows) => [
     count(`${scope} .general-row`, rows),
+    expect(`${scope} [data-settings-row="general.language"] .settings-label`, "Language"),
+    expect(`${scope} [data-settings-row="general.language"] .settings-hint`, LANGUAGE_HINT),
     expect(`${scope} [data-settings-row="general.me"] .settings-label`, "This is me"),
     expect(`${scope} [data-settings-row="general.me"] .settings-hint`, ME_HINT),
     count(`${scope} [data-settings-row="general.me"] p.settings-row-status[role="status"][hidden]`, 1),
@@ -1851,8 +1855,11 @@ function states() {
     device: ME_MIRA,
     actions: [
       ...generalOpened,
-      ...generalRows(SETTINGS_SHOWN, "Mac", 5),
-      count(`${SETTINGS_SHOWN} [role="radiogroup"]`, 3),
+      ...generalRows(SETTINGS_SHOWN, "Mac", 6),
+      count(`${SETTINGS_SHOWN} [role="radiogroup"]`, 4),
+      count(`${SETTINGS_SHOWN} [data-general="language"] [role="radio"]`, 3),
+      inWindow(`${SETTINGS_SHOWN} [data-general="language"]`),
+      reveal(ME_PICK),
       inWindow(ME_PICK),
       unclipped(ME_PICK),
       inWindow(`${SETTINGS_SHOWN} input.settings-device-name`),
@@ -1872,12 +1879,14 @@ function states() {
     device: ME_MIRA,
     actions: [
       ...generalOpened,
-      ...generalRows(SETTINGS_SHOWN, "iPad", 5),
+      ...generalRows(SETTINGS_SHOWN, "iPad", 6),
       count(`${SETTINGS_SHOWN} [role="radiogroup"]`, 0),
+      reveal(ME_PICK),
       height(ME_PICK, 44, 60),
       height(`${SETTINGS_SHOWN} input.settings-device-name`, 44, 60),
       ...GENERAL_PULLS.map(([field]) => height(`${SETTINGS_SHOWN} button.settings-pick[data-pick="${field}"]`, 44, 60)),
       hitChrome("dialogHead", "generalRows"),
+      reveal(ME_PICK),
       click(ME_PICK),
       count(".context-menu", 0),
       askedExactly([[0, ME_ROWS]]),
@@ -2228,7 +2237,7 @@ function states() {
     actions: [
       ...rootOpened(fromPlans),
       ...pushPage("General"),
-      ...generalRows(PHONE_GENERAL, "iPhone", 5),
+      ...generalRows(PHONE_GENERAL, "iPhone", 6),
       count(`${PHONE_GENERAL} [data-settings-row="general.tab"]`, 1),
       count(`${PHONE_GENERAL} [role="radiogroup"]`, 0),
       ...GENERAL_PULLS.flatMap(([field, rows]) => [
@@ -5780,6 +5789,7 @@ function states() {
       ...generalOpened,
       valued(`${SETTINGS_SHOWN} input.settings-device-name`, "Android tablet"),
       hitChrome("dialogHead", "generalRows"),
+      reveal(ME_PICK),
       click(ME_PICK),
       ...touchMenu(ME_ROWS),
     ],

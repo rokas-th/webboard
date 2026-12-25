@@ -227,6 +227,7 @@ describe("useRun", () => {
     const undone = now(() => p.run().attemptUndo());
     expect([undone.k, t.session.view().plan.items.get("A")?.name]).toEqual(["done", "A"]);
     expect(now(() => p.run().attemptUndo())).toEqual({ k: "nothing" });
+    expect(now(() => p.run().attempt({ t: "rename", item: "A", name: "A" }))).toEqual({ k: "refused", message: "Nothing to change.", nothing: true });
     act(() => t.session.setReadOnly(READ_ONLY));
     expect(now(() => p.run().attempt({ t: "rename", item: "A", name: "Pier" }))).toEqual({ k: "refused", message: READ_ONLY });
     expect([toasts(), p.open.mock.calls]).toEqual([[], []]);

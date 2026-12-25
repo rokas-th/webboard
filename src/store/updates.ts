@@ -1,4 +1,6 @@
 import { notifyEach } from "../services/clock";
+import { errorWhole } from "../services/errorSaid";
+import { T } from "../text";
 
 export type InstallProgress = { t: "downloading"; downloaded: number; total: number | null } | { t: "installing" };
 
@@ -43,17 +45,12 @@ export interface Updates {
 
 export const CHECK_EVERY_MS = 24 * 60 * 60 * 1000;
 
-export const installedButNotSaved = (version: string, message: string): string =>
-  `WebBoard ${version} is installed, but WebBoard could not save everything before restarting: ${message} Close the window again to quit, then start WebBoard.`;
-
-export const restartFailedLine = (version: string, message: string): string =>
-  `WebBoard ${version} is installed and everything is saved, but WebBoard could not restart: ${message} Quit WebBoard and start it again.`;
-
-export const downloadedButNotSaved = (version: string, message: string): string =>
-  `WebBoard ${version} is not installed, because WebBoard could not save everything first: ${message} Close the window again to quit, then start WebBoard.`;
-
-export const installerFailedLine = (version: string, message: string): string =>
-  `Everything is saved, but WebBoard could not start the installer of ${version}: ${message} Quit WebBoard and start it again.`;
+export const {
+  installedNotSaved: installedButNotSaved,
+  restart: restartFailedLine,
+  downloadedNotSaved: downloadedButNotSaved,
+  installer: installerFailedLine,
+} = T.settings.updateFailed;
 
 export function updateMessage(e: unknown): string {
   if (e instanceof Error) return e.message;
@@ -62,6 +59,10 @@ export function updateMessage(e: unknown): string {
 }
 
 const BUSY: ReadonlySet<UpdateState["k"]> = new Set(["checking", "downloading", "installing", "closeFailed", "restartFailed", "installerFailed"]);
+
+const HOLDING: ReadonlySet<UpdateState["k"]> = new Set(["downloading", "installing", "closeFailed", "restartFailed", "installerFailed"]);
+
+export const holdsThePage = (state: UpdateState): boolean => HOLDING.has(state.k);
 
 const KNOWN: ReadonlySet<UpdateState["k"]> = new Set(["available", "installFailed"]);
 
@@ -85,7 +86,7 @@ export function createUpdates<U extends { version: string }>(deps: UpdateDeps<U>
       update = await deps.check();
     } catch (e) {
       deps.report(e);
-      set({ k: "checkFailed", message: updateMessage(e) });
+      set({ k: "checkFailed", message: errorWhole(e) });
       return;
     }
     if (update === "unpublished") {
@@ -115,14 +116,14 @@ export function createUpdates<U extends { version: string }>(deps: UpdateDeps<U>
     } catch (e) {
       installing = false;
       deps.report(e);
-      set({ k: "installFailed", version, message: updateMessage(e) });
+      set({ k: "installFailed", version, message: errorWhole(e) });
       return;
     }
     try {
       await deps.closeRegistry();
     } catch (e) {
       deps.report(e);
-      set({ k: "closeFailed", version, line: (installer === null ? installedButNotSaved : downloadedButNotSaved)(version, updateMessage(e)) });
+      set({ k: "closeFailed", version, line: (installer === null ? installedButNotSaved : downloadedButNotSaved)(version, errorWhole(e)) });
       return;
     }
     if (installer !== null) {
@@ -130,7 +131,7 @@ export function createUpdates<U extends { version: string }>(deps: UpdateDeps<U>
         await installer.start(update);
       } catch (e) {
         deps.report(e);
-        set({ k: "installerFailed", version, line: installerFailedLine(version, updateMessage(e)) });
+        set({ k: "installerFailed", version, line: installerFailedLine(version, errorWhole(e)) });
       }
       return;
     }
@@ -138,7 +139,7 @@ export function createUpdates<U extends { version: string }>(deps: UpdateDeps<U>
       await deps.restart();
     } catch (e) {
       deps.report(e);
-      set({ k: "restartFailed", version, line: restartFailedLine(version, updateMessage(e)) });
+      set({ k: "restartFailed", version, line: restartFailedLine(version, errorWhole(e)) });
     }
   };
 

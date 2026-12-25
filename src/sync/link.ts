@@ -6,23 +6,14 @@ import { readActions } from "../store/read-actions";
 import type { ProviderFactory, ProviderLike, ProviderStatus } from "./provider";
 
 const MAX_BACKOFF_MS = 30_000;
-export const LATER_MS = 300_000;
 export const CONFIRM_AFTER_MS = 1_000;
 export const CONFIRM_LATEST_MS = 10_000;
 export const LATE_MS = 5_000;
 export const SILENT_MS = 15_000;
 export const SILENT_MOST_MS = 480_000;
 export const WAKE_GAP_MS = 60_000;
-const MINUTES = /Try again in (\d+) minutes?\.$/;
-const LATER = /Try again later\.$/;
 
 export const backOffMs = (attempt: number): number => Math.min(1000 * 2 ** attempt, MAX_BACKOFF_MS);
-
-export function rateWait(message: string): number | null {
-  const minutes = MINUTES.exec(message);
-  if (minutes !== null) return Number(minutes[1]) * 60_000;
-  return LATER.test(message) ? LATER_MS : null;
-}
 
 class Waiting {
   private readonly par = new Map<ActionId, readonly ActionId[]>();

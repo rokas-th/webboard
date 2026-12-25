@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
+import { refusal } from "../../actions/copy";
 import { Refused, type Built, type Intent } from "../../actions/intents";
-import { CLOSURE_TOO_LONG, closureTooLong, MAX_CLOSURE_DAYS, regionKey, type Calendar, type HolidayYear, type RegionRef, type Tuning } from "../../domain/calendar";
+import { closureTooLong, MAX_CLOSURE_DAYS, regionKey, type Calendar, type HolidayYear, type RegionRef, type Tuning } from "../../domain/calendar";
 import type { PlanId } from "../../domain/model";
-import { FIRST_PLAN_DATE, isCalendarDate, LAST_PLAN_DATE, toDay, toIso, weekdaysFrom, yearOf, type Day, type IsoDate, type Weekday } from "../../domain/dates";
+import { FIRST_PLAN_DATE, isCalendarDate, LAST_PLAN_DATE, toDay, toIso, weekdaysFrom, yearOf, type Day, type IsoDate } from "../../domain/dates";
 import { planRules } from "../../plan/rules";
 import { key } from "../../plan/units";
 import type { Clock } from "../../services/clock";
@@ -12,6 +13,7 @@ import { AppError } from "../../services/ipc";
 import type { PlanView } from "../../store/doc";
 import type { Registry } from "../../store/registry";
 import { usePlanView, type PlanSession } from "../../store/session";
+import { T } from "../../text";
 import { holidayLine } from "../common/holidaySources";
 import { Dialog } from "../common/Dialog";
 import { useCloseGuard, type DraftGuard } from "../common/dismiss";
@@ -25,8 +27,11 @@ import { useExec, useRun } from "../run";
 import { DayList, type DraftYear } from "./DayList";
 import { addClosure, removeClosure, sameCalendar, setWorkday, tune } from "./draft";
 import { impactText } from "./impact";
-import { messageOf } from "./message";
 import { RegionPicker } from "./RegionPicker";
+import { toastError } from "../common/toastError";
+import { errorSaid } from "../../services/errorSaid";
+import { SaidText } from "../common/SaidText";
+import type { Said } from "../../services/appError";
 
 export interface CalendarReview {
   year: number;
@@ -69,15 +74,11 @@ export type InlineCalendarProps = CalendarBase & {
 
 export type CalendarProps = FramedCalendarProps | InlineCalendarProps;
 
-const NOTHING = "Nothing to change.";
+const TEXT = T.calendar;
 
-export const CALENDAR_DRAFT: DraftGuard = { title: "Discard calendar changes?", message: "Your calendar changes are not applied yet." };
-
-const REVIEW_TITLE = "Review changes";
+export const CALENDAR_DRAFT: DraftGuard = { title: TEXT.discardAsk, message: TEXT.discardWhy };
 
 const SECTION = "working-time";
-
-const DAY_LABELS: Readonly<Record<Weekday, string>> = { 1: "Mon", 2: "Tue", 3: "Wed", 4: "Thu", 5: "Fri", 6: "Sat", 7: "Sun" };
 
 function spanOf(view: PlanView): { from: Day; to: Day } {
   const today = toDay(view.today);
@@ -177,7 +178,7 @@ export function CalendarBody(p: CalendarProps) {
   const [seen, setSeen] = useState<Calendar["holidays"]>(() => restored?.seen ?? view.plan.calendar.holidays);
   const [seenNotices, setSeenNotices] = useState<readonly HolidayNotice[] | null>(null);
   const [drafted, setDrafted] = useState<DraftedYears>(() => restored?.drafted ?? new Map());
-  const [regionError, setRegionError] = useState<{ region: RegionRef; message: string } | null>(null);
+  const [regionError, setRegionError] = useState<{ region: RegionRef; said: Said } | null>(null);
   const [applied, setApplied] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const [dayName, setDayName] = useState(restored?.dayName ?? "");
@@ -230,12 +231,12 @@ export function CalendarBody(p: CalendarProps) {
           setDraft((d) => (d.region === null || regionKey(d.region) !== rk ? d : { ...d, holidays: new Map([...d.holidays, ...got]) }));
           mark((y) => {
             const a = answers.get(y);
-            return a instanceof AppError ? { k: "failed", message: a.message, tried } : null;
+            return a instanceof AppError ? { k: "failed", said: errorSaid(a), tried } : null;
           });
         },
         (e: unknown) => {
           const tried = historyTime(clock.now(), clock.today(), style);
-          mark(() => ({ k: "failed", message: messageOf(e), tried }));
+          mark(() => ({ k: "failed", said: errorSaid(e), tried }));
           if (!(e instanceof AppError)) throw e;
         },
       );
@@ -277,20 +278,20 @@ export function CalendarBody(p: CalendarProps) {
     }
     const name = dayName.trim();
     if (name === "" || !isCalendarDate(dayFrom)) {
-      toast("A day off needs a name and a first day.", "bad");
+      toast(TEXT.closure.incomplete, "bad");
       return;
     }
     const to = dayTo === "" ? dayFrom : dayTo;
     if (!isCalendarDate(to)) {
-      toast("The last day is not a date.", "bad");
+      toast(TEXT.closure.lastNoDate, "bad");
       return;
     }
     if (toDay(to) < toDay(dayFrom)) {
-      toast("The last day is before the first day.", "bad");
+      toast(TEXT.closure.lastTooEarly, "bad");
       return;
     }
     if (closureTooLong(dayFrom, to)) {
-      toast(CLOSURE_TOO_LONG, "bad");
+      toast(refusal.closureLength(MAX_CLOSURE_DAYS), "bad");
       return;
     }
     change((c) => (to === dayFrom ? tune(c, dayFrom, { kind: "add", name }) : addClosure(c, { from: dayFrom, to, name })));
@@ -344,8 +345,8 @@ export function CalendarBody(p: CalendarProps) {
         if (live.current) close();
       },
       (e: unknown) => {
-        if (live.current) setRegionError({ region, message: messageOf(e) });
-        else if (e instanceof AppError) toast(e.message, "bad");
+        if (live.current) setRegionError({ region, said: errorSaid(e) });
+        else if (e instanceof AppError) toastError(e);
         if (!(e instanceof AppError)) throw e;
       },
     );
@@ -362,7 +363,7 @@ export function CalendarBody(p: CalendarProps) {
         try {
           return session.apply(intent);
         } catch (e) {
-          if (!(e instanceof Refused) || e.message !== NOTHING) throw e;
+          if (!(e instanceof Refused) || e.kind !== "nothing") throw e;
           holidays.dismiss(planId, review.year);
           close();
           return null;
@@ -411,13 +412,13 @@ export function CalendarBody(p: CalendarProps) {
   return (
     <div className="cal-body">
       <div className="cal-grid">
-        <label>Region</label>
+        <label>{TEXT.regionHead}</label>
         {anchored("region", <RegionPicker region={draft.region} tuning={draft.tuning} onPick={pick} onTune={onTune} />)}
-        <label>Working days</label>
+        <label>{TEXT.workdays}</label>
         {anchored(
           "days",
-          <div className="seg seg-days" role="group" aria-label="Working days">
-            {weekdaysFrom(week).map((d) => ({ d, label: DAY_LABELS[d] })).map((w) => {
+          <div className="seg seg-days" role="group" aria-label={TEXT.workdays}>
+            {weekdaysFrom(week).map((d) => ({ d, label: T.dates.weekdays[d - 1] })).map((w) => {
               const on = draft.workdays.includes(w.d);
               return (
                 <button key={w.d} type="button" className={on ? "active" : ""} aria-pressed={on} onClick={() => change((c) => setWorkday(c, w.d, !on))}>
@@ -427,26 +428,26 @@ export function CalendarBody(p: CalendarProps) {
             })}
           </div>,
         )}
-        <label>Closures</label>
+        <label>{TEXT.closure.head}</label>
         <div data-settings-row={inline ? `${SECTION}.closures` : undefined}>
           <div className="closure-list">
             {closures.map((c) => (
               <div key={c.id} className="closure-row">
                 <span>{c.name}</span>
                 <span className="when">{c.from === c.to ? c.from : `${c.from} – ${c.to}`}</span>
-                <button type="button" className="x" aria-label={`Remove ${c.name}`} onClick={() => change((x) => removeClosure(x, c.id))}>
+                <button type="button" className="x" aria-label={TEXT.closure.remove(c.name)} onClick={() => change((x) => removeClosure(x, c.id))}>
                   ×
                 </button>
               </div>
             ))}
-            {closures.length === 0 && <span className="note">None. Add company closures, holidays you take as a team, or a release freeze.</span>}
+            {closures.length === 0 && <span className="note">{TEXT.closure.none}</span>}
           </div>
           <div className="closure-add">
-            <input type="text" aria-label="Day off name" placeholder="Name, e.g. Team offsite" value={dayName} onChange={(e) => setDayName(e.target.value)} />
-            <input ref={firstDayRef} type="date" aria-label="First day" value={dayFrom} min={FIRST_PLAN_DATE} max={LAST_PLAN_DATE} onChange={(e) => setDayFrom(e.target.value)} />
-            <input ref={lastDayRef} type="date" aria-label="Last day" value={dayTo} min={FIRST_PLAN_DATE} max={lastDayMax(dayFrom)} onChange={(e) => setDayTo(e.target.value)} />
+            <input type="text" aria-label={TEXT.closure.name} placeholder={TEXT.closure.nameExample} value={dayName} onChange={(e) => setDayName(e.target.value)} />
+            <input ref={firstDayRef} type="date" aria-label={TEXT.closure.first} value={dayFrom} min={FIRST_PLAN_DATE} max={LAST_PLAN_DATE} onChange={(e) => setDayFrom(e.target.value)} />
+            <input ref={lastDayRef} type="date" aria-label={TEXT.closure.last} value={dayTo} min={FIRST_PLAN_DATE} max={lastDayMax(dayFrom)} onChange={(e) => setDayTo(e.target.value)} />
             <button type="button" className="button-small" onClick={addDay}>
-              Add a day off
+              {TEXT.closure.add}
             </button>
           </div>
         </div>
@@ -471,36 +472,38 @@ export function CalendarBody(p: CalendarProps) {
       {sourceLine !== null && <p className="dimp">{sourceLine}</p>}
       {regionError !== null && (
         <div className="cal-failed">
-          <span className="note bad">{regionError.message}</span>
+          <span className="note bad">
+            <SaidText of={regionError.said} />
+          </span>
           <button ref={retry} type="button" className="button-small" onClick={() => saveRegion(regionError.region)}>
-            Try again
+            {TEXT.retry}
           </button>
         </div>
       )}
       {inline ? (
         <div className="modal-actions cal-inline-actions">
           <button type="button" disabled={!asks} onClick={discard}>
-            Discard changes
+            {TEXT.discard}
           </button>
           <button type="button" className="button-primary" disabled={readOnly || applied || unchanged} onClick={() => setReviewing(true)}>
-            Review changes…
+            {TEXT.review}
           </button>
         </div>
       ) : sheet ? (
         !readOnly && (
           <div className="modal-actions">
             <button type="button" className="button-primary" disabled={unchanged || saveFailed} {...inFlight(saving, apply)}>
-              Apply
+              {TEXT.apply}
             </button>
           </div>
         )
       ) : (
         <div className="modal-actions">
           <button type="button" onClick={close}>
-            Cancel
+            {TEXT.cancel}
           </button>
           <button type="button" className="button-primary" disabled={readOnly || unchanged || saveFailed} {...inFlight(saving, apply)}>
-            Apply
+            {TEXT.apply}
           </button>
         </div>
       )}
@@ -517,21 +520,21 @@ function ReviewChanges(p: { frame: "dialog" | "sheet"; impact: string; disabled:
       <p className="review-impact">{p.impact}</p>
       <div className="modal-actions">
         <button type="button" onClick={p.onClose}>
-          Cancel
+          {TEXT.cancel}
         </button>
         <button type="button" className="button-primary" disabled={p.disabled} onClick={p.onApply}>
-          Apply
+          {TEXT.apply}
         </button>
       </div>
     </>
   );
   return createPortal(
     p.frame === "sheet" ? (
-      <Sheet open title={REVIEW_TITLE} onClose={p.onClose}>
+      <Sheet open title={TEXT.reviewTitle} onClose={p.onClose}>
         <div className="review-sheet">{body}</div>
       </Sheet>
     ) : (
-      <Dialog label={REVIEW_TITLE} onClose={p.onClose}>
+      <Dialog label={TEXT.reviewTitle} onClose={p.onClose}>
         {body}
       </Dialog>
     ),
@@ -542,7 +545,7 @@ function ReviewChanges(p: { frame: "dialog" | "sheet"; impact: string; disabled:
 export function CalendarDialog(p: FramedCalendarProps) {
   const view = usePlanView(p.session);
   return (
-    <Dialog label={"Calendar · " + view.plan.name} wide onClose={p.onClose}>
+    <Dialog label={TEXT.title(view.plan.name)} wide onClose={p.onClose}>
       <CalendarBody {...p} />
     </Dialog>
   );

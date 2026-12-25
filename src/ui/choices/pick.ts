@@ -5,10 +5,12 @@ import type { PlanState } from "../../domain/model";
 import type { UnitKey } from "../../log/types";
 import type { Choice } from "../../plan/choices";
 import { toast } from "../../design/ui/Toast";
-import { unitSubject } from "./describe";
+import { T } from "../../text";
+import type { UnitSay } from "../../text/en/choices";
+import { unitSay } from "./describe";
 
-export const SETTLED = "This choice was settled meanwhile.";
-export const CHOICE_TITLE = "Choose which to keep";
+export const SETTLED = T.plans.settled;
+export const { title: CHOICE_TITLE } = T.choices;
 
 export const DEFAULTS: ResolveOptions = { pushFromPredecessors: true, returnPushed: true };
 
@@ -43,24 +45,22 @@ export function useChoiceDraft(plan: PlanState, choice: Choice, side: string | u
   return [draft, (patch) => setDraft((d) => ({ ...d, ...patch }))];
 }
 
-const NO_DROPS: readonly string[] = [];
-
-export const droppedPickText = (subject: string): string => `Your pick for ${subject} no longer applies.`;
+const NO_DROPS: readonly UnitSay[] = [];
 
 export const pickOf = (side: string, perUnit: Picks): Pick => (perUnit.size === 0 ? { side } : { side, perUnit });
 
-export const livePicks = (choice: Choice, perUnit: Picks, plan: PlanState): { live: Picks; dropped: readonly string[] } => {
+export const livePicks = (choice: Choice, perUnit: Picks, plan: PlanState): { live: Picks; dropped: readonly UnitSay[] } => {
   const applies = ([u, side]: [UnitKey, string]): boolean => choice.units.includes(u) && choice.sides.some((s) => s.key === side && s.values.has(u));
   const live = [...perUnit].filter(applies);
   if (live.length === perUnit.size) return { live: perUnit, dropped: NO_DROPS };
-  return { live: new Map(live), dropped: [...perUnit].filter((e) => !applies(e)).map(([u]) => unitSubject(u, plan)) };
+  return { live: new Map(live), dropped: [...perUnit].filter((e) => !applies(e)).map(([u]) => unitSay(u, plan)) };
 };
 
 export function usePicks(choice: Choice, plan: PlanState, picks: Picks, setPicks: (next: Picks) => void): Picks {
   const { live, dropped } = livePicks(choice, picks, plan);
   useEffect(() => {
     if (dropped.length === 0) return;
-    dropped.forEach((subject) => toast(droppedPickText(subject)));
+    dropped.forEach((subject) => toast(T.choices.pickDropped(subject)));
     setPicks(live);
   }, [dropped, live]);
   return live;
@@ -80,7 +80,7 @@ export function useSettledClose(gone: boolean, onClose: () => void): (write: () 
       try {
         return write();
       } catch (e) {
-        if (e instanceof Refused && e.message === SETTLED) told.current = true;
+        if (e instanceof Refused && e.kind === "settled") told.current = true;
         throw e;
       }
     },

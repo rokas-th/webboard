@@ -1,5 +1,5 @@
 import { useId, useRef, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { q, refusal } from "../../actions/copy";
+import { refusal } from "../../actions/copy";
 import type { GoneDefault } from "../../domain/defaults";
 import { goneSet } from "../../domain/derive";
 import { MAX_TASK_DUR, type Item, type ItemId, type PlanState } from "../../domain/model";
@@ -7,6 +7,7 @@ import { peopleOf } from "../../domain/people";
 import { stepModeOf, stepsOf } from "../../domain/steps";
 import { childrenOf } from "../../plan/project";
 import { usePlanView, type PlanSession } from "../../store/session";
+import { T } from "../../text";
 import { pointBelowEnd, usePickMenu } from "../common/pickMenu";
 import { toast } from "../../design/ui/Toast";
 import { planGroupPath } from "../list/groups";
@@ -17,20 +18,25 @@ import { checkRow, DefaultsPick, idOfRow, setDefault } from "./defaultsPick";
 import { NewStepPick } from "./NewStepPick";
 import { Row } from "../../design/ui/Row";
 import { DEFAULTS_LABELS } from "./sections";
+import { stepLabel } from "../../text/step";
 
 const SECTION = "defaults";
 const ROW_CLASS = "defaults-row";
 
-export const DUR_FIELD = "New task duration in working days";
-export const DUR_UNIT = "working days";
-export const DUR_HINT = "A new task lasts this long once it has dates.";
-export const SHORTER = "Shorter";
-export const LONGER = "Longer";
-export const DATED_HINT = "Dated items start on the next working day.";
-export const DATED = "Dated";
-export const UNDATED = "Undated";
-export const NOBODY = "Nobody";
-export const PLAN_ROOT = "Plan root";
+const TEXT = T.settings.defaults;
+
+export const {
+  durField: DUR_FIELD,
+  durUnit: DUR_UNIT,
+  durHint: DUR_HINT,
+  shorter: SHORTER,
+  longer: LONGER,
+  datedHint: DATED_HINT,
+  dated: DATED,
+  undated: UNDATED,
+  nobody: NOBODY,
+  planRoot: PLAN_ROOT,
+} = TEXT;
 
 const NONE_ROW = "none";
 const PERSON_ROW = "person:";
@@ -38,34 +44,32 @@ const PEOPLE_SETTINGS_ROW = "people-settings";
 const ROOT_ROW = "root";
 const GROUP_ROW = "group:";
 
-const UNTIL = "until you choose another.";
-
-const firstSentence = (g: GoneDefault): string => {
+const goneSentence = (g: GoneDefault): string => {
   switch (g.field) {
     case "who":
-      return g.name === null ? "The default assignee was removed from people." : `The default assignee ${q(g.name)} was removed from people.`;
+      return TEXT.gone.who(g.name);
     case "group":
-      if (g.why === "trashed") return g.name === null ? "The default group is in the Trash." : `The group ${q(g.name)} is in the Trash.`;
-      if (g.why === "notGroup") return g.name === null ? "The default group names an item that is not a group." : `${q(g.name)} is not a group.`;
-      return g.name === null ? "The default group was deleted." : `The group ${q(g.name)} was deleted.`;
-    case "step":
-      if (g.why === "completes") return g.name === null ? "The default step completes items." : `${q(g.name)} completes items.`;
-      return g.name === null ? "The default step was deleted." : `The step ${q(g.name)} was deleted.`;
+      if (g.why === "trashed") return TEXT.gone.groupTrashed(g.name);
+      return g.why === "notGroup" ? TEXT.gone.groupKind(g.name) : TEXT.gone.groupDeleted(g.name);
+    case "step": {
+      const name = g.name === null ? null : stepLabel({ id: g.id, name: g.name });
+      return g.why === "completes" ? TEXT.gone.stepCompletes(name) : TEXT.gone.stepDeleted(name);
+    }
   }
 };
 
-const secondSentence = (g: GoneDefault, firstOpen: string | null): string => {
+const insteadSentence = (g: GoneDefault, firstOpen: string | null): string => {
   switch (g.field) {
     case "who":
-      return `New items are unassigned ${UNTIL}`;
+      return TEXT.instead.who;
     case "group":
-      return `Board + adds to the plan root ${UNTIL}`;
+      return TEXT.instead.group;
     case "step":
-      return firstOpen === null ? refusal.noOpenStep : `New undated items go to ${q(firstOpen)} ${UNTIL}`;
+      return firstOpen === null ? refusal.noOpenStep : TEXT.instead.step(firstOpen);
   }
 };
 
-export const goneText = (g: GoneDefault, firstOpen: string | null): string => `${firstSentence(g)} ${secondSentence(g, firstOpen)}`;
+export const goneText = (g: GoneDefault, firstOpen: string | null): string => `${goneSentence(g)} ${insteadSentence(g, firstOpen)}`;
 
 export function liveGroups(plan: PlanState): readonly Item[] {
   const gone = goneSet(plan);
@@ -86,7 +90,8 @@ export function Defaults(p: { session: PlanSession; readOnly: boolean; onPeople(
   const plan = view.plan;
   const people = view.people.people;
   const steps = stepsOf(plan);
-  const firstOpen = stepModeOf(plan) === "steps" ? (steps.find((s) => !s.completes)?.name ?? null) : null;
+  const firstStep = stepModeOf(plan) === "steps" ? steps.find((s) => !s.completes) : undefined;
+  const firstOpen = firstStep === undefined ? null : stepLabel(firstStep);
   const durHint = `${ids}-dur-hint`;
   const datedHint = `${ids}-dated-hint`;
 

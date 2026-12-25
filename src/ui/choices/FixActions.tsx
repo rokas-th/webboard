@@ -1,18 +1,17 @@
 import { useContext, useMemo } from "react";
-import { q } from "../../actions/copy";
 import { schedView } from "../../domain/derive";
 import { MAX_LAG, type ItemId } from "../../domain/model";
 import { lagThatHolds, type Conflict, type SchedView } from "../../domain/schedule";
 import { choiceHolding } from "../../plan/choices";
 import type { PlanView } from "../../store/doc";
+import { T } from "../../text";
 import { OpenChoice, type Run } from "../run";
 import { useDateStyle } from "../DeviceProvider";
 import { dayLabel, dayLabelNear } from "../timeline/dayText";
-import { EARLY } from "../timeline/earlyText";
 
 type Early = Extract<Conflict, { kind: "early" }>;
 
-const signed = (n: number): string => (n < 0 ? `−${-n}` : String(n));
+const TEXT = T.choices.fix;
 
 const nameOf = (view: PlanView, id: ItemId): string => {
   const it = view.plan.items.get(id);
@@ -72,20 +71,20 @@ function Fix(p: { view: PlanView; conflict: Conflict; sv: SchedView | null; read
     );
   };
   if (c.kind === "dayoff") {
-    return line(`Starts on a day off — shown from ${dayLabel(c.shownFrom, style)}`, "dayoff-text", [["Snap to next working day", () => p.run.run({ t: "snap", item: c.item })]]);
+    return line(TEXT.dayOff(dayLabel(c.shownFrom, style)), "dayoff-text", [[TEXT.snap, () => p.run.run({ t: "snap", item: c.item })]]);
   }
   if (c.kind === "loop") {
-    return line(`The link from ${q(nameOf(p.view, linkOf(p.view, c.link).from))} is part of a loop.`, "conflict-text", [["Remove the link", () => fix("remove")]]);
+    return line(TEXT.loop(nameOf(p.view, linkOf(p.view, c.link).from)), "conflict-text", [[TEXT.removeLink, () => fix("remove")]]);
   }
-  const pred = q(nameOf(p.view, c.pred));
+  const pred = nameOf(p.view, c.pred);
   if (isLocked(c)) {
     if (lag === null) throw new Error(`Conflict on ${c.link} has no schedule view`);
-    const shorten: readonly Button[] = Math.abs(lag) > MAX_LAG ? [] : [[`Shorten the lag to ${signed(lag)}`, () => fix("shorten")]];
-    return line(EARLY[linkOf(p.view, c.link).type](pred), "conflict-text", [...shorten, ["Remove the link", () => fix("remove")]]);
+    const shorten: readonly Button[] = Math.abs(lag) > MAX_LAG ? [] : [[TEXT.shorten(lag), () => fix("shorten")]];
+    return line(T.timeline.early(linkOf(p.view, c.link).type, pred), "conflict-text", [...shorten, [TEXT.removeLink, () => fix("remove")]]);
   }
-  const text = `Starts earlier than the link from ${pred} allows.`;
-  if (c.succLock === "held") return line(text, "conflict-text", [], [["Open the choice", () => open(choiceHolding(p.view.choices, p.view.plan, c.succ))]]);
-  return line(text, "conflict-text", [[`Push ${q(nameOf(p.view, c.succ))} to ${dayLabelNear(c.need, p.view.today, style)}`, () => fix("push")]]);
+  const text = TEXT.early(pred);
+  if (c.succLock === "held") return line(text, "conflict-text", [], [[TEXT.openChoice, () => open(choiceHolding(p.view.choices, p.view.plan, c.succ))]]);
+  return line(text, "conflict-text", [[TEXT.push(nameOf(p.view, c.succ), dayLabelNear(c.need, p.view.today, style)), () => fix("push")]]);
 }
 
 export function FixActions(p: { view: PlanView; item: ItemId; readOnly: boolean; run: Run }) {

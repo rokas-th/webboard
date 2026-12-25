@@ -1,13 +1,15 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
-import { dayOrderOf, type DateStyle } from "../domain/dates";
+import { dayOrderOf, type DateStyle, type SystemOrder } from "../domain/dates";
 import type { PersonId, PlanId } from "../domain/model";
 import { readPlatform } from "../platform";
+import { BOOT } from "../text";
 import { lookOf, meFor, saveDevice, type DevicePrefs, type Look } from "./device";
 
 export type DevicePatch = Partial<Omit<DevicePrefs, "v" | "me">>;
 
 export interface DeviceApi {
   prefs: DevicePrefs;
+  region: SystemOrder;
   set(patch: DevicePatch): void;
   setMe(plan: PlanId, person: PersonId | null): void;
 }
@@ -20,7 +22,8 @@ export function DeviceProvider(p: { storage: Storage; locale: string; initial: D
   const { storage } = p;
   const [prefs, setPrefs] = useState<DevicePrefs>(p.initial);
   const current = useRef<DevicePrefs>(p.initial);
-  const order = useMemo(() => dayOrderOf(p.locale), [p.locale]);
+  const region = useMemo(() => dayOrderOf(p.locale), [p.locale]);
+  const order = BOOT.lang === "de" ? "dm-de" : region;
 
   const commit = useCallback(
     (next: DevicePrefs): void => {
@@ -34,13 +37,14 @@ export function DeviceProvider(p: { storage: Storage; locale: string; initial: D
   const api = useMemo<DeviceApi>(
     () => ({
       prefs,
+      region,
       set: (patch) => commit({ ...current.current, ...patch }),
       setMe: (plan, person) => {
         const rest = Object.entries(current.current.me).filter(([id]) => id !== plan);
         commit({ ...current.current, me: Object.fromEntries(person === null ? rest : [...rest, [plan, person]]) });
       },
     }),
-    [prefs, commit],
+    [prefs, region, commit],
   );
 
   const style = useMemo<DateStyle>(() => ({ format: prefs.dates, order }), [prefs.dates, order]);

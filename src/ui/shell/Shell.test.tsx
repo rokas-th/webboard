@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import type { RegionRef } from "../../domain/calendar";
 import type { PlanId } from "../../domain/model";
-import { sideText } from "../../plan/choices";
+import { sideText } from "../choices/describe";
 import { fixedClock } from "../../services/clock";
 import { playHaptic } from "../../services/haptics";
 import { messageOf } from "../common/errorText";

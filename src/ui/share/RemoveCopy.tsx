@@ -6,15 +6,15 @@ import { useShares } from "../../sync/SyncProvider";
 import { Dialog } from "../common/Dialog";
 import { inFlight } from "../../design/ui/inFlight";
 import { Sheet } from "../common/Sheet";
-import { toast } from "../../design/ui/Toast";
 import { SHARE_TEXT } from "./text";
+import { toastError } from "../common/toastError";
 
 async function removeNow(shares: ShareManager, shareId: string, close: () => void): Promise<void> {
   try {
     await shares.removeCopy(shareId);
   } catch (e) {
     if (!(e instanceof AppError)) throw e;
-    toast(e.message, "bad");
+    toastError(e);
     return;
   }
   close();

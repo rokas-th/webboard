@@ -2,9 +2,12 @@ import { useState } from "react";
 import { normalizeName } from "../../actions/build";
 import { syncPairJoin } from "../../services/ipc";
 import { useSyncRegistry, useSyncState } from "../../sync/SyncProvider";
+import { T } from "../../text";
 import { inFlight } from "../../design/ui/inFlight";
 import { enrolNamedThenRestart, usePaneCommand } from "./command";
 import { DEFAULT_SERVER } from "./SetupPane";
+
+const TEXT = T.sync.form;
 
 export function JoinPane() {
   const registry = useSyncRegistry();
@@ -22,26 +25,26 @@ export function JoinPane() {
         },
         () => registry.renameDevice(deviceName),
         restart,
-        "Joined the space",
+        TEXT.joined,
       );
     });
   return (
     <div className="sync-form">
       <label className="sync-field">
-        <span>Server address</span>
+        <span>{TEXT.server}</span>
         <input type="url" value={server} onChange={(e) => setServer(e.target.value)} />
       </label>
       <label className="sync-field">
-        <span>Pairing code</span>
+        <span>{TEXT.code}</span>
         <input type="text" autoComplete="off" value={code} onChange={(e) => setCode(e.target.value)} />
       </label>
       <label className="sync-field">
-        <span>Device name</span>
+        <span>{TEXT.device}</span>
         <input type="text" value={name} onChange={(e) => setName(e.target.value)} />
       </label>
       <div className="sync-buttons">
         <button type="button" className="button-primary" {...inFlight(cmd.busy, join)}>
-          Join space
+          {TEXT.join}
         </button>
       </div>
       {cmd.errors.map((m, i) => (

@@ -1,0 +1,20 @@
+{
+  "names.virtualStep.now": "Now",
+  "names.virtualStep.next": "Next",
+  "names.virtualStep.later": "Later",
+  "names.virtualStep.done": "Done",
+  "names.newPlan": "New plan",
+  "names.newItem.task": "New task",
+  "names.newItem.milestone": "New milestone",
+  "names.newItem.group": "New group",
+  "names.newView": "New view",
+  "names.allTasks": "All tasks",
+  "names.copyOf(\"MESA 1.0\")": "MESA 1.0 copy",
+  "names.templateOf(\"MESA 1.0\")": "MESA 1.0 template",
+  "names.importedTable": "Imported table",
+  "names.newStep": "New step",
+  "names.newStepNumber(2)": "New step 2",
+  "names.importedBaseline": "Imported plan",
+  "names.importedGroup": "Imported",
+  "names.baseline(\"3 Nov 2026\")": "Baseline 3 Nov 2026"
+}

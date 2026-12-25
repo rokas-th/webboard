@@ -9,6 +9,7 @@ import { templatePlan, type Template, type TemplateId, type TemplatesState } fro
 import { toast, toastWithAction } from "../../design/ui/Toast";
 import { UNDO } from "../run";
 import { TEMPLATE_TEXT } from "./copyText";
+import { toastError } from "../common/toastError";
 
 export interface TemplateAsk {
   from: "template";
@@ -22,12 +23,10 @@ export interface SaveAsk {
   name: string;
 }
 
-const refusalOf = (e: unknown): string => {
+const say = (e: unknown): void => {
   if (!(e instanceof AppError || e instanceof Refused)) throw e;
-  return e.message;
+  toastError(e);
 };
-
-const say = (e: unknown): void => toast(refusalOf(e), "bad");
 
 export function useTemplates(registry: Registry): TemplatesState {
   const { templates } = registry;

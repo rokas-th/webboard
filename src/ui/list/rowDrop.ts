@@ -10,6 +10,7 @@ import { groupPath } from "./groups";
 import type { ListModel, ListSection } from "./model";
 import type { ListPrefs } from "./prefs";
 import { assignedSay, inGroupSay, inStepSay, movedSay, NOT_IN_A_GROUP, unassignedSay } from "./text";
+import { stepLabel } from "../../text/step";
 
 export type RowSpot = { k: "head"; section: string } | { k: "row"; item: ItemId; after: boolean };
 
@@ -153,7 +154,7 @@ const intoStep = (a: Aiming, step: StepId | null, byHand: boolean): RowAim => {
   const column = ctx.board.columns.find((c) => c.step !== null && c.step.id === step);
   if (column === undefined || column.step === null) throw new Error(`List: step ${step} has no column on the Board`);
   const stays = ctx.board.columnOf.get(item.id) === step;
-  const say = stays ? movedSay(item.name) : inStepSay(item.name, column.step.name);
+  const say = stays ? movedSay(item.name) : inStepSay(item.name, stepLabel(column.step));
   const cards = column.items.map((i) => i.id);
   if (!byHand || cards.every((id) => id === item.id)) {
     return stays ? NONE : { k: "move", intent: { t: "toStep", items: [item.id], step }, line: null, lit: a.to.key, into: null, say };

@@ -1,8 +1,8 @@
-import { workingDays } from "../../actions/copy";
 import type { OutcomeRow, ResolvePreview } from "../../actions/resolve";
 import type { DateStyle, Day } from "../../domain/dates";
 import type { ItemId, PlanState } from "../../domain/model";
 import { childrenOf } from "../../plan/project";
+import { T } from "../../text";
 import { planGroupPath } from "../list/groups";
 import { dayLabel } from "../timeline/dayText";
 
@@ -12,27 +12,21 @@ export interface RowSection {
   rows: OutcomeRow[];
 }
 
-const NOT_IN_A_GROUP = "Not in a group";
-
 type Span = { start: Day; end: Day } | null;
 
 const differs = (a: Span, b: Span): boolean => (a === null || b === null ? a !== b : a.start !== b.start || a.end !== b.end);
 
 export function sideSummary(rp: ResolvePreview): string {
   const moves = rp.rows.filter((r) => differs(r.before, r.after)).length;
-  const k = rp.preview.conflictsAfter;
-  return k > 0 ? `moves ${moves} · ${k} ${k === 1 ? "conflict" : "conflicts"}` : `moves ${moves}`;
+  return T.choices.summary(moves, rp.preview.conflictsAfter);
 }
 
-const startText = (s: Span, style: DateStyle): string => (s === null ? "unscheduled" : dayLabel(s.start, style));
-
-const shiftText = (shift: number): string => (shift === 0 ? "unchanged" : `${shift < 0 ? "−" : "+"}${workingDays(Math.abs(shift))}`);
+const startOf = (s: Span, style: DateStyle): string | null => (s === null ? null : dayLabel(s.start, style));
 
 export function outcomeLine(row: OutcomeRow, plan: PlanState, style: DateStyle): string {
   const it = plan.items.get(row.item);
   if (it === undefined) throw new Error(`No item ${row.item}`);
-  const dates = `${it.name}  ${startText(row.before, style)} → ${startText(row.after, style)}`;
-  return row.before === null || row.after === null ? dates : `${dates} · ${shiftText(row.shift)}`;
+  return T.choices.outcome(it.name, startOf(row.before, style), startOf(row.after, style), row.shift);
 }
 
 function treeOrder(plan: PlanState): ReadonlyMap<ItemId, number> {
@@ -56,7 +50,7 @@ export function groupRows(rows: readonly OutcomeRow[], plan: PlanState): RowSect
   const keys: (ItemId | null)[] = [...placed, ...(groups.includes(null) ? [null] : [])];
   return keys.map((group) => ({
     group,
-    title: group === null ? NOT_IN_A_GROUP : planGroupPath(plan, group),
+    title: group === null ? T.choices.notInGroup : planGroupPath(plan, group),
     rows: rows
       .filter((r) => r.group === group)
       .map((r) => ({ r, n: at(r.item) }))

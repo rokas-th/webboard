@@ -1,7 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
-import { label } from "../actions/copy";
+import { logLabel } from "../actions/logLabel";
 import { Refused } from "../actions/intents";
 import { workCalendar, type Calendar, type WorkCalendar } from "../domain/calendar";
 import { toDay, toIso, type Day, type IsoDate } from "../domain/dates";
@@ -464,8 +464,8 @@ describe("the action of a copy", () => {
   });
 
   it("has labels that name where the plan came from", () => {
-    expect(label.copied("MESA 1.0")).toBe("Copied from “MESA 1.0”");
-    expect(label.fromTemplate("Night run")).toBe("Created from the template “Night run”");
+    expect(logLabel.copied("MESA 1.0")).toBe("Copied from “MESA 1.0”");
+    expect(logLabel.fromTemplate("Night run")).toBe("Created from the template “Night run”");
   });
 });
 

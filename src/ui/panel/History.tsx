@@ -4,6 +4,7 @@ import { OfferRefused } from "../../actions/undo";
 import type { ActionId } from "../../log/types";
 import { usePlanView, type HistoryEntry, type PlanSession } from "../../store/session";
 import type { AuthorBook, AuthorName } from "../../sync/authors";
+import { T } from "../../text";
 import { Dialog } from "../common/Dialog";
 import { Sheet } from "../common/Sheet";
 import { OpenChoice, useExec } from "../run";
@@ -11,13 +12,11 @@ import { SHARE_TEXT } from "../share/text";
 import { useUiValue } from "../state";
 import { useDateStyle } from "../DeviceProvider";
 import { authorChoices, personColour, type Author } from "./historyAuthor";
-import { historyTime, revertText } from "./historyText";
+import { historyTime, labelText, revertText } from "./historyText";
 import { useHistoryAuthors, useNamedShare, type AuthoredEntry, type NamedShare } from "./useHistoryAuthors";
 
-export const REVERT = "Revert this action";
-export const BRING_BACK = "Bring this action back";
-export const REVERT_SHORT = "Revert";
-export const BRING_BACK_SHORT = "Bring back";
+const TEXT = T.panel.history;
+
 export const HISTORY_PAGE = 50;
 
 const entryOf = (session: PlanSession, id: ActionId): HistoryEntry => {
@@ -53,8 +52,8 @@ function HistoryList<T>(p: HistoryProps & { named?: boolean; rows: readonly T[];
             <li key={e.id} className={e.active ? undefined : "inactive"} data-action={e.id}>
               <span className="hist-text">{p.children(row, <span className="when">{historyTime(e.at, view.today, style)}</span>)}</span>
               {!p.readOnly && !e.root && (
-                <button type="button" className="button-small" aria-label={e.active ? REVERT : BRING_BACK} onClick={() => offer(e.id)}>
-                  {e.active ? REVERT_SHORT : BRING_BACK_SHORT}
+                <button type="button" className="button-small" aria-label={e.active ? TEXT.revert : TEXT.bringBack} onClick={() => offer(e.id)}>
+                  {e.active ? TEXT.revertShort : TEXT.bringBackShort}
                 </button>
               )}
             </li>
@@ -64,7 +63,7 @@ function HistoryList<T>(p: HistoryProps & { named?: boolean; rows: readonly T[];
       {p.rows.length > shown && (
         <div className="actions">
           <button type="button" className="button-small" onClick={() => setShown(shown + HISTORY_PAGE)}>
-            Show older changes
+            {TEXT.older}
           </button>
         </div>
       )}
@@ -82,7 +81,7 @@ function PlainHistory(p: HistoryProps) {
       {(e, time) => (
         <>
           {time}
-          {` · ${e.device} · ${e.label}`}
+          {` · ${e.device} · ${labelText(e.label)}`}
         </>
       )}
     </HistoryList>
@@ -137,7 +136,7 @@ function NamedHistory(p: HistoryProps & { own: string; book: AuthorBook; entries
             <b className="who" style={{ "--person": colourOf(author) }}>
               {authorName(author)}
             </b>
-            <span className="what">{entry.label}</span>
+            <span className="what">{labelText(entry.label)}</span>
           </>
         )}
       </HistoryList>
@@ -165,7 +164,7 @@ export function History(p: HistoryProps) {
   const named = useNamedShare(p.session);
   return (
     <>
-      <h2>History</h2>
+      <h2>{TEXT.title}</h2>
       {named === null ? <PlainHistory session={p.session} readOnly={p.readOnly} /> : <SharedHistory key={named.share.id} session={p.session} readOnly={p.readOnly} named={named} />}
     </>
   );
@@ -194,7 +193,7 @@ export function RevertDialog(p: { session: PlanSession; id: ActionId; frame?: "d
   const apply = (): void => {
     if (exec(() => p.session.revert(p.id)) !== null) p.onClose();
   };
-  const title = entry.active ? REVERT : BRING_BACK;
+  const title = entry.active ? TEXT.revert : TEXT.bringBack;
   const sheet = p.frame === "sheet";
   const body = (
     <>
@@ -206,11 +205,11 @@ export function RevertDialog(p: { session: PlanSession; id: ActionId; frame?: "d
       <div className="modal-actions">
         {!sheet && (
           <button type="button" onClick={p.onClose}>
-            Cancel
+            {TEXT.cancel}
           </button>
         )}
         <button type="button" className="button-primary" disabled={p.session.readOnly} onClick={apply}>
-          Apply
+          {TEXT.apply}
         </button>
       </div>
     </>

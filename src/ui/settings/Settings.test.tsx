@@ -9,6 +9,7 @@ import type { UpdateState, Updates } from "../../store/updates";
 import type { SyncState } from "../../sync/manager";
 import { fixedClock } from "../../services/clock";
 import { MESA_SEED, testSession, type TestSession } from "../../test/session";
+import { NO_LANGUAGE } from "../../test/language";
 import { testRegistry } from "../../test/shell";
 import { deviced } from "../../test/theme";
 import { withSync } from "../../test/withSync";
@@ -135,6 +136,7 @@ function mount(o: Opts = {}) {
         <ThemeProvider storage={window.localStorage} initial={{ store: DEFAULT_STORE, unreadable: null }}>
           {deviced(
             <SettingsView
+              language={NO_LANGUAGE}
               frame={frameNow}
               section={section}
               root={rootNow}
@@ -537,6 +539,7 @@ describe("Settings in the modal frame", () => {
     const general = sectionEl(m.root(), "general");
     const rows = [...general.querySelectorAll<HTMLElement>(".settings-row")];
     expect(rows.map((r) => [r.dataset["settingsRow"], r.querySelector(".settings-label")?.textContent])).toEqual([
+      ["general.language", "Language"],
       ["general.tab", "Default tab"],
       ["general.week", "Week starts on"],
       ["general.dates", "Date format"],
@@ -545,12 +548,12 @@ describe("Settings in the modal frame", () => {
       ["general.updates", "Updates"],
       ["general.about", "About"],
     ]);
-    expect(rows[3].querySelector(".settings-control")?.textContent).toBe("Open a plan to choose who you are in it.");
-    expect(rows[4].querySelector<HTMLInputElement>(".settings-control input.settings-device-name")?.value).toBe("Rokas’s Mac");
-    expect(within(rows[5]).getByText("WebBoard 9.9.9 is available")).toBeTruthy();
-    expect(rows[6].querySelector("img.about-mark")?.getAttribute("src")).toBe("/logo-mark.svg");
-    expect([...rows[6].querySelectorAll("p")].map((p) => p.textContent)).toEqual([`WebBoard ${version}`, ...Object.values(HOLIDAY_LINES)]);
-    expect(within(rows[6]).getByRole("link", { name: "Privacy policy" })).toBeTruthy();
+    expect(rows[4].querySelector(".settings-control")?.textContent).toBe("Open a plan to choose who you are in it.");
+    expect(rows[5].querySelector<HTMLInputElement>(".settings-control input.settings-device-name")?.value).toBe("Rokas’s Mac");
+    expect(within(rows[6]).getByText("WebBoard 9.9.9 is available")).toBeTruthy();
+    expect(rows[7].querySelector("img.about-mark")?.getAttribute("src")).toBe("/logo-mark.svg");
+    expect([...rows[7].querySelectorAll("p")].map((p) => p.textContent)).toEqual([`WebBoard ${version}`, ...Object.values(HOLIDAY_LINES)]);
+    expect(within(rows[7]).getByRole("link", { name: "Privacy policy" })).toBeTruthy();
   });
 
   it.each([
@@ -573,7 +576,7 @@ describe("Settings in the modal frame", () => {
 
   it("General has no Updates row without an updater", () => {
     const m = mount();
-    expect([...sectionEl(m.root(), "general").querySelectorAll<HTMLElement>(".settings-row")].map((r) => r.dataset["settingsRow"])).toEqual(["general.tab", "general.week", "general.dates", "general.me", "general.device", "general.about"]);
+    expect([...sectionEl(m.root(), "general").querySelectorAll<HTMLElement>(".settings-row")].map((r) => r.dataset["settingsRow"])).toEqual(["general.language", "general.tab", "general.week", "general.dates", "general.me", "general.device", "general.about"]);
   });
 
   it.each([

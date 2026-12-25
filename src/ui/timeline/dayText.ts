@@ -1,7 +1,8 @@
 import { fmtNear, fmtShort, toIso, weekday, type DateStyle, type Day, type IsoDate } from "../../domain/dates";
+import { T } from "../../text";
 
-export const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
+const { weekdays, day } = T.dates;
 
-export const dayLabel = (d: Day, style: DateStyle): string => `${WEEKDAYS[weekday(d) - 1]} ${fmtShort(toIso(d), style)}`;
+export const dayLabel = (d: Day, style: DateStyle): string => day(weekdays[weekday(d) - 1], fmtShort(toIso(d), style));
 
-export const dayLabelNear = (d: Day, today: IsoDate, style: DateStyle): string => `${WEEKDAYS[weekday(d) - 1]} ${fmtNear(toIso(d), today, style)}`;
+export const dayLabelNear = (d: Day, today: IsoDate, style: DateStyle): string => day(weekdays[weekday(d) - 1], fmtNear(toIso(d), today, style));

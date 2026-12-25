@@ -152,7 +152,7 @@ export function useRowMoves(p: RowMovesInput): RowMoves {
   const aim = drag === null || drag.spot === null || !canMove(drag.item) ? null : aimAt(drag.item, drag.spot);
 
   const labelOf = (item: ItemId): string => {
-    if (set !== null) return PICK_TEXT.what(set.length, hasGroup(ctx.view, set));
+    if (set !== null) return PICK_TEXT.what({ n: set.length, groups: hasGroup(ctx.view, set) });
     return aim === null || aim.into === null ? nameOf(ctx, item) : intoText(nameOf(ctx, item), aim.into);
   };
 

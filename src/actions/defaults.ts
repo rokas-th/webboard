@@ -5,19 +5,21 @@ import { stepModeOf, stepsOf } from "../domain/steps";
 import type { Write } from "../log/types";
 import * as codec from "../plan/units";
 import { key } from "../plan/units";
-import { label, refusal } from "./copy";
-import { Refused, type Ctx, type DefaultsIntent } from "./intents";
+import { refusal } from "./copy";
+import { nothingToChange, Refused, type Ctx, type DefaultsIntent } from "./intents";
+import { labelOf, type Label } from "./logLabel";
 import { itemOf } from "./lookup";
+import { T } from "../text";
 
 export interface DefaultsDraft {
   own: readonly Write[];
-  label: string;
+  label: Label;
   sentences: readonly string[];
 }
 
 interface Field {
   next: DefaultsValue;
-  label: string;
+  label: Label;
 }
 
 const personName = (plan: PlanState, id: PersonId): string => {
@@ -44,27 +46,27 @@ const fieldOf = (plan: PlanState, now: DefaultsValue, intent: DefaultsIntent): F
   switch (intent.field) {
     case "dur": {
       if (!Number.isInteger(intent.value) || intent.value < 1 || intent.value > MAX_TASK_DUR) throw new Refused(refusal.defaultDur);
-      if (intent.value === now.dur) throw new Refused(refusal.nothing);
-      return { next: { ...now, dur: intent.value }, label: label.defaultDur(intent.value) };
+      if (intent.value === now.dur) throw nothingToChange();
+      return { next: { ...now, dur: intent.value }, label: labelOf("defaultDur", intent.value) };
     }
     case "dated":
-      if (intent.value === now.dated) throw new Refused(refusal.nothing);
-      return { next: { ...now, dated: intent.value }, label: label.defaultDated(intent.value) };
+      if (intent.value === now.dated) throw nothingToChange();
+      return { next: { ...now, dated: intent.value }, label: labelOf("defaultDated", intent.value) };
     case "who": {
       const name = intent.value === null ? null : personName(plan, intent.value);
-      if (intent.value === now.who) throw new Refused(refusal.nothing);
-      return { next: { ...now, who: intent.value }, label: label.defaultWho(name) };
+      if (intent.value === now.who) throw nothingToChange();
+      return { next: { ...now, who: intent.value }, label: labelOf("defaultWho", name) };
     }
     case "group": {
       const name = intent.value === null ? null : groupName(plan, intent.value);
-      if (intent.value === now.group) throw new Refused(refusal.nothing);
-      return { next: { ...now, group: intent.value }, label: label.defaultGroup(name) };
+      if (intent.value === now.group) throw nothingToChange();
+      return { next: { ...now, group: intent.value }, label: labelOf("defaultGroup", name) };
     }
     case "step": {
-      if (stepModeOf(plan) === "dates") throw new Refused(refusal.defaultStepByDates);
+      if (stepModeOf(plan) === "dates") throw new Refused(refusal.defaultStepByDates(T.names.virtualStep.later));
       const name = intent.value === null ? null : stepName(plan, intent.value);
-      if (intent.value === now.step) throw new Refused(refusal.nothing);
-      return { next: { ...now, step: intent.value }, label: label.defaultStep(name) };
+      if (intent.value === now.step) throw nothingToChange();
+      return { next: { ...now, step: intent.value }, label: labelOf("defaultStep", name) };
     }
   }
 };

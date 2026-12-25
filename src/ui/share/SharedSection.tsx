@@ -58,7 +58,7 @@ export function SharedSection(p: { registry: Registry; copies: readonly PlanList
           {p.copies.map((l) => (
             <li key={l.id} className={l.id === p.selected ? "entry active" : "entry"} data-plan={l.id}>
               <button type="button" className="entry-open" aria-current={l.id === p.selected ? "page" : undefined} onClick={() => p.onSelect(l.id)}>
-                <span className="entry-name">{l.name ?? "Loading…"}</span>
+                <span className="entry-name">{l.name ?? SHARE_TEXT.loading}</span>
                 <ShareTag listing={l} />
               </button>
               <EntryFailure registry={p.registry} listing={l} selected={p.selected} />

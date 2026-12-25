@@ -1,9 +1,10 @@
 import type { Intent } from "../../actions/intents";
 import type { ItemId, PlanState } from "../../domain/model";
 import { childrenOf } from "../../plan/project";
+import { T } from "../../text";
 import { planGroupPath } from "../list/groups";
 
-export const TOP_LEVEL = "Top level";
+export const TOP_LEVEL = T.panel.item.topLevel;
 
 export interface GroupOption {
   id: ItemId | null;

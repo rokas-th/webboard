@@ -38,12 +38,14 @@ import { applyWrites, cmp, liveLinks, outlineOf, projectPlan } from "../plan/pro
 import { planRules } from "../plan/rules";
 import * as codec from "../plan/units";
 import { key } from "../plan/units";
-import { AppError } from "../services/ipc";
+import { worded } from "../services/appError";
 import type { PlanView } from "../store/doc";
 import { previewOf } from "./build";
-import { importedToast, label, refusal } from "./copy";
-import { Refused, type Built, type Ctx } from "./intents";
+import { importedToast, refusal } from "./copy";
+import { logLabel } from "./logLabel";
+import { nothingToChange, Refused, type Built, type Ctx } from "./intents";
 import { normalizeName } from "./names";
+import { stepLabel } from "../text/step";
 
 export type TableView = Pick<PlanView, "plan" | "derived" | "defaults" | "held" | "today">;
 
@@ -291,7 +293,8 @@ const stepsIn = (view: TableView): Steps => {
     open: () => (byDates ? null : forNew()),
     read: (cell) => {
       const word = statusWord(cell);
-      const same = steps.find((s) => stepNameKey(s.name.normalize("NFC")) === nameKey(cell));
+      const named = (nameOf: (s: Step) => string): Step | undefined => steps.find((s) => stepNameKey(nameOf(s).normalize("NFC")) === nameKey(cell));
+      const same = named((s) => s.name) ?? named(stepLabel);
       const horizon = byDates ? HORIZONS.get(nameKey(cell)) : undefined;
       if (same !== undefined && same.completes) return { step: byDates ? null : same.id, horizon: "later", status: "done", decides: true, missing: false };
       if (horizon !== undefined || same !== undefined) {
@@ -482,7 +485,7 @@ export function placeRows(at: TableTarget, read: ReadTable): Placed {
   const years = newHolidayYears(at, first.next);
   const { cal, timings, writes, after, next } = years.length === 0 ? first : placedWith(years);
   const board = projectBoard(after, next);
-  const stepNames = new Map(board.steps.map((s): [StepId, string] => [s.id, s.name]));
+  const stepNames = new Map(board.steps.map((s): [StepId, string] => [s.id, stepLabel(s)]));
   const shownStep = (item: Item): string => {
     const column = board.columnOf.has(item.id) ? board.columnOf.get(item.id) : storedStepOf(after, item);
     return column === null || column === undefined ? "" : (stepNames.get(column) ?? "");
@@ -493,7 +496,7 @@ export function placeRows(at: TableTarget, read: ReadTable): Placed {
   const open = steps.open();
   const missingText =
     open !== null
-      ? tableProblem.missingSteps(missingNames, open.name)
+      ? tableProblem.missingSteps(missingNames, stepLabel(open))
       : missing.every(({ id }) => need(stated, id, "status").status === "todo")
         ? tableProblem.missingStepsOpen(missingNames)
         : tableProblem.missingStepsRead(missingNames);
@@ -542,15 +545,15 @@ export function placeRows(at: TableTarget, read: ReadTable): Placed {
 const checkedLog = (log: LogState, action: Action): LogState => {
   const trial = log.fork();
   const { refused } = trial.add([action]);
-  if (refused.length > 0) throw new AppError("import.table", `WebBoard refuses this import: ${refused.map((r) => r.message).join("; ")}`);
+  if (refused.length > 0) throw worded("import.table", refusal.table(refused.map((r) => r.message)));
   return trial;
 };
 
 const brokenLinks = (derived: Derived): readonly LinkKey[] => derived.conflicts.flatMap((c) => (c.kind === "dayoff" ? [] : [c.link]));
 
 export function buildTableImport(ctx: Ctx, placed: Placed): Built {
-  if (placed.rows.length === 0) throw new Refused(refusal.nothing);
-  const action: Action = { id: newId(), dev: ctx.dev, ses: ctx.ses, at: ctx.now, par: [...ctx.log.heads], lbl: label.importedTable(placed.rows.length), w: placed.writes };
+  if (placed.rows.length === 0) throw nothingToChange();
+  const action: Action = { id: newId(), dev: ctx.dev, ses: ctx.ses, at: ctx.now, par: [...ctx.log.heads], lbl: logLabel.importedTable(placed.rows.length), w: placed.writes };
   const after = projectPlan(ctx.view.plan.id, checkedLog(ctx.log, action));
   const next = derive(after, ctx.view.held, ctx.view.today);
   const broken = new Set(brokenLinks(ctx.view.derived));
@@ -571,8 +574,8 @@ export function newPlanView(first: Action, id: PlanId, today: IsoDate): TableVie
 }
 
 export function tablePlanAction(first: Action, placed: Placed): Action {
-  if (placed.rows.length === 0) throw new Refused(refusal.nothing);
-  const action: Action = { ...first, lbl: label.importedTable(placed.rows.length), w: [...first.w, ...placed.writes] };
+  if (placed.rows.length === 0) throw nothingToChange();
+  const action: Action = { ...first, lbl: logLabel.importedTable(placed.rows.length), w: [...first.w, ...placed.writes] };
   action.w.forEach(codec.validateWrite);
   checkedLog(new LogState(planRules), action);
   return action;

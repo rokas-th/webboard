@@ -1,0 +1,13 @@
+{
+  "print.item": "Item",
+  "print.start": "Start",
+  "print.end": "End",
+  "print.days": "Days",
+  "print.status": "Status",
+  "print.quarter(1)": "Q1",
+  "print.quarter(4)": "Q4",
+  "print.withYear(\"Jan\", 2027)": "Jan 2027",
+  "print.printed({\"range\":null,\"on\":\"23 Nov\",\"conflicts\":0})": "printed 23 Nov",
+  "print.printed({\"range\":{\"from\":\"9 Nov\",\"to\":\"4 Jan 2027\"},\"on\":\"23 Nov\",\"conflicts\":1})": "9 Nov → 4 Jan 2027 · printed 23 Nov · 1 conflict",
+  "print.printed({\"range\":{\"from\":\"9 Nov\",\"to\":\"4 Jan 2027\"},\"on\":\"23 Nov\",\"conflicts\":2})": "9 Nov → 4 Jan 2027 · printed 23 Nov · 2 conflicts"
+}

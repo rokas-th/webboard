@@ -19,6 +19,7 @@ import {
   type StoreProduct,
   type SyncStatus,
 } from "../../services/ipc";
+import { WordedError } from "../../services/appError";
 import { openLink } from "../../services/links";
 import { syncHeld, type LicenceView } from "../../sync/licence";
 import { chipText, type SyncState } from "../../sync/manager";
@@ -36,7 +37,10 @@ import { DevicesPane } from "./DevicesPane";
 import { CodePane } from "./PairPane";
 import { DEFAULT_SERVER } from "./SetupPane";
 import { SIGNED_OUT } from "./storeRule";
-import { accessText, errorSentence, LINK_WORDS, periodText, planText, STORE_TEXT } from "./storeText";
+import { accessText, errorSentence, LINK_WORDS, periodText, planText, STORE_TEXT, storeSaid, storeWhole } from "./storeText";
+import { errorSaid, errorWhole } from "../../services/errorSaid";
+import { SaidText } from "../common/SaidText";
+import { faultWhole } from "../../sync/faultSaid";
 
 type Shown =
   | { k: "waiting" }
@@ -83,9 +87,13 @@ const knownUnsubscribed = (view: LicenceView): boolean =>
 
 const failuresOf = (e: unknown): readonly unknown[] => (e instanceof PaneFailures ? e.failures : [e]);
 
-const worded = (e: unknown): unknown => (e instanceof AppError ? new AppError(e.code, errorSentence(e.code, e.message), e) : e);
+const sayError = (e: unknown): unknown => {
+  if (!(e instanceof AppError)) return e;
+  const said = storeSaid(e);
+  return said.text === e.message ? e : new WordedError(e.code, said, e);
+};
 
-const inWords = (e: unknown): unknown => (e instanceof PaneFailures ? new PaneFailures(e.failures.map(worded)) : worded(e));
+const inWords = (e: unknown): unknown => (e instanceof PaneFailures ? new PaneFailures(e.failures.map(sayError)) : sayError(e));
 
 const isYearly = (p: StoreProduct): boolean => p.period?.unit === "year";
 
@@ -120,7 +128,11 @@ function Products(p: { busy: boolean; primary: boolean; onBuy(id: string): void 
     return (
       <>
         {none && <p className="sync-store-line">{STORE_TEXT.noProducts}</p>}
-        {failure !== null && <p className="sync-error bad">{none ? failure.message : errorSentence(failure.code, failure.message)}</p>}
+        {failure !== null && (
+          <p className="sync-error bad">
+            <SaidText of={none ? errorSaid(failure) : storeSaid(failure)} />
+          </p>
+        )}
         <div className="sync-buttons">
           <button type="button" data-retry="products" onClick={load}>
             {STORE_TEXT.retry}
@@ -276,7 +288,7 @@ export function StorePane(p: { frame: "dialog" | "sheet"; claim: boolean }) {
       } catch (e) {
         const said = failuresOf(inWords(e));
         if (!said.every((f) => f instanceof AppError || f instanceof Refused)) throw e;
-        licence.refuse({ lines: said.map((f) => f.message), buying, unfinished: said.some((f) => f instanceof AppError && f.code === "licence.server_unreachable") });
+        licence.refuse({ lines: said.map(errorWhole), buying, unfinished: said.some((f) => f instanceof AppError && f.code === "licence.server_unreachable") });
         if (buying)
           await licence.read().catch((r: unknown) => {
             throw new PaneFailures([...said, r]);
@@ -378,9 +390,9 @@ export function StorePane(p: { frame: "dialog" | "sheet"; claim: boolean }) {
     });
 
   const deletable = hasAccount(joined) && shown.k !== "waiting" && shown.k !== "signed-out";
-  const problems = view.problems.map((e) => errorSentence(e.code, e.message));
-  const stopped = shown.k === "signed-out" && state.kind === "error" ? [state.message ?? chipText(state, () => null)] : [];
-  const updates = [view.unsettled, view.deaf].flatMap((e) => (e === null ? [] : [errorSentence(e.code, e.message)]));
+  const problems = view.problems.map(storeWhole);
+  const stopped = shown.k === "signed-out" && state.kind === "error" ? [faultWhole(state) ?? chipText(state, () => null)] : [];
+  const updates = [view.unsettled, view.deaf].flatMap((e) => (e === null ? [] : [storeWhole(e)]));
   const unverifiedCount = Math.max(view.unverified ?? 0, restoreUnverified);
   const unverified = unverifiedCount > 0 ? [errorSentence("licence.unverified", "")] : [];
   const lines = [...new Set([...stopped, ...cmd.errors, ...(view.refused?.lines ?? []), ...problems, ...updates, ...unverified])];

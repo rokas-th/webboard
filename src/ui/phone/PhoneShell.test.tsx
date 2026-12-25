@@ -27,7 +27,7 @@ import { BLANK_RECORD, readFilter, readSavedViews, updateViews, viewsKey, writeF
 import { PLACE_KEY, useUi, type UiState, type ViewKind } from "../state";
 import { DEFAULT_DEVICE, saveDevice } from "../device";
 import { orderedSides } from "../choices/order";
-import { sideText } from "../../plan/choices";
+import { sideText } from "../choices/describe";
 import { version } from "../../../package.json";
 import { MESA_SEED } from "../../test/session";
 import { CHOICE_TITLE } from "../choices/pick";

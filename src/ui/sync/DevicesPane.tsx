@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore }
 import { CANCEL_LABEL, usesNativeAlert, type NativeAsk } from "../../services/alert";
 import { syncDevices, syncRemoveDevice, type DeviceEntry } from "../../services/ipc";
 import { useSyncRegistry } from "../../sync/SyncProvider";
+import { T } from "../../text";
 import { inFlight } from "../../design/ui/inFlight";
 import { NativeConfirm } from "../common/NativeConfirm";
 import { toast } from "../../design/ui/Toast";
@@ -9,13 +10,11 @@ import { useDateStyle } from "../DeviceProvider";
 import { PaneFailures, usePaneCommand } from "./command";
 import { dayTime } from "./time";
 
-export const REMOVE_CONFIRM = "Remove device";
-export const REMOVE_TEXT = "It stops syncing at once and keeps its plans read-only.";
-export const removeLabel = (name: string): string => `Remove ${name}?`;
+const TEXT = T.sync.device;
+
+export const { removeConfirm: REMOVE_CONFIRM, removeText: REMOVE_TEXT, removeAsk: removeLabel, joinedAs } = TEXT;
 
 export const removeAsk = (name: string): NativeAsk => ({ title: removeLabel(name), message: REMOVE_TEXT, confirm: { label: REMOVE_CONFIRM, destructive: true }, cancel: CANCEL_LABEL });
-
-export const joinedAs = (name: string): string => `Joined as “${name}”`;
 
 export function DevicesPane() {
   const style = useDateStyle();
@@ -52,7 +51,7 @@ export function DevicesPane() {
       setLanding(null);
       const removal = await syncRemoveDevice(d.id).then(
         () => {
-          toast(`${shownName(d)} removed`);
+          toast(TEXT.removed(shownName(d)));
           return [];
         },
         (e: unknown) => [e],
@@ -81,10 +80,10 @@ export function DevicesPane() {
                 <span className="sync-device-name">{shownName(d)}</span>
                 {shownName(d) !== d.name && <span className="sync-joined dim">{joinedAs(d.name)}</span>}
               </span>
-              <span className="dim">{d.current ? "This device" : `Last seen ${dayTime(d.lastSeenAt, style)}`}</span>
+              <span className="dim">{d.current ? TEXT.current : TEXT.seen(dayTime(d.lastSeenAt, style))}</span>
               {!d.current && (
                 <button type="button" className="sync-remove danger" disabled={native && (asking !== null || cmd.busy)} onClick={() => setAsking(d)}>
-                  Remove
+                  {TEXT.remove}
                 </button>
               )}
             </li>

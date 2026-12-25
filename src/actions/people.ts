@@ -6,8 +6,9 @@ import { cmp } from "../plan/project";
 import { planRules } from "../plan/rules";
 import * as codec from "../plan/units";
 import { key } from "../plan/units";
-import { items, label, q, refusal } from "./copy";
-import { Refused, type AssigneeSet, type AssignIntent, type Ctx, type PersonIntent } from "./intents";
+import { refusal } from "./copy";
+import { nothingToChange, Refused, type AssigneeSet, type AssignIntent, type Ctx, type PersonIntent } from "./intents";
+import { itemsSubject, labelOf, type Label, type Subject } from "./logLabel";
 import { live } from "./lookup";
 import { normalizeName } from "./names";
 import { slotAfter, type Keyed } from "./slot";
@@ -15,7 +16,7 @@ import { changedTo, changeOf, refusedFor, UNCHANGED, type Verdict } from "./verd
 
 export interface PersonDraft {
   own: readonly Write[];
-  label: string;
+  label: Label;
   sentences: readonly string[];
 }
 
@@ -59,7 +60,7 @@ const checkInitials = (raw: string): string => {
 
 const changed = (before: Person, after: Person): Write => {
   const w = personWrite(after);
-  if (planRules.same(w.u, w.v, codec.person.enc(valueOfPerson(before)))) throw new Refused(refusal.nothing);
+  if (planRules.same(w.u, w.v, codec.person.enc(valueOfPerson(before)))) throw nothingToChange();
   return w;
 };
 
@@ -67,7 +68,7 @@ const keyed = (people: readonly Person[]): Keyed[] => people.map((p) => ({ id: p
 
 const rekeyedWrites = (plan: PlanState, rekeyed: readonly Keyed[]): Write[] => rekeyed.map((r) => personWrite({ ...livePerson(plan, r.id), order: r.order }));
 
-const plain = (writes: readonly Write[], text: string): PersonDraft => ({ own: writes, label: text, sentences: [] });
+const plain = (writes: readonly Write[], label: Label): PersonDraft => ({ own: writes, label, sentences: [] });
 
 const distinct = <T extends string>(xs: readonly T[], what: string): readonly T[] => {
   const twice = xs.find((x, n) => xs.indexOf(x) !== n);
@@ -105,22 +106,22 @@ const editDraft = (ctx: Ctx, intent: PersonIntent): PersonDraft => {
       const initials = checkInitials(intent.initials);
       const slot = slotAfter(keyed(peopleOf(plan)), intent.after, () => missingPerson(intent.after));
       const added: PersonValue = { n: name, i: initials, c: colour, o: slot.order };
-      return plain([own(key.pp(newId()), codec.person.enc(added)), ...rekeyedWrites(plan, slot.rekeyed)], label.personAdded(name));
+      return plain([own(key.pp(newId()), codec.person.enc(added)), ...rekeyedWrites(plan, slot.rekeyed)], labelOf("personAdded", name));
     }
     case "rename": {
       const p = livePerson(plan, intent.person);
       const name = checkName(plan, intent.name, p.id);
-      return plain([changed(p, { ...p, name })], label.personRenamed(p.name, name));
+      return plain([changed(p, { ...p, name })], labelOf("personRenamed", p.name, name));
     }
     case "initials": {
       const p = livePerson(plan, intent.person);
       const initials = checkInitials(intent.initials);
-      return plain([changed(p, { ...p, initials })], label.personInitials(p.name, initials));
+      return plain([changed(p, { ...p, initials })], labelOf("personInitials", p.name, initials));
     }
     case "colour": {
       const p = livePerson(plan, intent.person);
       const colour = checkColour(intent.colour);
-      return plain([changed(p, { ...p, colour })], label.personColoured(p.name, colour));
+      return plain([changed(p, { ...p, colour })], labelOf("personColoured", p.name, colour));
     }
     case "reorder": {
       const p = livePerson(plan, intent.person);
@@ -128,13 +129,13 @@ const editDraft = (ctx: Ctx, intent: PersonIntent): PersonDraft => {
       const at = all.findIndex((x) => x.id === p.id);
       const prev = at === 0 ? null : all[at - 1].id;
       if (intent.after === p.id) throw new Error(`Person ${p.id} cannot follow itself`);
-      if (prev === intent.after) throw new Refused(refusal.nothing);
+      if (prev === intent.after) throw nothingToChange();
       const slot = slotAfter(
         keyed(all.filter((x) => x.id !== p.id)),
         intent.after,
         () => missingPerson(intent.after),
       );
-      return plain([personWrite({ ...p, order: slot.order }), ...rekeyedWrites(plan, slot.rekeyed)], label.personReordered(p.name));
+      return plain([personWrite({ ...p, order: slot.order }), ...rekeyedWrites(plan, slot.rekeyed)], labelOf("personReordered", p.name));
     }
     case "remove": {
       if (intent.to === intent.person) throw new Error(`Person ${intent.person} cannot take its own items`);
@@ -144,12 +145,10 @@ const editDraft = (ctx: Ctx, intent: PersonIntent): PersonDraft => {
         item,
         [...new Set([...ids.filter((x) => x !== p.id), ...(to === null ? [] : [to.id])])],
       ]);
-      return plain([own(key.pp(p.id), codec.person.enc(null)), ...next.map(([item, ids]) => listWrite(item, ids))], label.personRemoved(p.name, next.length, to === null ? null : to.name));
+      return plain([own(key.pp(p.id), codec.person.enc(null)), ...next.map(([item, ids]) => listWrite(item, ids))], labelOf("personRemoved", p.name, next.length, to === null ? null : to.name));
     }
   }
 };
-
-const whatOf = (changedItems: readonly Item[]): string => (changedItems.length === 1 ? q(changedItems[0].name) : items(changedItems.length));
 
 export const listVerdict = (plan: PlanState, item: ItemId, people: readonly PersonId[]): Verdict<ListChange> =>
   ifAssignable(plan, item, (it) => {
@@ -170,11 +169,11 @@ export const assignVerdicts = (plan: PlanState, person: PersonId, adding: boolea
     });
 };
 
-const listsDraft = (changes: readonly ListChange[], text: (what: string) => string): PersonDraft => {
-  if (changes.length === 0) throw new Refused(refusal.nothing);
+const listsDraft = (changes: readonly ListChange[], label: (what: Subject) => Label): PersonDraft => {
+  if (changes.length === 0) throw nothingToChange();
   return plain(
     changes.map((c) => c.write),
-    text(whatOf(changes.map((c) => c.item))),
+    label(itemsSubject(changes.map((c) => c.item.name))),
   );
 };
 
@@ -185,7 +184,7 @@ const setsDraft = (plan: PlanState, sets: readonly AssigneeSet[]): PersonDraft =
   );
   return listsDraft(
     sets.flatMap((s) => changeOf(listVerdict(plan, s.item, s.people))),
-    label.assigneesSet,
+    (what) => labelOf("assigneesSet", what),
   );
 };
 
@@ -203,7 +202,7 @@ const assignDraft = (ctx: Ctx, intent: AssignIntent): PersonDraft => {
       const verdictOf = assignVerdicts(plan, p.id, adding);
       return listsDraft(
         distinct(intent.items, "Item").flatMap((id) => changeOf(verdictOf(id))),
-        (what) => (adding ? label.assigned(p.name, what) : label.unassigned(p.name, what)),
+        (what) => (adding ? labelOf("assigned", p.name, what) : labelOf("unassigned", p.name, what)),
       );
     }
   }

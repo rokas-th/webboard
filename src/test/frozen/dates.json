@@ -1,0 +1,22 @@
+{
+  "dates.months.0": "Jan",
+  "dates.months.1": "Feb",
+  "dates.months.2": "Mar",
+  "dates.months.3": "Apr",
+  "dates.months.4": "May",
+  "dates.months.5": "Jun",
+  "dates.months.6": "Jul",
+  "dates.months.7": "Aug",
+  "dates.months.8": "Sep",
+  "dates.months.9": "Oct",
+  "dates.months.10": "Nov",
+  "dates.months.11": "Dec",
+  "dates.weekdays.0": "Mon",
+  "dates.weekdays.1": "Tue",
+  "dates.weekdays.2": "Wed",
+  "dates.weekdays.3": "Thu",
+  "dates.weekdays.4": "Fri",
+  "dates.weekdays.5": "Sat",
+  "dates.weekdays.6": "Sun",
+  "dates.day(\"Thu\", \"24 Dec\")": "Thu 24 Dec"
+}

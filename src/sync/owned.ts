@@ -1,12 +1,16 @@
 import type * as Y from "yjs";
 import { Refused } from "../actions/intents";
 import type { PlanId } from "../domain/model";
+import { WordedError, worded } from "../services/appError";
+import { errorWhole } from "../services/errorSaid";
 import { AppError, shareAdopt, shareEnd, shareForget, shareStage, shareStart, shareTicket, syncTicket, type OwnerMembership } from "../services/ipc";
 import { PlanGone, RegistryClosed, type Registry } from "../store/registry";
 import { SHARE_TEXT } from "../ui/share/text";
-import { LATER_MS, rateWait, ticketOf, type Link } from "./link";
+import { faultError, faultWhole, type FaultWords } from "./faultSaid";
+import { ticketOf, type Link } from "./link";
 import type { Fault, OwnRoom, OwnRooms } from "./manager";
 import type { ProviderFactory } from "./provider";
+import { LATER_MS, rateWait } from "./rateWait";
 import { readBack, type ReadBack } from "./readBack";
 import { fillShare, finishStop, HOLD_MS, readUntilThere, stopShare, type Ended, type FinishPorts, type FlowClock, type ReadRoom } from "./shareFlow";
 
@@ -60,9 +64,9 @@ const JOB_FIRST_MS = 5000;
 
 type Timer = ReturnType<typeof setTimeout>;
 
-class Halted extends AppError {
+class Halted extends WordedError {
   constructor() {
-    super("share.halted", SHARE_TEXT.halted);
+    super("share.halted", { text: SHARE_TEXT.halted, detail: null });
     this.name = "Halted";
   }
 }
@@ -125,7 +129,14 @@ type Shown = AppError | Refused;
 
 const shown = (e: unknown): e is Shown => e instanceof AppError || e instanceof Refused;
 
-const sentenceOf = (e: Shown): string => (e instanceof AppError ? (SENTENCES.get(e.code) ?? e.message) : e.message);
+const sayError = (e: AppError): AppError => {
+  const own = SENTENCES.get(e.code);
+  return own === undefined ? e : worded(e.code, own, e);
+};
+
+const notReady = (code: string, fault: FaultWords | null): AppError => (fault === null ? null : faultError(code, fault)) ?? worded(code, SHARE_TEXT.connectToShare);
+
+const sentenceOf = (e: Shown): string => (e instanceof AppError ? (SENTENCES.get(e.code) ?? errorWhole(e)) : e.message);
 
 const growing = (tries: number, first: number): number => Math.min(first * 2 ** tries, LATER_MS);
 
@@ -220,8 +231,9 @@ export class OwnShares {
     return this.host.owned().flatMap((m) => {
       const fault = this.host.link(m.shareId)?.fault ?? null;
       const told = (this.tries.get(m.shareId)?.error ?? this.jobs.get(m.shareId)?.error ?? null) !== null;
-      if (told || fault === null || !LOUD.has(fault.code) || fault.message === null) return [];
-      return [{ plan: m.plan, text: fault.cause === "keychain.missing" ? SHARE_TEXT.ownKeyMissing : fault.message }];
+      if (told || fault === null || !LOUD.has(fault.code)) return [];
+      const text = faultWhole(fault);
+      return text === null ? [] : [{ plan: m.plan, text: fault.cause === "keychain.missing" ? SHARE_TEXT.ownKeyMissing : text }];
     });
   }
 
@@ -249,7 +261,7 @@ export class OwnShares {
     } catch (e) {
       if (!(e instanceof AppError)) throw e;
       if (e.code === "share.pending") this.startLater(plan, ownerName, e, 0);
-      throw new AppError(e.code, sentenceOf(e), e);
+      throw sayError(e);
     }
   }
 
@@ -608,12 +620,13 @@ export class OwnShares {
         const link = this.host.link(id);
         if (link === undefined) return false;
         if (link.fault !== null && (link.stopped || link.fault.code === "lapsed")) {
-          throw new AppError(link.fault.cause ?? link.fault.code, link.fault.code === "lapsed" ? SHARE_TEXT.ownLapsed : (link.fault.message ?? SHARE_TEXT.connectToShare));
+          const code = link.fault.cause ?? link.fault.code;
+          throw link.fault.code === "lapsed" ? worded(code, SHARE_TEXT.ownLapsed) : notReady(code, link.fault);
         }
         return this.host.settled(link);
       },
       HOLD_MS,
-      () => new AppError("share.http", this.host.link(id)?.fault?.message ?? SHARE_TEXT.connectToShare),
+      () => notReady("share.http", this.host.link(id)?.fault ?? null),
       turn,
     );
   }

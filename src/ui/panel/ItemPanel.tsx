@@ -28,17 +28,21 @@ import { bindTextarea, type NoteBinding } from "./noteBinding";
 import { TextField } from "./TextField";
 import { AssigneesField } from "../people/AssigneesField";
 import { ASSIGNEES } from "../people/text";
+import { T } from "../../text";
+import { stepLabel } from "../../text/step";
+
+const TEXT = T.panel.item;
 
 const STATUSES: readonly { v: Status; label: string }[] = [
-  { v: "todo", label: "Not started" },
-  { v: "doing", label: "In progress" },
-  { v: "done", label: "Done" },
+  { v: "todo", label: TEXT.statuses.todo },
+  { v: "doing", label: TEXT.statuses.doing },
+  { v: "done", label: TEXT.statuses.done },
 ];
 
 const HORIZONS: readonly { v: Horizon; label: string }[] = [
-  { v: "now", label: "Now" },
-  { v: "next", label: "Next" },
-  { v: "later", label: "Later" },
+  { v: "now", label: T.names.virtualStep.now },
+  { v: "next", label: T.names.virtualStep.next },
+  { v: "later", label: T.names.virtualStep.later },
 ];
 
 const horizonOf = (v: string): Horizon => {
@@ -71,8 +75,6 @@ const dayText = (m: ReadonlyMap<ItemId, Day>, it: Item, what: string, today: Iso
   return fmtNear(toIso(d), today, style);
 };
 
-export const durText = (dur: number): string => `${dur} ${dur === 1 ? "working day" : "working days"}`;
-
 const scheduleOf = (it: Item): Schedule => {
   if (it.schedule === null) throw new Error(`ItemPanel: item ${it.id} has no schedule`);
   return it.schedule;
@@ -93,7 +95,7 @@ function ProgressField(p: { value: number; readOnly: boolean; onCommit(v: number
         min={0}
         max={100}
         step={5}
-        aria-label="Progress"
+        aria-label={TEXT.progress}
         data-detail-field="progress"
         value={draft}
         onChange={(e) => setDraft(Number(e.target.value))}
@@ -118,13 +120,13 @@ function GroupFields(p: { view: PlanView; item: Item }) {
   return (
     <>
       <div className="fields">
-        <label>Span</label>
+        <label>{TEXT.span}</label>
         <span className="val">{start === undefined || end === undefined ? "—" : `${fmtNear(toIso(start), p.view.today, style)} – ${fmtNear(toIso(end), p.view.today, style)}`}</span>
-        <label>Items</label>
+        <label>{TEXT.items}</label>
         <span className="val">{kids}</span>
       </div>
-      {progress !== undefined && <p className="val-line">{`Progress ${progress} %`}</p>}
-      <p className="note">A group's dates come from the items in it.</p>
+      {progress !== undefined && <p className="val-line">{T.panel.plan.progress(progress)}</p>}
+      <p className="note">{TEXT.groupDates}</p>
     </>
   );
 }
@@ -133,7 +135,7 @@ function HorizonField(p: { item: Item; horizon: Horizon; readOnly: boolean; run:
   const id = useId();
   return (
     <>
-      <label htmlFor={id}>Horizon</label>
+      <label htmlFor={id}>{TEXT.horizon}</label>
       {p.readOnly ? (
         <span className="val">{horizonLabel(p.horizon)}</span>
       ) : (
@@ -164,9 +166,9 @@ function StepField(p: { view: PlanView; item: Item; readOnly: boolean; run: Run 
   const current = board.steps.find((s) => s.id === at);
   return (
     <>
-      <label htmlFor={id}>Step</label>
+      <label htmlFor={id}>{TEXT.step}</label>
       {p.readOnly ? (
-        <span className="val">{current === undefined ? NO_STEP : current.name}</span>
+        <span className="val">{current === undefined ? NO_STEP : stepLabel(current)}</span>
       ) : (
         <select
           id={id}
@@ -184,7 +186,7 @@ function StepField(p: { view: PlanView; item: Item; readOnly: boolean; run: Run 
           )}
           {board.steps.map((s) => (
             <option key={s.id} value={s.id}>
-              {s.name}
+              {stepLabel(s)}
             </option>
           ))}
         </select>
@@ -211,11 +213,11 @@ function ScheduleFields(p: { view: PlanView; item: Item; readOnly: boolean; run:
   const longer = useRef<HTMLButtonElement>(null);
   return (
     <div className="fields">
-      <label>{milestone ? "Date" : "Start"}</label>
+      <label>{milestone ? TEXT.date : TEXT.start}</label>
       <TextField
         type="date"
         className="date-input"
-        label={milestone ? "Date" : "Start"}
+        label={milestone ? TEXT.date : TEXT.start}
         value={sc.start ?? ""}
         readOnly={p.readOnly}
         field="start"
@@ -225,14 +227,14 @@ function ScheduleFields(p: { view: PlanView; item: Item; readOnly: boolean; run:
       {sc.start === null && stepModeOf(p.view.plan) === "dates" && <HorizonField item={it} horizon={sc.horizon} readOnly={p.readOnly} run={p.run} />}
       {!milestone && (
         <>
-          <label>Duration</label>
+          <label>{TEXT.duration}</label>
           <span className="inline">
             {!p.readOnly && (
               <button
                 ref={shorter}
                 type="button"
                 className="step"
-                aria-label="Shorter by one working day"
+                aria-label={TEXT.shorter}
                 disabled={sc.dur <= 1}
                 onClick={(e) => pressStep(e.currentTarget, () => p.run.run({ t: "resize", item: it.id, dur: sc.dur - 1 }), longer, "ItemPanel")}
               >
@@ -240,11 +242,11 @@ function ScheduleFields(p: { view: PlanView; item: Item; readOnly: boolean; run:
               </button>
             )}
             {p.readOnly ? (
-              <span className="val">{durText(sc.dur)}</span>
+              <span className="val">{TEXT.days(sc.dur)}</span>
             ) : (
               <>
                 <WholeField
-                  label="Duration"
+                  label={TEXT.duration}
                   value={sc.dur}
                   min={1}
                   max={MAX_TASK_DUR}
@@ -253,7 +255,7 @@ function ScheduleFields(p: { view: PlanView; item: Item; readOnly: boolean; run:
                   field="dur"
                   onCommit={(dur) => p.run.run({ t: "resize", item: it.id, dur }) !== null}
                 />
-                <span className="val">{sc.dur === 1 ? "working day" : "working days"}</span>
+                <span className="val">{TEXT.dayUnit(sc.dur)}</span>
               </>
             )}
             {!p.readOnly && (
@@ -261,7 +263,7 @@ function ScheduleFields(p: { view: PlanView; item: Item; readOnly: boolean; run:
                 ref={longer}
                 type="button"
                 className="step"
-                aria-label="Longer by one working day"
+                aria-label={TEXT.longer}
                 disabled={sc.dur >= MAX_TASK_DUR}
                 onClick={(e) => pressStep(e.currentTarget, () => p.run.run({ t: "resize", item: it.id, dur: sc.dur + 1 }), shorter, "ItemPanel")}
               >
@@ -269,19 +271,19 @@ function ScheduleFields(p: { view: PlanView; item: Item; readOnly: boolean; run:
               </button>
             )}
           </span>
-          <label>End</label>
+          <label>{TEXT.end}</label>
           {dated && !p.readOnly ? (
-            <EndField view={p.view} item={it} label="End" run={p.run} field="end" />
+            <EndField view={p.view} item={it} label={TEXT.end} run={p.run} field="end" />
           ) : (
             <span className="val">{dated ? dayText(p.view.derived.end, it, "end", p.view.today, style) : "—"}</span>
           )}
         </>
       )}
       {stepModeOf(p.view.plan) === "steps" && <StepField view={p.view} item={it} readOnly={p.readOnly} run={p.run} />}
-      <label htmlFor={statusId}>Status</label>
+      <label htmlFor={statusId}>{TEXT.status}</label>
       {derivedFromPreds ? (
         <span className="val">
-          {shownStatus() === "done" ? "reached" : "open"} <span className="dimc">· from its predecessors</span>
+          {shownStatus() === "done" ? TEXT.reached : TEXT.open} <span className="dimc">{TEXT.fromPredecessors}</span>
         </span>
       ) : p.readOnly ? (
         <span className="val">{statusLabel(sc.status)}</span>
@@ -306,7 +308,7 @@ function ScheduleFields(p: { view: PlanView; item: Item; readOnly: boolean; run:
       <AssigneesField view={p.view} item={it} readOnly={p.readOnly} run={p.run} labelledBy={assigneesId} />
       {!milestone && (
         <>
-          <label>Progress</label>
+          <label>{TEXT.progress}</label>
           <ProgressField value={sc.progress} readOnly={p.readOnly} onCommit={(v) => schedule({ progress: v })} />
         </>
       )}
@@ -332,7 +334,7 @@ export function PlaceFields(p: { plan: PlanState; item: Item; readOnly: boolean;
   return (
     <>
       <div className="fields">
-        <label htmlFor={groupId}>Group</label>
+        <label htmlFor={groupId}>{TEXT.group}</label>
         {p.readOnly || current === undefined ? (
           <span className="val">{currentLabel}</span>
         ) : (
@@ -348,19 +350,19 @@ export function PlaceFields(p: { plan: PlanState; item: Item; readOnly: boolean;
       {!p.readOnly && (
         <div className="actions">
           <button ref={upButton} type="button" className="button-small" disabled={up === null} onClick={up === null ? undefined : (e) => pressStep(e.currentTarget, () => p.run.run(up), downButton, "ItemPanel")}>
-            Move up
+            {TEXT.moveUp}
           </button>
           <button ref={downButton} type="button" className="button-small" disabled={down === null} onClick={down === null ? undefined : (e) => pressStep(e.currentTarget, () => p.run.run(down), upButton, "ItemPanel")}>
-            Move down
+            {TEXT.moveDown}
           </button>
           {p.onDuplicate !== undefined && (
             <button type="button" className="button-small" onClick={p.onDuplicate}>
-              Duplicate
+              {TEXT.duplicate}
             </button>
           )}
           {it.schedule !== null && it.schedule.start !== null && (
             <button type="button" className="button-small" onClick={() => p.run.run({ t: "schedule", item: it.id, set: { start: null } })}>
-              Unschedule
+              {TEXT.unschedule}
             </button>
           )}
         </div>
@@ -407,7 +409,7 @@ function Note(p: { session: PlanSession; item: ItemId; readOnly: boolean; comman
     if (k === "redo") b.redo();
     else b.undo();
   };
-  return <textarea ref={ref} aria-label="Notes" data-detail-field="note" placeholder="Anything worth knowing about this item" readOnly={p.readOnly} onKeyDown={onKeyDown} />;
+  return <textarea ref={ref} aria-label={TEXT.notes} data-detail-field="note" placeholder={TEXT.notesPlaceholder} readOnly={p.readOnly} onKeyDown={onKeyDown} />;
 }
 
 function FirstChoice(p: { view: PlanView; item: ItemId; local: string }) {
@@ -441,7 +443,7 @@ export function ItemPanel(p: { session: PlanSession; item: ItemId; local: string
       <FirstChoice view={view} item={it.id} local={p.local} />
       <TextField
         className="title-input"
-        label="Name"
+        label={TEXT.name}
         value={it.name}
         readOnly={readOnly}
         field="name"
@@ -457,12 +459,12 @@ export function ItemPanel(p: { session: PlanSession; item: ItemId; local: string
         onDuplicate={() => duplicateRow(run.run, () => p.session.view(), ui, setUi, viewer, it.id)}
       />
       {it.kind !== "group" && <LinksEditor view={view} item={it} readOnly={readOnly} frame={p.frame ?? "dialog"} run={run} />}
-      <h2>Notes</h2>
+      <h2>{TEXT.notes}</h2>
       <Note session={p.session} item={it.id} readOnly={readOnly} command={p.command} />
       {!readOnly && (
         <div className="actions">
           <button type="button" className="button-small button-danger" onClick={() => run.run({ t: "trash", items: [it.id] })}>
-            Delete
+            {TEXT.delete}
           </button>
         </div>
       )}

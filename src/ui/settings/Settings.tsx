@@ -11,9 +11,9 @@ import type { Updates } from "../../store/updates";
 import { chipText, type SyncState } from "../../sync/manager";
 import { docName, useSyncRegistry, useSyncState } from "../../sync/SyncProvider";
 import { DISCARDED, useTheme, type ThemeApi } from "../../design/theme/ThemeContext";
+import { T } from "../../text";
 import { STEP_TITLE } from "../board/text";
 import { CalendarBody, CALENDAR_DRAFT, type CalendarStash } from "../calendar/CalendarDialog";
-import { messageOf } from "../calendar/message";
 import { Dialog, focusables } from "../common/Dialog";
 import { PERSON_TITLE } from "../people/text";
 import { letGoOfFocus, requestCloseOf, useBackLayer, useCloseGuard, type AfterClose, type CloseReason, type DraftGuard } from "../common/dismiss";
@@ -22,6 +22,8 @@ import { toast } from "../../design/ui/Toast";
 import { Baselines } from "../panel/Baselines";
 import { commitPlanName } from "../panel/planName";
 import { TextField } from "../panel/TextField";
+import type { LanguageWorld } from "../language";
+import { reloadPage } from "../reload";
 import { useRun } from "../run";
 import { backupFlow } from "../shell/fileFlows";
 import type { PlanFiles } from "../shell/selection";
@@ -44,10 +46,17 @@ import { BACK_TO_PEOPLE, BACK_TO_SETTINGS, BACK_TO_WORKFLOW, SettingsRoot, Sheet
 import { filterSections, isPlanSection, sectionTitle, SETTINGS_SECTIONS, shownSections, type RowSpec, type SectionMatch, type SectionSpec } from "./sections";
 import { StepPage } from "./StepPage";
 import { Workflow } from "./Workflow";
+import { toastError } from "../common/toastError";
+import { errorSaid } from "../../services/errorSaid";
+import { SaidText } from "../common/SaidText";
+import type { Said } from "../../services/appError";
+import { stepLabel } from "../../text/step";
 
-export const SETTINGS_TITLE = "Settings";
+const TEXT = T.settings;
 
-export const THEME_DRAFT: DraftGuard = { title: "Discard theme changes?", message: "Your colour changes are not saved yet." };
+export const SETTINGS_TITLE = TEXT.title;
+
+export const THEME_DRAFT: DraftGuard = TEXT.themeDraft;
 
 export function closeSettings(api: ThemeApi, onClose: () => void, asked = false): void {
   api.preview(null);
@@ -97,6 +106,7 @@ export interface SettingsWorld {
   syncPanes: ReactNode;
   syncTabs?: boolean;
   planLocked: boolean;
+  language: LanguageWorld;
 }
 
 interface Jump {
@@ -125,8 +135,9 @@ interface DetailReturn {
 
 function nameIn(session: PlanSession, ref: DetailRef): string | null {
   const view = session.view();
-  const found = ref.kind === "person" ? view.people.people.find((x) => x.id === ref.id) : stepsOf(view.plan).find((s) => s.id === ref.id);
-  return found === undefined ? null : found.name;
+  if (ref.kind === "person") return view.people.people.find((x) => x.id === ref.id)?.name ?? null;
+  const step = stepsOf(view.plan).find((s) => s.id === ref.id);
+  return step === undefined ? null : stepLabel(step);
 }
 
 interface Group {
@@ -135,17 +146,13 @@ interface Group {
   matches: readonly SectionMatch[];
 }
 
-const trashLine = (name: string): string => `Moves “${name}” to the Trash. Restore it from the plan list's Trash.`;
-
-const DELETE_FOREVER_LINE = "To delete this plan forever, move it to the Trash, then choose Delete forever there.";
-
 function OverviewSection(p: { session: PlanSession; readOnly: boolean }) {
   const view = usePlanView(p.session);
   const run = useRun(p.session);
   const name = view.plan.name;
   return (
-    <Row section="overview" row="name" label="Name">
-      <TextField className="settings-plan-name" label="Plan name" value={name} readOnly={p.readOnly} onCommit={(next) => commitPlanName(run, name, next)} />
+    <Row section="overview" row="name" label={TEXT.row.overview.name}>
+      <TextField className="settings-plan-name" label={TEXT.overview.planName} value={name} readOnly={p.readOnly} onCommit={(next) => commitPlanName(run, name, next)} />
     </Row>
   );
 }
@@ -154,7 +161,7 @@ function BaselinesSection(p: { session: PlanSession; readOnly: boolean }) {
   const view = usePlanView(p.session);
   const run = useRun(p.session);
   return (
-    <Row section="baselines" row="baselines" label="Baselines" stack>
+    <Row section="baselines" row="baselines" label={TEXT.row.baselines.baselines} stack>
       <Baselines view={view} readOnly={p.readOnly} run={run} titled={false} />
     </Row>
   );
@@ -162,7 +169,7 @@ function BaselinesSection(p: { session: PlanSession; readOnly: boolean }) {
 
 interface RegionFailure {
   region: RegionRef;
-  message: string;
+  said: Said;
 }
 
 function WorkingTimeSection(p: { session: PlanSession; clock: Clock; frame: SettingsFrame; stash: RefObject<CalendarStash | null> }) {
@@ -188,8 +195,8 @@ function WorkingTimeSection(p: { session: PlanSession; clock: Clock; frame: Sett
     registry.setLastRegion(region).then(
       () => undefined,
       (e: unknown) => {
-        if (live.current) setFailure({ region, message: messageOf(e) });
-        else if (e instanceof AppError) toast(e.message, "bad");
+        if (live.current) setFailure({ region, said: errorSaid(e) });
+        else if (e instanceof AppError) toastError(e);
         if (!(e instanceof AppError)) throw e;
       },
     );
@@ -214,9 +221,11 @@ function WorkingTimeSection(p: { session: PlanSession; clock: Clock; frame: Sett
       />
       {failure !== null && (
         <div className="cal-failed settings-region-failed">
-          <span className="note bad">{failure.message}</span>
+          <span className="note bad">
+            <SaidText of={failure.said} />
+          </span>
           <button type="button" className="button-small" onClick={() => save(failure.region)}>
-            Try again
+            {TEXT.tryAgain}
           </button>
         </div>
       )}
@@ -228,14 +237,14 @@ function DangerSection(p: { session: PlanSession; locked: boolean; onTrash(): vo
   const view = usePlanView(p.session);
   return (
     <>
-      <Row section="danger" row="trash" label="Move to Trash" stack>
+      <Row section="danger" row="trash" label={TEXT.row.danger.trash} stack>
         <button type="button" className="button-danger" disabled={p.locked} onClick={p.onTrash}>
-          Move to Trash
+          {TEXT.row.danger.trash}
         </button>
-        <p className="settings-line">{trashLine(view.plan.name)}</p>
+        <p className="settings-line">{TEXT.danger.trashLine(view.plan.name)}</p>
       </Row>
-      <Row section="danger" row="delete" label="Delete forever" stack>
-        <p className="settings-line">{DELETE_FOREVER_LINE}</p>
+      <Row section="danger" row="delete" label={TEXT.row.danger.delete} stack>
+        <p className="settings-line">{TEXT.danger.deleteLine}</p>
       </Row>
     </>
   );
@@ -259,12 +268,12 @@ export function trashLocked(plans: readonly PlanListing[], planId: PlanId | null
   return listing === undefined || isGuestCopy(listing) || (listing.space !== null && spaceReadOnly);
 }
 
-const countLine = (n: number, q: string): string => (n === 0 ? `No setting matches “${q}”.` : n === 1 ? "1 section matches." : `${n} sections match.`);
+const countLine = (n: number, query: string): string => (n === 0 ? TEXT.none(query) : TEXT.found(n));
 
 function groupsOf(matches: readonly SectionMatch[], planName: string | null): Group[] {
   const app: Group = {
     key: "app",
-    title: "App",
+    title: TEXT.app,
     matches: matches.filter((m) => !m.section.plan),
   };
   const plan: Group[] =
@@ -547,7 +556,7 @@ export function SettingsView(p: SettingsProps & SettingsWorld) {
   const content = (s: SectionSpec): ReactNode => {
     switch (s.id) {
       case "general":
-        return <General session={p.session} device={p.device} renameDevice={p.renameDevice} clock={p.clock} updates={p.updates} onPeople={toPeople} />;
+        return <General session={p.session} device={p.device} renameDevice={p.renameDevice} clock={p.clock} updates={p.updates} draft={api.draft === null ? null : THEME_DRAFT} language={p.language} onPeople={toPeople} />;
       case "theme":
         return (
           <>
@@ -558,7 +567,7 @@ export function SettingsView(p: SettingsProps & SettingsWorld) {
       case "sync":
         return (
           <>
-            <Row section="sync" row="status" label="Status">
+            <Row section="sync" row="status" label={TEXT.row.sync.status}>
               <p className={`settings-status ${syncTone(p.sync)}`}>{chipText(p.sync, p.syncName)}</p>
             </Row>
             <div className="settings-sync">{p.syncPanes}</div>
@@ -664,8 +673,8 @@ export function SettingsView(p: SettingsProps & SettingsWorld) {
           <input
             type="search"
             className="settings-search"
-            aria-label="Search settings"
-            placeholder="Search settings"
+            aria-label={TEXT.search}
+            placeholder={TEXT.search}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={onSearchKey}
@@ -673,7 +682,7 @@ export function SettingsView(p: SettingsProps & SettingsWorld) {
           <p className="settings-count" role="status" aria-live="polite">
             {searching ? countLine(matches.length, query.trim()) : ""}
           </p>
-          <nav ref={navRef} className="settings-nav" aria-label="Settings sections">
+          <nav ref={navRef} className="settings-nav" aria-label={TEXT.sectionList}>
             {groups.map((g) => (
               <div key={g.key} className="settings-nav-group" data-group={g.key} role="group" aria-labelledby={`${groupId}-${g.key}`}>
                 <div id={`${groupId}-${g.key}`} className="settings-nav-title">
@@ -699,7 +708,7 @@ export function SettingsView(p: SettingsProps & SettingsWorld) {
                 ))}
               </div>
             ))}
-            {groups.length === 0 && <p className="settings-empty">{`No setting matches “${query.trim()}”.`}</p>}
+            {groups.length === 0 && <p className="settings-empty">{TEXT.none(query.trim())}</p>}
           </nav>
         </aside>
         <div ref={main} className="settings-main">
@@ -738,6 +747,7 @@ export function Settings(p: SettingsProps) {
       syncPanes={panes}
       syncTabs={syncTabs}
       planLocked={planLocked}
+      language={{ flush: () => registry.flush(), settingsError: () => registry.settingsError(), reload: reloadPage }}
     />
   );
 }

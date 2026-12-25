@@ -3,15 +3,14 @@ import { Refused } from "../../actions/intents";
 import { CANCEL_LABEL, usesNativeAlert, type NativeAsk } from "../../services/alert";
 import { AppError } from "../../services/ipc";
 import type { Registry } from "../../store/registry";
+import { T } from "../../text";
 import { Dialog } from "../common/Dialog";
 import { inFlight } from "../../design/ui/inFlight";
 import { NativeConfirm } from "../common/NativeConfirm";
 import { Sheet } from "../common/Sheet";
-import { toast } from "../../design/ui/Toast";
+import { toastError } from "../common/toastError";
 
-export const RELOAD_LABEL = "Load again from the server";
-export const RELOAD_TEXT = "Changes this device had not sent to the server are not loaded again; the damaged files stay on this device.";
-export const RELOAD_CONFIRM = "Load again";
+export const { title: RELOAD_LABEL, text: RELOAD_TEXT, confirm: RELOAD_CONFIRM } = T.shell.reload;
 
 export const RELOAD_ASK: NativeAsk = { title: RELOAD_LABEL, message: RELOAD_TEXT, confirm: { label: RELOAD_CONFIRM, destructive: false }, cancel: CANCEL_LABEL };
 
@@ -20,7 +19,7 @@ async function reloadNow(registry: Registry, docId: string, close: () => void): 
     await registry.reloadFromServer(docId);
   } catch (e) {
     if (!(e instanceof AppError || e instanceof Refused)) throw e;
-    toast(e.message, "bad");
+    toastError(e);
     return;
   }
   close();

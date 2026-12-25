@@ -1,4 +1,4 @@
-import { inPlanWindow, type DayOrder, type IsoDate } from "../../domain/dates";
+import { inPlanWindow, type IsoDate, type SystemOrder } from "../../domain/dates";
 import { MAX_TASK_DUR, type LinkType } from "../../domain/model";
 
 export type DateOrder = "dmy" | "mdy";
@@ -74,7 +74,7 @@ const openParts = (cells: readonly string[]): (readonly [number, number])[] =>
     return m === null || m[2] === "." ? [] : [[Number(m[1]), Number(m[3])]];
   });
 
-export function guessOrder(cells: readonly string[], locale: DayOrder): DateOrder {
+export function guessOrder(cells: readonly string[], locale: SystemOrder): DateOrder {
   const parts = openParts(cells);
   if (parts.some(([first]) => first > 12)) return "dmy";
   if (parts.some(([, second]) => second > 12)) return "mdy";

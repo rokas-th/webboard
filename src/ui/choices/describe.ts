@@ -1,4 +1,4 @@
-import { q, workingDays } from "../../actions/copy";
+import { q } from "../../actions/copy";
 import { regionKey } from "../../domain/calendar";
 import { fmtShort, type DateStyle, type WeekStart } from "../../domain/dates";
 import { followGroup, NO_NAMES } from "../../domain/defaults";
@@ -6,12 +6,18 @@ import type { DefaultsValue, ItemId, PlanState, StepId } from "../../domain/mode
 import { peopleOf } from "../../domain/people";
 import { stepsOf, type Step } from "../../domain/steps";
 import type { ActionId, UnitKey } from "../../log/types";
-import { choiceOf, heldItems, type Choice } from "../../plan/choices";
+import { choiceOf, heldItems, sideState, type Choice } from "../../plan/choices";
 import { decodeAs, key, parseKey } from "../../plan/units";
 import type { PlanView } from "../../store/doc";
+import { T } from "../../text";
+import type { DefaultsSay, UnitSay } from "../../text/en/choices";
 import { planGroupPath } from "../list/groups";
 import { regionText, weekdaysText } from "../panel/calendarText";
 import { orderedSides } from "./order";
+import { stepLabel } from "../../text/step";
+
+const TEXT = T.choices;
+const VALUE = TEXT.value;
 
 const nameOf = (plan: PlanState, id: ItemId): string => {
   const it = plan.items.get(id);
@@ -19,23 +25,17 @@ const nameOf = (plan: PlanState, id: ItemId): string => {
   return it.name;
 };
 
-const signed = (n: number): string => (n < 0 ? `−${-n}` : `+${n}`);
-
-const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
-
-const andList = (parts: readonly string[]): string => (parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`);
-
-const STATUS_TAIL: Readonly<Record<"todo" | "doing" | "done", string>> = { todo: "", doing: " · in progress", done: " · done" };
-
 function spanText(from: string, to: string, style: DateStyle): string {
   if (from === to) return fmtShort(from, style);
   if (style.format !== "system" || from.slice(0, 7) !== to.slice(0, 7)) return `${fmtShort(from, style)}–${fmtShort(to, style)}`;
-  return style.order === "dm" ? `${Number(from.slice(8, 10))}–${fmtShort(to, style)}` : `${fmtShort(from, style)}–${Number(to.slice(8, 10))}`;
-}
-
-function closureText(from: string, to: string, name: string, style: DateStyle): string {
-  const span = spanText(from, to, style);
-  return `closure ${span} ${q(name)}`;
+  switch (style.order) {
+    case "dm":
+      return `${Number(from.slice(8, 10))}–${fmtShort(to, style)}`;
+    case "md":
+      return `${fmtShort(from, style)}–${Number(to.slice(8, 10))}`;
+    case "dm-de":
+      return `${Number(from.slice(8, 10))}.–${fmtShort(to, style)}`;
+  }
 }
 
 function sourceText(region: string, plan: PlanState): string {
@@ -44,7 +44,7 @@ function sourceText(region: string, plan: PlanState): string {
   if (region === "opm") return "US OPM";
   if (region.startsWith("ics:")) {
     const own = plan.calendar.region;
-    return own !== null && own.src === "ics" && regionKey(own) === region ? regionText(own) : "a calendar link";
+    return own !== null && own.src === "ics" && regionKey(own) === region ? regionText(own) : VALUE.calendarLink;
   }
   throw new Error(`Unknown holiday region ${region}`);
 }
@@ -56,120 +56,118 @@ export function describeUnit(u: UnitKey, v: unknown, plan: PlanState, labels: Re
     case "n":
       return q(decodeAs("name", u, v));
     case "e":
-      return decodeAs("existence", u, v).t ? "in the Trash" : "in the plan";
+      return decodeAs("existence", u, v).t ? VALUE.inTrash : VALUE.inPlan;
     case "s": {
       const s = decodeAs("sched", u, v);
-      const start = s.start === null ? "unscheduled" : `starts ${fmtShort(s.start, style)}`;
-      const dur = s.dur === 0 ? "" : ` · ${workingDays(s.dur)}`;
-      return `${start}${dur}${STATUS_TAIL[s.status]}`;
+      return VALUE.schedule(s.start === null ? null : fmtShort(s.start, style), s.dur, s.status);
     }
     case "p": {
       const parent = decodeAs("place", u, v).parent;
-      return parent === null ? "at the top level" : `in ${q(planGroupPath(plan, parent))}`;
+      return VALUE.place(parent === null ? null : planGroupPath(plan, parent));
     }
-    case "r": {
-      const refs = Object.keys(decodeAs("refs", u, v)).sort();
-      return refs.length === 0 ? "no references" : `${count(refs.length, "reference", "references")}: ${refs.join(", ")}`;
-    }
+    case "r":
+      return VALUE.references(Object.keys(decodeAs("refs", u, v)).sort());
     case "l": {
       const l = decodeAs("link", u, v);
-      if (l === null) return "no link";
-      return l.lag === 0 ? l.type : `${l.type} ${signed(l.lag)}d`;
+      return l === null ? VALUE.noLink : VALUE.link(l.type, l.lag);
     }
     case "cr": {
       const r = decodeAs("region", u, v);
-      return r === null ? "no holiday region" : `holiday region ${regionText(r)}`;
+      return VALUE.region(r === null ? null : regionText(r));
     }
     case "cw":
       return weekdaysText(decodeAs("weekdays", u, v), week);
     case "cc": {
       const c = decodeAs("closure", u, v);
-      return c === null ? "no closure" : closureText(c.from, c.to, c.name, style);
+      return c === null ? VALUE.noClosure : VALUE.closure(spanText(c.from, c.to, style), c.name);
     }
     case "ct": {
       const t = decodeAs("tuning", u, v);
-      if (t === null) return "not tuned";
-      if (t.kind === "add") return `day off ${q(t.name)}`;
-      return t.kind === "work" ? "work this day" : "counted as a day off";
+      if (t === null) return VALUE.notTuned;
+      if (t.kind === "add") return VALUE.dayOff(t.name);
+      return t.kind === "work" ? VALUE.workDay : VALUE.countedOff;
     }
     case "ch": {
       const y = decodeAs("holidayYear", u, v);
-      if (y === null) return `${k.arg}: no holiday data`;
-      return `${k.arg}: ${count(y.days.length, "day", "days")} from ${sourceText(y.region, plan)}`;
+      return y === null ? VALUE.noHolidays(k.arg) : VALUE.holidays(k.arg, y.days.length, sourceText(y.region, plan));
     }
     case "b": {
       const b = decodeAs("baseline", u, v);
-      return b === null ? "removed" : `baseline ${q(b.name)}`;
+      return VALUE.baseline(b === null ? null : b.name);
     }
     case "a": {
-      if (decodeAs("activity", u, v)) return "this change stands";
+      if (decodeAs("activity", u, v)) return VALUE.stands;
       const label = labels.get(k.arg);
       if (label === undefined) throw new Error(`No label for action ${k.arg}`);
-      return `this change is undone: ${label}`;
+      return VALUE.undone(label);
     }
     case "ws": {
       const s = decodeAs("step", u, v);
-      if (s === null) return "removed";
-      return `step ${q(s.n)} · ${s.c}${s.d === true ? " · completes" : ""}${s.l === undefined ? "" : ` · limit ${s.l}`}`;
+      return VALUE.step(s === null ? null : { name: stepLabel({ id: k.arg, name: s.n }), colour: s.c, completes: s.d === true, limit: s.l ?? null });
     }
     case "wi": {
       const ref = decodeAs("stepRef", u, v);
-      if (ref === null) return "no step";
-      const s = liveStep(plan, ref);
-      return s === undefined ? "in a removed step" : `in step ${q(s.name)}`;
+      return ref === null ? VALUE.noStep : VALUE.inStep(liveStepName(plan, ref));
     }
     case "wr":
-      return decodeAs("rank", u, v) === null ? "in outline order on the Board" : "placed by hand on the Board";
+      return decodeAs("rank", u, v) === null ? VALUE.outlineOrder : VALUE.byHand;
     case "pp": {
       const p = decodeAs("person", u, v);
-      return p === null ? "removed" : `person ${q(p.n)} · ${p.i} · ${p.c}`;
+      return VALUE.person(p === null ? null : { name: p.n, initials: p.i, colour: p.c });
     }
     case "pa": {
       const ids = decodeAs("assignees", u, v) ?? [];
-      if (ids.length === 0) return "unassigned";
       const live = peopleOf(plan).filter((p) => ids.includes(p.id));
-      const former = ids.length - live.length;
-      const formerPart = former === 0 ? [] : [former === 1 ? "a former person" : `${former} former people`];
-      return `assigned to ${andList([...live.map((p) => q(p.name)), ...formerPart])}`;
+      return VALUE.assigned(
+        live.map((p) => p.name),
+        ids.length - live.length,
+      );
     }
     case "pd":
-      return defaultsText(decodeAs("defaults", u, v), plan);
+      return VALUE.defaults(defaultsSay(decodeAs("defaults", u, v), plan));
   }
 }
 
-function defaultGroupText(plan: PlanState, id: ItemId | null): string {
-  if (id === null) return "plan root";
+function defaultGroup(plan: PlanState, id: ItemId | null): DefaultsSay["group"] {
+  if (id === null) return { k: "root" };
   const gone = followGroup(plan, id, NO_NAMES).gone;
   if (gone === null) {
     const group = plan.items.get(id);
     if (group === undefined) throw new Error(`pd: the followed group ${id} is not in the plan`);
-    return `into ${q(group.name)}`;
+    return { k: "in", name: group.name };
   }
-  if (gone.why === "missing" || gone.name === null) return "into a missing group";
-  return gone.why === "trashed" ? `into ${q(gone.name)} (in the Trash)` : `into ${q(gone.name)}, not a group`;
+  if (gone.why === "missing" || gone.name === null) return { k: "missing" };
+  return { k: gone.why === "trashed" ? "trashed" : "notGroup", name: gone.name };
 }
 
-function defaultStepText(plan: PlanState, id: StepId | null): string {
-  if (id === null) return "first open step";
+function defaultStep(plan: PlanState, id: StepId | null): DefaultsSay["step"] {
+  if (id === null) return { k: "firstOpen" };
   const step = liveStep(plan, id);
-  if (step === undefined) return "to a removed step";
-  return step.completes ? `to ${q(step.name)}, which completes items` : `to ${q(step.name)}`;
+  return step === undefined ? { k: "removed" } : { k: step.completes ? "completing" : "open", name: stepLabel(step) };
 }
 
-function defaultsText(d: DefaultsValue, plan: PlanState): string {
-  const person = d.who === null ? undefined : peopleOf(plan).find((p) => p.id === d.who);
-  return [
-    count(d.dur, "day", "days"),
-    d.dated ? "dated" : "undated",
-    d.who === null ? "nobody" : person === undefined ? "a removed person" : q(person.name),
-    defaultGroupText(plan, d.group),
-    defaultStepText(plan, d.step),
-  ].join(" · ");
+function defaultWho(plan: PlanState, id: DefaultsValue["who"]): DefaultsSay["who"] {
+  if (id === null) return { k: "nobody" };
+  const person = peopleOf(plan).find((p) => p.id === id);
+  return person === undefined ? { k: "removed" } : { k: "person", name: person.name };
 }
+
+const defaultsSay = (d: DefaultsValue, plan: PlanState): DefaultsSay => ({
+  days: d.dur,
+  dated: d.dated,
+  who: defaultWho(plan, d.who),
+  group: defaultGroup(plan, d.group),
+  step: defaultStep(plan, d.step),
+});
 
 const liveStep = (plan: PlanState, id: StepId): Step | undefined => stepsOf(plan).find((s) => s.id === id);
 
-export function unitSubject(u: UnitKey, plan: PlanState): string {
+const liveStepName = (plan: PlanState, id: StepId): string | null => {
+  const step = liveStep(plan, id);
+  return step === undefined ? null : stepLabel(step);
+};
+
+export function unitSay(u: UnitKey, plan: PlanState): UnitSay {
   const k = parseKey(u);
   switch (k.kind) {
     case "e":
@@ -180,37 +178,32 @@ export function unitSubject(u: UnitKey, plan: PlanState): string {
     case "wi":
     case "wr":
     case "pa":
-      return q(nameOf(plan, k.arg));
-    case "l": {
+      return { k: "item", name: nameOf(plan, k.arg) };
+    case "l":
       if (k.to === undefined) throw new Error(`Link ${u} has no successor`);
-      return `The link ${q(nameOf(plan, k.arg))} → ${q(nameOf(plan, k.to))}`;
-    }
+      return { k: "link", from: nameOf(plan, k.arg), to: nameOf(plan, k.to) };
     case "cr":
     case "cw":
     case "cc":
     case "ct":
     case "ch":
-      return "The calendar";
+      return { k: "calendar" };
     case "pn":
-      return "The plan name";
-    case "b": {
-      const b = plan.baselines.get(k.arg);
-      return b === undefined ? "A removed baseline" : `Baseline ${q(b.name)}`;
-    }
+      return { k: "planName" };
+    case "b":
+      return { k: "baseline", name: plan.baselines.get(k.arg)?.name ?? null };
     case "a":
-      return "The change";
-    case "ws": {
-      const s = liveStep(plan, k.arg);
-      return s === undefined ? "A removed step" : `The step ${q(s.name)}`;
-    }
-    case "pp": {
-      const p = peopleOf(plan).find((x) => x.id === k.arg);
-      return p === undefined ? "A removed person" : `The person ${q(p.name)}`;
-    }
+      return { k: "change" };
+    case "ws":
+      return { k: "step", name: liveStepName(plan, k.arg) };
+    case "pp":
+      return { k: "person", name: peopleOf(plan).find((x) => x.id === k.arg)?.name ?? null };
     case "pd":
-      return "The plan’s defaults";
+      return { k: "defaults" };
   }
 }
+
+export const unitSubject = (u: UnitKey, plan: PlanState): string => TEXT.subject(unitSay(u, plan));
 
 export function itemChoices(view: PlanView, item: ItemId): Choice[] {
   const links = [...view.plan.links.values()].filter((l) => l.from === item || l.to === item).map((l) => key.l(l.from, l.to));
@@ -224,8 +217,8 @@ export function heldChoice(view: PlanView): Choice | null {
   return item === undefined ? null : (view.choices.find((c) => heldItems([c], view.plan).has(item)) ?? null);
 }
 
-export function bannerText(choice: Choice, local: string): string {
-  const labels = orderedSides(choice, local).map((s) => s.label);
-  const names = labels.length < 2 ? labels.join("") : `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}`;
-  return `Changed on ${names}. Choose which to keep.`;
-}
+export const bannerText = (choice: Choice, local: string): string => TEXT.changedOn(orderedSides(choice, local).map((s) => s.said));
+
+export const sideText = (choice: Choice, side: string, plan: PlanState): string => TEXT.side(sideState(choice, side, plan));
+
+export const choiceText = (choice: Choice, local: string, plan: PlanState): string => TEXT.either(orderedSides(choice, local).map((s) => sideState(choice, s.key, plan)));

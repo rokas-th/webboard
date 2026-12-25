@@ -1,0 +1,31 @@
+import type { Text } from "../en";
+import { actions } from "./actions";
+import { board } from "./board";
+import { calendar } from "./calendar";
+import { choices } from "./choices";
+import { common } from "./common";
+import { dates } from "./dates";
+import { errors } from "./errors";
+import { files } from "./files";
+import { filter } from "./filter";
+import { importing } from "./import";
+import { language } from "./language";
+import { list } from "./list";
+import { names } from "./names";
+import { palette } from "./palette";
+import { panel } from "./panel";
+import { people } from "./people";
+import { phone } from "./phone";
+import { pick } from "./pick";
+import { plans } from "./plans";
+import { print } from "./print";
+import { search } from "./search";
+import { settings } from "./settings";
+import { share } from "./share";
+import { shell } from "./shell";
+import { sync } from "./sync";
+import { timeline } from "./timeline";
+
+export const de: Text = { actions, board, calendar, choices, common, dates, errors, files, filter, import: importing, language, list, names, palette, panel, people, phone, pick, plans, print, search, settings, share, shell, sync, timeline };
+
+export const DE_MISSING: readonly (keyof Text)[] = [];

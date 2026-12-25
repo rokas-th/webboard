@@ -3,6 +3,7 @@ import { newItemIntent } from "../../actions/newItem";
 import type { IsoDate } from "../../domain/dates";
 import type { ItemId, ItemKind } from "../../domain/model";
 import { usePlanView, type PlanSession } from "../../store/session";
+import { T } from "../../text";
 import { HeldChip } from "../choices/HeldChip";
 import { NewItemMenu } from "../common/NewItemMenu";
 import { pressStep } from "../../design/ui/stepFocus";
@@ -35,8 +36,8 @@ function PlanTools(p: { session: PlanSession; files: PlanFiles; today(): IsoDate
         ref={undoButton}
         type="button"
         className="button-small phone-glyph"
-        aria-label="Undo"
-        title="Undo"
+        aria-label={T.common.undo}
+        title={T.common.undo}
         disabled={readOnly || !p.session.canUndo()}
         onClick={(e) => pressStep(e.currentTarget, () => run.undo(), redoButton, "PhoneTopBar")}
       >
@@ -46,15 +47,15 @@ function PlanTools(p: { session: PlanSession; files: PlanFiles; today(): IsoDate
         ref={redoButton}
         type="button"
         className="button-small phone-glyph"
-        aria-label="Redo"
-        title="Redo"
+        aria-label={T.common.redo}
+        title={T.common.redo}
         disabled={readOnly || !p.session.canRedo()}
         onClick={(e) => pressStep(e.currentTarget, () => run.redo(), undoButton, "PhoneTopBar")}
       >
         ↷
       </button>
       <SyncChip compact />
-      <button type="button" className="button-small phone-more" aria-label="Plan" aria-haspopup="dialog" onClick={() => setSheet(true)}>
+      <button type="button" className="button-small phone-more" aria-label={T.phone.plan} aria-haspopup="dialog" onClick={() => setSheet(true)}>
         ⋯
       </button>
       {sheet && ui.dialog === null && <PlanSheet session={p.session} files={p.files} onDuplicate={p.onDuplicate} onSaveTemplate={p.onSaveTemplate} onClose={() => setSheet(false)} />}
@@ -76,7 +77,7 @@ export function PhoneTopBar(p: {
   return (
     <header className="phone-head">
       <button type="button" className="button-small" onClick={p.onPlans}>
-        Plans
+        {T.plans.list.title}
       </button>
       {p.session !== null ? (
         <PlanTools

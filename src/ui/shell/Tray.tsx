@@ -13,7 +13,7 @@ import { useUiValue } from "../state";
 import { geometry } from "../timeline/geometry";
 import { isClick } from "../timeline/gesture";
 import { chartWidth } from "../timeline/Timeline";
-import { ALL_DATED, DRAG_HINT, NONE_FITS, TAP_HINT, trayTitle } from "./trayText";
+import { ALL_DATED, DRAG_HINT, LEGEND, NONE_FITS, TAP_HINT, trayTitle } from "./trayText";
 
 export const TRAY_HEIGHT = "--tray-h";
 
@@ -128,23 +128,23 @@ export function Tray(p: { session: PlanSession; filtered: Filtered; readOnly: bo
       <span className="legend">
         <span>
           <i className="lb" />
-          task
+          {LEGEND.task}
         </span>
         <span>
           <i className="lm" />
-          milestone
+          {LEGEND.milestone}
         </span>
         <span>
           <i className="ll" />
-          late
+          {LEGEND.late}
         </span>
         <span>
           <i className="lc" />
-          conflict
+          {LEGEND.conflict}
         </span>
         <span>
           <i className="lh" />
-          held
+          {LEGEND.held}
         </span>
       </span>
       {floating !== null && (

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useSyncExternalStore } from "react";
 import type { PlanId, StepId } from "../../domain/model";
 import { toast } from "../../design/ui/Toast";
-import { FOLD_LIMIT, HIDE_LIMIT, PREFS_UNREADABLE } from "./text";
+import { FOLD_LIMIT, HIDE_LIMIT, PREFS_UNREADABLE, prefsRecord } from "./text";
 
 export interface BoardPrefs {
   v: 2;
@@ -67,7 +67,7 @@ export function readBoardPrefs(storage: Storage, plan: PlanId): BoardPrefs {
   const parsed = parseBoardPrefs(raw);
   if (parsed !== null) return parsed;
   storage.removeItem(boardKey(plan));
-  toast(PREFS_UNREADABLE, "bad", `The record was: ${raw.length > SHOWN_RAW ? `${raw.slice(0, SHOWN_RAW)}… (${raw.length} characters)` : raw}`);
+  toast(PREFS_UNREADABLE, "bad", prefsRecord(raw, SHOWN_RAW));
   notify();
   return EMPTY_BOARD_PREFS;
 }

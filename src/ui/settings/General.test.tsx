@@ -2,8 +2,12 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { createRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fixedClock } from "../../services/clock";
+import { AppError } from "../../services/ipc";
+import { LANGUAGE_KEY } from "../../text/lang";
+import { reloadPage } from "../reload";
 import type { PlanSession } from "../../store/session";
 import { IPAD, IPHONE, MAC, MAC_STORE_ABSENT, setPlatform, stubVisualViewport } from "../../test/platform";
+import { NO_LANGUAGE } from "../../test/language";
 import { emitFromRust, resetTauri, tauri } from "../../test/tauriMock";
 import { TEST_PLAN, testSession, type SeedItem, type TestSession } from "../../test/session";
 import { shellFor } from "../../test/shell";
@@ -21,6 +25,7 @@ import { SettingsView } from "./Settings";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
 vi.mock("@tauri-apps/api/event", () => import("../../test/tauriMock"));
+vi.mock("../reload", () => ({ reloadPage: vi.fn() }));
 vi.mock("../state", async (importOriginal) => {
   const m = await importOriginal<typeof import("../state")>();
   return { ...m, useUi: vi.fn(m.useUi) };
@@ -108,14 +113,14 @@ const hintOf = (row: string): string | null => {
 };
 
 const general = (): void => {
-  render(deviced(<General session={null} device="Rokas’s Mac" renameDevice={vi.fn()} clock={fixedClock("2026-11-09")} updates={null} onPeople={vi.fn()} />));
+  render(deviced(<General session={null} device="Rokas’s Mac" renameDevice={vi.fn()} clock={fixedClock("2026-11-09")} updates={null} draft={null} language={NO_LANGUAGE} onPeople={vi.fn()} />));
 };
 
 const generalFor = (session: PlanSession, o: { device?: string; renameDevice?: (name: string) => void; onPeople?: () => void } = {}) =>
   render(
     deviced(
       <>
-        <General session={session} device={o.device ?? "Rokas’s Mac"} renameDevice={o.renameDevice ?? vi.fn()} clock={fixedClock("2026-11-09")} updates={null} onPeople={o.onPeople ?? vi.fn()} />
+        <General session={session} device={o.device ?? "Rokas’s Mac"} renameDevice={o.renameDevice ?? vi.fn()} clock={fixedClock("2026-11-09")} updates={null} draft={null} language={NO_LANGUAGE} onPeople={o.onPeople ?? vi.fn()} />
         <Toasts />
       </>,
     ),
@@ -203,6 +208,7 @@ describe("the General rows", () => {
   it("shows Default tab, Week starts on and Date format with their hints and the current choice", () => {
     general();
     expect(all(".settings-row").map((r) => [r.dataset["settingsRow"], r.querySelector(".settings-label")?.textContent])).toEqual([
+      ["general.language", "Language"],
       ["general.tab", "Default tab"],
       ["general.week", "Week starts on"],
       ["general.dates", "Date format"],
@@ -289,6 +295,31 @@ describe("a date format change", () => {
   });
 });
 
+describe("the language", () => {
+  it("is saved with the plan of the open app, and the page reloads", async () => {
+    const t = await made();
+    const flush = vi.fn(async (): Promise<void> => undefined);
+    render(withSync(shellFor(t, { flush }).ui));
+    await settle();
+    setUiNow({ settings: "general" });
+    pick("language", "Deutsch");
+    await settle();
+    expect([flush.mock.calls.length, window.localStorage.getItem(LANGUAGE_KEY), vi.mocked(reloadPage).mock.calls.length]).toEqual([1, '{"v":1,"at":"de"}', 1]);
+  });
+
+  it("stays when the registry could not write its settings", async () => {
+    const t = await made();
+    vi.mocked(reloadPage).mockClear();
+    render(withSync(shellFor(t, { flush: async () => undefined, settingsError: () => new AppError("store.io", "The disk is full.") }).ui));
+    await settle();
+    setUiNow({ settings: "general" });
+    pick("language", "Deutsch");
+    await settle();
+    expect([window.localStorage.getItem(LANGUAGE_KEY), vi.mocked(reloadPage).mock.calls.length, radios("language").map((r) => r[1])]).toEqual([null, 0, ["true", "false", "false"]]);
+    expect(toastTexts()).toContain("The language was not changed, because WebBoard could not save everything: The disk is full.");
+  });
+});
+
 describe("the iPhone settings sheet", () => {
   it("lists the same General rows", async () => {
     setPlatform(IPHONE);
@@ -297,6 +328,7 @@ describe("the iPhone settings sheet", () => {
       withSync(
         <ThemeProvider storage={window.localStorage} initial={{ store: DEFAULT_STORE, unreadable: null }}>
           <SettingsView
+            language={NO_LANGUAGE}
             frame="sheet"
             section="general"
             root={false}
@@ -329,7 +361,7 @@ describe("the iPhone settings sheet", () => {
       ),
     );
     const section = one('section.settings-page[data-section="general"]');
-    expect(all(".settings-row", section).map((r) => r.dataset["settingsRow"])).toEqual(["general.tab", "general.week", "general.dates", "general.me", "general.device", "general.about"]);
+    expect(all(".settings-row", section).map((r) => r.dataset["settingsRow"])).toEqual(["general.language", "general.tab", "general.week", "general.dates", "general.me", "general.device", "general.about"]);
     expect(one('[data-settings-row="general.me"] .settings-value.dim', section).textContent).toBe(NO_PLAN_ME);
     expect(deviceField().value).toBe("Rokas’s iPhone");
     expect(all('[role="radiogroup"]', section)).toEqual([]);
@@ -475,7 +507,7 @@ describe("the device name", () => {
     view.rerender(
       deviced(
         <>
-          <General session={t.session} device="Studio Mac" renameDevice={renameDevice} clock={fixedClock("2026-11-09")} updates={null} onPeople={vi.fn()} />
+          <General session={t.session} device="Studio Mac" renameDevice={renameDevice} clock={fixedClock("2026-11-09")} updates={null} draft={null} language={NO_LANGUAGE} onPeople={vi.fn()} />
           <Toasts />
         </>,
       ),

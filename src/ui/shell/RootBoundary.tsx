@@ -1,8 +1,10 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { forgetLastPlan } from "../state";
+import { errorSaid } from "../../services/errorSaid";
+import { SaidText } from "../common/SaidText";
+import { T } from "../../text";
 
-export const RELOAD = "Reload";
-export const OPEN_WITHOUT_PLAN = "Open without the last plan";
+export const { reload: RELOAD, withoutPlan: OPEN_WITHOUT_PLAN } = T.shell.crash;
 
 interface Props {
   reload(): void;
@@ -13,8 +15,6 @@ interface State {
   error: unknown;
   failed: boolean;
 }
-
-const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 export class RootBoundary extends Component<Props, State> {
   state: State = { error: null, failed: false };
@@ -36,7 +36,9 @@ export class RootBoundary extends Component<Props, State> {
     return (
       <div className="app">
         <main className="start-failed">
-          <p className="start-bad">{messageOf(this.state.error)}</p>
+          <p className="start-bad">
+            <SaidText of={errorSaid(this.state.error)} />
+          </p>
           <div className="start-actions">
             <button type="button" className="button-primary" onClick={this.props.reload}>
               {RELOAD}

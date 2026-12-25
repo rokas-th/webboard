@@ -5,7 +5,7 @@ import { LOG_STYLE } from "../../domain/dates";
 import type { ResolveOptions } from "../../actions/resolve";
 import { newId } from "../../log/ids";
 import type { UnitKey } from "../../log/types";
-import { sideText, type Choice, type ChoiceSide } from "../../plan/choices";
+import type { Choice, ChoiceSide } from "../../plan/choices";
 import type { Registry } from "../../store/registry";
 import { READ_ONLY, type PlanSession } from "../../store/session";
 import { phoneRegistry, startOnList } from "../../test/phone";
@@ -15,7 +15,7 @@ import { fs, testSession, type SeedItem, type TestSession, type TestSessionOpts 
 import { setScreen } from "../../test/setup";
 import { withSync } from "../../test/withSync";
 import { impactText } from "../calendar/impact";
-import { describeUnit, unitSubject } from "../choices/describe";
+import { describeUnit, sideText, unitSubject } from "../choices/describe";
 import { orderedSides } from "../choices/order";
 import { groupRows, outcomeLine } from "../choices/outcome";
 import { sideContent, type SideContent } from "../choices/side";
@@ -329,7 +329,7 @@ describe("ChoiceSheet: Step 2's fixture", () => {
     await shown(t);
     setUi({ dialog: { t: "choice", id: c.id } });
     vi.spyOn(t.session, "resolve").mockImplementation(() => {
-      throw new Refused(SETTLED);
+      throw new Refused(SETTLED, "settled");
     });
     fireEvent.click(apply());
     await settle();
@@ -555,13 +555,13 @@ describe("ChoiceSheet: cards match the desktop column", () => {
 
 describe("ChoiceBanner", () => {
   it("renders bannerText and a Choose button", () => {
-    const side = (key: string, label: string): ChoiceSide => ({ key, label, actions: [], values: new Map<UnitKey, unknown>() });
+    const side = (key: string, name: string, earlier = false): ChoiceSide => ({ key, label: earlier ? `${name} — earlier copy` : name, said: { k: "devices", of: [{ id: key, name, earlier }] }, actions: [], values: new Map<UnitKey, unknown>() });
     const choice: Choice = {
       id: "c1",
       kind: "items",
       units: ["s:Review"],
       items: ["Review"],
-      sides: [side("x", "Mac — earlier copy"), side("m", "Mac"), side("i", "iPhone")],
+      sides: [side("x", "Mac", true), side("m", "Mac"), side("i", "iPhone")],
     };
     const onChoose = vi.fn();
     render(<ChoiceBanner choice={choice} local="Mac" onChoose={onChoose} />);

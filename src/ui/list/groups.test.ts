@@ -3,6 +3,7 @@ import type { PlanSession } from "../../store/session";
 import { deleteClash } from "../../test/fixtures/deleteClash";
 import { fs, testSession, type TestSession } from "../../test/session";
 import { listGroups, statusLabel } from "./groups";
+import { STATUS_TEXT } from "./text";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
 
@@ -143,6 +144,10 @@ describe("listGroups", () => {
 });
 
 describe("statusLabel", () => {
+  it("has a shown word for every status", () => {
+    expect(STATUS_TEXT).toEqual({ conflict: "conflict", held: "held", late: "late", "in progress": "in progress", done: "done", "not started": "not started" });
+  });
+
   it("takes the first match: conflict, held, late, in progress, done, not started", async () => {
     const t = await made(
       [

@@ -4,6 +4,7 @@ import { readPlatform } from "../platform";
 import { detailsOf } from "../ui/common/errorText";
 import { toast } from "../design/ui/Toast";
 import { AppError, answerOf, callNull } from "./ipc";
+import { errorSaid } from "./errorSaid";
 
 export interface NativeMenuRow {
   id: string;
@@ -61,7 +62,7 @@ export function resetNativeMenus(): void {
 
 function fault(e: AppError): void {
   console.error(e);
-  toast(e.message, "bad", `${e.code}\n${detailsOf(e)}`);
+  toast(errorSaid(e).text, "bad", `${e.code}\n${detailsOf(e)}`);
 }
 
 function guarded(code: string, run: () => void): void {

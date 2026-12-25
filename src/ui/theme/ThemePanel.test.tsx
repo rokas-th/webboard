@@ -7,6 +7,7 @@ import { ImageReadError, readImageColours } from "../../design/theme/image";
 import { DEFAULT_STORE, THEME_KEY, type ThemeStore } from "../../design/theme/store";
 import { ThemeProvider } from "../../design/theme/ThemeContext";
 import { installMatchMedia, setSystemDark } from "../../test/matchMedia";
+import { NO_LANGUAGE } from "../../test/language";
 import type { SettingsFrame } from "../settings/frame";
 import { SettingsView } from "../settings/Settings";
 import { DISCARDED, useCanHover } from "../../design/ui/ThemePanel";
@@ -33,6 +34,7 @@ const FILES = { creating: false, importing: false, newPlan: () => undefined, new
 const settings = (frame: SettingsFrame, hover: boolean, onClose: () => void) =>
   deviced(
     <SettingsView
+      language={NO_LANGUAGE}
       frame={frame}
       section="theme"
       root={false}

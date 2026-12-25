@@ -1,6 +1,7 @@
 import { generateNKeysBetween } from "fractional-indexing";
-import { closureTooLong, regionKey, workCalendar, type Calendar, type Closure, type Tuning, type WorkCalendar } from "../domain/calendar";
-import { FIRST_PLAN_DATE, fmtNear, inPlanWindow, LAST_PLAN_DATE, isCalendarDate, LOG_STYLE, toDay, toIso, type Day, type IsoDate } from "../domain/dates";
+import { closureTooLong, MAX_CLOSURE_DAYS, regionKey, workCalendar, type Calendar, type Closure, type Tuning, type WorkCalendar } from "../domain/calendar";
+import { FIRST_PLAN_DATE, inPlanWindow, LAST_PLAN_DATE, isCalendarDate, toDay, toIso, type Day, type IsoDate } from "../domain/dates";
+import { logDate } from "../domain/logDate";
 import { derive, goneSet, lockOf, schedView, type Derived } from "../domain/derive";
 import { stepModeOf } from "../domain/steps";
 import { linkKey, MAX_LAG, MAX_TASK_DUR, type Item, type ItemId, type ItemKind, type Link, type PersonId, type Place, type PlanState, type Schedule, type StepId } from "../domain/model";
@@ -12,8 +13,10 @@ import { applySchedules, applyWrites, childrenOf, liveLinks, outlineOf } from ".
 import { planRules } from "../plan/rules";
 import * as codec from "../plan/units";
 import { key, validateWrite } from "../plan/units";
-import { items, label, pushSuffix, q, refusal, sentence, toastOf } from "./copy";
-import { HeldRefused, Refused, type Built, type Ctx, type Intent, type NoteCopy, type Preview } from "./intents";
+import { T } from "../text";
+import { labelToast, refusal, sentence } from "./copy";
+import { HeldRefused, nothingToChange, Refused, type Built, type Ctx, type Intent, type NoteCopy, type Preview } from "./intents";
+import { calendarEffect, itemsSubject, labelOf, logLabel, pushEffect, writeLabel, type Label, type Subject } from "./logLabel";
 import { hasPredecessor, itemOf, live, notInsideTrash } from "./lookup";
 import { endsRefusal, loopRefusal } from "./linkRules";
 import { normalizeName } from "./names";
@@ -38,7 +41,7 @@ interface Draft {
   newNotes: readonly ItemId[];
   noteCopies?: readonly NoteCopy[];
   ownStarts?: readonly UnitKey[];
-  label(d: Derivation, preview: Preview): string;
+  label(d: Derivation, preview: Preview): Label;
   sentences: readonly string[];
 }
 
@@ -126,7 +129,8 @@ const checkParent = (plan: PlanState, parent: ItemId | null, placed: readonly It
   live(plan, p.id);
 };
 
-const placedLabel = (plan: PlanState, what: string, parent: ItemId | null): string => (parent === null ? label.top(what) : label.into(what, itemOf(plan, parent).name));
+const placedLabel = (plan: PlanState, what: Subject, parent: ItemId | null): Label =>
+  parent === null ? labelOf("top", what) : labelOf("into", what, itemOf(plan, parent).name);
 
 const lastIdOf = (xs: readonly Item[]): ItemId | null => (xs.length === 0 ? null : xs[xs.length - 1].id);
 
@@ -135,7 +139,7 @@ const placeAllDraft = (ctx: Ctx, ids: readonly ItemId[], parent: ItemId | null):
   const given = unique(ids).map((id) => live(plan, id));
   checkParent(plan, parent, given);
   const joining = new Set(given.filter((it) => it.place.parent !== parent).map((it) => it.id));
-  if (joining.size === 0) throw new Refused(refusal.nothing);
+  if (joining.size === 0) throw nothingToChange();
   const moved = outlineOf(plan).flatMap(({ item }) => (joining.has(item.id) ? [item] : []));
   const sibs = childrenOf(plan, parent);
   const after = lastIdOf(sibs.filter((s) => s.kind !== "group" && !s.trashed)) ?? lastIdOf(sibs);
@@ -144,7 +148,7 @@ const placeAllDraft = (ctx: Ctx, ids: readonly ItemId[], parent: ItemId | null):
     own: [...moved.map((it, n) => own(key.p(it.id), codec.place.enc({ parent, order: orders[n] }))), ...rekeyed],
     roots: [],
     newNotes: [],
-    ...plain(placedLabel(plan, moved.length === 1 ? q(moved[0].name) : items(moved.length), parent)),
+    ...plain(placedLabel(plan, itemsSubject(moved.map((it) => it.name)), parent)),
   };
 };
 
@@ -155,10 +159,10 @@ const sameAsCurrent = (ctx: Ctx, w: Write): boolean => {
 
 const nameOf = (ctx: Ctx, id: ItemId): string => itemOf(ctx.view.plan, id).name;
 
-const pushed = (ctx: Ctx, d: Derivation): string =>
+const pushed = (ctx: Ctx, d: Derivation): Label =>
   d.push === null
-    ? ""
-    : pushSuffix(
+    ? []
+    : pushEffect(
         d.push.moves.size,
         d.push.stopped.map((s) => ({ reason: s.reason, name: nameOf(ctx, s.id) })),
       );
@@ -182,10 +186,10 @@ const linkEnd = (view: SchedView, l: Link, id: ItemId): Sched => {
   return s;
 };
 
-const plain = (text: string, sentences: readonly string[] = []) => ({ label: () => text, sentences });
+const plain = (label: Label, sentences: readonly string[] = []) => ({ label: () => label, sentences });
 
-const withPush = (ctx: Ctx, text: string): Pick<Draft, "label" | "sentences"> => ({
-  label: (d) => text + pushed(ctx, d),
+const withPush = (ctx: Ctx, label: Label): Pick<Draft, "label" | "sentences"> => ({
+  label: (d) => [...label, ...pushed(ctx, d)],
   sentences: [],
 });
 
@@ -219,7 +223,7 @@ const checkedCalendar = (cal: Calendar): Calendar => {
 };
 
 const refuseLongClosures = (cal: Calendar, written: (id: string) => boolean): void => {
-  if ([...cal.closures].some(([id, c]) => written(id) && closureTooLong(c.from, c.to))) throw new Refused(refusal.closureLength);
+  if ([...cal.closures].some(([id, c]) => written(id) && closureTooLong(c.from, c.to))) throw new Refused(refusal.closureLength(MAX_CLOSURE_DAYS));
 };
 
 const linkOf = (plan: PlanState, k: string): Link => {
@@ -232,7 +236,7 @@ const removeLink = (ctx: Ctx, l: Link): Draft => ({
   own: [own(key.l(l.from, l.to), codec.link.enc(null))],
   roots: [],
   newNotes: [],
-  ...plain(label.unlinked(nameOf(ctx, l.from), nameOf(ctx, l.to))),
+  ...plain(labelOf("unlinked", nameOf(ctx, l.from), nameOf(ctx, l.to))),
 });
 
 const snapDraft = (ctx: Ctx, it: Item): Draft => {
@@ -242,7 +246,7 @@ const snapDraft = (ctx: Ctx, it: Item): Draft => {
     own: [schedWrite(it.id, { ...scheduleOf(it), start })],
     roots: [it.id],
     newNotes: [],
-    ...withPush(ctx, label.snapped(it.name, fmtNear(start, ctx.view.today, LOG_STYLE))),
+    ...withPush(ctx, labelOf("snapped", it.name, logDate(start, ctx.view.today))),
   };
 };
 
@@ -274,7 +278,7 @@ const fixDraft = (ctx: Ctx, conflict: Conflict, how: "push" | "shorten" | "remov
       own: [schedWrite(succ.id, { ...scheduleOf(succ), start })],
       roots: [succ.id],
       newNotes: [],
-      ...withPush(ctx, label.earliest(succ.name, fmtNear(start, ctx.view.today, LOG_STYLE))),
+      ...withPush(ctx, labelOf("earliest", succ.name, logDate(start, ctx.view.today))),
     };
   }
   const view = schedView(plan, ctx.view.held);
@@ -284,7 +288,7 @@ const fixDraft = (ctx: Ctx, conflict: Conflict, how: "push" | "shorten" | "remov
     own: [own(key.l(l.from, l.to), codec.link.enc({ type: l.type, lag }))],
     roots: [],
     newNotes: [],
-    ...plain(label.shortened(nameOf(ctx, l.from), nameOf(ctx, l.to), lag)),
+    ...plain(labelOf("shortened", nameOf(ctx, l.from), nameOf(ctx, l.to), lag)),
   };
 };
 
@@ -315,7 +319,7 @@ const duplicateDraft = (ctx: Ctx, id: ItemId): Draft => {
     if (at === undefined) throw new Error(`Item ${from} has no place in this duplicate`);
     return at;
   };
-  const name = normalizeName(`${it.name} copy`);
+  const name = normalizeName(T.actions.copyName(it.name));
   const itemWrites = originals.flatMap((o) => {
     const to = copyOf(o.id);
     return [
@@ -334,7 +338,7 @@ const duplicateDraft = (ctx: Ctx, id: ItemId): Draft => {
     roots: [],
     newNotes: originals.map((o) => copyOf(o.id)),
     noteCopies: copies,
-    ...plain(label.duplicated(it.kind, it.name, name, originals.length - 1, links.length)),
+    ...plain(labelOf("duplicated", it.kind, it.name, name, originals.length - 1, links.length)),
   };
 };
 
@@ -357,7 +361,7 @@ const baseWrites = (id: ItemId, kind: ItemKind, name: string, place: Place): rea
   own(key.p(id), codec.place.enc(place)),
 ];
 
-const createdDraft = (ctx: Ctx, made: readonly NewItem[], work: NewWork, text: string): Draft => {
+const createdDraft = (ctx: Ctx, made: readonly NewItem[], work: NewWork, label: Label): Draft => {
   const plan = ctx.view.plan;
   if (work.kind === "milestone" && work.dur !== 0) throw new Refused(refusal.milestoneDur);
   if (work.kind === "task" && !validTaskDur(work.dur)) throw new Refused(refusal.taskDur);
@@ -368,7 +372,7 @@ const createdDraft = (ctx: Ctx, made: readonly NewItem[], work: NewWork, text: s
     const schedule: Schedule = { start, dur: work.dur, status: stepped.done ? "done" : "todo", progress: stepped.done ? 100 : 0, horizon: "later" };
     return [...base, schedWrite(id, schedule), ...stepped.own, ...createPeopleWrites(plan, id, work.kind, work.who)];
   });
-  const written = { own: writes, label: text, sentences: [] };
+  const written = { own: writes, label, sentences: [] };
   const d = work.step === undefined ? written : switched(ctx, written);
   return {
     own: d.own,
@@ -382,7 +386,7 @@ const createdDraft = (ctx: Ctx, made: readonly NewItem[], work: NewWork, text: s
 const createManyDraft = (ctx: Ctx, intent: Extract<Intent, { t: "createMany" }>): Draft => {
   const plan = ctx.view.plan;
   const { parent } = intent;
-  if (intent.names.length === 0) throw new Refused(refusal.nothing);
+  if (intent.names.length === 0) throw nothingToChange();
   const names = intent.names.map(normalizeName);
   checkParent(plan, parent, []);
   const after = lastIdOf(childrenOf(plan, parent).filter((s) => !s.trashed));
@@ -391,8 +395,8 @@ const createManyDraft = (ctx: Ctx, intent: Extract<Intent, { t: "createMany" }>)
     const id = newId();
     return { id, base: baseWrites(id, "task", name, { parent, order: orders[n] }) };
   });
-  const text = names.length === 1 ? label.added("task", names[0]) : label.addedMany(names.length, parent === null ? null : itemOf(plan, parent).name);
-  const d = createdDraft(ctx, made, { kind: "task", start: intent.start, dur: intent.dur, step: intent.step, who: intent.who ?? undefined }, text);
+  const label = names.length === 1 ? labelOf("added", "task", names[0]) : labelOf("addedMany", names.length, parent === null ? null : itemOf(plan, parent).name);
+  const d = createdDraft(ctx, made, { kind: "task", start: intent.start, dur: intent.dur, step: intent.step, who: intent.who ?? undefined }, label);
   return { ...d, own: [...d.own, ...rekeyed] };
 };
 
@@ -424,20 +428,20 @@ const scheduleDraft = (ctx: Ctx, id: ItemId, set: Partial<Schedule>): Draft => {
     horizon: set.horizon ?? sc.horizon,
   };
   const fields = SCHEDULE_FIELDS.filter((k) => set[k] !== undefined);
-  const one = (d: Derivation): string => {
+  const one = (d: Derivation): Label => {
     switch (fields[0]) {
       case "start": {
         const stored = storedStart(d, it.id);
-        return stored === null ? label.unscheduled(it.name) : label.scheduled(it.name, fmtNear(stored, ctx.view.today, LOG_STYLE));
+        return stored === null ? labelOf("unscheduled", it.name) : labelOf("scheduled", it.name, logDate(stored, ctx.view.today));
       }
       case "dur":
-        return label.resized(it.name, next.dur);
+        return labelOf("resized", it.name, next.dur);
       case "status":
-        return label.marked(it.name, next.status);
+        return labelOf("marked", it.name, next.status);
       case "progress":
-        return label.progress(it.name, next.progress);
+        return labelOf("progress", it.name, next.progress);
       case "horizon":
-        return label.horizon(it.name, next.horizon);
+        return labelOf("horizon", it.name, next.horizon);
     }
   };
   const moves = next.start !== null && (next.start !== sc.start || next.dur !== sc.dur);
@@ -446,7 +450,7 @@ const scheduleDraft = (ctx: Ctx, id: ItemId, set: Partial<Schedule>): Draft => {
     roots: moves ? [it.id] : [],
     newNotes: [],
     ownStarts: start === null || set.start === undefined ? [] : [key.s(it.id)],
-    label: (d) => (fields.length === 1 ? one(d) : label.changed(it.name)) + pushed(ctx, d),
+    label: (d) => [...(fields.length === 1 ? one(d) : labelOf("changed", it.name)), ...pushed(ctx, d)],
     sentences: [],
   };
 };
@@ -461,25 +465,25 @@ const draftOf = (ctx: Ctx, intent: Intent): Draft => {
       const id = newId();
       const ordered = orderAfter(plan, intent.parent, intent.after, null);
       const base = [...baseWrites(id, intent.kind, name, { parent: intent.parent, order: ordered.order }), ...ordered.rekeyed];
-      const text = label.added(intent.kind, name);
+      const label = labelOf("added", intent.kind, name);
       if (intent.kind === "group") {
         const extra = [...createStepWrites(ctx, id, intent.kind, intent.step).own, ...createPeopleWrites(plan, id, intent.kind, intent.who)];
         if (intent.start !== null || intent.dur !== undefined) throw new Error("A group has no start or duration");
-        return { own: [...base, ...extra], roots: [], newNotes: [id], ...plain(text) };
+        return { own: [...base, ...extra], roots: [], newNotes: [id], ...plain(label) };
       }
       const dur = intent.dur ?? (intent.kind === "milestone" ? 0 : defaultsOf(plan).dur);
-      return createdDraft(ctx, [{ id, base }], { kind: intent.kind, start: intent.start, dur, step: intent.step, who: intent.who }, text);
+      return createdDraft(ctx, [{ id, base }], { kind: intent.kind, start: intent.start, dur, step: intent.step, who: intent.who }, label);
     }
     case "createMany":
       return createManyDraft(ctx, intent);
     case "rename": {
       const it = live(plan, intent.item);
       const name = normalizeName(intent.name);
-      return { own: [own(key.n(it.id), codec.name.enc(name))], ...none, ...plain(label.renamed(it.name, name)) };
+      return { own: [own(key.n(it.id), codec.name.enc(name))], ...none, ...plain(labelOf("renamed", it.name, name)) };
     }
     case "planName": {
       const name = normalizeName(intent.name);
-      return { own: [own(key.pn, codec.name.enc(name))], ...none, ...plain(label.planRenamed(name)) };
+      return { own: [own(key.pn, codec.name.enc(name))], ...none, ...plain(labelOf("planRenamed", name)) };
     }
     case "schedule":
       return scheduleDraft(ctx, intent.item, intent.set);
@@ -500,8 +504,8 @@ const draftOf = (ctx: Ctx, intent: Intent): Draft => {
         const start = intent.days === 0 ? from : toIso(cal.addWork(cal.snapF(toDay(from)), intent.days));
         return schedWrite(id, { ...sc, start });
       });
-      const what = intent.items.length === 1 ? q(itemOf(plan, intent.items[0]).name) : items(moved.length);
-      return { own: writes, roots: moved, newNotes: [], ...withPush(ctx, label.moved(what, intent.days)) };
+      const what: Subject = intent.items.length === 1 ? { k: "item", name: itemOf(plan, intent.items[0]).name } : { k: "items", n: moved.length };
+      return { own: writes, roots: moved, newNotes: [], ...withPush(ctx, labelOf("moved", what, intent.days)) };
     }
     case "resize": {
       const it = live(plan, intent.item);
@@ -512,7 +516,7 @@ const draftOf = (ctx: Ctx, intent: Intent): Draft => {
         own: [schedWrite(it.id, { ...scheduleOf(it), dur: intent.dur })],
         roots: [it.id],
         newNotes: [],
-        ...withPush(ctx, label.resized(it.name, intent.dur)),
+        ...withPush(ctx, labelOf("resized", it.name, intent.dur)),
       };
     }
     case "place": {
@@ -523,8 +527,8 @@ const draftOf = (ctx: Ctx, intent: Intent): Draft => {
       const prev = at > 0 ? sibs[at - 1].id : null;
       const stays = intent.parent === it.place.parent && prev === intent.after;
       const ordered: Ordered = stays ? { order: it.place.order, rekeyed: [] } : orderAfter(plan, intent.parent, intent.after, it.id);
-      const text = intent.parent === it.place.parent ? label.reordered(it.name) : placedLabel(plan, q(it.name), intent.parent);
-      return { own: [own(key.p(it.id), codec.place.enc({ parent: intent.parent, order: ordered.order })), ...ordered.rekeyed], ...none, ...plain(text) };
+      const label = intent.parent === it.place.parent ? labelOf("reordered", it.name) : placedLabel(plan, itemsSubject([it.name]), intent.parent);
+      return { own: [own(key.p(it.id), codec.place.enc({ parent: intent.parent, order: ordered.order })), ...ordered.rekeyed], ...none, ...plain(label) };
     }
     case "placeAll":
       return placeAllDraft(ctx, intent.items, intent.parent);
@@ -536,11 +540,11 @@ const draftOf = (ctx: Ctx, intent: Intent): Draft => {
         const it = notInsideTrash(plan, itemOf(plan, id));
         return own(key.e(it.id), codec.existence.enc({ k: it.kind, t: trash }));
       });
-      const what = ids.length === 1 ? q(itemOf(plan, ids[0]).name) : items(ids.length);
+      const what = itemsSubject(ids.map((id) => itemOf(plan, id).name));
       return {
         own: writes,
         ...none,
-        ...(trash ? plain(label.trashed(what), [ids.length === 1 ? sentence.trashUndo : sentence.trashUndoMany]) : plain(label.restored(what))),
+        ...(trash ? plain(labelOf("trashed", what), [ids.length === 1 ? sentence.trashUndo : sentence.trashUndoMany]) : plain(labelOf("restored", what))),
       };
     }
     case "link": {
@@ -554,12 +558,12 @@ const draftOf = (ctx: Ctx, intent: Intent): Draft => {
       checkLag(intent.lag);
       const loop = loopRefusal(plan, f.id, t.id);
       if (loop !== null) throw new Refused(loop);
-      const text = plan.links.has(linkKey(f.id, t.id)) ? label.linkChanged(f.name, t.name) : label.linked(f.name, t.name, intent.type);
+      const label = plan.links.has(linkKey(f.id, t.id)) ? labelOf("linkChanged", f.name, t.name) : labelOf("linked", f.name, t.name, intent.type);
       return {
         own: [own(key.l(f.id, t.id), codec.link.enc({ type: intent.type, lag: intent.lag }))],
         roots: [f.id],
         newNotes: [],
-        ...withPush(ctx, text),
+        ...withPush(ctx, label),
       };
     }
     case "unlink":
@@ -576,7 +580,7 @@ const draftOf = (ctx: Ctx, intent: Intent): Draft => {
       return {
         own: writes,
         ...none,
-        label: (_d, p) => label.calendar(p.endsChanged, p.movedLater),
+        label: (_d, p) => [...labelOf("calendar"), ...calendarEffect(p.endsChanged, p.movedLater)],
         sentences: [sentence.calendarUndo],
       };
     }
@@ -616,17 +620,17 @@ const draftOf = (ctx: Ctx, intent: Intent): Draft => {
         return {
           own: [own(key.b(newId()), codec.baseline.enc({ name, at: ctx.view.today, dates }))],
           ...none,
-          ...plain(label.baselineSaved(name)),
+          ...plain(labelOf("baselineSaved", name)),
         };
       }
       const b = plan.baselines.get(intent.id);
       if (b === undefined) throw new Error(`Baseline ${intent.id} is not in this plan`);
-      if (intent.op === "remove") return { own: [own(key.b(b.id), codec.baseline.enc(null))], ...none, ...plain(label.baselineRemoved(b.name)) };
+      if (intent.op === "remove") return { own: [own(key.b(b.id), codec.baseline.enc(null))], ...none, ...plain(labelOf("baselineRemoved", b.name)) };
       const name = normalizeName(intent.name);
       return {
         own: [own(key.b(b.id), codec.baseline.enc({ name, at: b.at, dates: b.dates }))],
         ...none,
-        ...plain(label.baselineRenamed(b.name, name)),
+        ...plain(labelOf("baselineRenamed", b.name, name)),
       };
     }
   }
@@ -770,7 +774,7 @@ export function previewOf(
 export function buildAction(ctx: Ctx, intent: Intent): Built {
   const plan = ctx.view.plan;
   const draft = draftOf(ctx, intent);
-  if (draft.own.every((x) => sameAsCurrent(ctx, x))) throw new Refused(refusal.nothing);
+  if (draft.own.every((x) => sameAsCurrent(ctx, x))) throw nothingToChange();
   const first = withDerived(ctx, draft.own, draft.roots, ctx.view.held);
   const firstAfter = planAfter(plan, first.writes);
   const firstNext = derive(firstAfter, ctx.view.held, ctx.view.today);
@@ -783,15 +787,15 @@ export function buildAction(ctx: Ctx, intent: Intent): Built {
   const d = unchanged ? first : withDerived(ctx, [...snapped, ...years], draft.roots, ctx.view.held);
   const after = unchanged ? firstAfter : applyWrites(plan, d.writes);
   const preview = previewOf(ctx, after, d, [], unchanged ? firstNext : derive(after, ctx.view.held, ctx.view.today));
-  const lbl = draft.label(d, preview);
-  const action: Action = { id: newId(), dev: ctx.dev, ses: ctx.ses, at: ctx.now, par: [...ctx.log.heads], lbl, w: d.writes };
+  const label = draft.label(d, preview);
+  const action: Action = { id: newId(), dev: ctx.dev, ses: ctx.ses, at: ctx.now, par: [...ctx.log.heads], lbl: writeLabel(label), w: d.writes };
   const settled = settleText(ctx, d.writes);
   const sentences = settled === null ? draft.sentences : [...draft.sentences, settled];
   return {
     action,
     newNotes: draft.newNotes,
     ...(draft.noteCopies === undefined ? {} : { noteCopies: draft.noteCopies }),
-    toast: toastOf(lbl, sentences),
+    toast: labelToast(label, sentences),
     sentences,
     preview,
   };
@@ -803,5 +807,5 @@ export function initialAction(a: { dev: DeviceId; ses: SessionId; now: number; n
   refuseLongClosures(cal, () => true);
   const w = [own(key.pn, codec.name.enc(name)), ...[...calendarUnits(cal)].map(([u, v]) => own(u, v))];
   w.forEach(validateWrite);
-  return { id: newId(), dev: a.dev, ses: a.ses, at: a.now, par: [], lbl: label.created(name), w };
+  return { id: newId(), dev: a.dev, ses: a.ses, at: a.now, par: [], lbl: logLabel.created(name), w };
 }

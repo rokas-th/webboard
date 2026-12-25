@@ -3,6 +3,7 @@ import { initialsOf } from "../../domain/people";
 import { STEP_COLOURS } from "../../domain/model";
 import { AppError, type ShareMember } from "../../services/ipc";
 import { SHARE_TEXT } from "./text";
+import { errorWhole } from "../../services/errorSaid";
 
 export const PEOPLE_REFRESH_MS = 10_000;
 
@@ -48,7 +49,7 @@ export function usePeople<V>(read: () => Promise<V>, live: boolean): { view: V |
       setError(null);
     } catch (e) {
       if (!(e instanceof AppError)) throw e;
-      if (mine === turn.current) setError(e.message);
+      if (mine === turn.current) setError(errorWhole(e));
     } finally {
       running.current -= 1;
     }

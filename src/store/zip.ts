@@ -1,4 +1,5 @@
-import { AppError } from "../services/ipc";
+import { worded } from "../services/appError";
+import { T } from "../text";
 
 export interface ZipEntry {
   name: string;
@@ -33,7 +34,7 @@ function dosTime(when: Date): { time: number; date: number } {
   const year = when.getFullYear();
   if (year < FIRST_DOS_YEAR || year > LAST_DOS_YEAR) {
     const shown = `${pad(year, 4)}-${pad(when.getMonth() + 1, 2)}-${pad(when.getDate(), 2)}`;
-    throw new AppError("backup.limit", `A backup cannot carry a date before ${FIRST_DOS_YEAR} or after ${LAST_DOS_YEAR} (${shown}).`);
+    throw worded("backup.limit", T.files.backup.date(FIRST_DOS_YEAR, LAST_DOS_YEAR, shown));
   }
   return {
     time: (when.getHours() << 11) | (when.getMinutes() << 5) | (when.getSeconds() >> 1),
@@ -62,9 +63,9 @@ function placed(entries: readonly ZipEntry[]): { files: Placed[]; central: numbe
 }
 
 export function zipOf(entries: readonly ZipEntry[], when: Date): Uint8Array {
-  if (entries.length > MAX_ENTRIES) throw new AppError("backup.limit", `A backup holds at most ${MAX_ENTRIES} plans; this one would hold ${entries.length}.`);
+  if (entries.length > MAX_ENTRIES) throw worded("backup.limit", T.files.backup.plans(MAX_ENTRIES, entries.length));
   const { files, central, total } = placed(entries);
-  if (total > MAX_BYTES) throw new AppError("backup.limit", `A backup is at most 4 GiB; this one would be ${total} bytes.`);
+  if (total > MAX_BYTES) throw worded("backup.limit", T.files.backup.size(total));
   const { time, date } = dosTime(when);
   const out = new Uint8Array(total);
   const view = new DataView(out.buffer);

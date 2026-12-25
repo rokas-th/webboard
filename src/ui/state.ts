@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import type { BaselineId, ItemId, PlanId } from "../domain/model";
 import type { PlanListing } from "../store/registry";
 import { toast } from "../design/ui/Toast";
+import { T } from "../text";
 import type { CalendarReview } from "./calendar/CalendarDialog";
 import { NO_PICKS } from "./pick/picks";
 
@@ -75,7 +76,7 @@ export interface UiState {
 
 export const PLACE_KEY = "webboard.place";
 export const NO_PLAN_KEY = "webboard.no-plan";
-export const PLACE_UNREADABLE = "Saved view settings could not be read; they were reset.";
+export const PLACE_UNREADABLE = T.common.unreadable.view;
 
 const VIEWS: readonly string[] = ["timeline", "board", "list"];
 const ZOOMS: readonly string[] = ["Y", "Q", "2M", "M", "2W", "W", "D", "F"];

@@ -3,6 +3,7 @@ import type { PersonId, PlanId } from "../domain/model";
 import { isTouchOs, type Platform } from "../platform";
 import { isPlanId } from "../store/plan-id";
 import { toast } from "../design/ui/Toast";
+import { T } from "../text";
 import type { ViewKind } from "./state";
 
 export type Density = "comfortable" | "compact";
@@ -27,7 +28,7 @@ export interface Look {
 }
 
 export const DEVICE_KEY = "webboard.device";
-export const DEVICE_UNREADABLE = "Saved device settings could not be read; they were reset.";
+export const DEVICE_UNREADABLE = T.common.unreadable.device;
 export const SMALL_TEXT_ZOOM = 0.92;
 
 export const TABS: readonly ViewKind[] = ["timeline", "board", "list"];
@@ -150,7 +151,7 @@ export function bootDevice(storage: Storage, platform: Platform, show: (look: Lo
     show(lookOf(device, platform));
     return device;
   } catch (e) {
-    root.textContent = `WebBoard could not start: its device settings could not be loaded (${e instanceof Error ? e.message : String(e)}).`;
+    root.textContent = T.common.start.device(e instanceof Error ? e.message : String(e));
     throw e;
   }
 }

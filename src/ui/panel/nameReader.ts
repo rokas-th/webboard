@@ -2,7 +2,7 @@ import type { ActionId } from "../../log/types";
 import { AppError } from "../../services/appError";
 import { notifyEach } from "../../services/clock";
 import type { AuthorBook } from "../../sync/authors";
-import { rateWait } from "../../sync/link";
+import { rateWait } from "../../sync/rateWait";
 import { endsShare } from "../../sync/shares";
 
 export const QUIET_MS = 3_000;

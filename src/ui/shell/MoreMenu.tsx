@@ -6,6 +6,9 @@ import { pointBelowEnd, usePickMenu } from "../common/pickMenu";
 import type { DisplayMenu } from "./display";
 import { ZOOMS } from "./zooms";
 import { SEARCH_ROW } from "../search/text";
+import { T } from "../../text";
+
+const TEXT = T.shell.toolbar;
 
 type Props = {
   zoom: Zoom | null;
@@ -52,8 +55,8 @@ const row = (id: string, title: string): PickRow => ({ id, title, checked: false
 function moreSections(p: Props): PickSection[] {
   const { zoom } = p;
   const zooms: PickSection[] =
-    zoom === null ? [] : [{ title: "Zoom", rows: ZOOMS.map((z) => ({ id: `${ZOOM_ID}${z.zoom}`, title: z.name, checked: z.zoom === zoom, checkable: true })) }];
-  const rest = [...(p.onToday === null ? [] : [row("today", "Go to today")]), row("settings", "Settings"), ...(p.onPlan === null ? [] : [row("plan", "Plan")])];
+    zoom === null ? [] : [{ title: T.shell.zoom.title, rows: ZOOMS.map((z) => ({ id: `${ZOOM_ID}${z.zoom}`, title: z.name, checked: z.zoom === zoom, checkable: true })) }];
+  const rest = [...(p.onToday === null ? [] : [row("today", TEXT.goToday)]), row("settings", TEXT.settings), ...(p.onPlan === null ? [] : [row("plan", T.phone.plan)])];
   const search: PickSection[] = p.onSearch === null ? [] : [{ title: null, rows: [row("search", SEARCH_ROW)] }];
   const display: PickSection[] =
     p.display === null ? [] : p.display.sections.map((s) => ({ title: s.title, rows: s.rows.map((r) => ({ ...r, id: `${DISPLAY_ID}${r.id}` })) }));
@@ -85,7 +88,7 @@ function runRow(p: Props, id: string): void {
 export function MoreMenu(p: Props) {
   const { os, idiom } = readPlatform(window);
   if (idiom === null) throw new Error(`MoreMenu: rendered on ${os}, but only a tablet's toolbar folds into More`);
-  const menu = usePickMenu("More");
+  const menu = usePickMenu(TEXT.more);
   const box = useRef<HTMLDivElement>(null);
   const latest = useRef(p);
   useLayoutEffect(() => {
@@ -99,8 +102,9 @@ export function MoreMenu(p: Props) {
       <button
         type="button"
         className="glyph-button"
-        aria-label="More"
-        title="More"
+        data-tb="more"
+        aria-label={TEXT.more}
+        title={TEXT.more}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={(e) => {

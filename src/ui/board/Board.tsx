@@ -62,6 +62,7 @@ import {
   renameLabel,
   STEP_MENU,
 } from "./text";
+import { stepLabel } from "../../text/step";
 
 export const STEP_DRAG = "application/x-webboard-step";
 
@@ -88,7 +89,7 @@ type Holding = { target: HoldTarget; anchor: HTMLElement; pointer: number; held:
 const stepStyle = (c: StepColour): CSSProperties => ({ "--step": `var(--s-${c})` });
 
 function RenameInput(p: { step: Step; onCommit(name: string): void; onCancel(): void }) {
-  const [text, setText] = useState(p.step.name);
+  const [text, setText] = useState(stepLabel(p.step));
   const input = useRef<HTMLInputElement>(null);
   const ended = useRef(false);
   useEffect(() => {
@@ -107,7 +108,7 @@ function RenameInput(p: { step: Step; onCommit(name: string): void; onCancel(): 
       ref={input}
       type="text"
       className="col-rename"
-      aria-label={renameLabel(p.step.name)}
+      aria-label={renameLabel(stepLabel(p.step))}
       value={text}
       onChange={(e) => setText(e.target.value)}
       onKeyDown={(e) => {
@@ -150,7 +151,7 @@ function DraftCard(p: { step: Step; onCommit(name: string): boolean; onDiscard()
         ref={input}
         type="text"
         className="card-draft-name"
-        aria-label={draftLabel(p.step.name)}
+        aria-label={draftLabel(stepLabel(p.step))}
         placeholder={DRAFT_PLACEHOLDER}
         value={text}
         autoFocus
@@ -316,7 +317,7 @@ export function Board(p: { session: PlanSession; readOnly: boolean; filtered: Fi
     const after = side === "right" ? id : at === 0 ? null : all[at - 1].id;
     const used = new Set(all.map((s) => s.colour));
     const colour = STEP_COLOURS.find((c) => !used.has(c)) ?? "slate";
-    const name = newStepName(all.map((s) => s.name));
+    const name = newStepName(all.flatMap((s) => [s.name, stepLabel(s)]));
     const built = run({ t: "step", op: "add", name, colour, after });
     if (built === null) return;
     const made = stepsOf(p.session.view().plan).find((s) => s.name === name);
@@ -668,7 +669,7 @@ export function Board(p: { session: PlanSession; readOnly: boolean; filtered: Fi
 
   const commitRename = (step: Step, name: string): void => {
     if (liveStep(p.session, step.id) === null) return;
-    if (name.trim() === step.name) {
+    if (name.trim() === stepLabel(step)) {
       setRenaming(null);
       return;
     }
@@ -770,7 +771,7 @@ export function Board(p: { session: PlanSession; readOnly: boolean; filtered: Fi
       style={stepStyle(step.colour)}
       data-col={step.id}
       data-strip={kind}
-      aria-label={kind === "hidden" ? hiddenStripLabel(step.name, count) : doneStripLabel(step.name, count)}
+      aria-label={kind === "hidden" ? hiddenStripLabel(stepLabel(step), count) : doneStripLabel(stepLabel(step), count)}
       draggable={!p.readOnly && !touchOs}
       onDragStart={p.readOnly || touchOs ? undefined : (e) => onHeadDragStart(e, step.id)}
       onDragEnd={p.readOnly || touchOs ? undefined : onDragEnd}
@@ -784,7 +785,7 @@ export function Board(p: { session: PlanSession; readOnly: boolean; filtered: Fi
     >
       <span className="swatch" />
       <span className="strip-count">{count}</span>
-      <span className="strip-name">{step.name}</span>
+      <span className="strip-name">{stepLabel(step)}</span>
     </button>
   );
 
@@ -812,12 +813,12 @@ export function Board(p: { session: PlanSession; readOnly: boolean; filtered: Fi
           {...headTouch(step)}
         >
           <span className="swatch" />
-          {naming ? <RenameInput step={step} onCommit={(name) => commitRename(step, name)} onCancel={() => setRenaming(null)} /> : <h2>{step.name.toLocaleUpperCase()}</h2>}
+          {naming ? <RenameInput step={step} onCommit={(name) => commitRename(step, name)} onCancel={() => setRenaming(null)} /> : <h2>{stepLabel(step).toLocaleUpperCase()}</h2>}
           <span className={past ? "col-count over" : "col-count"} title={past && step.limit !== null ? (filter === null ? overLimit(step.limit) : overLimitInAll(items.length, step.limit)) : undefined}>
             {badge(c, step.limit)}
           </span>
           {!p.readOnly && (
-            <button type="button" className="col-btn col-add" aria-label={addLabel(step.name)} title={addLabel(step.name)} onClick={() => setDraft(step.id)}>
+            <button type="button" className="col-btn col-add" aria-label={addLabel(stepLabel(step))} title={addLabel(stepLabel(step))} onClick={() => setDraft(step.id)}>
               <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6">
                 <path d="M8 3v10M3 8h10" />
               </svg>
@@ -826,8 +827,8 @@ export function Board(p: { session: PlanSession; readOnly: boolean; filtered: Fi
           <button
             type="button"
             className="col-btn col-more"
-            aria-label={moreLabel(step.name)}
-            title={moreLabel(step.name)}
+            aria-label={moreLabel(stepLabel(step))}
+            title={moreLabel(stepLabel(step))}
             aria-haspopup="menu"
             aria-expanded={menu.openFor === step.id}
             onClick={(e) => openHead(step, e.currentTarget, pointBelow(e.currentTarget))}
@@ -842,8 +843,8 @@ export function Board(p: { session: PlanSession; readOnly: boolean; filtered: Fi
             <button
               type="button"
               className="col-btn col-collapse"
-              aria-label={collapseLabel(step.name)}
-              title={collapseLabel(step.name)}
+              aria-label={collapseLabel(stepLabel(step))}
+              title={collapseLabel(stepLabel(step))}
               onClick={() => foldTo(fold, step.id, "strip")}
             >
               <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6">
@@ -925,7 +926,7 @@ export function Board(p: { session: PlanSession; readOnly: boolean; filtered: Fi
       )}
       {menu.node}
       {cards.node}
-      {pop !== null && popStep !== undefined && pop.kind === "colour" && <ColourPop name={popStep.name} colour={popStep.colour} at={pop.at} back={pop.back} onPick={(c) => pickColour(popStep.id, c)} onClose={() => setPop(null)} />}
+      {pop !== null && popStep !== undefined && pop.kind === "colour" && <ColourPop name={stepLabel(popStep)} colour={popStep.colour} at={pop.at} back={pop.back} onPick={(c) => pickColour(popStep.id, c)} onClose={() => setPop(null)} />}
       {pop !== null && popStep !== undefined && pop.kind === "limit" && (
         <LimitPop step={popStep} at={pop.at} back={pop.back} onApply={(text) => applyLimit(popStep.id, text)} onClear={() => applyLimit(popStep.id, "")} onClose={() => setPop(null)} />
       )}

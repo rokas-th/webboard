@@ -1172,7 +1172,7 @@ describe("review notices", () => {
   it("dismisses without a toast when another device already applied it", async () => {
     const { t, dismiss } = await reviewOn();
     const apply = vi.spyOn(t.session, "apply").mockImplementation(() => {
-      throw new Refused("Nothing to change.");
+      throw new Refused("Same calendar already.", "nothing");
     });
     await clickApply();
     expect(apply).toHaveBeenCalledTimes(1);

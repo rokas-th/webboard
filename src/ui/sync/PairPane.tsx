@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { syncPairCode, type PairCode } from "../../services/ipc";
+import { T } from "../../text";
 import { inFlight } from "../../design/ui/inFlight";
 import { usePaneCommand } from "./command";
 import { clockTime } from "./time";
@@ -10,10 +11,10 @@ export interface CodeWords {
   again: string;
 }
 
-const PAIR_WORDS: CodeWords = { hint: "Single use. Enter it on the new device.", show: "Show pairing code", again: "Show a new code" };
+const TEXT = T.sync.code;
 
 export function PairPane() {
-  return <CodePane pane="pair" issue={syncPairCode} words={PAIR_WORDS} />;
+  return <CodePane pane="pair" issue={syncPairCode} words={TEXT.pair} />;
 }
 
 export function CodePane(p: { pane: string; issue(): Promise<PairCode>; words: CodeWords }) {
@@ -43,11 +44,11 @@ export function CodePane(p: { pane: string; issue(): Promise<PairCode>; words: C
       {code !== null && !expired && (
         <div ref={shown} className="sync-code" tabIndex={-1}>
           <p className="sync-code-value">{code.code}</p>
-          <p>{`Expires at ${clockTime(code.expiresAt)}`}</p>
+          <p>{TEXT.expires(clockTime(code.expiresAt))}</p>
           <p className="dim">{p.words.hint}</p>
         </div>
       )}
-      {code !== null && expired && <p className="dim">Code expired</p>}
+      {code !== null && expired && <p className="dim">{TEXT.expired}</p>}
       {(code === null || expired) && (
         <div className="sync-buttons">
           <button type="button" className="button-primary" {...inFlight(cmd.busy, show)}>

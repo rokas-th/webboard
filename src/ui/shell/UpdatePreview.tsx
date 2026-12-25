@@ -1,15 +1,14 @@
 import { useLayoutEffect, useSyncExternalStore } from "react";
 import { changeCount, type ChangeSet } from "../../actions/update";
 import type { PlanSession } from "../../store/session";
+import { T } from "../../text";
 import { Dialog } from "../common/Dialog";
 import { Sheet } from "../common/Sheet";
 import { addedText, fieldText } from "./updateText";
 
-export const UPDATE_TITLE = "Update from file";
-export const MATCHES = "This plan already matches the file.";
-export const NO_MATCH = "No item in this file matches an item of this plan, so there is nothing to update: the plan was not imported from this file, or was imported before updates were possible.";
-export const NOTES_KEPT = "Undo brings back everything except replaced notes.";
-export const STALE = "The plan changed since the last preview; check the changes again.";
+const TEXT = T.shell.update;
+
+export const { title: UPDATE_TITLE, matches: MATCHES, noMatch: NO_MATCH, notesKept: NOTES_KEPT, stale: STALE } = TEXT;
 
 export type UpdateAnswer = "apply" | "close";
 
@@ -58,15 +57,12 @@ const subscribe = (cb: () => void): (() => void) => {
 
 const snapshot = (): Shown | null => shown;
 
-const countsText = (s: ChangeSet): string =>
-  [`${s.added.length} added`, `${s.changed.length} changed`, ...(s.notInFile.length === 0 ? [] : [`${s.notInFile.length} not in the file (left alone)`])].join(", ");
-
 function Changes(p: { set: ChangeSet }) {
   const s = p.set;
   return (
     <>
-      <p className="update-counts">{countsText(s)}</p>
-      {s.people.length === 0 ? null : <p>{`People added: ${s.people.join(", ")}`}</p>}
+      <p className="update-counts">{TEXT.counts(s.added.length, s.changed.length, s.notInFile.length)}</p>
+      {s.people.length === 0 ? null : <p>{TEXT.people(s.people)}</p>}
       <ul className="update-rows">
         {s.added.flatMap((a) => [
           <li key={`a:${a.id}`}>{addedText(a)}</li>,
@@ -86,8 +82,8 @@ function Leftovers(p: { set: ChangeSet }) {
   const s = p.set;
   return (
     <>
-      {s.notInFile.length === 0 ? null : <p className="update-left">{`Not in the file, left alone: ${s.notInFile.map((i) => i.name).join(", ")}`}</p>}
-      {s.notUpdated.length === 0 ? null : <p className="update-left">{`Not updated: ${s.notUpdated.join(", ")}`}</p>}
+      {s.notInFile.length === 0 ? null : <p className="update-left">{TEXT.notInFile(s.notInFile.map((i) => i.name))}</p>}
+      {s.notUpdated.length === 0 ? null : <p className="update-left">{TEXT.notUpdated(s.notUpdated)}</p>}
     </>
   );
 }
@@ -96,7 +92,7 @@ function PreviewText(p: { preview: UpdateShown; offers: boolean }) {
   const { set, stale } = p.preview;
   return (
     <>
-      <p>{`From ${set.fileName}`}</p>
+      <p>{TEXT.from(set.fileName)}</p>
       {stale ? <p className="update-stale">{STALE}</p> : null}
       {set.noMatch ? (
         <p>{NO_MATCH}</p>
@@ -132,16 +128,16 @@ export function UpdatePreview(p: { session: PlanSession | null; frame?: "dialog"
           <>
             {!sheet && (
               <button type="button" onClick={close}>
-                Cancel
+                {T.common.cancel}
               </button>
             )}
             <button type="button" className="button-primary" onClick={() => closeUpdate("apply")}>
-              Apply
+              {TEXT.apply}
             </button>
           </>
         ) : (
           <button type="button" className="button-primary" onClick={close}>
-            Close
+            {T.common.close}
           </button>
         )}
       </div>

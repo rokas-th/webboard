@@ -1,12 +1,14 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { choiceHolding, choiceOf, choices, fnv1a64, heldItems, sideText, type Choice } from "./choices";
+import { choiceHolding, choiceOf, choices, fnv1a64, heldItems, sideState, type Choice } from "./choices";
 import { projectPlan } from "./project";
 import { planRules } from "./rules";
 import { LogState } from "../log/state";
 import type { Action, Cause, Write } from "../log/types";
 import { act } from "../test/act";
 import { FIXTURE_DEVICES } from "../test/planCtx";
+
+const IPHONE = { id: "d2", name: "iPhone", earlier: false };
 
 const mac = { dev: "d1" };
 const iph = { dev: "d2" };
@@ -154,11 +156,19 @@ describe("choices", () => {
       act("k1", ["a0"], [w("n:A", "Three")], { dev: "d1", ses: "restored" }),
     );
     expect(labels(only(cs))).toEqual(["Mac — earlier copy", "Mac"]);
+    expect(only(cs).sides.map((x) => x.said)).toEqual([
+      { k: "devices", of: [{ id: "d1", name: "Mac", earlier: true }] },
+      { k: "devices", of: [{ id: "d1", name: "Mac", earlier: false }] },
+    ]);
   });
 
   it("an unknown device reads Device and the first four characters of its id", () => {
     const { cs } = run(act("m1", ["a0"], [w("n:A", "One")], mac), act("p1", ["a0"], [w("n:A", "Two")], { dev: "zq81xy" }));
     expect(labels(only(cs))).toEqual(["Mac", "Device zq81"]);
+    expect(only(cs).sides.map((x) => x.said)).toEqual([
+      { k: "devices", of: [{ id: "d1", name: "Mac", earlier: false }] },
+      { k: "devices", of: [{ id: "zq81xy", name: null, earlier: false }] },
+    ]);
   });
 
   it("weekdays set apart are a calendar choice that holds nothing", () => {
@@ -193,8 +203,8 @@ describe("choices", () => {
     expect(c.sides[0].values.get("n:R")).toBe("Review");
     expect(c.sides[1].values.get("e:S")).toEqual({ k: "group", t: false });
     expect(c.sides[1].values.get("n:R")).toBe("Final review");
-    expect(sideText(c, "m1", plan)).toBe("“Sprint 4” stays in the Trash");
-    expect(sideText(c, "p1", plan)).toBe("“Sprint 4” is restored with the iPhone's edit");
+    expect(sideState(c, "m1", plan)).toEqual({ k: "stays", item: "Sprint 4" });
+    expect(sideState(c, "p1", plan)).toEqual({ k: "restored", item: "Sprint 4", side: { k: "devices", of: [IPHONE] } });
     expect([...held]).toEqual([]);
   });
 
@@ -206,8 +216,8 @@ describe("choices", () => {
     const c = only(cs);
     expect(c.kind).toBe("delete");
     expect(c.units).toEqual(["e:S", "p:R"]);
-    expect(sideText(c, "m1", plan)).toBe("“Sprint 4” stays in the Trash");
-    expect(sideText(c, "p1", plan)).toBe("“Review” is moved out of it");
+    expect(sideState(c, "m1", plan)).toEqual({ k: "stays", item: "Sprint 4" });
+    expect(sideState(c, "p1", plan)).toEqual({ k: "movedOut", item: "Review" });
   });
 
   it("a second device editing the trashed group's child apart adds a third side", () => {
@@ -235,8 +245,8 @@ describe("choices", () => {
     expect(c.sides.map((s) => s.key)).toEqual(["r", "u0"]);
     expect(c.sides.find((s) => s.key === "u0")?.values.get("e:N")).toEqual({ k: "task", t: true });
     expect(c.sides.find((s) => s.key === "r")?.values.get("e:N")).toEqual({ k: "task", t: false });
-    expect(sideText(c, "u0", plan)).toBe("“Newer” stays in the Trash");
-    expect(sideText(c, "r", plan)).toBe("“Newer” is restored with the iPhone's edit");
+    expect(sideState(c, "u0", plan)).toEqual({ k: "stays", item: "Newer" });
+    expect(sideState(c, "r", plan)).toEqual({ k: "restored", item: "Newer", side: { k: "devices", of: [IPHONE] } });
   });
 
   it("simulate(47): a trash apart from a rename of an item whose create another branch reverted gives the rename side a restoring value", () => {
@@ -252,8 +262,8 @@ describe("choices", () => {
     expect(c.sides.map((s) => s.key)).toEqual(["r", "t"]);
     expect(c.sides.find((s) => s.key === "r")?.values.get("e:N")).toEqual({ k: "task", t: false });
     expect(c.sides.find((s) => s.key === "t")?.values.get("e:N")).toEqual({ k: "task", t: true });
-    expect(sideText(c, "t", plan)).toBe("“Newer” stays in the Trash");
-    expect(sideText(c, "r", plan)).toBe("“Newer” is restored with the iPhone's edit");
+    expect(sideState(c, "t", plan)).toEqual({ k: "stays", item: "Newer" });
+    expect(sideState(c, "r", plan)).toEqual({ k: "restored", item: "Newer", side: { k: "devices", of: [IPHONE] } });
   });
 
   it("an undo on the Mac against an undo then redo on the iPhone is an activity choice", () => {
@@ -336,6 +346,10 @@ describe("choices", () => {
     expect(rc.units).toEqual(["s:PFF"]);
     expect(rc.sides.map((x) => x.key)).toEqual(["R1", "R2"]);
     expect(labels(rc)).toEqual(["“Plan file format” starts 25 Nov, 4 items move", "“Plan file format” starts 19 Nov"]);
+    expect(rc.sides.map((s) => s.said)).toEqual([
+      { k: "start", item: "Plan file format", start: "2026-11-25", moves: 4 },
+      { k: "start", item: "Plan file format", start: "2026-11-19", moves: 0 },
+    ]);
   });
 
   it("three different resolutions made apart are a resolutions choice with three sides", () => {
@@ -369,6 +383,10 @@ describe("choices", () => {
       act("R2", ["m1", "p1"], [w("n:A", "Two", "resolution")], { dev: "d2", meta, lbl: "Kept the iPhone version of “Two”" }),
     );
     expect(labels(only(cs))).toEqual(["Kept the Mac version of “One”", "Kept the iPhone version of “Two”"]);
+    expect(only(cs).sides.map((s) => s.said)).toEqual([
+      { k: "action", lbl: "Kept the Mac version of “One”" },
+      { k: "action", lbl: "Kept the iPhone version of “Two”" },
+    ]);
   });
 
   it("a parent loop made apart is an items choice, the same in every delivery order", () => {
@@ -556,7 +574,7 @@ describe("choices", () => {
     expect(c.kind).toBe("delete");
     expect(c.units).toEqual(["e:S", "p:Q"]);
     expect(c.sides.map((s) => s.actions)).toEqual([["m1"], ["p1"]]);
-    expect(sideText(c, "m1", plan)).toBe("“Sprint 4” stays in the Trash");
+    expect(sideState(c, "m1", plan)).toEqual({ k: "stays", item: "Sprint 4" });
   });
 
   it("a device's later edit joins its earlier edit's side against a trash", () => {
@@ -693,12 +711,12 @@ describe("choiceHolding", () => {
   });
 });
 
-describe("choiceOf and sideText", () => {
+describe("choiceOf and sideState", () => {
   it("finds the choice holding a unit", () => {
     const { cs, plan } = run(act("m1", ["a0"], [w("n:A", "Alpha one")], mac), act("p1", ["a0"], [w("n:A", "Alpha two")], iph));
     expect(choiceOf(cs, "n:A")).toBe(cs[0]);
     expect(choiceOf(cs, "n:Z")).toBeNull();
-    expect(sideText(cs[0], "p1", plan)).toBe("iPhone");
-    expect(() => sideText(cs[0], "zz", plan)).toThrow(`Choice ${cs[0].id} has no side zz`);
+    expect(sideState(cs[0], "p1", plan)).toEqual({ k: "side", side: { k: "devices", of: [IPHONE] } });
+    expect(() => sideState(cs[0], "zz", plan)).toThrow(`Choice ${cs[0].id} has no side zz`);
   });
 });

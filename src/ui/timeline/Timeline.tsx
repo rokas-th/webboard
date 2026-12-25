@@ -7,6 +7,7 @@ import { haptic } from "../../services/haptics";
 import type { ItemId, LinkType, PlanId } from "../../domain/model";
 import type { PlanView } from "../../store/doc";
 import { useNotes, type PlanSession } from "../../store/session";
+import { T } from "../../text";
 import { EMPTY_PLAN } from "../copy";
 import { NoneFits } from "../filter/NoneFits";
 import { ONLY_UNDATED_FIT } from "../filter/text";
@@ -31,6 +32,8 @@ import { Grid, type Marks, type Placed } from "./Grid";
 import { nothingFits, rowFilter, timelineRows, visibleRange } from "./rows";
 import { Scale } from "./Scale";
 import { pinchLevel, type Handle } from "./touch";
+
+const TEXT = T.timeline;
 
 type Mode = "move" | "resize" | "start" | "link" | "select" | "blank";
 
@@ -448,7 +451,7 @@ export function Timeline(p: { session: PlanSession; filtered: Filtered; outline:
     if (previewed.current !== null && previewed.current.key === key && previewed.current.view === view) return previewed.current.label;
     const label = ((): string => {
       try {
-        return `moves ${p.session.preview(intent).itemsChanged}`;
+        return TEXT.moves(p.session.preview(intent).itemsChanged);
       } catch (e) {
         if (e instanceof Refused) return e.message;
         throw e;
@@ -630,7 +633,7 @@ export function Timeline(p: { session: PlanSession; filtered: Filtered; outline:
         <PaneDivider
           pane="outline"
           side="start"
-          label="Resize the outline"
+          label={TEXT.resizeOutline}
           controls={OUTLINE_ID}
           className="outline-resizer"
           draggingClass={OUTLINE_DRAGGING}
@@ -649,9 +652,9 @@ export function Timeline(p: { session: PlanSession; filtered: Filtered; outline:
           ref={strip}
           type="button"
           className="outline-strip"
-          aria-label="Show the outline"
+          aria-label={TEXT.showOutline}
           aria-controls={OUTLINE_ID}
-          title="Show the outline"
+          title={TEXT.showOutline}
           onClick={() => outline.onCommit({ open: true, w: outline.stored })}
         >
           ›

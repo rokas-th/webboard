@@ -7,12 +7,13 @@ import type { Registry } from "../../store/registry";
 import { usePlanView, type PlanSession } from "../../store/session";
 import { CalendarDialog, type CalendarReview } from "../calendar/CalendarDialog";
 import { useUiValue } from "../state";
+import { T } from "../../text";
 
 export const NOTICE_LABELS: Readonly<Record<"load" | "retry" | "review" | "calendar", string>> = {
-  load: "Load",
-  retry: "Try again",
-  review: "Review",
-  calendar: "Change calendar…",
+  load: T.shell.notice.load,
+  retry: T.common.tryAgain,
+  review: T.shell.notice.review,
+  calendar: T.phone.changeCalendar,
 };
 
 const withBase = (i: Intent): i is { t: "calendar"; next: Calendar; base: Calendar } => i.t === "calendar" && i.base !== undefined;
@@ -45,9 +46,9 @@ export function HolidayState(p: { session: PlanSession; registry: Registry; cloc
     <div className="holiday-state">
       {view.plan.calendar.region === null && (
         <p className="head-line warn">
-          No holiday region — dates use weekdays and closures ·{" "}
+          {T.phone.status.noRegion} ·{" "}
           <button type="button" className="line-button" onClick={openCalendar}>
-            Choose region
+            {T.phone.status.chooseRegion}
           </button>
         </p>
       )}

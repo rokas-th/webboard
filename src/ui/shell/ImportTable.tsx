@@ -20,12 +20,14 @@ import { countedConflicts } from "../choices/HeadCounts";
 import { Dialog } from "../common/Dialog";
 import { useCloseGuard } from "../common/dismiss";
 import { Sheet } from "../common/Sheet";
-import { useDateStyle } from "../DeviceProvider";
+import { useDevice } from "../DeviceProvider";
 import { offerBuilt, OpenChoice } from "../run";
 import type { Made } from "./madeToast";
 import { surfaced } from "./selection";
 import { closeTable, finishTable, isOtherTable, isTableShown, patchTable, takeTablePlan, useTableAsk, useTablePlan, type Into, type TableAsk, type TableDraft } from "./tableDraft";
 import { TABLE_FIELDS, TABLE_HEADS, TABLE_MORE_FIELDS, TABLE_TEXT } from "./tableText";
+import { toastError } from "../common/toastError";
+import { errorWhole } from "../../services/errorSaid";
 
 const PREVIEW_ROWS = 8;
 
@@ -37,7 +39,7 @@ const attempt = <T,>(make: () => T): Outcome<T> => {
   try {
     return { ok: true, value: make() };
   } catch (e) {
-    return { ok: false, message: e instanceof TableError ? e.message : surfaced(e) };
+    return { ok: false, message: e instanceof TableError ? errorWhole(e) : surfaced(e) };
   }
 };
 
@@ -87,7 +89,7 @@ interface TableColumns {
 }
 
 function useColumns(table: Table | null, draft: TableDraft): TableColumns | null {
-  const { order: locale } = useDateStyle();
+  const { region: locale } = useDevice();
   const { columns } = draft;
   return useMemo(() => {
     if (table === null) return null;
@@ -293,7 +295,7 @@ function ImportBody(p: Host & { ask: TableAsk }) {
       const { text: found, encoding } = decodeTable(picked.bytes, picked.name);
       change({ text: found.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n"), file: { name: picked.name, encoding }, fileError: null });
     } catch (e) {
-      const message = e instanceof TableError ? e.message : surfaced(e);
+      const message = e instanceof TableError ? errorWhole(e) : surfaced(e);
       if (isTableShown(key)) change({ fileError: message });
       else toast(message, "bad");
     } finally {
@@ -322,7 +324,7 @@ function ImportBody(p: Host & { ask: TableAsk }) {
       const id = await registry.createPlanFromTable(name, days, read);
       const conflicts = await conflictsOf(id).catch((e: unknown) => {
         if (!(e instanceof AppError)) throw e;
-        toast(e.message, "bad");
+        toastError(e);
         return 0;
       });
       finishTable(key, { id, before: plan === null ? null : plan.id, text: importedPlanToast(name, read.rows.length, conflicts) });

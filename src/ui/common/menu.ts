@@ -4,7 +4,7 @@ import { anchorOf, dismissNativeMenu, showNativeMenu, type NativeMenuSection } f
 import { useBackLayer } from "./dismiss";
 import { detailsOf } from "./errorText";
 import { openingFocus } from "./openingFocus";
-import { toast } from "../../design/ui/Toast";
+import { toastError } from "./toastError";
 
 export function moved(key: string, at: number, n: number): number | null {
   if (key === "Home") return 0;
@@ -105,7 +105,7 @@ interface Asked {
 function failed(e: unknown): void {
   if (!(e instanceof AppError)) throw e;
   console.error(e);
-  toast(e.message, "bad", `${e.code}\n${detailsOf(e)}`);
+  toastError(e, `${e.code}\n${detailsOf(e)}`);
 }
 
 function withdraw(asked: Asked): void {

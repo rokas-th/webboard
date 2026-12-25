@@ -7,6 +7,8 @@ import { key } from "../plan/units";
 import type { PlanView } from "../store/doc";
 import { notifyEach } from "./clock";
 import { AppError, call } from "./ipc";
+import { errorWhole } from "./errorSaid";
+import { T } from "../text";
 
 export type HolidayNotice =
   | { k: "loading" | "notLoaded"; year: number }
@@ -32,6 +34,8 @@ interface Entry {
   notice: HolidayNotice;
 }
 
+const NOTICE = T.calendar.notice;
+
 const TRANSIENT: ReadonlySet<string> = new Set(["holidays.offline", "holidays.rate_limited"]);
 
 export const NOT_AVAILABLE: ReadonlySet<string> = new Set(["holidays.unsupported", "holidays.out_of_range"]);
@@ -55,21 +59,21 @@ const dayOf = (stamp: string): IsoDate => {
 export function noticeText(n: HolidayNotice): { text: string; action: "review" | "load" | "retry" | "calendar" | null; detail: string | null } {
   switch (n.k) {
     case "loading":
-      return { text: `Holidays for ${n.year} loading`, action: null, detail: null };
+      return { text: NOTICE.loading(n.year), action: null, detail: null };
     case "notLoaded":
-      return { text: `Holidays for ${n.year} not loaded — load`, action: "load", detail: null };
+      return { text: NOTICE.notLoaded(n.year), action: "load", detail: null };
     case "ready":
-      return { text: `Holidays for ${n.year} ready — review`, action: "review", detail: null };
+      return { text: NOTICE.ready(n.year), action: "review", detail: null };
     case "changed":
-      return { text: `${n.count} ${n.count === 1 ? "day" : "days"} changed in the official calendar for ${n.year}`, action: "review", detail: null };
+      return { text: NOTICE.changed(n.count, n.year), action: "review", detail: null };
     case "failed": {
-      const detail = `${n.error.message} Tried ${timeOf(n.at)}.`;
-      if (TRANSIENT.has(n.error.code)) return { text: `Holidays for ${n.year} not loaded — retry`, action: "retry", detail };
-      if (NOT_AVAILABLE.has(n.error.code)) return { text: `Holidays for ${n.year} not available — open calendar`, action: "calendar", detail };
-      return { text: `Holidays for ${n.year} not loaded — open calendar`, action: "calendar", detail };
+      const detail = NOTICE.tried(errorWhole(n.error), timeOf(n.at));
+      if (TRANSIENT.has(n.error.code)) return { text: NOTICE.retry(n.year), action: "retry", detail };
+      if (NOT_AVAILABLE.has(n.error.code)) return { text: NOTICE.notAvailable(n.year), action: "calendar", detail };
+      return { text: NOTICE.failed(n.year), action: "calendar", detail };
     }
     case "refreshFailed":
-      return { text: `Holidays for ${n.year} not checked — retry`, action: "retry", detail: `${n.error.message} Last fetched ${dayOf(n.fetchedAt)}.` };
+      return { text: NOTICE.notChecked(n.year), action: "retry", detail: NOTICE.lastFetched(errorWhole(n.error), dayOf(n.fetchedAt)) };
   }
 }
 

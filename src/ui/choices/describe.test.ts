@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HolidayDay, HolidayYear, RegionRef } from "../../domain/calendar";
 import type { PlanState } from "../../domain/model";
-import { LOG_STYLE } from "../../domain/dates";
+import { LOG_STYLE, type DayOrder } from "../../domain/dates";
 import type { PlanSession } from "../../store/session";
 import { testSession, type TestSession, type TestSessionOpts, type SeedItem } from "../../test/session";
 import { bannerText, describeUnit, heldChoice, itemChoices, unitSubject } from "./describe";
@@ -95,6 +95,11 @@ describe("describeUnit", () => {
     expect(describeUnit("cc:c1", ["2026-12-28", "2026-12-31", "Year-end"], plan, NONE, LOG_STYLE, 1)).toBe("closure 28–31 Dec “Year-end”");
     expect(describeUnit("cc:c1", ["2026-12-28", "2027-01-02", "Year-end"], plan, NONE, LOG_STYLE, 1)).toBe("closure 28 Dec–2 Jan “Year-end”");
     expect(describeUnit("cc:c1", ["2026-12-24", "2026-12-24", "Eve"], plan, NONE, LOG_STYLE, 1)).toBe("closure 24 Dec “Eve”");
+    const spans = (order: DayOrder): string[] =>
+      ["2026-12-28", "2027-01-02", "2026-12-24"].map((to) => describeUnit("cc:c1", ["2026-12-24", to, "Eve"], plan, NONE, { format: "system", order }, 1));
+    expect(spans("dm")).toEqual(["closure 24–28 Dec “Eve”", "closure 24 Dec–2 Jan “Eve”", "closure 24 Dec “Eve”"]);
+    expect(spans("md")).toEqual(["closure Dec 24–28 “Eve”", "closure Dec 24–Jan 2 “Eve”", "closure Dec 24 “Eve”"]);
+    expect(spans("dm-de")).toEqual(["closure 24.–28. Dez. “Eve”", "closure 24. Dez.–2. Jan. “Eve”", "closure 24. Dez. “Eve”"]);
     expect(describeUnit("cc:c1", null, plan, NONE, LOG_STYLE, 1)).toBe("no closure");
     expect(describeUnit("ct:2026-11-17", { kind: "add", name: "Away" }, plan, NONE, LOG_STYLE, 1)).toBe("day off “Away”");
     expect(describeUnit("ct:2026-11-17", { kind: "work" }, plan, NONE, LOG_STYLE, 1)).toBe("work this day");
@@ -343,7 +348,7 @@ describe("reachability helpers", () => {
     const c = { ...found, sides: [side("iPhone"), side("Mac")] };
     expect(bannerText(c, "Mac")).toBe("Changed on Mac and iPhone. Choose which to keep.");
     expect(bannerText(c, "iPhone")).toBe("Changed on iPhone and Mac. Choose which to keep.");
-    const three = { ...c, sides: [{ key: "x", label: "Mac — earlier copy", actions: [], values: new Map() }, ...c.sides] };
+    const three = { ...c, sides: [{ key: "x", label: "Mac — earlier copy", said: { k: "devices" as const, of: [{ id: "d1", name: "Mac", earlier: true }] }, actions: [], values: new Map() }, ...c.sides] };
     expect(bannerText(three, "Mac")).toBe("Changed on Mac, iPhone and Mac — earlier copy. Choose which to keep.");
   });
 });

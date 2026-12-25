@@ -9,16 +9,18 @@ import type { PlanView } from "../store/doc";
 import { planRules } from "../plan/rules";
 import * as codec from "../plan/units";
 import { key } from "../plan/units";
-import { items, label, q, refusal, sentence } from "./copy";
-import { Refused, type Ctx, type PlaceCardIntent, type StepIntent, type ToStepIntent } from "./intents";
+import { refusal, sentence } from "./copy";
+import { nothingToChange, Refused, type Ctx, type PlaceCardIntent, type StepIntent, type ToStepIntent } from "./intents";
+import { itemsSubject, labelOf, type Label } from "./logLabel";
 import { hasPredecessor, live } from "./lookup";
 import { normalizeName } from "./names";
 import { slotAfter, type Keyed } from "./slot";
 import { changedTo, changeOf, refusedFor, UNCHANGED, type Verdict } from "./verdict";
+import { stepLabel } from "../text/step";
 
 export interface StepDraft {
   own: readonly Write[];
-  label: string;
+  label: Label;
   sentences: readonly string[];
 }
 
@@ -54,14 +56,14 @@ const checkColour = (colour: StepColour): StepColour => {
 const checkName = (plan: PlanState, raw: string, self: StepId | null): string => {
   const name = normalizeName(raw);
   if ([...name].length > MAX_STEP_NAME) throw new Refused(refusal.stepNameLong);
-  const taken = stepsOf(plan).find((s) => s.id !== self && stepNameKey(s.name) === stepNameKey(name));
-  if (taken !== undefined) throw new Refused(refusal.stepNameTaken(taken.name));
+  const taken = stepsOf(plan).find((s) => s.id !== self && [s.name, stepLabel(s)].some((n) => stepNameKey(n) === stepNameKey(name)));
+  if (taken !== undefined) throw new Refused(refusal.stepNameTaken(stepLabel(taken)));
   return name;
 };
 
 const changed = (before: Step, after: Step): Write => {
   const w = stepWrite(after);
-  if (planRules.same(w.u, w.v, codec.step.enc(valueOfStep(before)))) throw new Refused(refusal.nothing);
+  if (planRules.same(w.u, w.v, codec.step.enc(valueOfStep(before)))) throw nothingToChange();
   return w;
 };
 
@@ -108,7 +110,7 @@ const switchedPlanOf = (view: PlanView): PlanState => {
 
 const switchedPlan = (ctx: Ctx): PlanState => switchedPlanOf(ctx.view);
 
-const plain = (own: readonly Write[], text: string): StepDraft => ({ own, label: text, sentences: [] });
+const plain = (own: readonly Write[], label: Label): StepDraft => ({ own, label, sentences: [] });
 
 const heldBy = (base: PlanState, id: StepId): Item[] => [...base.items.values()].filter((i) => i.kind !== "group" && storedStepOf(base, i) === id);
 
@@ -151,22 +153,22 @@ const editDraft = (ctx: Ctx, intent: StepIntent): StepDraft => {
       const name = checkName(plan, intent.name, null);
       const slot = slotAfter(keyed(stepsOf(plan)), intent.after, () => missingStep(intent.after));
       const added: StepValue = { n: name, c: colour, o: slot.order };
-      return plain([own(key.ws(newId()), codec.step.enc(added)), ...rekeyedWrites(plan, slot.rekeyed)], label.stepAdded(name));
+      return plain([own(key.ws(newId()), codec.step.enc(added)), ...rekeyedWrites(plan, slot.rekeyed)], labelOf("stepAdded", name));
     }
     case "rename": {
       const s = liveStep(plan, intent.step);
       const name = checkName(plan, intent.name, s.id);
-      return plain([changed(s, { ...s, name })], label.stepRenamed(s.name, name));
+      return plain([changed(s, { ...s, name })], labelOf("stepRenamed", s.name, name));
     }
     case "colour": {
       const s = liveStep(plan, intent.step);
       const colour = checkColour(intent.colour);
-      return plain([changed(s, { ...s, colour })], label.stepColoured(s.name, colour));
+      return plain([changed(s, { ...s, colour })], labelOf("stepColoured", s.name, colour));
     }
     case "limit": {
       const s = liveStep(plan, intent.step);
       if (intent.limit !== null && (!Number.isInteger(intent.limit) || intent.limit < 1 || intent.limit > MAX_STEP_LIMIT)) throw new Refused(refusal.stepLimit);
-      return plain([changed(s, { ...s, limit: intent.limit })], label.stepLimit(s.name, intent.limit));
+      return plain([changed(s, { ...s, limit: intent.limit })], labelOf("stepLimit", s.name, intent.limit));
     }
     case "reorder": {
       const s = liveStep(plan, intent.step);
@@ -174,33 +176,33 @@ const editDraft = (ctx: Ctx, intent: StepIntent): StepDraft => {
       const at = all.findIndex((x) => x.id === s.id);
       const prev = at === 0 ? null : all[at - 1].id;
       if (intent.after === s.id) throw new Error(`Step ${s.id} cannot follow itself`);
-      if (prev === intent.after) throw new Refused(refusal.nothing);
+      if (prev === intent.after) throw nothingToChange();
       const slot = slotAfter(
         keyed(all.filter((x) => x.id !== s.id)),
         intent.after,
         () => missingStep(intent.after),
       );
-      return plain([stepWrite({ ...s, order: slot.order }), ...rekeyedWrites(plan, slot.rekeyed)], label.stepReordered(s.name));
+      return plain([stepWrite({ ...s, order: slot.order }), ...rekeyedWrites(plan, slot.rekeyed)], labelOf("stepReordered", s.name));
     }
     case "completes": {
       const s = liveStep(plan, intent.step);
       const others = intent.completes ? stepsOf(plan).filter((x) => x.id !== s.id && x.completes) : [];
       const writes = [...(s.completes === intent.completes ? [] : [stepWrite({ ...s, completes: intent.completes })]), ...others.map((x) => stepWrite({ ...x, completes: false }))];
-      if (writes.length === 0) throw new Refused(refusal.nothing);
+      if (writes.length === 0) throw nothingToChange();
       if (intent.completes && !s.completes) {
         if (stepsOf(plan).length === 1) throw new Refused(refusal.lastOpenStep);
         const base = switchedPlan(ctx);
         const open = openIn(ctx, base, heldBy(base, s.id));
-        if (open.length > 0) throw new Refused(refusal.stepHoldsOpen(s.name, open.length));
+        if (open.length > 0) throw new Refused(refusal.stepHoldsOpen(stepLabel(s), open.length));
       }
-      return plain(writes, label.stepCompletes(s.name, intent.completes));
+      return plain(writes, labelOf("stepCompletes", s.name, intent.completes));
     }
     case "noneCompletes": {
       const completing = stepsOf(plan).filter((x) => x.completes);
-      if (completing.length === 0) throw new Refused(refusal.nothing);
+      if (completing.length === 0) throw nothingToChange();
       return plain(
         completing.map((x) => stepWrite({ ...x, completes: false })),
-        label.noneCompletes(completing.map((x) => x.name)),
+        labelOf("noneCompletes", completing.map((x) => x.name)),
       );
     }
     case "delete": {
@@ -213,11 +215,11 @@ const editDraft = (ctx: Ctx, intent: StepIntent): StepDraft => {
       const base = switchedPlan(ctx);
       const held = heldBy(base, s.id);
       const open = openIn(ctx, base, held);
-      if (to === null && held.length > 0) throw new Refused(refusal.stepNotEmpty(s.name, held.length, held.length - open.length));
+      if (to === null && held.length > 0) throw new Refused(refusal.stepNotEmpty(stepLabel(s), held.length, held.length - open.length));
       const intoCompleting = to !== null && to.completes;
       const finished = intoCompleting ? open.flatMap((i) => changeOf(statusChange(plan, i, [doneWrite(i)]))).flatMap((c) => c.writes) : [];
       const moves = to === null ? [] : held.map((i) => refWrite(i.id, to.id));
-      return plain([own(key.ws(s.id), codec.step.enc(null)), ...moves, ...finished], label.stepDeleted(s.name, moves.length, to === null ? null : to.name));
+      return plain([own(key.ws(s.id), codec.step.enc(null)), ...moves, ...finished], labelOf("stepDeleted", s.name, moves.length, to === null ? null : to.name));
     }
   }
 };
@@ -244,9 +246,8 @@ const toStepDraft = (ctx: Ctx, intent: ToStepIntent): StepDraft => {
   const target = liveStep(ctx.view.plan, intent.step);
   const verdictOf = stepVerdicts(ctx.view, target.id);
   const moved = [...new Set(intent.items)].flatMap((id) => changeOf(verdictOf(id)));
-  if (moved.length === 0) throw new Refused(refusal.nothing);
-  const what = moved.length === 1 ? q(moved[0].item.name) : items(moved.length);
-  return plain(moved.flatMap((m) => m.writes), label.toStep(what, target.name));
+  if (moved.length === 0) throw nothingToChange();
+  return plain(moved.flatMap((m) => m.writes), labelOf("toStep", itemsSubject(moved.map((m) => m.item.name)), target.name));
 };
 
 const placeCardDraft = (ctx: Ctx, intent: PlaceCardIntent): StepDraft => {
@@ -260,10 +261,10 @@ const placeCardDraft = (ctx: Ctx, intent: PlaceCardIntent): StepDraft => {
   if (stays) {
     const column = board.columns.find((c) => c.step !== null && c.step.id === target.id);
     if (column === undefined) throw new Error(`Board: step ${target.id} has no column`);
-    if (column.items.findIndex((i) => i.id === it.id) === top + at) throw new Refused(refusal.nothing);
+    if (column.items.findIndex((i) => i.id === it.id) === top + at) throw nothingToChange();
   }
   const ranked = [...ranksForDrop(others, plan.workflow.ranks, it.id, at)].map(([id, r]) => own(key.wr(id), codec.rank.enc(r)));
-  if (stays) return plain(ranked, label.reordered(it.name));
+  if (stays) return plain(ranked, labelOf("reordered", it.name));
   const moved = toStepDraft(ctx, { t: "toStep", items: [it.id], step: target.id });
   return switched(ctx, { ...moved, own: [...moved.own, ...ranked] });
 };

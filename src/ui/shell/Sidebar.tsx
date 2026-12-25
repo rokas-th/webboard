@@ -5,6 +5,7 @@ import { isGuestCopy, type PlanListing, type Registry } from "../../store/regist
 import type { TemplateId } from "../../store/templates";
 import { useSyncState } from "../../sync/SyncProvider";
 import { shareOffered } from "../../sync/offered";
+import { T } from "../../text";
 import { inFlight } from "../../design/ui/inFlight";
 import { SharedSection } from "../share/SharedSection";
 import { EarlierLine } from "./EarlierLine";
@@ -16,10 +17,12 @@ import { useRowHandOver } from "./rowHandOver";
 import { TemplatesSection } from "./TemplatesSection";
 import { UpdateLine, useUpdates } from "./UpdateLine";
 
+const TEXT = T.plans.list;
+
 export function NewPlanButton(p: { creating: boolean; onNew(): void }) {
   return (
     <button type="button" className="button-primary new-plan" {...inFlight(p.creating, p.onNew)}>
-      {p.creating ? <span className="dim">Creating…</span> : "New plan"}
+      {p.creating ? <span className="dim">{T.plans.create.creating}</span> : T.names.newPlan}
     </button>
   );
 }
@@ -27,7 +30,7 @@ export function NewPlanButton(p: { creating: boolean; onNew(): void }) {
 export function ExampleButton(p: { creating: boolean; onExample(): void }) {
   return (
     <button type="button" {...inFlight(p.creating, p.onExample)}>
-      Show an example plan
+      {T.shell.example}
     </button>
   );
 }
@@ -73,27 +76,27 @@ export function Sidebar(p: SidebarProps) {
     (id, control) => p.registry.plans().some((l) => l.id === id && l.trashed === (control !== "trash")),
   );
   return (
-    <nav ref={nav} id={PLAN_LIST_ID} className="sidebar" aria-label="Plans">
+    <nav ref={nav} id={PLAN_LIST_ID} className="sidebar" aria-label={TEXT.title}>
       <div className="sidebar-new">
         <NewPlanMenu registry={p.registry} creating={p.creating} source={p.source} onEmpty={p.onNew} onTemplate={p.onTemplate} />
       </div>
-      <div className="group-title">Plans</div>
+      <div className="group-title">{TEXT.title}</div>
       <ul className="entries">
         {live.map((l) => (
           <li key={l.id} className={l.id === p.selected ? "entry active" : "entry"} data-plan={l.id}>
             <button type="button" className="entry-open" aria-current={l.id === p.selected ? "page" : undefined} onClick={() => p.onSelect(l.id)}>
-              <span className="entry-name">{l.name ?? "Loading…"}</span>
+              <span className="entry-name">{l.name ?? TEXT.loading}</span>
               <EntryTag listing={l} shown={canMove} />
             </button>
             <EntryFailure registry={p.registry} listing={l} selected={p.selected} />
             <div className="entry-actions entry-more">
               {movable(l) && (
                 <button type="button" className="button-small" onClick={() => p.onMove(l.id)}>
-                  Move to space
+                  {TEXT.toSpace}
                 </button>
               )}
               <button type="button" className="button-small" data-control="trash" disabled={locked(l)} onClick={(e) => leave(e.currentTarget, l.id, "trash", () => p.onTrash(l.id))}>
-                Move to Trash
+                {TEXT.toTrash}
               </button>
             </div>
           </li>
@@ -104,12 +107,12 @@ export function Sidebar(p: SidebarProps) {
       <TemplatesSection registry={p.registry} root={nav} frame="dialog" onUse={p.onTemplate} />
       {sharing && <SharedSection registry={p.registry} copies={copies} selected={p.selected} onSelect={p.onSelect} onPeople={p.onPeople} onJoin={p.onJoinShare} />}
       {trashed.length > 0 && (
-        <section aria-label="Trash">
-          <div className="group-title">Trash</div>
+        <section aria-label={TEXT.trash}>
+          <div className="group-title">{TEXT.trash}</div>
           <ul className="entries">
             {trashed.map((l) => (
               <li key={l.id} className="entry" data-plan={l.id}>
-                <span className="entry-name">{l.name ?? "Loading…"}</span>
+                <span className="entry-name">{l.name ?? TEXT.loading}</span>
                 <div className="entry-actions">
                   <button
                     type="button"
@@ -118,7 +121,7 @@ export function Sidebar(p: SidebarProps) {
                     disabled={locked(l) || p.asking === true}
                     onClick={(e) => leave(e.currentTarget, l.id, "restore", () => p.onRestore(l.id))}
                   >
-                    Restore
+                    {TEXT.restore}
                   </button>
                   <button
                     type="button"
@@ -127,7 +130,7 @@ export function Sidebar(p: SidebarProps) {
                     disabled={locked(l) || p.asking === true}
                     onClick={(e) => leave(e.currentTarget, l.id, "purge", () => p.onPurge(l.id))}
                   >
-                    Delete forever
+                    {TEXT.deleteForever}
                   </button>
                 </div>
               </li>

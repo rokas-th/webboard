@@ -8,13 +8,16 @@ import {
   closeTopLayer,
   closeTopOverlay,
   commitFocus,
+  DISCARD,
   GuardContext,
+  KEEP_EDITING,
   letGoOfFocus,
   pendingGuard,
   requestCloseOf,
   UNSAVED_TITLE,
   useBackFromEdit,
   useBackLayer,
+  useAskFirst,
   useCloseGuard,
   useOverlayEntry,
   useRequestClose,
@@ -382,6 +385,76 @@ const settle = async (): Promise<void> => {
 const ask = (): HTMLElement | null => screen.queryByRole("alertdialog");
 
 const badToasts = (): (string | null)[] => Array.from(document.querySelectorAll<HTMLElement>(".toasts .toast.bad")).map((e) => e.textContent);
+
+function Leave(p: { drafts: readonly DraftGuard[]; then(): void }) {
+  const askFirst = useAskFirst();
+  return (
+    <button type="button" onClick={() => askFirst(p.drafts, p.then)}>
+      Leave
+    </button>
+  );
+}
+
+describe("useAskFirst", () => {
+  const leave = (): void => {
+    fireEvent.click(screen.getByRole("button", { name: "Leave" }));
+  };
+
+  const hosted = (guard: DraftGuard | null, drafts: readonly DraftGuard[]) => {
+    const onClose = vi.fn<() => void>();
+    const then = vi.fn<() => void>();
+    setPlatform(MAC);
+    render(
+      <Host
+        guard={null}
+        onClose={onClose}
+        body={
+          <>
+            <Guard guard={guard} />
+            <Leave drafts={drafts} then={then} />
+          </>
+        }
+      />,
+    );
+    return { onClose, then };
+  };
+
+  it("goes on at once without a draft, and closes nothing", () => {
+    const { onClose, then } = hosted(null, []);
+    leave();
+    expect([ask(), then.mock.calls.length, onClose.mock.calls.length]).toEqual([null, 1, 0]);
+  });
+
+  it("asks once about a guard named twice, and goes on after Discard without closing", () => {
+    const { onClose, then } = hosted(GUARD, [GUARD]);
+    leave();
+    expect([ask()?.querySelector("h4")?.textContent, ask()?.querySelector("p")?.textContent, then.mock.calls.length]).toEqual([GUARD.title, GUARD.message, 0]);
+    fireEvent.click(screen.getByRole("button", { name: DISCARD }));
+    expect([ask(), then.mock.calls.length, onClose.mock.calls.length, document.activeElement]).toEqual([null, 1, 0, screen.getByTestId("host")]);
+  });
+
+  it("goes nowhere on Keep editing", () => {
+    const { onClose, then } = hosted(GUARD, [OTHER]);
+    leave();
+    expect(ask()?.querySelector("p")?.textContent).toBe(`${GUARD.message} ${OTHER.message}`);
+    fireEvent.click(screen.getByRole("button", { name: KEEP_EDITING }));
+    expect([ask(), then.mock.calls.length, onClose.mock.calls.length]).toEqual([null, 0, 0]);
+  });
+
+  it("throws when it is used outside a Dialog or Sheet", () => {
+    const failed = vi.fn((e: ErrorEvent) => {
+      e.preventDefault();
+    });
+    window.addEventListener("error", failed);
+    try {
+      render(<Leave drafts={[]} then={() => undefined} />);
+      leave();
+    } finally {
+      window.removeEventListener("error", failed);
+    }
+    expect(failed.mock.calls.map(([e]) => e.message)).toEqual([expect.stringContaining("useAskFirst needs a Dialog or Sheet around it")]);
+  });
+});
 
 describe("useCloseGuard", () => {
   it("throws without a Dialog or Sheet around it", () => {

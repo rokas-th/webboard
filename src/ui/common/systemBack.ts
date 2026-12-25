@@ -2,13 +2,15 @@ import { flushSync } from "react-dom";
 import { toast } from "../../design/ui/Toast";
 import { leaveApp, listenForBack } from "../../services/back";
 import { closeTopLayer, letGoOfFocus } from "./dismiss";
-import { detailsOf, messageOf } from "./errorText";
+import { detailsOf } from "./errorText";
+import { errorSaid } from "../../services/errorSaid";
+import { T } from "../../text";
 
 export const SAVE_WAIT_MS = 3000;
 
-export const STILL_SAVING = "WebBoard is still saving. Press Back again to leave.";
+export const STILL_SAVING = T.common.back.saving;
 
-export const saveFailedLine = (message: string): string => `WebBoard could not save everything: ${message} Press Back again to leave.`;
+export const saveFailedLine = T.common.back.saveFailed;
 
 type Saved = { k: "saved" } | { k: "late" } | { k: "failed"; error: unknown };
 
@@ -42,7 +44,7 @@ export function backPress(save: () => Promise<void>): () => void {
       await leaveApp();
       return;
     }
-    if (saved.k === "failed") failed(saveFailedLine(messageOf(saved.error)), saved.error);
+    if (saved.k === "failed") failed(saveFailedLine(errorSaid(saved.error).text), saved.error);
     else toast(STILL_SAVING);
   };
   return () => {
@@ -53,7 +55,7 @@ export function backPress(save: () => Promise<void>): () => void {
     if (leaving || !flushSync(letGoOfFocus)) return;
     leaving = true;
     leave()
-      .catch((e: unknown) => failed(messageOf(e), e))
+      .catch((e: unknown) => failed(errorSaid(e).text, e))
       .finally(() => {
         leaving = false;
       });
@@ -61,5 +63,5 @@ export function backPress(save: () => Promise<void>): () => void {
 }
 
 export function followSystemBack(save: () => Promise<void>): void {
-  listenForBack(backPress(save)).catch((e: unknown) => failed(messageOf(e), e));
+  listenForBack(backPress(save)).catch((e: unknown) => failed(errorSaid(e).text, e));
 }

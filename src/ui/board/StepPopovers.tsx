@@ -5,6 +5,7 @@ import { clampedAt, type Point } from "../common/ContextMenu";
 import { useKeyboardHeight } from "../common/keyboard";
 import { Popover } from "../common/Popover";
 import { APPLY, CLEAR, colourName, colourTitle, LIMIT_INPUT, LIMIT_NONE, LIMIT_NOTE, limitTitle } from "./text";
+import { stepLabel } from "../../text/step";
 
 const swatchStyle = (c: StepColour): CSSProperties => ({ "--step": `var(--s-${c})` });
 
@@ -95,9 +96,9 @@ export function LimitPop(p: { step: Step; at: Point; back: HTMLElement; onApply(
   const [text, setText] = useState(p.step.limit === null ? "" : String(p.step.limit));
   return (
     <Floating at={p.at}>
-      <Popover label={limitTitle(p.step.name)} className="limit-pop" returnFocus={p.back} onClose={p.onClose}>
+      <Popover label={limitTitle(stepLabel(p.step))} className="limit-pop" returnFocus={p.back} onClose={p.onClose}>
         <div className="step-pop-body">
-          <h3 className="step-pop-title">{limitTitle(p.step.name)}</h3>
+          <h3 className="step-pop-title">{limitTitle(stepLabel(p.step))}</h3>
           <p className="pop-note">{LIMIT_NOTE}</p>
           <div className="limit-row">
             <input

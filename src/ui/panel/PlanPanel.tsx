@@ -5,6 +5,7 @@ import type { Item, ItemId } from "../../domain/model";
 import { childrenOf, trashRoots } from "../../plan/project";
 import type { PlanView } from "../../store/doc";
 import { usePlanView, type PlanSession } from "../../store/session";
+import { T } from "../../text";
 import { useBackLayer } from "../common/dismiss";
 import { useDateStyle, useDevice } from "../DeviceProvider";
 import { useRun } from "../run";
@@ -14,20 +15,24 @@ import { calendarSummary } from "./calendarText";
 import { History } from "./History";
 import { Trash } from "./Trash";
 
+const TEXT = T.panel.plan;
+
+type StatId = keyof typeof TEXT.stat;
+
 type SummaryPage = "summary" | "history" | "trash";
 
 type SubPage = Exclude<SummaryPage, "summary">;
 
 const PAGE_LABEL: Readonly<Record<SubPage, string>> = {
-  history: "History",
-  trash: "Trash",
+  history: T.panel.history.title,
+  trash: T.panel.trash.title,
 };
 
-function Stat(p: { k: string; v: number; tone?: "amber" | "magenta" }) {
+function Stat(p: { id: StatId; v: number; tone?: "amber" | "magenta" }) {
   return (
     <>
-      <span className="k">{p.k}</span>
-      <span className={p.tone !== undefined && p.v > 0 ? `v ${p.tone}` : "v"} data-stat={p.k}>
+      <span className="k">{TEXT.stat[p.id]}</span>
+      <span className={p.tone !== undefined && p.v > 0 ? `v ${p.tone}` : "v"} data-stat={p.id}>
         {p.v}
       </span>
     </>
@@ -121,7 +126,7 @@ export function PlanPanel(p: { session: PlanSession; readOnly: boolean }) {
       <div ref={panel} className="panel plan-summary" data-summary-page={page}>
         <div className="summary-page-head">
           <button ref={backButton} type="button" className="summary-back" onClick={() => setAsked("summary")}>
-            ‹ Plan
+            {TEXT.back}
           </button>
         </div>
         {page === "history" ? <History session={p.session} readOnly={p.readOnly} /> : <Trash view={view} readOnly={p.readOnly} run={run} />}
@@ -142,33 +147,33 @@ export function PlanPanel(p: { session: PlanSession; readOnly: boolean }) {
   const calendarText = calendarSummary(plan.calendar, week);
   return (
     <div ref={panel} className="panel plan-summary" data-summary-page="summary">
-      <h2>Plan</h2>
+      <h2>{TEXT.title}</h2>
       <p className="summary-name" title={plan.name}>
         {plan.name}
       </p>
       {span !== null && <p className="summary-span mono">{span}</p>}
       {progress !== null && (
         <>
-          <p className="summary-progress">{`Progress ${progress} %`}</p>
+          <p className="summary-progress">{TEXT.progress(progress)}</p>
           <div className="summary-bar">
             <span style={{ width: `${progress}%` }} />
           </div>
         </>
       )}
       <div className="stat">
-        <Stat k="Items" v={items.length} />
-        <Stat k="Done" v={done} />
-        <Stat k="Unscheduled" v={unscheduled} />
-        <Stat k="Late" v={late} tone="amber" />
-        <Stat k="Held" v={view.held.size} tone="amber" />
-        <Stat k="Conflicts" v={conflicts} tone="magenta" />
-        <Stat k="Not started" v={todo} />
-        <Stat k="In progress" v={doing} />
+        <Stat id="items" v={items.length} />
+        <Stat id="done" v={done} />
+        <Stat id="unscheduled" v={unscheduled} />
+        <Stat id="late" v={late} tone="amber" />
+        <Stat id="held" v={view.held.size} tone="amber" />
+        <Stat id="conflicts" v={conflicts} tone="magenta" />
+        <Stat id="todo" v={todo} />
+        <Stat id="doing" v={doing} />
       </div>
       <div className="summary-rows">
         <SettingsSummaryRow
           section="working-time"
-          label="Working time"
+          label={TEXT.workingTime}
           value={
             <span className="summary-row-value" title={calendarText}>
               {calendarText}
@@ -176,7 +181,7 @@ export function PlanPanel(p: { session: PlanSession; readOnly: boolean }) {
           }
           onOpen={() => setUi({ settings: "working-time" })}
         />
-        <SettingsSummaryRow section="baselines" label="Baselines" value={<span className="summary-row-count mono">{plan.baselines.size}</span>} onOpen={() => setUi({ settings: "baselines" })} />
+        <SettingsSummaryRow section="baselines" label={T.panel.baselines.title} value={<span className="summary-row-count mono">{plan.baselines.size}</span>} onOpen={() => setUi({ settings: "baselines" })} />
         <SummaryRow page="history" count={p.session.history().length} button={historyRow} onOpen={() => open("history")} />
         <SummaryRow page="trash" count={trashCount} button={trashRow} onOpen={() => open("trash")} />
       </div>

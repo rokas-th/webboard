@@ -2,13 +2,17 @@ import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent }
 import { useModalFocus } from "../common/Dialog";
 import { CloseButton, useOverlayEntry, useScrimPress } from "../common/dismiss";
 import type { Command } from "./commands";
+import { GROUP_TEXT, OTHER_GROUP_TEXT, PALETTE_TEXT } from "./text";
 
-const ITEMS = "Go to";
+const ITEMS = "goTo";
 const ITEM_LIMIT = 46;
 
 export function shownCommands(all: readonly Command[], query: string): Command[] {
   const q = query.trim().toLowerCase();
-  const hits = q === "" ? all.filter((c) => c.group !== ITEMS) : all.filter((c) => c.label.toLowerCase().includes(q) || c.group.toLowerCase().includes(q));
+  const said = (c: Command): boolean => [c.label, GROUP_TEXT[c.group]].some((text) => text.toLowerCase().includes(q));
+  const saidInOther = (c: Command): boolean => [c.also ?? "", OTHER_GROUP_TEXT[c.group]].some((text) => text.toLowerCase().includes(q));
+  const foreign = q !== "" && !all.some(said);
+  const hits = q === "" ? all.filter((c) => c.group !== ITEMS) : all.filter((c) => said(c) || (foreign && saidInOther(c)));
   const items = new Set(hits.filter((c) => c.group === ITEMS).slice(0, ITEM_LIMIT));
   return hits.filter((c) => c.group !== ITEMS || items.has(c));
 }
@@ -60,13 +64,13 @@ export function Palette(p: { commands: readonly Command[]; onClose(): void }) {
 
   return (
     <div className="overlay" {...scrim}>
-      <div ref={box} className="palette" role="dialog" aria-modal="true" aria-label="Command palette">
+      <div ref={box} className="palette" role="dialog" aria-modal="true" aria-label={PALETTE_TEXT.title}>
         <div className="palette-field">
           <input
             type="text"
-            placeholder="Type a command or an item name"
+            placeholder={PALETTE_TEXT.placeholder}
             autoComplete="off"
-            aria-label="Command"
+            aria-label={PALETTE_TEXT.field}
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
@@ -76,9 +80,9 @@ export function Palette(p: { commands: readonly Command[]; onClose(): void }) {
           />
           <CloseButton className="palette-close" onPress={() => p.onClose()} />
         </div>
-        <div className="palette-list" role="listbox" aria-label="Commands" ref={list}>
+        <div className="palette-list" role="listbox" aria-label={PALETTE_TEXT.list} ref={list}>
           {shown.length === 0 ? (
-            <div className="palette-empty">No command or item matches.</div>
+            <div className="palette-empty">{PALETTE_TEXT.empty}</div>
           ) : (
             shown.map((c, i) => (
               <div
@@ -92,7 +96,7 @@ export function Palette(p: { commands: readonly Command[]; onClose(): void }) {
                   runAt(i);
                 }}
               >
-                <span className="grp">{c.group}</span>
+                <span className="grp">{GROUP_TEXT[c.group]}</span>
                 <span className="palette-label">{c.label}</span>
                 {c.keys !== undefined && <span className="kb kbd">{c.keys}</span>}
               </div>

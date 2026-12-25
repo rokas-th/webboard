@@ -7,6 +7,7 @@ import { MILESTONE, NO_STEP, NOT_IN_A_GROUP, TASK } from "../list/text";
 import { UNASSIGNED } from "../people/text";
 import { FILTER_FIELDS, sameValue, type FilterField, type FilterValue, type PlanFilter } from "./filter";
 import { ALL, chosenText, DATES, MORE, MORE_TITLES, moreButton, ONLY_LABELS, PERSON, personButton, REMOVED_GROUP, REMOVED_STEP, SHOW, STEP, stepButton, WHEN_LABELS } from "./text";
+import { stepLabel } from "../../text/step";
 
 export interface Choice {
   value: FilterValue;
@@ -26,7 +27,7 @@ const formerName = (ctx: RowContext, id: string): string => {
 
 const LIVE: Readonly<Record<FilterField, (ctx: RowContext) => readonly (readonly [string | null, string])[]>> = {
   assignee: (ctx) => [...ctx.view.people.people.map((p) => [p.id, p.name] as const), [null, UNASSIGNED]],
-  step: (ctx) => [...ctx.board.steps.map((s) => [s.id, s.name] as const), [null, NO_STEP]],
+  step: (ctx) => [...ctx.board.steps.map((s) => [s.id, stepLabel(s)] as const), [null, NO_STEP]],
   kind: () => [
     ["task", TASK],
     ["milestone", MILESTONE],

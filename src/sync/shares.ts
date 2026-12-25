@@ -2,6 +2,8 @@ import type * as Y from "yjs";
 import { Refused } from "../actions/intents";
 import type { ActionId } from "../log/types";
 import { notifyEach } from "../services/clock";
+import { worded } from "../services/appError";
+import { errorWhole, saidPlainly, wordedAround } from "../services/errorSaid";
 import {
   AppError,
   shareAuthors,
@@ -27,10 +29,12 @@ import { isPlanId, isShareId } from "../store/plan-id";
 import { PlanGone, RegistryClosed, type Registry } from "../store/registry";
 import { SHARE_TEXT } from "../ui/share/text";
 import { AuthorBook, parseAuthors } from "./authors";
-import { backOffMs, LATER_MS, Links, rateWait, ticketOf, type Asked, type Link } from "./link";
+import { raisedBy } from "./faultSaid";
+import { backOffMs, Links, ticketOf, type Asked, type Link } from "./link";
 import { graver, outranksOffline, type ErrorCode, type Fault, type OwnRooms, type SyncState } from "./manager";
 import { LIST, OwnShares, type OwnStart, type OwnWork, type ShareFault, type StopRisk, type StopRiskKind } from "./owned";
 import type { ProviderFactory, ProviderStatus } from "./provider";
+import { LATER_MS, rateWait } from "./rateWait";
 import { readBack, unsentIn, type ReadBack } from "./readBack";
 import type { Ended } from "./shareFlow";
 
@@ -396,7 +400,7 @@ export class ShareManager {
       await this.refresh();
     } catch (e) {
       if (!(e instanceof AppError)) throw e;
-      throw new AppError(e.code, SHARE_TEXT.joinedUnread(e.message), e);
+      throw wordedAround(e.code, SHARE_TEXT.joinedUnread, e);
     }
     if (!this.registry.plans().some((p) => p.id === m.shareId)) throw new Refused(SHARE_TEXT.joinedUnlisted);
     return m.shareId;
@@ -415,7 +419,7 @@ export class ShareManager {
       return failed;
     });
     if (this.shares.some((s) => s.shareId === m.shareId)) await this.readList();
-    throw new AppError("share.own_plan", left === null ? SHARE_TEXT.ownPlan : SHARE_TEXT.ownPlanLeft(left.message), left);
+    throw left === null ? worded("share.own_plan", SHARE_TEXT.ownPlan, left) : wordedAround("share.own_plan", SHARE_TEXT.ownPlanLeft, left);
   }
 
   private async noticingTheEnd<T>(ask: () => Promise<T>): Promise<T> {
@@ -466,7 +470,7 @@ export class ShareManager {
     } catch (e) {
       if (!(e instanceof AppError)) throw e;
       if (gen !== this.gen) return;
-      this.countFaults.set(shareId, e.message);
+      this.countFaults.set(shareId, errorWhole(e));
       this.emit();
     }
   }
@@ -574,8 +578,8 @@ export class ShareManager {
 
   faultLines(): readonly ShareFault[] {
     const general = [
-      ...(this.unread === null ? [] : [this.unread.message]),
-      ...(this.keyKept === null ? [] : [SHARE_TEXT.keyKept(this.keyKept.message)]),
+      ...(this.unread === null ? [] : [errorWhole(this.unread)]),
+      ...(this.keyKept === null ? [] : [SHARE_TEXT.keyKept(errorWhole(this.keyKept))]),
       ...(this.registry.strayShareCopies().length > 0 ? [SHARE_TEXT.strayInSpace] : []),
     ];
     return [...general.map((text) => ({ text, opens: null, retries: null })), ...this.mine.faults()];
@@ -690,8 +694,8 @@ export class ShareManager {
     });
   }
 
-  private fault(link: ShareLink, code: ErrorCode, message: string | null, cause: string | null): Fault {
-    return { code, since: this.deps.now(), doc: this.docOf(this.membership(link)), message, cause, op: null };
+  private fault(link: ShareLink, code: ErrorCode, message: string | null): Fault {
+    return { code, since: this.deps.now(), doc: this.docOf(this.membership(link)), message, cause: null, op: null };
   }
 
   private stopLink(link: ShareLink, fault: Fault): void {
@@ -707,13 +711,15 @@ export class ShareManager {
 
   private faultFor(link: ShareLink, e: AppError): Fault {
     const code = FAULTS.get(e.code) ?? "failed";
-    if (code === "unreachable" && link.fault?.code === "unreachable") return { ...link.fault, message: e.message, cause: e.code };
-    return this.fault(link, code, code === "lapsed" ? SHARE_TEXT.lapsed : e.message, e.code);
+    if (code === "unreachable" && link.fault?.code === "unreachable") return { ...link.fault, ...raisedBy(e) };
+    const words = code === "lapsed" ? { message: SHARE_TEXT.lapsed, cause: e.code, said: saidPlainly(SHARE_TEXT.lapsed) } : raisedBy(e);
+    return { ...this.fault(link, code, null), ...words };
   }
 
   private checkFailed(link: ShareLink, e: AppError): void {
-    if (!this.uncertain.has(link.doc) || this.uncertain.get(link.doc) === e.message) return;
-    this.uncertain.set(link.doc, e.message);
+    const why = errorWhole(e);
+    if (!this.uncertain.has(link.doc) || this.uncertain.get(link.doc) === why) return;
+    this.uncertain.set(link.doc, why);
     this.publish();
   }
 
@@ -794,7 +800,7 @@ export class ShareManager {
   }
 
   private unreachable(link: ShareLink): void {
-    if (link.fault?.code !== "unreachable") link.fault = graver(link.fault, this.fault(link, "unreachable", null, null));
+    if (link.fault?.code !== "unreachable") link.fault = graver(link.fault, this.fault(link, "unreachable", null));
   }
 
   private onStatus(link: ShareLink, status: ProviderStatus): void {
@@ -892,14 +898,14 @@ export class ShareManager {
         this.publish();
         return;
       case 4413:
-        this.stopLink(link, this.fault(link, "too-large", SHARE_TEXT.tooLarge, null));
+        this.stopLink(link, this.fault(link, "too-large", SHARE_TEXT.tooLarge));
         return;
       case 1007:
-        this.stopLink(link, this.fault(link, "rejected", SHARE_TEXT.rejected, null));
+        this.stopLink(link, this.fault(link, "rejected", SHARE_TEXT.rejected));
         return;
       case 1011:
       case 4500:
-        this.stopLink(link, this.fault(link, "store-failed", SHARE_TEXT.store, null));
+        this.stopLink(link, this.fault(link, "store-failed", SHARE_TEXT.store));
         return;
       default:
         if (link.status === "connected") return;

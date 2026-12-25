@@ -53,6 +53,7 @@ import { stepsOf } from "../../domain/steps";
 import { stepPatch, tabSearch, unfoldOnBoard, type TabSearch } from "../detail/order";
 import type { SearchProps } from "../search/SearchField";
 import { countText, HIDDEN_MATCHES } from "../search/text";
+import { T } from "../../text";
 import { PrintSheet } from "../print/PrintSheet";
 import { startPrint } from "../print/start";
 import { useCanHover } from "../../design/ui/ThemePanel";
@@ -98,7 +99,7 @@ import { shownUpdate, UpdatePreview } from "./UpdatePreview";
 import { PurgeConfirm } from "./PurgeConfirm";
 import { ReloadConfirm } from "./ReloadConfirm";
 import { moveAllToSpace } from "./moving";
-import { messageOf, restorePlan, usePlanFiles, usePlanSelection, type PlanSelection } from "./selection";
+import { restorePlan, usePlanFiles, usePlanSelection, type PlanSelection } from "./selection";
 import { ExampleButton, NewPlanButton, Sidebar } from "./Sidebar";
 import { listAttention } from "./sidebarAttention";
 import { SyncStart } from "./SyncStart";
@@ -109,6 +110,8 @@ import { Tray } from "./Tray";
 import { useUpdates, useUpdateState } from "./UpdateLine";
 import { INSPECTOR_ID, PLAN_LIST_ID } from "../../design/host";
 import { useNativeBackground, useNativeScheme, useTheme } from "../../design/theme/ThemeContext";
+import { errorSaid, errorWhole } from "../../services/errorSaid";
+import { toastError } from "../common/toastError";
 
 export interface ShellProps {
   registry: Registry;
@@ -229,9 +232,9 @@ function IndexBanner(p: { registry: Registry; error: AppError }) {
   const offer = space !== null && !readOnly && syncOffered() ? space : null;
   const asking = usesNativeAlert() && offer !== null && (confirm !== null || p.registry.reloading(offer));
   return (
-    <Banner message={p.error.message}>
+    <Banner message={errorWhole(p.error)}>
       <button type="button" className="button-small" disabled={asking} onClick={() => void p.registry.retryIndex()}>
-        Try again
+        {T.common.tryAgain}
       </button>
       {offer !== null && <ReloadButton enabled={reloadable} small asking={asking} onOpen={() => setConfirm(offer)} />}
       {space !== null && readOnly && <span className="banner-note">{FILES_STAY}</span>}
@@ -300,7 +303,7 @@ function WideShell(p: WideProps) {
   const files = usePlanFiles(registry, openPlan);
   const { creating, importing, importPlan } = files;
   const [namingPlan, setNamingPlan] = useState<PlanId | null>(null);
-  const newPlan = (): void => files.newPlan("New plan", (message) => toast(message, "bad"), setNamingPlan);
+  const newPlan = (): void => files.newPlan(T.names.newPlan, (message) => toast(message, "bad"), setNamingPlan);
   const newExample = (): void => files.newExample((message) => toast(message, "bad"));
   const [tick, bump] = useReducer((n: number) => n + 1, 0);
   const [sheet, setSheet] = useState<CompactSheet>(null);
@@ -541,7 +544,7 @@ function WideShell(p: WideProps) {
       toast(e.message, "bad");
       return;
     }
-    toast("Moved to the space");
+    toast(T.plans.list.movedToSpace(1));
   };
 
   const moveAll = (ids: readonly PlanId[]): void => moveAllToSpace(registry, ids);
@@ -818,7 +821,7 @@ function WideShell(p: WideProps) {
             <NewPlanButton creating={creating} onNew={() => newPlan()} />
             <ExampleButton creating={creating} onExample={newExample} />
             <button type="button" {...inFlight(importing, importPlan)}>
-              {importing ? <span className="dim">Importing…</span> : "Import plan…"}
+              {importing ? <span className="dim">{T.plans.file.importing}</span> : T.plans.file.import}
             </button>
             <SyncStart onSync={openSync} onJoinShare={joinShare} />
           </div>
@@ -837,7 +840,7 @@ function WideShell(p: WideProps) {
           <p className="sync-message bad">{syncMessage(syncState, docName(registry))}</p>
           <SyncActionButtons holds={false}>
             <button type="button" onClick={() => openSync(null)}>
-              Open sync
+              {T.sync.open}
             </button>
           </SyncActionButtons>
         </div>
@@ -845,9 +848,9 @@ function WideShell(p: WideProps) {
     }
     if ((main.k === "failed" || main.k === "error") && main.id === sel) {
       return (
-        <Banner message={main.k === "failed" ? main.error.message : main.message}>
+        <Banner message={main.k === "failed" ? errorWhole(main.error) : main.message}>
           <button type="button" className="button-small" onClick={() => openPlan(sel)}>
-            Try again
+            {T.common.tryAgain}
           </button>
         </Banner>
       );
@@ -856,9 +859,9 @@ function WideShell(p: WideProps) {
     return (
       <>
         {failure !== undefined && (
-          <Banner message={failure.message}>
+          <Banner message={errorWhole(failure)}>
             <button type="button" className="button-small" onClick={() => void registry.retryPlan(sel)}>
-              Try again
+              {T.common.tryAgain}
             </button>
           </Banner>
         )}
@@ -989,11 +992,11 @@ function WideShell(p: WideProps) {
   const hover = useCanHover();
   const sheets = sheetBase && ui.dialog === null && ui.review === null && (
     <>
-      <Sheet open={sheet === "plans"} title="Plans" onClose={closeSheet}>
+      <Sheet open={sheet === "plans"} title={T.plans.list.title} onClose={closeSheet}>
         {sidebar}
       </Sheet>
       {session !== null && (
-        <Sheet open={sheet === "plan"} title="Plan" onClose={closeSheet}>
+        <Sheet open={sheet === "plan"} title={T.phone.plan} onClose={closeSheet}>
           <PlanPanel key={session.view().plan.id} session={session} readOnly={readOnly} />
         </Sheet>
       )}
@@ -1115,7 +1118,7 @@ function WideShell(p: WideProps) {
               <PaneDivider
                 pane="list"
                 side="start"
-                label="Resize the plan list"
+                label={T.shell.resizeList}
                 controls={PLAN_LIST_ID}
                 className="sidebar-resizer"
                 draggingClass="sidebar-dragging"
@@ -1140,9 +1143,9 @@ function WideShell(p: WideProps) {
               </p>
             ))}
             {settingsError !== null && (
-              <Banner message={settingsError.message}>
+              <Banner message={errorWhole(settingsError)}>
                 <button type="button" className="button-small" onClick={() => void registry.retrySettings()}>
-                  Try again
+                  {T.common.tryAgain}
                 </button>
               </Banner>
             )}
@@ -1153,7 +1156,7 @@ function WideShell(p: WideProps) {
               <PaneDivider
                 pane="inspector"
                 side="end"
-                label="Resize the inspector"
+                label={T.shell.resizeInspector}
                 controls={INSPECTOR_ID}
                 className="inspector-resizer"
                 draggingClass="inspector-dragging"
@@ -1177,7 +1180,7 @@ function WideShell(p: WideProps) {
           {listDrawerW !== null && (
             <PaneOverlay
               kind="plan"
-              label="Plans"
+              label={T.plans.list.title}
               open={listDrawer}
               button={sidebarButton}
               width={listDrawerW}
@@ -1193,7 +1196,7 @@ function WideShell(p: WideProps) {
           {inspectorDrawerW !== null && session !== null && !modalHidesInspector && (
             <PaneOverlay
               kind="inspector"
-              label="Inspector"
+              label={T.shell.toolbar.inspector}
               open={inspectorDrawer}
               button={inspectorButton}
               width={inspectorDrawerW}
@@ -1263,12 +1266,12 @@ function WideShell(p: WideProps) {
         {filtered !== null && ui.dialog !== null && ui.dialog.t === "save-view" && <SaveView key={filtered.ctx.view.plan.id} filtered={filtered} frame="dialog" onClose={closeDialog} />}
         {ui.dialog !== null && ui.dialog.t === "palette" && <Palette commands={commands(ctx)} onClose={closeDialog} />}
         {ui.dialog !== null && ui.dialog.t === "share-join" && <JoinShareDialog onOpened={openPlan} onClose={closeDialog} />}
-        {guest !== undefined && ui.dialog !== null && ui.dialog.t === "share-people" && <GuestPeopleDialog key={guest.id} share={guest} name={listing?.name ?? "Shared plan"} onClose={closeDialog} />}
+        {guest !== undefined && ui.dialog !== null && ui.dialog.t === "share-people" && <GuestPeopleDialog key={guest.id} share={guest} name={listing?.name ?? T.shell.sharedPlan} onClose={closeDialog} />}
         {ownPlan !== undefined && ui.dialog !== null && ui.dialog.t === "share-people" && (
           <OwnerShareDialog
             key={ownPlan.id}
             listing={ownPlan}
-            name={shownView?.plan.name ?? ownPlan.name ?? "Shared plan"}
+            name={shownView?.plan.name ?? ownPlan.name ?? T.shell.sharedPlan}
             me={me === null || shownView === null ? "" : (shownView.plan.people.persons.get(me)?.n ?? "")}
             onSync={(pane) => setUi({ dialog: null, settings: "sync", syncPane: pane })}
             onClose={closeDialog}
@@ -1344,11 +1347,11 @@ export function Shell(p: ShellProps) {
     const onError = (e: ErrorEvent): void => {
       const error: unknown = e.error;
       if (error === null || error === undefined) return;
-      toast(messageOf(error), "bad", detailsOf(error));
+      toastError(error, detailsOf(error));
     };
     const onRejection = (e: PromiseRejectionEvent): void => {
       const show = takeHapticFault(e.reason) ? toastWithoutHaptic : toast;
-      show(messageOf(e.reason), "bad", detailsOf(e.reason));
+      show(errorSaid(e.reason).text, "bad", detailsOf(e.reason));
     };
     window.addEventListener("error", onError);
     window.addEventListener("unhandledrejection", onRejection);

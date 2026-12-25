@@ -9,7 +9,7 @@ import { TEMPLATE_TEXT } from "./copyText";
 import { deleteTemplate, startNewList, useTemplates } from "./templateFlows";
 import { RenameTemplateDialog } from "./TemplateNameDialog";
 
-const MENU = "Template menu";
+const MENU = TEMPLATE_TEXT.menu;
 
 const row = (id: string, title: string): PickRow => ({ id, title, checked: false, checkable: false });
 

@@ -10,6 +10,8 @@ import type { Action, DeviceId, SessionId, Write } from "../log/types";
 import { projectPlan } from "../plan/project";
 import { planRules } from "../plan/rules";
 import { existence, key, parseKey, stateWrites, validateWrite } from "../plan/units";
+import { logLabel } from "../actions/logLabel";
+import { worded } from "../services/appError";
 import { AppError, callBytes, callName } from "../services/ipc";
 import { decodeAction } from "./doc";
 import { newPlanId } from "./plan-id";
@@ -18,6 +20,7 @@ import type { UpdateFile } from "../actions/update";
 import type { Registry } from "./registry";
 import type { PlanSession } from "./session";
 import { zipOf } from "./zip";
+import { T } from "../text";
 
 export interface WbxHeader {
   planId: PlanId;
@@ -40,20 +43,18 @@ const VERSION = 1;
 const GANTT_EXTENSION = ".gantt";
 const NAME_LENGTH = 4;
 
+const TEXT = T.files;
+
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-const foreign = (): AppError => new AppError("import.foreign", "This file is not a WebBoard plan.");
+const foreign = (): AppError => worded("import.foreign", TEXT.foreign);
 const truncated = (n: number, m: number): AppError =>
-  new AppError("import.truncated", `This file is incomplete (${n} of ${m} bytes); export it again.`);
+  worded("import.truncated", TEXT.truncated(n, m));
 const newer = (v: number): AppError =>
-  new AppError("import.newer", `This file comes from a newer WebBoard (format ${v}); update WebBoard to open it.`);
-const corrupt = (reason: string): AppError => new AppError("import.corrupt", `This file is damaged: ${reason}`);
+  worded("import.newer", TEXT.newer(v));
+const corrupt = (reason: string): AppError => worded("import.corrupt", TEXT.damaged(reason));
 const unknownUnits = (keys: readonly string[], damage: string | undefined): AppError =>
-  new AppError(
-    "import.unknown_units",
-    `This plan uses data this WebBoard does not know (${keys.join(", ")}); update WebBoard to open it.` +
-      (damage === undefined ? "" : ` It is also damaged: ${damage}`),
-  );
+  worded("import.unknown_units", TEXT.unknownUnits(keys, damage ?? null));
 
 export function encodeWbx(h: WbxHeader, update: Uint8Array): Uint8Array {
   if (h.updateLength !== update.length) throw new Error(`updateLength ${h.updateLength} does not match the update's ${update.length} bytes`);
@@ -74,19 +75,19 @@ function readHeaderJson(bytes: Uint8Array): unknown {
   try {
     return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
   } catch (e) {
-    throw corrupt(`its header is not readable: ${messageOf(e)}`);
+    throw corrupt(TEXT.damage.headerUnreadable(messageOf(e)));
   }
 }
 
 function parseHeader(raw: unknown): WbxHeader {
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw corrupt("its header is not an object");
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw corrupt(TEXT.damage.headerNoObject);
   const text = (field: "planId" | "name" | "exportedAt"): string => {
     const v: unknown = field in raw ? Reflect.get(raw, field) : undefined;
-    if (typeof v !== "string") throw corrupt(`its header has no ${field}`);
+    if (typeof v !== "string") throw corrupt(TEXT.damage.headerLacks(field));
     return v;
   };
   const length: unknown = "updateLength" in raw ? raw.updateLength : undefined;
-  if (typeof length !== "number" || !Number.isInteger(length) || length < 0) throw corrupt("its header has no valid updateLength");
+  if (typeof length !== "number" || !Number.isInteger(length) || length < 0) throw corrupt(TEXT.damage.headerLength);
   return { planId: text("planId"), name: text("name"), exportedAt: text("exportedAt"), updateLength: length };
 }
 
@@ -100,13 +101,13 @@ export function decodeWbx(bytes: Uint8Array): { header: WbxHeader; update: Uint8
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const version = view.getUint32(4, true);
   if (version > VERSION) throw newer(version);
-  if (version !== VERSION) throw corrupt(`its format version is ${version}`);
+  if (version !== VERSION) throw corrupt(TEXT.damage.version(version));
   const headerEnd = FIXED + view.getUint32(8, true);
   if (n < headerEnd) throw truncated(n, headerEnd);
   const header = parseHeader(readHeaderJson(bytes.subarray(FIXED, headerEnd)));
   const end = headerEnd + header.updateLength;
   if (n < end) throw truncated(n, end);
-  if (n > end) throw corrupt(`${n - end} bytes follow the plan`);
+  if (n > end) throw corrupt(TEXT.damage.extraBytes(n - end));
   return { header, update: bytes.slice(headerEnd, end) };
 }
 
@@ -165,13 +166,13 @@ function readPlan(
   try {
     Y.applyUpdate(doc, update);
   } catch (e) {
-    throw corrupt(`its plan data cannot be read: ${messageOf(e)}`);
+    throw corrupt(TEXT.damage.dataUnreadable(messageOf(e)));
   }
-  if (doc.store.pendingStructs !== null || doc.store.pendingDs !== null) throw corrupt("its plan data refers to parts that are missing");
+  if (doc.store.pendingStructs !== null || doc.store.pendingDs !== null) throw corrupt(TEXT.damage.dataMissing);
   const log = new LogState(planRules);
   const delta = log.add(readLog(doc));
   if (delta.refused.length > 0) throw corrupt(delta.refused[0].message);
-  if (log.pending.length > 0) throw corrupt(`${log.pending.length} actions refer to missing parents`);
+  if (log.pending.length > 0) throw corrupt(TEXT.damage.parentsMissing(log.pending.length));
   let plan: PlanState;
   try {
     plan = projectPlan(id, log);
@@ -180,8 +181,8 @@ function readPlan(
   }
   const notes = new Map(
     [...doc.getMap("notes").entries()].map(([item, text]): [ItemId, string] => {
-      if (!(text instanceof Y.Text)) throw corrupt(`the note of ${item} is not text`);
-      if (!plan.items.has(item)) throw corrupt(`a note belongs to no item (${item})`);
+      if (!(text instanceof Y.Text)) throw corrupt(TEXT.damage.noteNoText(item));
+      if (!plan.items.has(item)) throw corrupt(TEXT.damage.noteNoItem(item));
       return [item, text.toString()];
     }),
   );
@@ -257,7 +258,7 @@ export function buildImport(bytes: Uint8Array, fileName: string, dev: DeviceId, 
     ses,
     at: now,
     par: [],
-    lbl: `Imported from ${fileName}`,
+    lbl: logLabel.imported(fileName),
     w: stateWrites(plan, "own", ownOf),
     meta: { imported: fileName },
   };
@@ -282,13 +283,10 @@ function snapshot(session: PlanSession): { body: Uint8Array; unreadable: number 
 
 type ExportFormat = "webboard" | "csv" | "ics" | "zip";
 
-const LIST_SUFFIX = " List";
-const MILESTONES_SUFFIX = " Milestones";
-const BACKUP_PREFIX = "WebBoard backup ";
 const WEBBOARD_EXTENSION = ".webboard";
 
 function checkedName(name: string): string {
-  if (/\p{Cs}/u.test(name)) throw new AppError("file.io", "The plan name holds a character that cannot be written to a file name; rename the plan and export again.");
+  if (/\p{Cs}/u.test(name)) throw worded("file.io", TEXT.unwritable);
   return name;
 }
 
@@ -302,19 +300,19 @@ export async function exportPlan(session: PlanSession): Promise<Exported> {
 }
 
 export async function exportListCsv(planName: string, text: string): Promise<string | null> {
-  const name = `${checkedName(planName)}${LIST_SUFFIX}`;
+  const name = TEXT.listName(checkedName(planName));
   return callName("plan_export", new TextEncoder().encode(text), { headers: exportHeaders(name, "csv") });
 }
 
 export async function exportIcs(planName: string, text: string): Promise<string | null> {
-  const name = `${checkedName(planName)}${MILESTONES_SUFFIX}`;
+  const name = TEXT.milestonesName(checkedName(planName));
   return callName("plan_export", new TextEncoder().encode(text), { headers: exportHeaders(name, "ics") });
 }
 
 function backupStem(name: string): string {
-  if (/\p{Cs}/u.test(name)) throw new AppError("file.io", `The plan name “${name}” holds a character that cannot be written to a file name; rename the plan and back up again.`);
+  if (/\p{Cs}/u.test(name)) throw worded("file.io", TEXT.backup.unwritable(name));
   const stem = name.replace(/[/\\]/g, "-").replace(/\.+$/, "");
-  if (stem === "") throw new AppError("file.io", `The plan “${name}” has no name to back up under; rename it and back up again.`);
+  if (stem === "") throw worded("file.io", TEXT.backup.nameless(name));
   return stem;
 }
 
@@ -345,7 +343,7 @@ export async function exportBackup(sessions: readonly PlanSession[], today: IsoD
     snaps.map((s, i) => ({ name: files[i], bytes: s.body })),
     when,
   );
-  const written = await callName("plan_export", zip, { headers: exportHeaders(`${BACKUP_PREFIX}${today}`, "zip") });
+  const written = await callName("plan_export", zip, { headers: exportHeaders(TEXT.backupName(today), "zip") });
   return written === null ? null : { name: written, plans: sessions.length, unreadable: snaps.filter((s) => s.unreadable > 0).length };
 }
 
@@ -382,7 +380,7 @@ export async function readUpdateFile(bytes: Uint8Array, fileName: string, dev: D
       const g = gantt.convertGantt({ text: gantt.textOfBytes(bytes), fileName, dev, ses: newId(), now: Date.now() });
       return { fileName, plan: g.plan, notes: g.notes };
     } catch (e) {
-      if (e instanceof gantt.GanttError) throw new AppError("import.gantt", e.message);
+      if (e instanceof gantt.GanttError) throw worded("import.gantt", e.message);
       throw e;
     }
   }
@@ -403,7 +401,7 @@ async function fromGantt(bytes: Uint8Array, fileName: string, dev: DeviceId): Pr
   try {
     return gantt.importGantt({ bytes, fileName, dev, ses: newId(), now: Date.now() });
   } catch (e) {
-    if (e instanceof gantt.GanttError) throw new AppError("import.gantt", e.message);
+    if (e instanceof gantt.GanttError) throw worded("import.gantt", e.message);
     throw e;
   }
 }

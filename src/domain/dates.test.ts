@@ -81,6 +81,7 @@ describe("the plan window", () => {
 
 const SYSTEM_DM: DateStyle = { format: "system", order: "dm" };
 const SYSTEM_MD: DateStyle = { format: "system", order: "md" };
+const GERMAN: DateStyle = { format: "system", order: "dm-de" };
 const ISO: DateStyle = { format: "iso", order: "dm" };
 const DMY: DateStyle = { format: "dmy", order: "md" };
 
@@ -97,13 +98,20 @@ describe("date styles", () => {
     expect([fmtFull("2027-09-05", SYSTEM_DM), fmtFull("2027-09-05", SYSTEM_MD)]).toEqual(["5 Sep 2027", "Sep 5 2027"]);
   });
 
+  it("writes German dates with a point after the day and the German month", () => {
+    const months = Array.from({ length: 12 }, (_, i) => fmtShort(`2026-${String(i + 1).padStart(2, "0")}-24`, GERMAN));
+    expect(months).toEqual(["24. Jan.", "24. Feb.", "24. März", "24. Apr.", "24. Mai", "24. Juni", "24. Juli", "24. Aug.", "24. Sept.", "24. Okt.", "24. Nov.", "24. Dez."]);
+    expect([fmtFull("2026-12-24", GERMAN), fmtNear("2026-12-05", "2026-01-01", GERMAN), fmtNear("2026-12-05", "2027-01-01", GERMAN)]).toEqual(["24. Dez. 2026", "5. Dez.", "5. Dez. 2026"]);
+    expect([fmtShort("2026-12-05", { ...GERMAN, format: "iso" }), fmtFull("2026-12-05", { ...GERMAN, format: "dmy" })]).toEqual(["2026-12-05", "5.12.2026"]);
+  });
+
   it("ISO and D.M.YYYY always carry the year", () => {
     expect([fmtShort("2027-03-05", ISO), fmtNear("2027-03-05", "2027-01-01", ISO), fmtFull("2027-03-05", ISO)]).toEqual(["2027-03-05", "2027-03-05", "2027-03-05"]);
     expect([fmtShort("2027-03-05", DMY), fmtNear("2027-03-05", "2027-01-01", DMY), fmtFull("2027-12-15", DMY)]).toEqual(["5.3.2027", "5.3.2027", "15.12.2027"]);
   });
 
   it("every style refuses a date that is not on the calendar", () => {
-    [SYSTEM_DM, SYSTEM_MD, ISO, DMY].forEach((style) => {
+    [SYSTEM_DM, SYSTEM_MD, GERMAN, ISO, DMY].forEach((style) => {
       expect(() => fmtShort("2027-02-30", style)).toThrow(new RangeError('not a calendar date: "2027-02-30"'));
       expect(() => fmtFull("2027-02-30", style)).toThrow(new RangeError('not a calendar date: "2027-02-30"'));
     });

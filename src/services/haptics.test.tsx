@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ANDROID_PHONE, ANDROID_TABLET, IPAD, IPHONE, LINUX, MAC, WINDOWS, setPlatform } from "../test/platform";
 import { resetTauri, tauri } from "../test/tauriMock";
 import { clearToasts, COPY_DETAILS, toast, Toasts } from "../design/ui/Toast";
-import { HAPTICS_OFF, haptic, playHaptic, sendHaptic, takeHapticFault, type HapticKind } from "./haptics";
+import { haptic, playHaptic, sendHaptic, takeHapticFault, type HapticKind } from "./haptics";
+import { T } from "../text";
 import { AppError } from "./ipc";
 
 vi.mock("@tauri-apps/api/core", () => import("../test/tauriMock"));
@@ -102,7 +103,7 @@ describe("haptic", () => {
     haptic("medium");
     await flush();
     expect(sent()).toEqual([{ kind: "medium" }]);
-    expect(badToasts()).toEqual([`${message}${HAPTICS_OFF}`]);
+    expect(badToasts()).toEqual([T.common.hapticsOff(message)]);
     expect(document.querySelectorAll(".toasts .toast-actions button")[0]?.textContent).toBe(COPY_DETAILS);
     expect(logged.mock.calls).toEqual([[expect.objectContaining({ code: "haptic.no_controller", message })]]);
     logged.mockRestore();
@@ -117,7 +118,7 @@ describe("haptic", () => {
     haptic("medium");
     await flush();
     expect(sent()).toEqual([{ kind: "medium" }]);
-    expect(badToasts()).toEqual([`${message}${HAPTICS_OFF}`]);
+    expect(badToasts()).toEqual([T.common.hapticsOff(message)]);
     expect(logged).toHaveBeenCalledTimes(1);
     logged.mockRestore();
   });
@@ -185,6 +186,6 @@ describe("toast", () => {
     await flush();
     await flush();
     expect(sent()).toEqual([{ kind: "error" }]);
-    expect(badToasts()).toEqual(["Import failed: bad file", `haptic stopped: the main thread dropped it without a result${HAPTICS_OFF}`]);
+    expect(badToasts()).toEqual(["Import failed: bad file", "haptic stopped: the main thread dropped it without a result Haptics are off until WebBoard restarts."]);
   });
 });

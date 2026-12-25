@@ -1,10 +1,12 @@
 import { useSyncExternalStore } from "react";
 import { countsText, trimmedText, type GanttReport } from "../../import/gantt";
+import { T } from "../../text";
 import { Dialog } from "../common/Dialog";
 import { Sheet } from "../common/Sheet";
 
-export const CONVERTED_TITLE = "Converted from a .gantt file";
-export const OPEN_PLAN = "Open plan";
+const TEXT = T.shell.converted;
+
+export const { title: CONVERTED_TITLE, open: OPEN_PLAN } = TEXT;
 
 interface Shown {
   report: GanttReport;
@@ -49,10 +51,10 @@ function ReportText(p: { report: GanttReport }) {
   const trimmed = trimmedText(p.report.trimmed);
   return (
     <>
-      <p>{`Plan “${p.report.name}” from ${p.report.fileName}`}</p>
+      <p>{TEXT.from(p.report.name, p.report.fileName)}</p>
       <p>{countsText(p.report.counts)}</p>
-      {trimmed === null ? null : <p className="converted-trimmed">{`Spaces removed at the start or end of ${trimmed}`}</p>}
-      <p>Not carried over:</p>
+      {trimmed === null ? null : <p className="converted-trimmed">{TEXT.trimmed(trimmed)}</p>}
+      <p>{TEXT.dropped}</p>
       <ul className="converted-dropped">
         {p.report.dropped.map((d) => (
           <li key={d}>{d}</li>

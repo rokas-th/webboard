@@ -6,7 +6,8 @@ import { OfferRefused } from "../../actions/undo";
 import { schedView } from "../../domain/derive";
 import { LOG_STYLE, toDay } from "../../domain/dates";
 import { lagThatHolds, type Conflict } from "../../domain/schedule";
-import { sideText, type Choice } from "../../plan/choices";
+import type { Choice } from "../../plan/choices";
+import { sideText } from "./describe";
 import { READ_ONLY, type PlanSession } from "../../store/session";
 import { deleteClash } from "../../test/fixtures/deleteClash";
 import { fs, testSession, type SeedItem, type TestSession, type TestSessionOpts } from "../../test/session";
@@ -836,7 +837,7 @@ describe("a choice settled meanwhile", () => {
   it("shows a refused Keep as a bad toast", async () => {
     const { t } = await offered();
     vi.spyOn(t.session, "resolve").mockImplementation(() => {
-      throw new Refused("This choice was settled meanwhile.");
+      throw new Refused("This choice was settled meanwhile.", "settled");
     });
     click(buttonIn(dialog(), "Keep Mac"));
     await settle();

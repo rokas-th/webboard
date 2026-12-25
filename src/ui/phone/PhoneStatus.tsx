@@ -1,6 +1,5 @@
 import { useCallback, useContext, useEffect, useReducer, useState, type ReactNode } from "react";
 import type { ItemId } from "../../domain/model";
-import { sideText } from "../../plan/choices";
 import { usesNativeAlert } from "../../services/alert";
 import type { Clock } from "../../services/clock";
 import { noticeText, type HolidayNotice } from "../../services/holidays";
@@ -14,7 +13,7 @@ import { canReload } from "../../sync/reload";
 import { docName } from "../../sync/SyncProvider";
 import { CALENDAR_BANNER } from "../choices/CalendarBanner";
 import { conflictSuccessor, countedConflicts } from "../choices/HeadCounts";
-import { orderedSides } from "../choices/order";
+import { choiceText } from "../choices/describe";
 import { Sheet } from "../common/Sheet";
 import { OpenChoice } from "../run";
 import { NOTICE_LABELS, reviewOf } from "../shell/HolidayState";
@@ -23,6 +22,11 @@ import { ReloadConfirm } from "../shell/ReloadConfirm";
 import { useUiValue } from "../state";
 import { SyncActionButtons } from "../sync/SyncPanes";
 import { CalendarSheet } from "./PlanSheet";
+import { errorWhole } from "../../services/errorSaid";
+import { faultWhole } from "../../sync/faultSaid";
+import { T } from "../../text";
+
+const TEXT = T.phone.status;
 
 type Tone = "bad" | "cyan" | "amber" | "magenta" | "warn" | "note";
 
@@ -41,9 +45,7 @@ export interface PhoneSync {
   open(): void;
 }
 
-export const NO_REGION = "No holiday region — dates use weekdays and closures";
-
-const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+export const NO_REGION = TEXT.noRegion;
 
 const line = (key: string, text: string, tone: Tone, actions: ReactNode = null, detail: string | null = null, onText: (() => void) | null = null): Line => ({
   key,
@@ -94,10 +96,10 @@ export function PhoneStatus(p: { session: PlanSession | null; registry: Registry
     const holds = s.doc !== null && !s.doc.startsWith(SPACE_PREFIX) && holdsPlan(registry, s.doc);
     const actions = (
       <SyncActionButtons holds={holds} small>
-        <Act label="Open sync" onPress={() => leave(sync.open)} />
+        <Act label={T.sync.open} onPress={() => leave(sync.open)} />
       </SyncActionButtons>
     );
-    return [{ ...line("sync", chipText(s, docName(registry)), "magenta", actions), message: s.message }];
+    return [{ ...line("sync", chipText(s, docName(registry)), "magenta", actions), message: faultWhole(s) }];
   };
 
   const syncTail = (sync: PhoneSync): Line[] => {
@@ -123,16 +125,16 @@ export function PhoneStatus(p: { session: PlanSession | null; registry: Registry
         : [
             line(
               "index",
-              index.message,
+              errorWhole(index),
               "bad",
               <>
-                <Act label="Try again" disabled={asking} onPress={() => void registry.retryIndex()} />
+                <Act label={T.common.tryAgain} disabled={asking} onPress={() => void registry.retryIndex()} />
                 {offer !== null && <ReloadButton enabled={reloadable} small asking={asking} onOpen={() => setConfirm(offer)} />}
               </>,
               space !== null && spaceReadOnly ? FILES_STAY : null,
             ),
           ]),
-      ...(settings === null ? [] : [line("settings", settings.message, "bad", <Act label="Try again" onPress={() => void registry.retrySettings()} />)]),
+      ...(settings === null ? [] : [line("settings", errorWhole(settings), "bad", <Act label={T.common.tryAgain} onPress={() => void registry.retrySettings()} />)]),
       ...registry.indexUnreadable().map((m, i) => line(`index-unreadable ${i}`, m, "bad")),
     ];
   };
@@ -160,7 +162,7 @@ export function PhoneStatus(p: { session: PlanSession | null; registry: Registry
   const storeLines = (s: PlanSession): Line[] => {
     const stored = s.storeError();
     const id = s.view().plan.id;
-    return stored === null ? [] : [line("store", stored.message, "bad", <Act label="Try again" onPress={() => void registry.retryPlan(id).finally(bump)} />)];
+    return stored === null ? [] : [line("store", errorWhole(stored), "bad", <Act label={T.common.tryAgain} onPress={() => void registry.retryPlan(id).finally(bump)} />)];
   };
 
   const planLines = (s: PlanSession): Line[] => {
@@ -171,25 +173,25 @@ export function PhoneStatus(p: { session: PlanSession | null; registry: Registry
     return [
       ...(view.newer ? [line("newer", NEWER_PLAN, "warn")] : []),
       ...view.unreadable.map((u) => line(`unreadable ${u.id}`, u.message, "bad")),
-      ...(view.pending > 0 ? [line("pending", `Receiving… · ${plural(view.pending, "change waiting", "changes waiting")}`, "cyan")] : []),
-      ...(plan.calendar.region === null ? [line("region", NO_REGION, "warn", <Act label="Choose region" onPress={openCalendar} />)] : []),
+      ...(view.pending > 0 ? [line("pending", TEXT.receiving(view.pending), "cyan")] : []),
+      ...(plan.calendar.region === null ? [line("region", NO_REGION, "warn", <Act label={TEXT.chooseRegion} onPress={openCalendar} />)] : []),
       ...holidays.notices(plan.id).map((n) => noticeLine(s, view, n)),
       ...(first === undefined
         ? []
         : [
             line(
               "conflicts",
-              plural(conflicts.length, "conflict", "conflicts"),
+              T.choices.conflicts(conflicts.length),
               "magenta",
-              <Act label="Go to first conflict" onPress={() => leave(() => p.onOpenItem(conflictSuccessor(view, first)))} />,
+              <Act label={T.choices.goToFirst} onPress={() => leave(() => p.onOpenItem(conflictSuccessor(view, first)))} />,
             ),
           ]),
       ...(view.choices.length === 0
         ? []
-        : [line("choices", `${plural(view.choices.length, "open choice", "open choices")} · Choose…`, "amber", null, null, () => setChoicesOpen(true))]),
+        : [line("choices", TEXT.choices(view.choices.length), "amber", null, null, () => setChoicesOpen(true))]),
       ...view.choices
         .filter((c) => c.kind === "calendar")
-        .map((c) => line(`calendar ${c.id}`, CALENDAR_BANNER, "amber", <Act label="Choose…" onPress={() => leave(() => openChoice(c.id))} />)),
+        .map((c) => line(`calendar ${c.id}`, CALENDAR_BANNER, "amber", <Act label={T.choices.chooseMore} onPress={() => leave(() => openChoice(c.id))} />)),
     ];
   };
 
@@ -218,7 +220,7 @@ export function PhoneStatus(p: { session: PlanSession | null; registry: Registry
   const sheets = (
     <>
       {open && (confirm === null || usesNativeAlert()) && !showChoices && (
-        <Sheet open title="Status" onClose={() => setOpen(false)}>
+        <Sheet open title={TEXT.title} onClose={() => setOpen(false)}>
           <ul className="status-lines">
             {lines.map((l) => (
               <li key={l.key} className={`status-line ${l.tone}`}>
@@ -238,14 +240,12 @@ export function PhoneStatus(p: { session: PlanSession | null; registry: Registry
         </Sheet>
       )}
       {showChoices && view !== null && (
-        <Sheet open title="Open choices" onClose={() => setChoicesOpen(false)}>
-          <ul className="status-choices" aria-label="Open choices">
+        <Sheet open title={TEXT.openChoices} onClose={() => setChoicesOpen(false)}>
+          <ul className="status-choices" aria-label={TEXT.openChoices}>
             {view.choices.map((c) => (
               <li key={c.id}>
                 <button type="button" className="choice-row" onClick={() => leave(() => openChoice(c.id))}>
-                  {orderedSides(c, local)
-                    .map((side) => sideText(c, side.key, view.plan))
-                    .join(" or ")}
+                  {choiceText(c, local, view.plan)}
                 </button>
               </li>
             ))}
@@ -265,7 +265,7 @@ export function PhoneStatus(p: { session: PlanSession | null; registry: Registry
         <div className="phone-status">
           <button type="button" className={`status-strip ${first.tone}`} aria-haspopup="dialog" onClick={() => setOpen(true)}>
             <span className="status-text">{first.text}</span>
-            {lines.length > 1 && <span className="status-more">{` · +${lines.length - 1} more`}</span>}
+            {lines.length > 1 && <span className="status-more">{TEXT.more(lines.length - 1)}</span>}
           </button>
         </div>
       )}

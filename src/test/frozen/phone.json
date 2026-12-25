@@ -1,0 +1,23 @@
+{
+  "phone.emptyPlan": "No items yet. Add one with +.",
+  "phone.plan": "Plan",
+  "phone.calendar": "Calendar",
+  "phone.changeCalendar": "Change calendar…",
+  "phone.file": "File",
+  "phone.tabBar.installFailed(\"Disk full.\")": "The tab bar could not be installed: Disk full. The views stay at the bottom of the screen.",
+  "phone.tabBar.setFailed(\"Disk full.\")": "The tab bar stopped following the app: Disk full. The views stay at the bottom of the screen.",
+  "phone.choice.keep": "Keep",
+  "phone.choice.showMoves": " · show what moves",
+  "phone.status.title": "Status",
+  "phone.status.noRegion": "No holiday region — dates use weekdays and closures",
+  "phone.status.chooseRegion": "Choose region",
+  "phone.status.receiving(0)": "Receiving… · 0 changes waiting",
+  "phone.status.receiving(1)": "Receiving… · 1 change waiting",
+  "phone.status.receiving(2)": "Receiving… · 2 changes waiting",
+  "phone.status.receiving(1234)": "Receiving… · 1234 changes waiting",
+  "phone.status.choices(1)": "1 open choice · Choose…",
+  "phone.status.choices(3)": "3 open choices · Choose…",
+  "phone.status.openChoices": "Open choices",
+  "phone.status.more(1)": " · +1 more",
+  "phone.status.more(3)": " · +3 more"
+}

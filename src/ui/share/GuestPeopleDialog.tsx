@@ -55,7 +55,7 @@ export function GuestPeopleDialog(p: { share: PlanShare; name: string; onClose()
           {view === null && error === null && <p className="share-text dim">{SHARE_TEXT.peopleLoading}</p>}
           {error !== null && <p className="sync-error bad">{error}</p>}
           {view !== null && (
-            <ul className="share-people" aria-label="People">
+            <ul className="share-people" aria-label={SHARE_TEXT.peopleList}>
               {members.map((m, i) => (
                 <MemberRow key={m.id} member={m} index={i} you={m.id === own}>
                   <span className="share-role">{ROLE_LABEL[m.role]}</span>

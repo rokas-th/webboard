@@ -7,6 +7,7 @@ import { listGroups } from "./groups";
 import type { ColumnId, ListPrefs, SortKey } from "./prefs";
 import { UNASSIGNED } from "../people/text";
 import { NO_STEP } from "./text";
+import { stepLabel } from "../../text/step";
 
 export type SectionOf =
   | { k: "all" }
@@ -113,7 +114,7 @@ const stepBuckets = (ctx: RowContext): Bucket[] => [
   ...ctx.board.steps.map((s) => ({
     key: `step:${s.id}`,
     of: { k: "step" as const, step: s.id },
-    title: s.name,
+    title: stepLabel(s),
     swatch: s.colour,
     group: null,
     test: (id: ItemId) => stepOf(ctx, id)?.id === s.id,

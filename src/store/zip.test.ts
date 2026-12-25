@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AppError } from "../services/ipc";
+import { worded } from "../services/appError";
 import { crc32, zipOf, type ZipEntry } from "./zip";
 
 interface ReadEntry {
@@ -104,7 +104,7 @@ describe("zipOf", () => {
 
   it("refuses more than 65535 entries", () => {
     const entries: ZipEntry[] = Array.from({ length: 65536 }, (_, i) => ({ name: `${i}.webboard`, bytes: new Uint8Array() }));
-    expect(() => zipOf(entries, WHEN)).toThrow(new AppError("backup.limit", "A backup holds at most 65535 plans; this one would hold 65536."));
+    expect(() => zipOf(entries, WHEN)).toThrow(worded("backup.limit", "A backup holds at most 65535 plans; this one would hold 65536."));
     const full = zipOf(entries.slice(1), WHEN);
     const end = new DataView(full.buffer, full.length - 22, 22);
     expect([end.getUint32(0, true), end.getUint16(8, true), end.getUint16(10, true)]).toEqual([0x06054b50, 65535, 65535]);
@@ -120,7 +120,7 @@ describe("zipOf", () => {
         },
       }),
     };
-    expect(() => zipOf([huge], WHEN)).toThrow(new AppError("backup.limit", `A backup is at most 4 GiB; this one would be ${0xffffffff + 22 + 46 + 30 + 2 * "Huge.webboard".length} bytes.`));
+    expect(() => zipOf([huge], WHEN)).toThrow(worded("backup.limit", `A backup is at most 4 GiB; this one would be ${0xffffffff + 22 + 46 + 30 + 2 * "Huge.webboard".length} bytes.`));
   });
 
   it("refuses a time a DOS date cannot hold", () => {

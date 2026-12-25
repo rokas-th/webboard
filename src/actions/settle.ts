@@ -5,9 +5,10 @@ import { OWNER_CAUSES, type Action, type UnitKey, type Write } from "../log/type
 import { choices, type Choice } from "../plan/choices";
 import { applyWrites, projectPlan } from "../plan/project";
 import { parseKey, type UnitKind } from "../plan/units";
-import { items, q } from "./copy";
+import { sentence } from "./copy";
 import type { Ctx } from "./intents";
-import { baselineName, personNameIn, stepNameIn } from "./names";
+import { subjectText, type Subject } from "./logLabel";
+import { baselineName, personNameIn, shownStepNameIn, stepNameIn } from "./names";
 
 export const CALENDAR_UNITS: ReadonlySet<UnitKind> = new Set<UnitKind>(["cr", "cw", "cc", "ct", "ch"]);
 
@@ -41,49 +42,26 @@ const nameIn = (plans: readonly PlanState[], id: ItemId): string => {
   return it.name;
 };
 
-interface Phrase {
-  text: string;
-  plural: boolean;
-}
+const GONE = { name: null, removed: true } as const;
 
-const one = (text: string): Phrase => ({ text, plural: false });
-
-const unitSubject = (log: LogState, plans: readonly PlanState[], u: UnitKey): Phrase => {
+const unitSubject = (log: LogState, plans: readonly PlanState[], u: UnitKey, stepName: typeof stepNameIn): Subject => {
   const k = parseKey(u);
-  if (CALENDAR_UNITS.has(k.kind)) return one("the calendar");
-  if (k.kind === "pn") return one("the plan name");
-  if (k.kind === "pd") return { text: "the plan’s defaults", plural: true };
-  if (k.kind === "a") return one("the change");
-  if (k.kind === "b") return one(`baseline ${q(baselineName(log, plans, u, k.arg))}`);
-  if (k.kind === "ws") {
-    const step = stepNameIn(log, plans, u, k.arg);
-    if (step === null) return one("a removed step");
-    return one(step.removed ? `the removed step ${q(step.name)}` : `the step ${q(step.name)}`);
-  }
-  if (k.kind === "pp") {
-    const person = personNameIn(log, plans, k.arg);
-    if (person === null) return one("a removed person");
-    return one(person.removed ? `the removed person ${q(person.name)}` : `the person ${q(person.name)}`);
-  }
+  if (CALENDAR_UNITS.has(k.kind)) return { k: "calendar" };
+  if (k.kind === "pn") return { k: "planName" };
+  if (k.kind === "pd") return { k: "defaults" };
+  if (k.kind === "a") return { k: "change" };
+  if (k.kind === "b") return { k: "baseline", name: baselineName(log, plans, u, k.arg) };
+  if (k.kind === "ws") return { k: "step", ...(stepName(log, plans, u, k.arg) ?? GONE) };
+  if (k.kind === "pp") return { k: "person", ...(personNameIn(log, plans, k.arg) ?? GONE) };
   throw new Error(`No subject for ${u}`);
 };
 
-const subjectPhrase = (log: LogState, plans: readonly PlanState[], ids: readonly ItemId[], units: readonly UnitKey[]): Phrase => {
-  if (ids.length === 1) return one(q(nameIn(plans, ids[0])));
-  if (ids.length > 1) return { text: items(ids.length), plural: true };
-  const parts = units.map((u) => unitSubject(log, plans, u));
-  return { text: unique(parts.map((x) => x.text)).join(" and "), plural: parts.some((x) => x.plural) };
+export const subjectOf = (log: LogState, plans: readonly PlanState[], ids: readonly ItemId[], units: readonly UnitKey[], stepName: typeof stepNameIn = stepNameIn): Subject => {
+  if (ids.length === 1) return { k: "item", name: nameIn(plans, ids[0]) };
+  if (ids.length > 1) return { k: "items", n: ids.length };
+  const parts = [...new Map(units.map((u) => unitSubject(log, plans, u, stepName)).map((s): [string, Subject] => [subjectText(s), s])).values()];
+  return parts.length === 1 ? parts[0] : { k: "several", of: parts };
 };
-
-export const subjectOf = (log: LogState, plans: readonly PlanState[], ids: readonly ItemId[], units: readonly UnitKey[]): string =>
-  subjectPhrase(log, plans, ids, units).text;
-
-const settledLead = (s: Phrase): string => `${s.text} ${s.plural ? "are" : "is"} settled`;
-
-const capital = (s: string): string => `${s.charAt(0).toUpperCase()}${s.slice(1)}`;
-
-const remainText = (n: number): string =>
-  n === 0 ? "no items remain." : n === 1 ? "1 item in this choice remains." : `${n} items in this choice remain.`;
 
 const itemLess = (c: Choice): boolean => c.kind === "activity" || c.items.length === 0;
 
@@ -102,7 +80,7 @@ export function settleText(ctx: Ctx, w: readonly Write[]): string | null {
   const named = [applyWrites(ctx.view.plan, w.filter((x) => parseKey(x.u).kind !== "a")), ctx.view.plan];
   const sentences = hit.flatMap((c): string[] => {
     if (itemLess(c)) {
-      return c.units.some((u) => openUnits.has(u)) ? [] : [`${capital(settledLead(subjectPhrase(fork, named, [], c.units)))}.`];
+      return c.units.some((u) => openUnits.has(u)) ? [] : [sentence.settled(subjectOf(fork, named, [], c.units, shownStepNameIn))];
     }
     const settled = unique(
       c.units
@@ -115,7 +93,7 @@ export function settleText(ctx: Ctx, w: readonly Write[]): string | null {
     if (settled.length === 0) return [];
     const parts = new Set(c.sides.flatMap((s) => s.actions));
     const remain = c.items.filter((id) => open.some((o) => o.items.includes(id) && o.sides.some((s) => s.actions.some((a) => parts.has(a)))));
-    return [`${settledLead(subjectPhrase(fork, named, settled, []))}; ${remainText(remain.length)}`];
+    return [sentence.settledItems(subjectOf(fork, named, settled, []), remain.length)];
   });
   return sentences.length === 0 ? null : sentences.join(" ");
 }

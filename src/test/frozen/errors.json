@@ -1,0 +1,19 @@
+{
+  "errors.byCode(\"store.io\", \"Disk full.\")": "Disk full.",
+  "errors.byCode(\"sync.rate_limited\", \"Too many requests. Try again in 1 minute.\")": "Too many requests. Try again in 1 minute.",
+  "errors.byCode(\"share.pending\", \"Still cleaning up. Try again in 12 minutes.\")": "Still cleaning up. Try again in 12 minutes.",
+  "errors.byCode(\"share.rate_limited\", \"Too many requests.\")": "Too many requests.",
+  "errors.byCode(\"some.thing\", \"Disk full.\")": "Disk full.",
+  "errors.store(\"licence.first_space\", \"Disk full.\")": "This device syncs in a space that needs no subscription, so there is nothing to buy or restore here.",
+  "errors.store(\"licence.held_elsewhere\", \"Disk full.\")": "This purchase belongs to another sync account. On a device that uses that account choose Add a device, then enter its link code here.",
+  "errors.store(\"licence.server_unreachable\", \"Disk full.\")": "The sync server did not answer, so the purchase is not applied yet. The App Store keeps it, and it is sent again when you retry or start the app.",
+  "errors.store(\"licence.unavailable\", \"Disk full.\")": "The App Store does not offer this at the moment.",
+  "errors.store(\"licence.system\", \"Disk full.\")": "The App Store reported a problem. Disk full.",
+  "errors.store(\"licence.not_allowed\", \"Disk full.\")": "Purchases are not allowed on this device. Check the restrictions in Screen Time.",
+  "errors.store(\"licence.network\", \"Disk full.\")": "The App Store could not be reached. Check the connection, then try again.",
+  "errors.store(\"licence.unverified\", \"Disk full.\")": "The App Store sent a purchase that could not be verified, so it was not applied.",
+  "errors.store(\"licence.platform\", \"Disk full.\")": "Subscriptions are sold only in the App Store version of WebBoard.",
+  "errors.store(\"sync.http\", \"Disk full.\")": "Disk full.",
+  "errors.damagedList(\"local: a record is damaged\")": "local: a record is damaged",
+  "errors.whole(\"The plan could not be saved.\", \"Disk full.\")": "The plan could not be saved. (Disk full.)"
+}

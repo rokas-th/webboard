@@ -3,6 +3,7 @@ import { refusal } from "../../actions/copy";
 import { isCalendarDate, toIso, type DateStyle } from "../../domain/dates";
 import type { Item, ItemId, PersonId, Schedule } from "../../domain/model";
 import { peopleOf, storedAssigneesOf } from "../../domain/people";
+import { stepLabel } from "../../text/step";
 import { DATE_UNREADABLE, DUR_NOT_WHOLE } from "../copy";
 import { endChange } from "../panel/endChange";
 import { groupOptions, regroupIntent } from "../panel/regroup";
@@ -86,7 +87,7 @@ const stepIn = (ctx: RowContext, id: ItemId): string => {
 
 export function choicesFor(ctx: RowContext, item: ItemId, col: ChoiceCol): readonly ChoiceOption[] {
   if (col === "group") return groupOptions(ctx.view.plan, item).map((o) => ({ value: o.id ?? "", label: o.label, disabled: false }));
-  const steps = ctx.board.steps.map((s) => ({ value: s.id, label: s.name, disabled: false }));
+  const steps = ctx.board.steps.map((s) => ({ value: s.id, label: stepLabel(s), disabled: false }));
   return stepIn(ctx, item) === "" ? [{ value: "", label: NO_STEP, disabled: true }, ...steps] : steps;
 }
 

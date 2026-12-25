@@ -4,7 +4,8 @@ export type Weekday = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
 const MS_PER_DAY = 86_400_000;
 const ISO_SHAPE = /^\d{4}-\d{2}-\d{2}$/;
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
+export const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
+const MONTHS_DE = ["Jan.", "Feb.", "März", "Apr.", "Mai", "Juni", "Juli", "Aug.", "Sept.", "Okt.", "Nov.", "Dez."] as const;
 
 const checkDay = (d: Day): Day => {
   if (!Number.isInteger(d)) throw new RangeError(`not a day: ${d}`);
@@ -73,7 +74,8 @@ export function localToday(now: Date = new Date()): IsoDate {
 
 export type DateFormat = "system" | "iso" | "dmy";
 export type WeekStart = 1 | 7;
-export type DayOrder = "dm" | "md";
+export type SystemOrder = "dm" | "md";
+export type DayOrder = SystemOrder | "dm-de";
 
 export interface DateStyle {
   format: DateFormat;
@@ -87,7 +89,7 @@ export const LOG_STYLE: DateStyle = Object.freeze({ format: "system", order: "dm
 
 const ORDER_PROBE = new Date(Date.UTC(2027, 2, 15));
 
-export function dayOrderOf(locale: string): DayOrder {
+export function dayOrderOf(locale: string): SystemOrder {
   const parts = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", timeZone: "UTC" }).formatToParts(ORDER_PROBE);
   const day = parts.findIndex((x) => x.type === "day");
   const month = parts.findIndex((x) => x.type === "month");
@@ -95,28 +97,32 @@ export function dayOrderOf(locale: string): DayOrder {
   return day < month ? "dm" : "md";
 }
 
-const partsOf = (d: IsoDate): { y: string; m: string; day: number } => {
-  toDay(d);
-  return { y: d.slice(0, 4), m: MONTHS[Number(d.slice(5, 7)) - 1], day: Number(d.slice(8, 10)) };
+const dayAndMonth = (day: number, month: number, order: DayOrder): string => {
+  switch (order) {
+    case "dm":
+      return `${day} ${MONTHS[month - 1]}`;
+    case "md":
+      return `${MONTHS[month - 1]} ${day}`;
+    case "dm-de":
+      return `${day}. ${MONTHS_DE[month - 1]}`;
+  }
 };
 
 export function fmtShort(d: IsoDate, style: DateStyle): string {
-  const { y, m, day } = partsOf(d);
+  toDay(d);
+  const month = Number(d.slice(5, 7));
+  const day = Number(d.slice(8, 10));
   switch (style.format) {
     case "iso":
       return d;
     case "dmy":
-      return `${day}.${Number(d.slice(5, 7))}.${y}`;
+      return `${day}.${month}.${d.slice(0, 4)}`;
     case "system":
-      return style.order === "dm" ? `${day} ${m}` : `${m} ${day}`;
+      return dayAndMonth(day, month, style.order);
   }
 }
 
-export function fmtFull(d: IsoDate, style: DateStyle): string {
-  const { y, m, day } = partsOf(d);
-  if (style.format !== "system") return fmtShort(d, style);
-  return style.order === "dm" ? `${day} ${m} ${y}` : `${m} ${day} ${y}`;
-}
+export const fmtFull = (d: IsoDate, style: DateStyle): string => (style.format === "system" ? `${fmtShort(d, style)} ${d.slice(0, 4)}` : fmtShort(d, style));
 
 export function fmtNear(d: IsoDate, today: IsoDate, style: DateStyle): string {
   return d.slice(0, 4) === today.slice(0, 4) ? fmtShort(d, style) : fmtFull(d, style);

@@ -12,6 +12,7 @@ import { choices } from "../plan/choices";
 import { projectPlan } from "../plan/project";
 import { planRules } from "../plan/rules";
 import { fixedClock } from "../services/clock";
+import { worded } from "../services/appError";
 import { AppError } from "../services/ipc";
 import type { GanttReport } from "../import/gantt";
 import { act } from "../test/act";
@@ -446,9 +447,9 @@ describe("back up all plans", () => {
   });
 
   it("refuses a name with nothing left before the extension, or a lone surrogate", () => {
-    expect(() => backupFileNames(["Fine", "..."])).toThrow(new AppError("file.io", "The plan “...” has no name to back up under; rename it and back up again."));
+    expect(() => backupFileNames(["Fine", "..."])).toThrow(worded("file.io", "The plan “...” has no name to back up under; rename it and back up again."));
     expect(() => backupFileNames(["A\uD800"])).toThrow(
-      new AppError("file.io", "The plan name “A\uD800” holds a character that cannot be written to a file name; rename the plan and back up again."),
+      worded("file.io", "The plan name “A\uD800” holds a character that cannot be written to a file name; rename the plan and back up again."),
     );
   });
 

@@ -4,12 +4,14 @@ import { fmtNear, toDay, toIso, type DateStyle, type Day } from "../../domain/da
 import type { Item, ItemId } from "../../domain/model";
 import { liveLinks } from "../../plan/project";
 import type { PlanView } from "../../store/doc";
+import { T } from "../../text";
 import { conflictSuccessor, countedConflicts } from "../choices/HeadCounts";
 import { useDateStyle, useDevice } from "../DeviceProvider";
 import { printedFilter } from "../filter/text";
 import type { Filtered } from "../filter/useFiltered";
 import { saidParts } from "../filter/values";
 import { statusLabel } from "../list/groups";
+import { STATUS_TEXT } from "../list/text";
 import { derivedStatus } from "../status";
 import { depsOf } from "../list/columns";
 import { HEADING } from "../panel/linkText";
@@ -17,11 +19,11 @@ import { fitSpan } from "../timeline/geometry";
 import { pct, printRows, printScale, type PrintRow } from "./sheet";
 
 const HEADS: readonly (readonly [string, string])[] = [
-  ["Item", "print-item"],
-  ["Start", "print-date"],
-  ["End", "print-date"],
-  ["Days", "print-days"],
-  ["Status", "print-status"],
+  [T.print.item, "print-item"],
+  [T.print.start, "print-date"],
+  [T.print.end, "print-date"],
+  [T.print.days, "print-days"],
+  [T.print.status, "print-status"],
   [HEADING.waits, "print-deps"],
 ];
 
@@ -33,8 +35,6 @@ const itemOf = (view: PlanView, id: ItemId): Item => {
   return it;
 };
 
-const conflictsText = (n: number): string => (n === 0 ? "" : ` · ${n} ${n === 1 ? "conflict" : "conflicts"}`);
-
 const conflictsOn = (view: PlanView, rows: readonly PrintRow[]): number => {
   const printed = new Set(rows.map((r) => r.id));
   return countedConflicts(view).filter((c) => printed.has(conflictSuccessor(view, c))).length;
@@ -45,8 +45,8 @@ function subtitle({ ctx, match }: Filtered, rows: readonly PrintRow[], style: Da
   const conflicts = match === null ? countedConflicts(view).length : conflictsOn(view, rows);
   const spans = rows.flatMap((r) => (r.span === null || (match !== null && r.kind === "group") ? [] : [r.span]));
   const near = (d: Day): string => fmtNear(toIso(d), view.today, style);
-  const range = spans.length === 0 ? "" : `${near(Math.min(...spans.map((s) => s.start)))} → ${near(Math.max(...spans.map((s) => s.end)))} · `;
-  return `${range}printed ${fmtNear(view.today, view.today, style)}${conflictsText(conflicts)}`;
+  const range = spans.length === 0 ? null : { from: near(Math.min(...spans.map((s) => s.start))), to: near(Math.max(...spans.map((s) => s.end))) };
+  return T.print.printed({ range, on: fmtNear(view.today, view.today, style), conflicts });
 }
 
 function Bar(p: { row: PrintRow; done: boolean; first: Day; days: number }) {
@@ -95,7 +95,7 @@ function SheetBody({ filtered }: { filtered: Filtered }) {
         <td>{r.span === null ? "" : near(r.span.start)}</td>
         <td>{r.span === null || milestone ? "" : near(r.span.end)}</td>
         <td>{group || milestone || it.schedule === null ? "" : it.schedule.dur}</td>
-        <td>{status ?? ""}</td>
+        <td>{status === null ? "" : STATUS_TEXT[status]}</td>
         <td>{group ? "" : depsOf(view, links, r.id)}</td>
         <td className="print-chart">
           <div className="print-track">

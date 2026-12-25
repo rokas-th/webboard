@@ -3,6 +3,7 @@ import { createRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fixedClock } from "../../services/clock";
 import { setSystemDark } from "../../test/matchMedia";
+import { NO_LANGUAGE } from "../../test/language";
 import { IPHONE, MAC, setPlatform } from "../../test/platform";
 import { resetTauri, tauri } from "../../test/tauriMock";
 import { deviced } from "../../test/theme";
@@ -34,6 +35,7 @@ const panel = (): HTMLElement =>
       <NativeScheme />
       {deviced(
         <SettingsView
+          language={NO_LANGUAGE}
           frame="modal"
           section="theme"
           root={false}

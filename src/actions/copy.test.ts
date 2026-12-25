@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as dates from "../domain/dates";
-import { calendarSuffix, deviceName, fmtShort, formerText, importedPlanToast, items, pushSuffix, stopText, toastOf, workingDays } from "./copy";
+import { deviceName, fmtShort, formerText, importedPlanToast, items, labelToast, toastOf, workingDays } from "./copy";
+import { labelOf } from "./logLabel";
 
 describe("copy", () => {
   it("re-exports fmtShort from domain/dates", () => {
@@ -21,32 +22,6 @@ describe("copy", () => {
     ]);
   });
 
-  it("names one stop, and three stops as the first and 2 more", () => {
-    expect(stopText([{ reason: "held", name: "Review" }])).toBe("stopped at held “Review”");
-    expect(
-      stopText([
-        { reason: "done", name: "Build" },
-        { reason: "doing", name: "Review" },
-        { reason: "held", name: "Ship" },
-      ]),
-    ).toBe("stopped at done “Build”, and 2 more");
-    expect(stopText([{ reason: "doing", name: "Review" }])).toBe("stopped at in progress “Review”");
-  });
-
-  it("writes the push suffix with and without stops", () => {
-    expect(pushSuffix(0, [])).toBe("");
-    expect(pushSuffix(1, [])).toBe("; 1 dependent item moved");
-    expect(pushSuffix(4, [])).toBe("; 4 dependent items moved");
-    expect(pushSuffix(2, [{ reason: "held", name: "Review" }])).toBe("; 2 moved, stopped at held “Review”");
-  });
-
-  it("writes the calendar suffix from its non-zero parts", () => {
-    expect(calendarSuffix(0, 0)).toBe("");
-    expect(calendarSuffix(1, 0)).toBe("; 1 end date changed");
-    expect(calendarSuffix(0, 1)).toBe("; 1 item moved later");
-    expect(calendarSuffix(3, 2)).toBe("; 3 end dates changed, 2 items moved later");
-  });
-
   it("names a device, or its id prefix when unknown", () => {
     const devices = new Map([["d1", "Mac"]]);
     expect(deviceName(devices, "d1")).toBe("Mac");
@@ -56,6 +31,11 @@ describe("copy", () => {
   it("makes a toast from the label and its sentences", () => {
     expect(toastOf("Moved “Sprint 4” to the Trash", [])).toBe("Moved “Sprint 4” to the Trash.");
     expect(toastOf("Moved “Sprint 4” to the Trash", ["Undo brings it back."])).toBe("Moved “Sprint 4” to the Trash. Undo brings it back.");
+  });
+
+  it("says a label and its suffix in the language of the app", () => {
+    const l = [...labelOf("resized", "Survey", 4), ...labelOf("pushed", 2, [])];
+    expect(labelToast(l, ["Undo brings it back."])).toBe("Resized “Survey” to 4 working days; 2 dependent items moved. Undo brings it back.");
   });
 
   it("names a former person by name, or without one", () => {

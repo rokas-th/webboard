@@ -2,10 +2,11 @@ import { useId, useMemo, useState } from "react";
 import type { Built } from "../../actions/intents";
 import type { PlanState } from "../../domain/model";
 import type { UnitKey } from "../../log/types";
-import { sideText, type Choice } from "../../plan/choices";
+import type { Choice } from "../../plan/choices";
 import { haptic } from "../../services/haptics";
 import { usePlanView, type PlanSession } from "../../store/session";
-import { unitSubject } from "../choices/describe";
+import { T } from "../../text";
+import { sideText, unitSubject } from "../choices/describe";
 import { orderedSides } from "../choices/order";
 import { groupRows, outcomeLine } from "../choices/outcome";
 import { CHOICE_TITLE, NO_PICKS, pickOf, useChoiceDraft, usePicks, useSettledClose, type Picks } from "../choices/pick";
@@ -40,7 +41,7 @@ function Card(p: { plan: PlanState; choice: Choice; side: string; content: SideC
       ) : (
         <button type="button" className="choice-summary" aria-expanded={open} onClick={() => setOpen(!open)}>
           {c.summary}
-          {!open && <span className="dim"> · show what moves</span>}
+          {!open && <span className="dim">{T.phone.choice.showMoves}</span>}
         </button>
       )}
       {c.stopped.map((s, i) => (
@@ -108,7 +109,7 @@ function Body(p: {
   };
   return (
     <div className="panel csheet">
-      <div className="choice-cols" role="radiogroup" aria-label="Keep">
+      <div className="choice-cols" role="radiogroup" aria-label={T.phone.choice.keep}>
         {sides.map((s, i) => (
           <Card key={s.key} plan={plan} choice={choice} side={s.key} content={contents[i]} picked={s.key === kept} onPick={() => edit({ kept: s.key })} />
         ))}
@@ -124,7 +125,7 @@ function Body(p: {
               edit({ opts: { ...opts, pushFromPredecessors: e.target.checked } });
             }}
           />
-          Push from predecessors
+          {T.choices.pushFromPredecessors}
         </label>
         <label>
           <input
@@ -136,10 +137,10 @@ function Body(p: {
               edit({ opts: { ...opts, returnPushed: e.target.checked } });
             }}
           />
-          Return the items the other side's push moved
+          {T.choices.returnPushed}
         </label>
       </div>
-      <h2>Pick per item</h2>
+      <h2>{T.choices.perItem}</h2>
       <ul className="pick-rows">
         {choice.units.map((u, i) => {
           const subjectId = `${base}-pick-${i}`;
@@ -149,12 +150,12 @@ function Body(p: {
                 {unitSubject(u, plan)}
               </span>
               <select aria-labelledby={subjectId} value={live.get(u) ?? ""} onChange={(e) => pickUnit(u, e.target.value)}>
-                <option value="">As the kept side</option>
+                <option value="">{T.choices.asKept}</option>
                 {sides
                   .filter((s) => s.values.has(u))
                   .map((s) => (
                     <option key={s.key} value={s.key}>
-                      {s.label}
+                      {T.choices.sideName(s.said)}
                     </option>
                   ))}
               </select>
@@ -163,7 +164,7 @@ function Body(p: {
         })}
       </ul>
       <button type="button" className="button-primary" disabled={readOnly} onClick={apply}>
-        Apply
+        {T.panel.history.apply}
       </button>
     </div>
   );

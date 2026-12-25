@@ -9,6 +9,7 @@ import type { Action, ActionId, DeviceId, Write } from "../log/types";
 import { planRules } from "../plan/rules";
 import { fixedClock } from "../services/clock";
 import { AppError } from "../services/ipc";
+import { faultWhole } from "./faultSaid";
 import { decodeAction, encodeAction, PlanDoc } from "../store/doc";
 import { readActions } from "../store/read-actions";
 import { Registry } from "../store/registry";
@@ -894,11 +895,13 @@ describe("SyncManager: command errors", () => {
       since: NOW,
       doc: null,
       waiting: 0,
-      message: "Could not read the sync state: invalid JSON Reset sync, then join with a code again.",
+      message: "Could not read the sync state: invalid JSON",
+      reset: true,
       cause: "sync.io",
       op: null,
     });
     expect(chipText(m.state(), NAME(r))).toBe("Sync state on this device could not be read");
+    expect(faultWhole(errorOf(m.state()))).toBe("Could not read the sync state: invalid JSON Reset sync, then join with a code again.");
     expect(f.all).toHaveLength(0);
   });
 
@@ -907,11 +910,13 @@ describe("SyncManager: command errors", () => {
     expect(errorOf(m.state())).toMatchObject({
       code: "local-failed",
       doc: null,
-      message: "Could not read the sync state: invalid JSON Reset sync, then join with a code again.",
+      message: "Could not read the sync state: invalid JSON",
+      reset: true,
       cause: "sync.io",
       op: null,
     });
     expect(chipText(m.state(), NAME(r))).toBe("Sync state on this device could not be read");
+    expect(faultWhole(errorOf(m.state()))).toBe("Could not read the sync state: invalid JSON Reset sync, then join with a code again.");
     await STOPPED_ALL(f);
   });
 

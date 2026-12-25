@@ -11,21 +11,19 @@ import { inFlight } from "../../design/ui/inFlight";
 import { NativeConfirm } from "../common/NativeConfirm";
 import { Sheet } from "../common/Sheet";
 import { toast } from "../../design/ui/Toast";
-import { capital, quoted } from "./selection";
+import { T } from "../../text";
+import { toastError } from "../common/toastError";
 
-export const purgeLabel = (l: PlanListing): string => `Delete ${quoted(l)} forever?`;
+const TEXT = T.shell.purge;
 
-export const PURGE_CONFIRM = "Delete forever";
+export const purgeLabel = (l: PlanListing): string => TEXT.ask(l.name);
 
-export function purgeText(l: PlanListing): string {
-  const name = capital(quoted(l));
-  return l.space === null
-    ? `${name} is erased from this device. This cannot be undone.`
-    : `${name} and its whole history are erased from the server and from every device in the space. This cannot be undone.`;
-}
+export const PURGE_CONFIRM = T.plans.list.deleteForever;
+
+export const purgeText = (l: PlanListing): string => (l.space === null ? TEXT.here(l.name) : TEXT.everywhere(l.name));
 
 export function purgeAsk(l: PlanListing, refusal: string | null): NativeAsk {
-  if (refusal !== null) return { title: purgeLabel(l), message: refusal, confirm: null, cancel: "OK" };
+  if (refusal !== null) return { title: purgeLabel(l), message: refusal, confirm: null, cancel: TEXT.refused };
   return { title: purgeLabel(l), message: purgeText(l), confirm: { label: PURGE_CONFIRM, destructive: true }, cancel: CANCEL_LABEL };
 }
 
@@ -37,11 +35,11 @@ async function purgeNow(registry: Registry, listing: PlanListing, manager: SyncM
     if (e instanceof AppError && e.code === "sync.revoked") void manager.markRevoked();
     const left = !registry.plans().some((l) => l.id === listing.id);
     if (left || (e instanceof AppError && e.code === "sync.purge_pending")) close();
-    toast(e.message, "bad");
+    toastError(e);
     return;
   }
   close();
-  toast(`Deleted ${quoted(listing)} forever.`);
+  toast(TEXT.done(listing.name));
   if (listing.space !== null) manager.retryCapped();
 }
 

@@ -27,29 +27,34 @@ import { stepPatch, tabSearch, unfoldOnBoard } from "../detail/order";
 import { savedMatcher, showItem } from "../filter/show";
 import { readFilter } from "../filter/store";
 import { hasGroup, heldByAll, runBulk } from "../pick/bulkRun";
-import { PICK_TEXT } from "../pick/text";
+import type { Picked } from "../pick/text";
 import type { Picking } from "../pick/usePicks";
 import type { Run } from "../run";
-import { SEARCH_THIS_PLAN } from "../search/text";
 import { STALE_CONFIRM } from "../common/NativeConfirm";
 import { toast } from "../../design/ui/Toast";
 import { heldOf } from "../people/assign";
-import { ASSIGN, assignToLabel, unassignLabel } from "../people/text";
-import { SHARE_TEXT } from "../share/text";
-import { COPY_TEXT, TEMPLATE_TEXT } from "../shell/copyText";
 import { templateList } from "../shell/templateFlows";
 import { openTable } from "../shell/tableDraft";
-import { TABLE_TEXT } from "../shell/tableText";
 import { lastSection } from "../settings/lastSection";
 import type { SettingsSection, SyncPane, UiState, ViewKind, Zoom } from "../state";
+import { OTHER, T, type Text } from "../../text";
+import { stepLabel } from "../../text/step";
+import { PALETTE_TEXT } from "./text";
+
+export type CommandGroup = "create" | "view" | "zoom" | "plan" | "edit" | "assign" | "goTo" | "file" | "help";
 
 export interface Command {
   id: string;
-  group: string;
+  group: CommandGroup;
   label: string;
+  also?: string;
   keys?: string;
   run(): void;
 }
+
+type Named = Required<Pick<Command, "label" | "also">>;
+
+const named = (say: (text: Text) => string): Named => ({ label: say(T), also: say(OTHER) });
 
 export interface PaneToggle {
   open: boolean;
@@ -93,28 +98,28 @@ export interface CommandCtx {
   pick: Picking | null;
 }
 
-export const NEW_NAME: Readonly<Record<ItemKind, string>> = { task: "New task", milestone: "New milestone", group: "New group" };
+export const NEW_NAME: Readonly<Record<ItemKind, string>> = T.names.newItem;
 
-const VIEWS: readonly (readonly [ViewKind, string, string])[] = [
-  ["timeline", "Timeline", "1"],
-  ["board", "Board", "2"],
-  ["list", "List", "3"],
+const KEY = T.common.key;
+
+const VIEWS: readonly (readonly [ViewKind, string])[] = [
+  ["timeline", "1"],
+  ["board", "2"],
+  ["list", "3"],
 ];
 
 const STEPS: readonly number[] = [1, -1, 5, -5];
 
-const ORDER: readonly (readonly [1 | -1, string, string, string])[] = [
-  [-1, "up", "Move up", "↑"],
-  [1, "down", "Move down", "↓"],
+const ORDER: readonly (readonly [1 | -1, string, "moveUp" | "moveDown", string])[] = [
+  [-1, "up", "moveUp", "↑"],
+  [1, "down", "moveDown", "↓"],
 ];
 
 const signed = (n: number): string => `${n > 0 ? "+" : ""}${n}`;
 
-const days = (n: number): string => `${Math.abs(n)} working ${Math.abs(n) === 1 ? "day" : "days"}`;
-
 function arrowKeys(command: boolean, n: number, resize: boolean): string {
   const arrow = n > 0 ? "→" : "←";
-  const mods = [resize ? (command ? "⇧" : "Shift ") : "", Math.abs(n) === 5 ? (command ? "⌥" : "Alt ") : ""].join("");
+  const mods = [resize ? (command ? "⇧" : `${KEY.shift} `) : "", Math.abs(n) === 5 ? (command ? "⌥" : `${KEY.alt} `) : ""].join("");
   return mods + arrow;
 }
 
@@ -159,44 +164,44 @@ function pickCommands(ctx: CommandCtx): Command[] {
   const { pick } = ctx;
   if (pick === null) return [];
   const { selecting, picked } = pick.state;
-  const shift = ctx.command ? "⇧" : "Shift ";
+  const shift = ctx.command ? "⇧" : `${KEY.shift} `;
   const offered = pick.pickable.length > 0;
-  return [
-    ...(offered
-      ? [
-          { id: "select-all", group: "Edit", label: PICK_TEXT.selectAll, keys: ctx.command ? "⌘A" : "Ctrl A", run: () => pick.all() },
-          { id: "extend-next", group: "Edit", label: PICK_TEXT.extendNext, keys: `${shift}↓`, run: () => pick.extend(1) },
-          { id: "extend-prev", group: "Edit", label: PICK_TEXT.extendPrev, keys: `${shift}↑`, run: () => pick.extend(-1) },
-        ]
-      : []),
-    ...(offered || selecting ? [{ id: "select-mode", group: "Edit", label: selecting ? PICK_TEXT.doneSelecting : PICK_TEXT.selectSeveral, run: () => pick.toggleMode() }] : []),
-    ...(picked.size > 0 ? [{ id: "select-clear", group: "Edit", label: PICK_TEXT.clearCommand, keys: "Esc", run: () => pick.clear() }] : []),
-  ];
+  const extending: Command[] = offered
+    ? [
+        { id: "select-all", group: "edit", ...named((text) => text.pick.selectAll), keys: ctx.command ? "⌘A" : `${KEY.ctrl} A`, run: () => pick.all() },
+        { id: "extend-next", group: "edit", ...named((text) => text.pick.extendNext), keys: `${shift}↓`, run: () => pick.extend(1) },
+        { id: "extend-prev", group: "edit", ...named((text) => text.pick.extendPrev), keys: `${shift}↑`, run: () => pick.extend(-1) },
+      ]
+    : [];
+  const mode: Command[] =
+    offered || selecting ? [{ id: "select-mode", group: "edit", ...named((text) => selecting ? text.pick.doneSelecting : text.pick.selectSeveral), run: () => pick.toggleMode() }] : [];
+  const clear: Command[] = picked.size > 0 ? [{ id: "select-clear", group: "edit", ...named((text) => text.pick.clearCommand), keys: KEY.escape, run: () => pick.clear() }] : [];
+  return [...extending, ...mode, ...clear];
 }
 
 function bulkCommands(ctx: CommandCtx, session: PlanSession, run: Run["run"], picks: readonly ItemId[]): Command[] {
   const view = session.view();
-  const what = PICK_TEXT.what(picks.length, hasGroup(view, picks));
+  const what: Picked = { n: picks.length, groups: hasGroup(view, picks) };
   const held = heldByAll(view, picks);
   const nudges = STEPS.filter((n) => bulkMove(view, picks, n).intent !== null).map(
     (n): Command => ({
       id: `nudge${signed(n)}`,
-      group: "Edit",
-      label: PICK_TEXT.moveCommand(what, n),
+      group: "edit",
+      ...named((text) => text.pick.moveCommand(what, n)),
       keys: arrowKeys(ctx.command, n, false),
       run: () => void runBulk(session, run, picks, { t: "move", days: n }),
     }),
   );
-  const trash: Command = { id: "trash", group: "Edit", label: PICK_TEXT.trashCommand(what), keys: "Delete", run: () => void runBulk(session, run, picks, { t: "trash" }) };
+  const trash: Command = { id: "trash", group: "edit", ...named((text) => text.pick.trashCommand(what)), keys: KEY.delete, run: () => void runBulk(session, run, picks, { t: "trash" }) };
   const steps = stepsOf(view.plan).flatMap((s, n): Command[] =>
     bulkStep(view, picks, s.id).intent === null
       ? []
       : [
           {
             id: `set-step:${s.id}`,
-            group: "Edit",
-            label: PICK_TEXT.stepCommand(what, s.name),
-            ...(n < 9 ? { keys: `${ctx.command ? "⌥⌘" : "Ctrl Alt "}${n + 1}` } : {}),
+            group: "edit",
+            ...named((text) => text.pick.stepCommand(what, stepLabel(s))),
+            ...(n < 9 ? { keys: `${ctx.command ? "⌥⌘" : `${KEY.ctrl} ${KEY.alt} `}${n + 1}` } : {}),
             run: () => void runBulk(session, run, picks, { t: "step", step: s.id }),
           },
         ],
@@ -207,8 +212,8 @@ function bulkCommands(ctx: CommandCtx, session: PlanSession, run: Run["run"], pi
     return [
       {
         id: `assign-set:${p.id}`,
-        group: ASSIGN,
-        label: adding ? PICK_TEXT.assignCommand(what, p.name) : PICK_TEXT.unassignCommand(what, p.name),
+        group: "assign",
+        ...named((text) => adding ? text.pick.assignCommand(what, p.name) : text.pick.unassignCommand(what, p.name)),
         run: () => void runBulk(session, run, picks, { t: "assign", person: p.id, adding }),
       },
     ];
@@ -227,32 +232,32 @@ function editCommands(ctx: CommandCtx, session: PlanSession, run: Run["run"]): C
     detail === null
       ? []
       : [
-          { id: "detail-modal", group: "Edit", label: "Toggle the item modal", keys: "Space", run: () => detail.toggleModal() },
-          { id: "detail-open", group: "Edit", label: "Open the item", keys: ctx.command ? "⌘↓" : "Ctrl ↓", run: () => detail.promote(sel) },
-          { id: "rename", group: "Edit", label: ctx.readOnly || it.trashed ? "Show the item in the inspector" : "Rename the item", keys: "Return", run: () => detail.rename(sel) },
+          { id: "detail-modal", group: "edit", ...named((text) => text.palette.toggleModal), keys: KEY.space, run: () => detail.toggleModal() },
+          { id: "detail-open", group: "edit", ...named((text) => text.palette.openItem), keys: ctx.command ? "⌘↓" : `${KEY.ctrl} ↓`, run: () => detail.promote(sel) },
+          { id: "rename", group: "edit", ...named((text) => ctx.readOnly || it.trashed ? text.palette.showItem : text.palette.renameItem), keys: KEY.enter, run: () => detail.rename(sel) },
         ];
   if (it.trashed) return opening;
   const trash: Command = {
     id: "trash",
-    group: "Edit",
-    label: `Move “${it.name}” to the Trash`,
-    keys: "Delete",
+    group: "edit",
+    ...named((text) => text.palette.trash(it.name)),
+    keys: KEY.delete,
     run: () => {
       run({ t: "trash", items: [sel] });
     },
   };
   const duplicate: Command = {
     id: "duplicate",
-    group: "Edit",
-    label: `Duplicate “${it.name}”`,
-    keys: ctx.command ? "⌘D" : "Ctrl D",
+    group: "edit",
+    ...named((text) => text.palette.duplicate(it.name)),
+    keys: ctx.command ? "⌘D" : `${KEY.ctrl} D`,
     run: () => duplicateRow(run, () => session.view(), ctx.ui, ctx.setUi, ctx, sel),
   };
   const nudges = STEPS.map(
     (n): Command => ({
       id: `nudge${signed(n)}`,
-      group: "Edit",
-      label: `Move ${n > 0 ? "later" : "earlier"} by ${days(n)}`,
+      group: "edit",
+      ...named((text) => text.palette.move(n)),
       keys: arrowKeys(ctx.command, n, false),
       run: () => {
         run({ t: "move", items: [sel], days: n });
@@ -262,19 +267,19 @@ function editCommands(ctx: CommandCtx, session: PlanSession, run: Run["run"]): C
   const resizes = STEPS.map(
     (n): Command => ({
       id: `resize${signed(n)}`,
-      group: "Edit",
-      label: `${n > 0 ? "Longer" : "Shorter"} by ${days(n)}`,
+      group: "edit",
+      ...named((text) => text.palette.resize(n)),
       keys: arrowKeys(ctx.command, n, true),
       run: () => resize(session, run, sel, n),
     }),
   );
   const inList = ctx.ui.view === "list" && it.kind !== "group" && !ctx.readOnly;
-  const order = ORDER.flatMap(([by, id, label, arrow]): Command[] => {
-    const keys = `${ctx.command ? "⌥" : "Alt "}${arrow}`;
-    if (inList) return [{ id: `move-${id}`, group: "Edit", label, keys, run: () => ctx.setUi({ rowAsk: { item: sel, by } }) }];
+  const order = ORDER.flatMap(([by, id, name, arrow]): Command[] => {
+    const keys = `${ctx.command ? "⌥" : `${KEY.alt} `}${arrow}`;
+    if (inList) return [{ id: `move-${id}`, group: "edit", ...named((text) => text.panel.item[name]), keys, run: () => ctx.setUi({ rowAsk: { item: sel, by } }) }];
     const step = placeStep(session.view().plan, it, by);
     if (step === null) return [];
-    return [{ id: `move-${id}`, group: "Edit", label, keys, run: () => void run(step) }];
+    return [{ id: `move-${id}`, group: "edit", ...named((text) => text.panel.item[name]), keys, run: () => void run(step) }];
   });
   const copy = ctx.readOnly ? [] : [duplicate];
   if (it.kind === "group") return [...opening, ...nudges, ...order, ...copy, trash];
@@ -289,8 +294,8 @@ function assignCommands(session: PlanSession, run: (i: Intent) => Built | null, 
   return view.people.people.map(
     (p): Command => ({
       id: `assign:${p.id}`,
-      group: ASSIGN,
-      label: held.has(p.id) ? unassignLabel(p.name) : assignToLabel(p.name),
+      group: "assign",
+      ...named((text) => (held.has(p.id) ? text.people.unassign(p.name) : text.people.assignTo(p.name))),
       run: () => {
         const now = session.view();
         const it = now.plan.items.get(item);
@@ -312,18 +317,18 @@ function settingsAt(ctx: CommandCtx, section: SettingsSection): void {
 
 function zoomCommands(ctx: CommandCtx): Command[] {
   const keys = zoomKeys(ctx.command);
-  const step = (id: string, label: string, by: 1 | -1, k: string): Command[] => {
+  const step = (id: string, name: "in" | "out", by: 1 | -1, k: string): Command[] => {
     const next = ctx.ui.view === "timeline" ? zoomStep(ctx.ui.zoom, ctx.ui.fitPpd, by) : null;
-    return next === null ? [] : [{ id, group: "Zoom", label, keys: k, run: () => ctx.setUi({ zoom: next }) }];
+    return next === null ? [] : [{ id, group: "zoom", ...named((text) => text.shell.zoom[name]), keys: k, run: () => ctx.setUi({ zoom: next }) }];
   };
-  const to = (z: Zoom, label: string): Command => ({
+  const to = (z: Zoom): Command => ({
     id: `zoom-${z}`,
-    group: "Zoom",
-    label,
+    group: "zoom",
+    ...named((text) => text.shell.zoom.level[z]),
     ...(z === "F" ? { keys: keys.fit } : {}),
     run: () => ctx.setUi({ view: "timeline", zoom: z }),
   });
-  return [...step("zoom-in", "Zoom in", 1, keys.in), ...step("zoom-out", "Zoom out", -1, keys.out), ...ZOOMS.map((z) => to(z.zoom, z.name))];
+  return [...step("zoom-in", "in", 1, keys.in), ...step("zoom-out", "out", -1, keys.out), ...ZOOMS.map((z) => to(z.zoom))];
 }
 
 function settingsRootAt(ctx: CommandCtx, section: SettingsSection): void {
@@ -339,25 +344,25 @@ function planCommands(ctx: CommandCtx, session: PlanSession): Command[] {
   const view = session.view();
   const create = (kind: ItemKind, keys?: string): Command => ({
     id: `new-${kind}`,
-    group: "Create",
-    label: NEW_NAME[kind],
+    group: "create",
+    ...named((text) => text.names.newItem[kind]),
     ...(keys === undefined ? {} : { keys }),
     run: () => newItem(ctx, session, run, kind),
   });
-  const views = VIEWS.map(([kind, label, keys]): Command => ({ id: `view-${kind}`, group: "View", label, keys, run: () => ctx.setUi({ view: kind }) }));
+  const views = VIEWS.map(([kind, keys]): Command => ({ id: `view-${kind}`, group: "view", ...named((text) => text.common.view[kind]), keys, run: () => ctx.setUi({ view: kind }) }));
   const zooms = zoomCommands(ctx);
   const baselines = [...view.plan.baselines.values()].map(
     (b): Command => ({
       id: `baseline-show:${b.id}`,
-      group: "View",
-      label: ctx.ui.baseline === b.id ? `Hide ${b.name}` : `Compare with ${b.name}`,
+      group: "view",
+      ...named((text) => ctx.ui.baseline === b.id ? text.palette.hideBaseline(b.name) : text.palette.compareBaseline(b.name)),
       run: () => ctx.setUi(ctx.ui.baseline === b.id ? { baseline: null } : { view: "timeline", baseline: b.id }),
     }),
   );
   const conflict: Command[] =
     countedConflicts(view).length === 0
       ? []
-      : [{ id: "go-first-conflict", group: "Plan", label: "Go to first conflict", run: () => ctx.setUi(goToFirstPatch(session.view(), ctx.ui.collapsed, ctx)) }];
+      : [{ id: "go-first-conflict", group: "plan", ...named((text) => text.choices.goToFirst), run: () => ctx.setUi(goToFirstPatch(session.view(), ctx.ui.collapsed, ctx)) }];
   const tree = (parent: ItemId | null): Item[] =>
     childrenOf(view.plan, parent)
       .filter((it) => !it.trashed)
@@ -365,7 +370,7 @@ function planCommands(ctx: CommandCtx, session: PlanSession): Command[] {
   const goTo = tree(null).map(
       (it): Command => ({
         id: `goto:${it.id}`,
-        group: "Go to",
+        group: "goTo",
         label: it.name,
         run: () => {
           ctx.setUi(showItem(session.view(), "timeline", ctx, it.id));
@@ -373,10 +378,10 @@ function planCommands(ctx: CommandCtx, session: PlanSession): Command[] {
         },
       }),
   );
-  const step = (id: string, label: string, keys: string, by: 1 | -1): Command => ({
+  const step = (id: string, name: "selectNext" | "selectPrevious", keys: string, by: 1 | -1): Command => ({
     id,
-    group: "Edit",
-    label,
+    group: "edit",
+    ...named((text) => text.palette[name]),
     keys,
     run: () => {
       const view = session.view();
@@ -405,28 +410,28 @@ function planCommands(ctx: CommandCtx, session: PlanSession): Command[] {
     groups.length === 0
       ? []
       : [
-          { id: "collapse-all", group: "View", label: "Collapse all groups", run: () => ctx.setUi({ collapsed: new Set(groups) }) },
-          { id: "expand-all", group: "View", label: "Expand all groups", run: () => ctx.setUi({ collapsed: new Set() }) },
+          { id: "collapse-all", group: "view", ...named((text) => text.palette.collapseAll), run: () => ctx.setUi({ collapsed: new Set(groups) }) },
+          { id: "expand-all", group: "view", ...named((text) => text.palette.expandAll), run: () => ctx.setUi({ collapsed: new Set() }) },
         ];
-  const steps = [step("select-next", "Select the next item", "↓ or J", 1), step("select-prev", "Select the previous item", "↑ or K", -1)];
+  const steps = [step("select-next", "selectNext", PALETTE_TEXT.selectNextKeys, 1), step("select-prev", "selectPrevious", PALETTE_TEXT.selectPreviousKeys, -1)];
   const find: Command[] =
-    ctx.listMode === "phone" ? [] : [{ id: "find", group: "Edit", label: SEARCH_THIS_PLAN, keys: ctx.command ? "⌘F" : "Ctrl F", run: () => ctx.setUi({ searchAsk: ctx.ui.searchAsk + 1 }) }];
+    ctx.listMode === "phone" ? [] : [{ id: "find", group: "edit", ...named((text) => text.search.thisPlan), keys: ctx.command ? "⌘F" : `${KEY.ctrl} F`, run: () => ctx.setUi({ searchAsk: ctx.ui.searchAsk + 1 }) }];
   return [
     create("task", "N"),
     create("milestone", "M"),
     create("group"),
     ...views,
-    { id: "today", group: "View", label: "Jump to today", keys: "T", run: () => ctx.reveal("today") },
+    { id: "today", group: "view", ...named((text) => text.shell.toolbar.jumpToday), keys: "T", run: () => ctx.reveal("today") },
     ...steps,
     ...find,
     ...folding,
     ...baselines,
     ...zooms,
-    { id: "calendar", group: "Plan", label: "Change calendar: region, working days, closures", run: () => ctx.setUi({ settings: "working-time" }) },
+    { id: "calendar", group: "plan", ...named((text) => text.palette.calendar), run: () => ctx.setUi({ settings: "working-time" }) },
     {
       id: "save-baseline",
-      group: "Plan",
-      label: "Save baseline",
+      group: "plan",
+      ...named((text) => text.palette.saveBaseline),
       run: () => {
         run({ t: "baseline", op: "save", name: baselineDefault(ctx.clock.today()) });
       },
@@ -434,18 +439,18 @@ function planCommands(ctx: CommandCtx, session: PlanSession): Command[] {
     ...conflict,
     {
       id: "undo",
-      group: "Edit",
-      label: "Undo",
-      keys: ctx.command ? "⌘Z" : "Ctrl Z",
+      group: "edit",
+      ...named((text) => text.common.undo),
+      keys: ctx.command ? "⌘Z" : `${KEY.ctrl} Z`,
       run: () => {
         undo();
       },
     },
     {
       id: "redo",
-      group: "Edit",
-      label: "Redo",
-      keys: ctx.command ? "⇧⌘Z" : "Ctrl Y",
+      group: "edit",
+      ...named((text) => text.common.redo),
+      keys: ctx.command ? "⇧⌘Z" : `${KEY.ctrl} Y`,
       run: () => {
         redo();
       },
@@ -459,8 +464,8 @@ function planCommands(ctx: CommandCtx, session: PlanSession): Command[] {
 function updateCommands(updates: Updates | null): Command[] {
   if (updates === null) return [];
   const k = updates.state().k;
-  const check: Command = { id: "update-check", group: "Help", label: "Check for updates", run: () => void updates.check() };
-  const install: Command = { id: "update-install", group: "Help", label: "Install update and restart", run: () => void updates.install() };
+  const check: Command = { id: "update-check", group: "help", ...named((text) => text.palette.checkUpdates), run: () => void updates.check() };
+  const install: Command = { id: "update-install", group: "help", ...named((text) => text.palette.installUpdate), run: () => void updates.install() };
   return k === "available" || k === "installFailed" ? [check, install] : [check];
 }
 
@@ -473,72 +478,72 @@ export function commands(ctx: CommandCtx): Command[] {
     .map(
       (l): Command => ({
         id: `open-plan:${l.id}`,
-        group: "Plan",
-        label: `Open ${l.name ?? "Loading…"}`,
+        group: "plan",
+        ...named((text) => l.name === null ? text.palette.openLoadingPlan : text.palette.openPlan(l.name)),
         run: () => ctx.select(l.id),
       }),
     );
   const session = ctx.session;
   const platform = ctx.registry.device.platform;
-  const exportCommand: Command[] = session === null ? [] : [{ id: "export", group: "File", label: "Export plan…", run: () => void exportFlow(session) }];
+  const exportCommand: Command[] = session === null ? [] : [{ id: "export", group: "file", ...named((text) => text.plans.file.export), run: () => void exportFlow(session) }];
   const copyCommands: Command[] =
     session === null || liveItems(session.view().plan).length === 0
       ? []
       : [
-          { id: "plan-copy", group: "File", label: COPY_TEXT.menu, run: () => ctx.copyPlan() },
-          { id: "template-save", group: "File", label: TEMPLATE_TEXT.saveMenu, run: () => ctx.saveTemplate() },
+          { id: "plan-copy", group: "file", ...named((text) => text.plans.copy.menu), run: () => ctx.copyPlan() },
+          { id: "template-save", group: "file", ...named((text) => text.plans.templates.saveMenu), run: () => ctx.saveTemplate() },
         ];
   const templateCommands = templateList(ctx.registry.templates.state()).map(
-    (t): Command => ({ id: `template-use:${t.id}`, group: "File", label: TEMPLATE_TEXT.useCommand(t.name), run: () => ctx.useTemplate(t.id) }),
+    (t): Command => ({ id: `template-use:${t.id}`, group: "file", ...named((text) => text.plans.templates.useCommand(t.name)), run: () => ctx.useTemplate(t.id) }),
   );
   const printCommand: Command[] =
-    session === null || isTouchOs(platform) ? [] : [{ id: "print", group: "File", label: "Print…", keys: ctx.command ? "⌘P" : "Ctrl P", run: () => ctx.print() }];
-  const planSettingsCommand: Command[] = session === null ? [] : [{ id: "plan-settings", group: "Plan", label: "Plan settings…", run: () => settingsAt(ctx, "overview") }];
+    session === null || isTouchOs(platform) ? [] : [{ id: "print", group: "file", ...named((text) => text.palette.print), keys: ctx.command ? "⌘P" : `${KEY.ctrl} P`, run: () => ctx.print() }];
+  const planSettingsCommand: Command[] = session === null ? [] : [{ id: "plan-settings", group: "plan", ...named((text) => text.palette.planSettings), run: () => settingsAt(ctx, "overview") }];
   const syncAt = (pane: SyncPane): void => {
     ctx.theme.preview(null);
     ctx.setUi({ settings: "sync", syncPane: pane });
   };
   const syncCommands: Command[] = syncOffered()
     ? [
-        { id: "sync-setup", group: "File", label: "Set up sync", run: () => syncAt("setup") },
-        { id: "sync-join", group: "File", label: "Join with a code", run: () => syncAt("join") },
-        { id: "sync-devices", group: "File", label: "Sync devices", run: () => syncAt("devices") },
+        { id: "sync-setup", group: "file", ...named((text) => text.sync.pane.setup), run: () => syncAt("setup") },
+        { id: "sync-join", group: "file", ...named((text) => text.sync.pane.join), run: () => syncAt("join") },
+        { id: "sync-devices", group: "file", ...named((text) => text.palette.syncDevices), run: () => syncAt("devices") },
       ]
     : [];
-  const shareCommands: Command[] = shareOffered() ? [{ id: "share-join", group: "File", label: SHARE_TEXT.open, run: () => ctx.setUi({ dialog: { t: "share-join" } }) }] : [];
-  const paneToggle = (id: string, pane: PaneToggle | null, name: string, letter: string): Command[] =>
+  const shareCommands: Command[] = shareOffered() ? [{ id: "share-join", group: "file", ...named((text) => text.share.open), run: () => ctx.setUi({ dialog: { t: "share-join" } }) }] : [];
+  const paneToggle = (id: string, pane: PaneToggle | null, hide: "hideInspector" | "hideOutline", show: "showInspector" | "showOutline", letter: string): Command[] =>
     pane === null
       ? []
-      : [{ id, group: "View", label: `${pane.open ? "Hide" : "Show"} the ${name}`, keys: ctx.command ? `⌥⌘${letter}` : `Ctrl Alt ${letter}`, run: () => pane.toggle() }];
+      : [{ id, group: "view", ...named((text) => text.palette[pane.open ? hide : show]), keys: ctx.command ? `⌥⌘${letter}` : `${KEY.ctrl} ${KEY.alt} ${letter}`, run: () => pane.toggle() }];
   const list = ctx.list;
   const sidebarCommand: Command[] =
     ctx.listMode === "column" || ctx.listMode === "overlay"
-      ? [{ id: "sidebar", group: "View", label: list.open ? "Hide the plan list" : "Show the plan list", keys: ctx.command ? "⌘B" : "Ctrl B", run: () => list.toggle() }]
+      ? [{ id: "sidebar", group: "view", ...named((text) => list.open ? text.palette.hidePlanList : text.palette.showPlanList), keys: ctx.command ? "⌘B" : `${KEY.ctrl} B`, run: () => list.toggle() }]
       : [];
   const paneCommands: Command[] = [
-    ...(session !== null && (ctx.listMode === "column" || ctx.listMode === "overlay") ? paneToggle("inspector", ctx.inspector, "inspector", "I") : []),
-    ...(session !== null && ctx.ui.view === "timeline" ? paneToggle("outline", ctx.outline, "outline", "L") : []),
+    ...(session !== null && (ctx.listMode === "column" || ctx.listMode === "overlay") ? paneToggle("inspector", ctx.inspector, "hideInspector", "showInspector", "I") : []),
+    ...(session !== null && ctx.ui.view === "timeline" ? paneToggle("outline", ctx.outline, "hideOutline", "showOutline", "L") : []),
   ];
   const always: Command[] = [
-    { id: "new-plan", group: "File", label: "New plan", run: () => ctx.newPlan() },
-    { id: "example-plan", group: "File", label: "Create the example plan", run: () => ctx.newExample() },
+    { id: "new-plan", group: "file", ...named((text) => text.names.newPlan), run: () => ctx.newPlan() },
+    { id: "example-plan", group: "file", ...named((text) => text.palette.example), run: () => ctx.newExample() },
     ...copyCommands,
     ...templateCommands,
     ...exportCommand,
-    { id: "import", group: "File", label: "Import plan…", run: () => void importFlow(ctx.registry, (id) => ctx.select(id)) },
-    { id: "import-table", group: "File", label: TABLE_TEXT.menu, run: () => openTable(session) },
+    { id: "import", group: "file", ...named((text) => text.plans.file.import), run: () => void importFlow(ctx.registry, (id) => ctx.select(id)) },
+    { id: "import-table", group: "file", ...named((text) => text.import.dialog.menu), run: () => openTable(session) },
     ...printCommand,
     ...syncCommands,
     ...shareCommands,
     ...openPlans,
     ...sidebarCommand,
     ...paneCommands,
-    { id: "settings", group: "View", label: "Settings…", keys: ctx.command ? "⌘," : "Ctrl ,", run: () => settingsRootAt(ctx, lastSection(window.localStorage, session !== null)) },
+    { id: "settings", group: "view", ...named((text) => text.settings.open), keys: ctx.command ? "⌘," : `${KEY.ctrl} ,`, run: () => settingsRootAt(ctx, lastSection(window.localStorage, session !== null)) },
     ...planSettingsCommand,
-    { id: "theme", group: "View", label: "Theme…", run: () => settingsAt(ctx, "theme") },
-    { id: "theme-cyberdeck", group: "View", label: "Use Cyberdeck theme", run: () => ctx.theme.useCyberdeck() },
-    { id: "palette", group: "Help", label: "Command palette", keys: ctx.command ? "⌘K" : "Ctrl K", run: () => ctx.setUi({ dialog: { t: "palette" } }) },
-    { id: "about", group: "Help", label: "About WebBoard", run: () => settingsAt(ctx, "general") },
+    { id: "theme", group: "view", ...named((text) => text.palette.theme), run: () => settingsAt(ctx, "theme") },
+    { id: "theme-cyberdeck", group: "view", ...named((text) => text.palette.cyberdeck), run: () => ctx.theme.useCyberdeck() },
+    { id: "palette", group: "help", ...named((text) => text.palette.title), keys: ctx.command ? "⌘K" : `${KEY.ctrl} K`, run: () => ctx.setUi({ dialog: { t: "palette" } }) },
+    { id: "about", group: "help", ...named((text) => text.palette.about), run: () => settingsAt(ctx, "general") },
     ...updateCommands(ctx.updates),
   ];
   return session === null ? always : [...planCommands(ctx, session), ...always];

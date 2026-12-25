@@ -35,6 +35,7 @@ export function ItemSheet(p: { session: PlanSession; item: ItemId; local: string
         onExpand={() => setDetent(other)}
         expandLabel={text.label}
         expandTitle={text.title}
+        expandInward={detent === "large"}
       />
     </Sheet>
   );

@@ -2,6 +2,7 @@ import { generateNKeysBetween } from "fractional-indexing";
 import * as Y from "yjs";
 import type { Calendar } from "../domain/calendar";
 import { FIRST_PLAN_DATE, inPlanWindow, LAST_PLAN_DATE, toDay, toIso, type IsoDate, type Weekday } from "../domain/dates";
+import { logLabel } from "../actions/logLabel";
 import { derive } from "../domain/derive";
 import {
   EMPTY_WORKFLOW,
@@ -34,6 +35,7 @@ import { linkEnds, name as nameCodec, personNameProblem, stateWrites } from "../
 import { PlanDoc } from "../store/doc";
 import { buildImport, encodeWbx, type ImportResult } from "../store/file";
 import { newPlanId } from "../store/plan-id";
+import { T } from "../text";
 
 export class GanttError extends Error {}
 
@@ -112,7 +114,9 @@ export interface GanttReport {
   trimmed: GanttTrimmed;
 }
 
-export const BASELINE_NAME = "Imported plan";
+const TEXT = T.import.gantt;
+
+const { why: WHY, differs: DIFFERS, dropped: DROPPED } = TEXT;
 
 type Raw = Record<string, unknown>;
 
@@ -156,15 +160,13 @@ const ATTRIBUTES = ["style", "class"];
 const ATTRIBUTE = /([^\s"'=<>/]+)(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?/g;
 const TOKEN = /<!--|<(\/?)([A-Za-z][A-Za-z0-9]*)((?:\s+[^\s"'=<>/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*)\s*\/?>|</g;
 
-const fail = (where: string, message: string): GanttError => new GanttError(`${where}: ${message}`);
+const fail = (where: string, message: string): GanttError => new GanttError(TEXT.at(where, message));
 
-const show = (v: unknown): string => (v === undefined ? "nothing" : JSON.stringify(v));
+const show = (v: unknown): string => (v === undefined ? TEXT.nothing : JSON.stringify(v));
 
 const isRecord = (v: unknown): v is Raw => typeof v === "object" && v !== null && !Array.isArray(v);
 
 const isLinkType = (v: string): v is LinkType => LINK_TYPES.some((t) => t === v);
-
-const plural = (n: number, one: string, many: string = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 
 const lookup = <K, V>(map: ReadonlyMap<K, V>, key: K, what: string): V => {
   const v = map.get(key);
@@ -173,7 +175,7 @@ const lookup = <K, V>(map: ReadonlyMap<K, V>, key: K, what: string): V => {
 };
 
 const recordOf = (where: string, v: unknown): Raw => {
-  if (!isRecord(v)) throw fail(where, `is not an object: ${show(v)}`);
+  if (!isRecord(v)) throw fail(where, WHY.notObject(show(v)));
   return v;
 };
 
@@ -183,18 +185,18 @@ const onlyKeys = (r: Raw, keys: readonly string[], unknown: (k: string) => Gantt
 };
 
 const listOf = (where: string, field: string, v: unknown): readonly unknown[] => {
-  if (!Array.isArray(v)) throw fail(where, `${field} is not a list: ${show(v)}`);
+  if (!Array.isArray(v)) throw fail(where, WHY.notList(field, show(v)));
   return v;
 };
 
 const textOf = (where: string, field: string, v: unknown): string => {
-  if (typeof v !== "string") throw fail(where, `${field} is not text: ${show(v)}`);
+  if (typeof v !== "string") throw fail(where, WHY.notText(field, show(v)));
   return v;
 };
 
-const wholeNumber = (where: string, field: string, v: unknown, min: number, max = Infinity): number => {
-  if (typeof v !== "number" || !Number.isInteger(v) || v < min || v > max) {
-    throw fail(where, `${field} is not a whole number ${max === Infinity ? `of at least ${min}` : `from ${min} to ${max}`}: ${show(v)}`);
+const wholeNumber = (where: string, field: string, v: unknown, min: number, max: number | null = null): number => {
+  if (typeof v !== "number" || !Number.isInteger(v) || v < min || (max !== null && v > max)) {
+    throw fail(where, WHY.notWhole(field, min, max, show(v)));
   }
   return v;
 };
@@ -203,7 +205,7 @@ const decodedName = (where: string, field: string, s: string): string => {
   try {
     return nameCodec.dec(s);
   } catch (e) {
-    throw fail(where, `${field} cannot be a WebBoard name (${e instanceof Error ? e.message : String(e)})`);
+    throw fail(where, WHY.notName(field, e instanceof Error ? e.message : String(e)));
   }
 };
 
@@ -215,23 +217,23 @@ const formatter = (tz: string): Intl.DateTimeFormat => {
   try {
     return new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" });
   } catch (e) {
-    if (e instanceof RangeError) throw fail("advanced.timezone", `is not an IANA time zone: ${show(tz)}`);
+    if (e instanceof RangeError) throw fail("advanced.timezone", WHY.notZone(show(tz)));
     throw e;
   }
 };
 
 const partOf = (parts: readonly Intl.DateTimeFormatPart[], type: Intl.DateTimeFormatPartTypes, where: string): string => {
   const p = parts.find((x) => x.type === type);
-  if (p === undefined) throw new GanttError(`${where} has no ${type}`);
+  if (p === undefined) throw new GanttError(TEXT.lacks(where, type));
   return p.value;
 };
 
 export function localDate(instant: unknown, tz: string, where: string): IsoDate {
-  if (typeof instant !== "string" || !INSTANT.test(instant)) throw new GanttError(`${where} is not a UTC instant like 2026-09-01T06:00:00.000Z: ${show(instant)}`);
+  if (typeof instant !== "string" || !INSTANT.test(instant)) throw new GanttError(TEXT.notInstant(where, show(instant)));
   const at = new Date(instant);
-  if (Number.isNaN(at.getTime()) || at.toISOString().slice(0, 19) !== instant.slice(0, 19)) throw new GanttError(`${where} is not a real date and time: ${show(instant)}`);
+  if (Number.isNaN(at.getTime()) || at.toISOString().slice(0, 19) !== instant.slice(0, 19)) throw new GanttError(TEXT.notTime(where, show(instant)));
   const parts = formatter(tz).formatToParts(at);
-  const zoned = `${where} in ${tz}`;
+  const zoned = TEXT.inZone(where, tz);
   return `${partOf(parts, "year", zoned)}-${partOf(parts, "month", zoned)}-${partOf(parts, "day", zoned)}`;
 }
 
@@ -246,7 +248,7 @@ const offsetAt = (tz: string, at: number): number => {
     minute: "numeric",
     second: "numeric",
   }).formatToParts(new Date(at));
-  const n = (type: Intl.DateTimeFormatPartTypes): number => Number(partOf(parts, type, `The time in ${tz}`));
+  const n = (type: Intl.DateTimeFormatPartTypes): number => Number(partOf(parts, type, TEXT.timeIn(tz)));
   return (at - Date.UTC(n("year"), n("month") - 1, n("day"), n("hour"), n("minute"), n("second"))) / 60000;
 };
 
@@ -257,11 +259,11 @@ export function standardOffset(tz: string, year: number): number {
 const decodeEntity = (where: string, whole: string, body: string): string => {
   if (body.startsWith("#")) {
     const code = body[1] === "x" || body[1] === "X" ? parseInt(body.slice(2), 16) : parseInt(body.slice(1), 10);
-    if (code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff) || code === 0) throw fail(where, `holds an entity that is no character: ${whole}`);
+    if (code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff) || code === 0) throw fail(where, WHY.noCharacter(whole));
     return String.fromCodePoint(code);
   }
   const named = ENTITIES[body];
-  if (named === undefined) throw fail(where, `holds an entity it cannot decode: ${whole}`);
+  if (named === undefined) throw fail(where, WHY.unknownEntity(whole));
   return named;
 };
 
@@ -276,12 +278,12 @@ const endLine = (out: string): string => (out === "" || out.endsWith("\n") ? out
 
 const readTag = (out: string, m: RegExpMatchArray, html: string, where: string): string => {
   const at = indexOf(m);
-  if (m[0] === "<!--") throw fail(where, `holds a comment (<!--); the converter keeps no hidden text`);
-  if (m[2] === undefined) throw fail(where, `holds a < that starts no allow-listed tag: ${show(html.slice(at, at + 20))}`);
+  if (m[0] === "<!--") throw fail(where, WHY.comment);
+  if (m[2] === undefined) throw fail(where, WHY.strayBracket(show(html.slice(at, at + 20))));
   const tag = m[2].toLowerCase();
-  if (!TAGS.includes(tag)) throw fail(where, `holds the tag ${m[0]}, which the converter does not read (it reads ${TAGS.join(", ")})`);
+  if (!TAGS.includes(tag)) throw fail(where, WHY.unknownTag(m[0], TAGS));
   const odd = [...m[3].matchAll(ATTRIBUTE)].map((a) => a[1]).find((a) => !ATTRIBUTES.includes(a.toLowerCase()));
-  if (odd !== undefined) throw fail(where, `holds the attribute ${odd} in ${m[0]}; only ${ATTRIBUTES.join(" and ")} are allowed`);
+  if (odd !== undefined) throw fail(where, WHY.unknownAttribute(odd, m[0], ATTRIBUTES));
   if (tag === "br") return `${out}\n`;
   if (!BLOCKS.includes(tag)) return out;
   if (m[1] === "/") return endLine(out);
@@ -313,14 +315,15 @@ export function defaultPlanName(fileName: string): string {
 const stampOf = (fileName: string): IsoDate | null => {
   const m = STAMP.exec(baseName(fileName));
   if (m === null) return null;
-  const d = `${m[1]}-${m[2]}-${m[3]}`;
+  const stamp = m.slice(1).join("");
+  const d = m.slice(1).join("-");
   try {
     toDay(d);
   } catch (e) {
-    if (e instanceof RangeError) throw fail("file name", `its date stamp ${m[1]}${m[2]}${m[3]} is not a calendar date`);
+    if (e instanceof RangeError) throw fail(TEXT.fileName, WHY.stampNoDate(stamp));
     throw e;
   }
-  if (!inPlanWindow(d)) throw fail("file name", `its date stamp ${m[1]}${m[2]}${m[3]} is not a date from ${FIRST_PLAN_DATE} to ${LAST_PLAN_DATE}`);
+  if (!inPlanWindow(d)) throw fail(TEXT.fileName, WHY.stampOutside(stamp, FIRST_PLAN_DATE, LAST_PLAN_DATE));
   return d;
 };
 
@@ -331,14 +334,14 @@ const parsePreds = (where: string, v: unknown): Pred[] => {
   return text.split(",").map((raw) => {
     const entry = raw.trim();
     const m = ENTRY.exec(entry);
-    if (m === null) throw fail(where, `Predecessor entry ${show(entry)} is not <TaskID><type>[+|-<n> days]`);
+    if (m === null) throw fail(where, WHY.predecessor(show(entry)));
     const [, id, type, sign, amount, unit] = m;
-    if (!isLinkType(type)) throw fail(where, `Predecessor entry ${show(entry)} has link type ${show(type)}, not one of ${LINK_TYPES.join(", ")}`);
+    if (!isLinkType(type)) throw fail(where, WHY.predecessorType(show(entry), show(type), LINK_TYPES));
     if (sign === undefined) return { id: Number(id), type, lag: 0 };
-    if (!LAG_UNITS.includes(unit)) throw fail(where, `Predecessor entry ${show(entry)} has lag unit ${show(unit)}, not day or days`);
-    if (!/^\d+$/.test(amount)) throw fail(where, `Predecessor entry ${show(entry)} has lag ${show(amount)}, not a whole number of days`);
+    if (!LAG_UNITS.includes(unit)) throw fail(where, WHY.predecessorUnit(show(entry), show(unit)));
+    if (!/^\d+$/.test(amount)) throw fail(where, WHY.predecessorLag(show(entry), show(amount)));
     const n = Number(amount);
-    if (n > MAX_LAG) throw fail(where, `Predecessor entry ${show(entry)} has a lag beyond ${MAX_LAG} working days either way`);
+    if (n > MAX_LAG) throw fail(where, WHY.predecessorFar(show(entry), MAX_LAG));
     return { id: Number(id), type, lag: sign === "-" ? -n : n };
   });
 };
@@ -347,9 +350,9 @@ const parseResources = (where: string, v: unknown): Resource[] =>
   listOf(where, "resources", v).map((x, i) => {
     const field = `resources[${i}]`;
     const r = recordOf(`${where} ${field}`, x);
-    onlyKeys(r, RESOURCE_KEYS, (k) => fail(where, `unknown field ${field}.${k}`));
+    onlyKeys(r, RESOURCE_KEYS, (k) => fail(where, WHY.unknownField(`${field}.${k}`)));
     const raw = textOf(where, `${field}.resourceName`, r.resourceName);
-    if (raw.trim() === "") throw fail(where, `${field}.resourceName is blank`);
+    if (raw.trim() === "") throw fail(where, WHY.blank(`${field}.resourceName`));
     const name = edgeTrimmed(raw);
     return { name, raw, id: resourceIdOf(where, field, r), unit: "unit" in r, trimmed: name !== raw };
   });
@@ -357,55 +360,52 @@ const parseResources = (where: string, v: unknown): Resource[] =>
 const resourceIdOf = (where: string, field: string, r: Raw): string | null => {
   if (!("resourceId" in r)) return null;
   const v = r.resourceId;
-  if (typeof v !== "string" && typeof v !== "number") throw fail(where, `${field}.resourceId is not text or a number: ${show(v)}`);
+  if (typeof v !== "string" && typeof v !== "number") throw fail(where, WHY.notId(`${field}.resourceId`, show(v)));
   return show(v);
 };
 
 const groupedBy = (pairs: readonly (readonly [string, string])[]): ReadonlyMap<string, readonly string[]> =>
   new Map([...new Set(pairs.map(([k]) => k))].map((k): [string, string[]] => [k, [...new Set(pairs.filter(([x]) => x === k).map(([, v]) => v))]]));
 
-const TRIM_NOTE = "once spaces at the start or end are removed";
+const spellingsOf = (named: readonly Resource[]): readonly string[] => [...new Set(named.map((r) => show(r.raw)))];
 
-const spellingsOf = (named: readonly Resource[]): string => [...new Set(named.map((r) => show(r.raw)))].join(", ");
-
-const spelledAs = (named: readonly Resource[]): string => (named.some((r) => r.trimmed) ? ` ${TRIM_NOTE} (${spellingsOf(named)})` : "");
+const spelledAs = (named: readonly Resource[]): readonly string[] | null => (named.some((r) => r.trimmed) ? spellingsOf(named) : null);
 
 const checkIdentities = (resources: readonly Resource[]): void => {
   const pairs = resources.flatMap((r): [string, string][] => (r.id === null ? [] : [[r.id, r.name]]));
   const renamed = [...groupedBy(pairs)].find(([, names]) => names.length > 1);
-  if (renamed !== undefined) throw new GanttError(`The .gantt file gives resourceId ${renamed[0]} the names ${renamed[1].map(show).join(" and ")}`);
+  if (renamed !== undefined) throw new GanttError(TEXT.idRenamed(renamed[0], renamed[1].map(show)));
   const split = [...groupedBy(pairs.map(([id, n]) => [n, id]))].find(([, ids]) => ids.length > 1);
   if (split === undefined) return;
   const named = resources.filter((r) => r.id !== null && r.name === split[0]);
-  const listed = named.some((r) => r.trimmed)
-    ? `${TRIM_NOTE} (${split[1].map((id) => `${id} ${spellingsOf(named.filter((r) => r.id === id))}`).join(", ")})`
-    : `(${split[1].join(", ")})`;
-  throw new GanttError(`The .gantt file has two resources named ${show(split[0])} ${listed}`);
+  const trimmed = named.some((r) => r.trimmed);
+  const listed = trimmed ? split[1].map((id) => `${id} ${spellingsOf(named.filter((r) => r.id === id)).join(", ")}`) : split[1];
+  throw new GanttError(TEXT.nameShared(show(split[0]), listed, trimmed));
 };
 
-const noteOf = (where: string, info: unknown): string => (info === undefined || info === null ? "" : infoToText(textOf(where, "info", info), `${where} info`));
+const noteOf = (where: string, info: unknown): string => (info === undefined || info === null ? "" : infoToText(textOf(where, "info", info), TEXT.info(where)));
 
 const checkPersonName = (where: string, field: string, name: string): void => {
   const why = personNameProblem(name);
-  if (why !== null) throw fail(where, `${field} cannot be a WebBoard person name (${why})`);
+  if (why !== null) throw fail(where, WHY.notPersonName(field, why));
 };
 
 const checkAssignable = (where: string, resources: readonly Resource[]): void => {
   resources.forEach((r, i) => checkPersonName(where, `resources[${i}].resourceName`, r.name));
   const twice = resources.find((r, i) => resources.findIndex((q) => q.name === r.name) !== i);
-  if (twice !== undefined) throw fail(where, `resources names ${show(twice.name)} twice${spelledAs(resources.filter((r) => r.name === twice.name))}`);
-  if (resources.length > MAX_ASSIGNEES) throw fail(where, `has ${resources.length} resources; WebBoard assigns at most ${MAX_ASSIGNEES} people to an item`);
+  if (twice !== undefined) throw fail(where, WHY.personTwice(show(twice.name), spelledAs(resources.filter((r) => r.name === twice.name))));
+  if (resources.length > MAX_ASSIGNEES) throw fail(where, WHY.peopleMost(resources.length, MAX_ASSIGNEES));
 };
 
 const parseLeaf = (where: string, t: Raw, tz: string): Leaf => {
-  if (t.DurationUnit !== "day") throw fail(where, `DurationUnit is ${show(t.DurationUnit)}, not "day"`);
+  if (t.DurationUnit !== "day") throw fail(where, WHY.durationUnit(show(t.DurationUnit)));
   const dur = wholeNumber(where, "Duration", t.Duration, 0, MAX_TASK_DUR);
-  const start = localDate(t.StartDate, tz, `${where}: StartDate`);
-  if (!inPlanWindow(start)) throw fail(where, `StartDate ${start} is not a date from ${FIRST_PLAN_DATE} to ${LAST_PLAN_DATE}`);
+  const start = localDate(t.StartDate, tz, TEXT.at(where, "StartDate"));
+  if (!inPlanWindow(start)) throw fail(where, WHY.startOutside(start, FIRST_PLAN_DATE, LAST_PLAN_DATE));
   return {
     kind: dur === 0 ? "milestone" : "task",
     start,
-    end: localDate(t.EndDate, tz, `${where}: EndDate`),
+    end: localDate(t.EndDate, tz, TEXT.at(where, "EndDate")),
     dur,
     progress: wholeNumber(where, "Progress", t.Progress, 0, 100),
     preds: parsePreds(where, t.Predecessor),
@@ -414,12 +414,12 @@ const parseLeaf = (where: string, t: Raw, tz: string): Leaf => {
 
 const flatten = (data: readonly unknown[], parent: number | null, tz: string, seen: Set<number>): Source[] =>
   data.flatMap((x, i) => {
-    const t = recordOf(parent === null ? `data[${i}]` : `the subtasks[${i}] of Task ${parent}`, x);
-    const id = wholeNumber(`data entry ${show(t.TaskID)}`, "TaskID", t.TaskID, 0);
-    if (seen.has(id)) throw new GanttError(`TaskID ${id} appears twice`);
+    const t = recordOf(parent === null ? `data[${i}]` : TEXT.subtask(i, parent), x);
+    const id = wholeNumber(TEXT.entry(show(t.TaskID)), "TaskID", t.TaskID, 0);
+    if (seen.has(id)) throw new GanttError(TEXT.idTwice(id));
     seen.add(id);
-    const where = `Task ${id}`;
-    onlyKeys(t, TASK_KEYS, (k) => fail(where, `unknown field ${k}`));
+    const where = TEXT.task(id);
+    onlyKeys(t, TASK_KEYS, (k) => fail(where, WHY.unknownField(k)));
     const subtasks = t.subtasks === undefined ? [] : listOf(where, "subtasks", t.subtasks);
     const resources = parseResources(where, t.resources);
     const rawName = textOf(where, "TaskName", t.TaskName);
@@ -435,27 +435,27 @@ const flatten = (data: readonly unknown[], parent: number | null, tz: string, se
       parent,
       leaf: subtasks.length === 0 ? parseLeaf(where, t, tz) : null,
     };
-    if (node.leaf === null && parsePreds(where, t.Predecessor).length > 0) throw fail(where, "is a group (it has subtasks), and WebBoard cannot link a group, but it has a Predecessor");
+    if (node.leaf === null && parsePreds(where, t.Predecessor).length > 0) throw fail(where, WHY.groupLinked);
     return [node, ...flatten(subtasks, id, tz, seen)];
   });
 
 const parseWorkWeek = (v: unknown): Weekday[] => {
   const where = "advanced.workWeek";
-  if (!Array.isArray(v) || v.length === 0) throw fail(where, `is not a non-empty list of day names: ${show(v)}`);
+  if (!Array.isArray(v) || v.length === 0) throw fail(where, WHY.noDays(show(v)));
   const days = v.map((d) => {
     const day = typeof d === "string" ? DAYS[d] : undefined;
-    if (day === undefined) throw fail(where, `names a day it cannot read: ${show(d)}`);
+    if (day === undefined) throw fail(where, WHY.unknownDay(show(d)));
     return day;
   });
   const twice = v.find((d, i) => v.indexOf(d) !== i);
-  if (twice !== undefined) throw fail(where, `names ${show(twice)} twice`);
+  if (twice !== undefined) throw fail(where, WHY.dayTwice(show(twice)));
   return [...days].sort((a, b) => a - b);
 };
 
 const checkOffset = (adv: Raw, tz: string, year: number): void => {
   if (!("timezoneOffset" in adv)) return;
   const want = standardOffset(tz, year);
-  if (adv.timezoneOffset !== want) throw new GanttError(`advanced.timezoneOffset is ${show(adv.timezoneOffset)}, but ${tz}'s standard-time offset is ${want}`);
+  if (adv.timezoneOffset !== want) throw new GanttError(TEXT.offset(show(adv.timezoneOffset), tz, want));
 };
 
 interface Parsed {
@@ -473,25 +473,25 @@ const parseSource = (text: string, year: number): Parsed => {
   try {
     raw = JSON.parse(text);
   } catch (e) {
-    throw new GanttError(`The .gantt file is not JSON: ${e instanceof Error ? e.message : String(e)}`);
+    throw new GanttError(TEXT.notJson(e instanceof Error ? e.message : String(e)));
   }
-  const top = recordOf("The .gantt file", raw);
-  onlyKeys(top, TOP_KEYS, (k) => new GanttError(`The .gantt file has an unknown top-level field ${k}`));
+  const top = recordOf(TEXT.file, raw);
+  onlyKeys(top, TOP_KEYS, (k) => new GanttError(TEXT.topField(k)));
   ["projectStartDate", "projectEndDate"].forEach((k) => {
-    if (top[k] !== undefined && top[k] !== null) throw fail(k, `is set (${show(top[k])}); WebBoard has no project date bounds to put it in`);
+    if (top[k] !== undefined && top[k] !== null) throw fail(k, WHY.projectBound(show(top[k])));
   });
   const adv = recordOf("advanced", top.advanced);
-  onlyKeys(adv, ADVANCED_KEYS, (k) => new GanttError(`The .gantt file has an unknown field advanced.${k}`));
-  if (listOf("advanced", "holidays", adv.holidays).length > 0) throw fail("advanced.holidays", `is not empty (${show(adv.holidays)}); the converter maps no holidays`);
+  onlyKeys(adv, ADVANCED_KEYS, (k) => new GanttError(TEXT.advancedField(k)));
+  if (listOf("advanced", "holidays", adv.holidays).length > 0) throw fail("advanced.holidays", WHY.holidays(show(adv.holidays)));
   const tz = textOf("advanced", "timezone", adv.timezone);
   formatter(tz);
   checkOffset(adv, tz, year);
   const workdays = parseWorkWeek(adv.workWeek);
   const dependencyConflict = "dependencyConflict" in adv ? textOf("advanced", "dependencyConflict", adv.dependencyConflict) : null;
-  const data = listOf("The .gantt file", "data", top.data);
-  if (data.length === 0) throw new GanttError("The .gantt file has no tasks in data");
+  const data = listOf(TEXT.file, "data", top.data);
+  if (data.length === 0) throw new GanttError(TEXT.noTasks);
   const sources = flatten(data, null, tz, new Set());
-  const topResources = parseResources("The .gantt file", top.resources);
+  const topResources = parseResources(TEXT.file, top.resources);
   checkIdentities([...sources.flatMap((s) => s.resources), ...topResources]);
   return {
     tz,
@@ -519,20 +519,9 @@ export function countsOf(plan: PlanState, notes: ReadonlyMap<ItemId, string>): G
   };
 }
 
-export const countsText = (c: GanttCounts): string =>
-  [
-    plural(c.groups, "group"),
-    plural(c.tasks, "task"),
-    plural(c.milestones, "milestone"),
-    plural(c.links, "link"),
-    plural(c.notes, "note"),
-    ...(c.people > 0 ? [plural(c.people, "person", "people"), plural(c.assignments, "assignment")] : []),
-  ].join(", ");
+export const countsText = TEXT.counts;
 
-export const trimmedText = (t: GanttTrimmed): string | null => {
-  const parts = [...(t.items === 0 ? [] : [plural(t.items, "item name")]), ...(t.people === 0 ? [] : [plural(t.people, "person name")])];
-  return parts.length === 0 ? null : parts.join(" and ");
-};
+export const trimmedText = (t: GanttTrimmed): string | null => (t.items === 0 && t.people === 0 ? null : TEXT.trimmed(t));
 
 const trimmedOf = (sources: readonly Source[]): GanttTrimmed => ({
   items: sources.filter((s) => s.trimmed).length,
@@ -546,7 +535,7 @@ const peopleFrom = (sources: readonly Source[], idOf: (task: number) => ItemId):
   if (clash !== undefined) {
     const first = names.find((m) => personNameKey(m) === personNameKey(clash));
     const named = leaves.flatMap((s) => s.resources).filter((r) => r.name === first || r.name === clash);
-    throw new GanttError(`The .gantt file names resources ${show(first)} and ${show(clash)}${spelledAs(named)}, which WebBoard would show as one person`);
+    throw new GanttError(TEXT.peopleClash(show(first), show(clash), spelledAs(named)));
   }
   const orders = generateNKeysBetween(null, null, names.length);
   const ids = new Map(names.map((n): [string, PersonId] => [n, newId()]));
@@ -570,20 +559,16 @@ const droppedOf = (p: Parsed): string[] => {
   const units = resources.filter((r) => r.unit).length;
   const people = new Set(p.sources.filter((s) => s.leaf !== null).flatMap((s) => s.resources.map((r) => r.name)));
   const idle = [...new Set(p.topResources.map((r) => r.name))].filter((n) => !people.has(n));
-  const staffing = staffed.map((s) => `${show(s.name)} has ${s.resources.map((r) => show(r.name)).join(", ")}`).join("; ");
-  const top = `${plural(p.topResources.length, "entry", "entries")}${idle.length === 0 ? "" : `; on no task or milestone: ${idle.map(show).join(", ")}`}`;
   return [
-    ...(coloured === 0 ? [] : [`color on ${plural(coloured, "item")}`]),
-    ...(groups === 0 ? [] : [`group dates, duration and progress on ${plural(groups, "group")} (WebBoard derives group spans)`]),
-    ...(staffed.length === 0 ? [] : [`resources on ${plural(staffed.length, "group")} (WebBoard assigns people to tasks and milestones only): ${staffing}`]),
-    ...(ids === 0 ? [] : [`resources[].resourceId on ${plural(ids, "resource")}`]),
-    ...(units === 0 ? [] : [`resources[].unit on ${plural(units, "resource")}`]),
-    ...(p.topResources.length === 0 ? [] : [`the top-level resources list (${top})`]),
+    ...(coloured === 0 ? [] : [DROPPED.colour(coloured)]),
+    ...(groups === 0 ? [] : [DROPPED.groupDates(groups)]),
+    ...(staffed.length === 0 ? [] : [DROPPED.groupPeople(staffed.map((s) => ({ name: show(s.name), people: s.resources.map((r) => show(r.name)) })))]),
+    ...(ids === 0 ? [] : [DROPPED.ids(ids)]),
+    ...(units === 0 ? [] : [DROPPED.units(units)]),
+    ...(p.topResources.length === 0 ? [] : [DROPPED.list(p.topResources.length, idle.map(show))]),
     ...(p.workTime ? ["advanced.workTime"] : []),
-    ...(p.display.length === 0 ? [] : [`advanced display settings: ${p.display.join(", ")}`]),
-    ...(p.dependencyConflict === null
-      ? []
-      : [`dependencyConflict ${show(p.dependencyConflict)} (a scheduling option of the source tool; WebBoard keeps its own link rules)`]),
+    ...(p.display.length === 0 ? [] : [DROPPED.display(p.display)]),
+    ...(p.dependencyConflict === null ? [] : [DROPPED.conflictOption(show(p.dependencyConflict))]),
   ];
 };
 
@@ -593,24 +578,22 @@ const labeller = (sources: readonly Source[], ids: ReadonlyMap<number, ItemId>):
   const taskOf = new Map(sources.map((s): [ItemId, Source] => [lookup(ids, s.id, "item id"), s]));
   return (item) => {
     const s = lookup(taskOf, item, "source task");
-    return `Task ${s.id} ${s.name}`;
+    return TEXT.namedTask(s.id, s.name);
   };
 };
 
 const describeConflict = (c: Conflict, label: (id: ItemId) => string, plan: PlanState): string => {
-  if (c.kind === "dayoff") return `${label(c.item)} starts on a day off and shows from ${toIso(c.shownFrom)}`;
+  if (c.kind === "dayoff") return DIFFERS.dayOff(label(c.item), toIso(c.shownFrom));
   const { from, to } = linkEnds(`l:${c.link}`);
   const l = plan.links.get(c.link);
-  const kind = l === undefined ? "" : ` (${lagText(l)})`;
-  return c.kind === "loop"
-    ? `the link ${label(from)} → ${label(to)}${kind} is part of a loop`
-    : `the link ${label(from)} → ${label(to)}${kind} needs ${label(to)} to start on ${toIso(c.need)} or later`;
+  const link = l === undefined ? null : lagText(l);
+  return c.kind === "loop" ? DIFFERS.loop(label(from), label(to), link) : DIFFERS.early(label(from), label(to), link, toIso(c.need));
 };
 
-const logOf = (action: Action, what: string, refusal: (message: string) => Error): LogState => {
+const logOf = (action: Action, refusal: (why: readonly string[]) => Error): LogState => {
   const log = new LogState(planRules);
   const delta = log.add([action]);
-  if (delta.refused.length > 0) throw refusal(`${what}: ${delta.refused.map((r) => r.message).join("; ")}`);
+  if (delta.refused.length > 0) throw refusal(delta.refused.map((r) => r.message));
   return log;
 };
 
@@ -624,23 +607,23 @@ const checkFidelity = (log: LogState, plan: PlanState, check: GanttCheck): void 
   const dates = leaves.flatMap(({ item, leaf }) => {
     const start = derived.start.get(item);
     const end = derived.end.get(item);
-    if (start === undefined || end === undefined) return [`- ${label(item)}: source ${leaf.start} → ${leaf.end}, WebBoard leaves it unscheduled`];
-    return toIso(start) === leaf.start && toIso(end) === leaf.end ? [] : [`- ${label(item)}: source ${leaf.start} → ${leaf.end}, WebBoard ${toIso(start)} → ${toIso(end)}`];
+    if (start === undefined || end === undefined) return [`- ${DIFFERS.unscheduled(label(item), leaf.start, leaf.end)}`];
+    return toIso(start) === leaf.start && toIso(end) === leaf.end ? [] : [`- ${DIFFERS.moved(label(item), leaf.start, leaf.end, toIso(start), toIso(end))}`];
   });
   const statuses = leaves.flatMap(({ item, leaf }) => {
     const mapped = statusOf(leaf.progress);
     const shown = derived.status.get(item);
-    return shown === mapped ? [] : [`- ${label(item)}: the .gantt file gives ${mapped}, WebBoard derives ${shown ?? "no status"}`];
+    return shown === mapped ? [] : [`- ${DIFFERS.status(label(item), mapped, shown ?? null)}`];
   });
   const states = [
-    ...[...held].map((item) => `- ${label(item)} is held by an open choice`),
-    ...(cs.length === 0 ? [] : [`- WebBoard opens ${plural(cs.length, "choice")}: ${cs.map((c) => c.kind).join(", ")}`]),
+    ...[...held].map((item) => `- ${DIFFERS.held(label(item))}`),
+    ...(cs.length === 0 ? [] : [`- ${DIFFERS.choices(cs.length, cs.map((c) => c.kind))}`]),
     ...derived.conflicts.map((c) => `- ${describeConflict(c, label, plan)}`),
   ];
   const parts = [
-    ...(dates.length === 0 ? [] : [`WebBoard would show different dates than the .gantt file:\n${dates.join("\n")}`]),
-    ...(statuses.length === 0 ? [] : [`WebBoard would show a different status than the .gantt file:\n${statuses.join("\n")}`]),
-    ...(states.length === 0 ? [] : [`WebBoard would show the plan in conflict or held:\n${states.join("\n")}`]),
+    ...(dates.length === 0 ? [] : [`${DIFFERS.dates}\n${dates.join("\n")}`]),
+    ...(statuses.length === 0 ? [] : [`${DIFFERS.statuses}\n${statuses.join("\n")}`]),
+    ...(states.length === 0 ? [] : [`${DIFFERS.states}\n${states.join("\n")}`]),
   ];
   if (parts.length > 0) throw new GanttError(parts.join("\n"));
 };
@@ -659,7 +642,7 @@ const encode = (plan: PlanState, action: Action, newNotes: readonly ItemId[], no
 export function convertGantt(a: { text: string; fileName: string; name?: string; dev: DeviceId; ses: SessionId; now: number }): GanttPlan {
   const parsed = parseSource(a.text, new Date(a.now).getUTCFullYear());
   const { sources } = parsed;
-  const planName = checkedName("The plan name", "plan name", a.name ?? defaultPlanName(a.fileName));
+  const planName = checkedName(TEXT.planName, TEXT.planNameField, a.name ?? defaultPlanName(a.fileName));
   const ids = new Map(sources.map((s): [number, ItemId] => [s.id, `t${s.id}`]));
   const byTask = new Map(sources.map((s): [number, Source] => [s.id, s]));
   const idOf = (task: number): ItemId => lookup(ids, task, "item id");
@@ -675,13 +658,13 @@ export function convertGantt(a: { text: string; fileName: string; name?: string;
     sources.flatMap((s) => {
       const leaf = s.leaf;
       if (leaf === null) return [];
-      const where = `Task ${s.id}`;
+      const where = TEXT.task(s.id);
       return leaf.preds.map((p, i): [LinkKey, Link] => {
         const pred = byTask.get(p.id);
-        if (pred === undefined) throw fail(where, `Predecessor names unknown TaskID ${p.id}`);
-        if (pred.id === s.id) throw fail(where, "Predecessor names the task itself");
-        if (pred.leaf === null) throw fail(where, `Predecessor names TaskID ${p.id}, a group (it has subtasks), and WebBoard cannot link a group`);
-        if (leaf.preds.findIndex((q) => q.id === p.id) !== i) throw fail(where, `Predecessor names TaskID ${p.id} twice`);
+        if (pred === undefined) throw fail(where, WHY.predecessorUnknown(p.id));
+        if (pred.id === s.id) throw fail(where, WHY.predecessorSelf);
+        if (pred.leaf === null) throw fail(where, WHY.predecessorGroup(p.id));
+        if (leaf.preds.findIndex((q) => q.id === p.id) !== i) throw fail(where, WHY.predecessorTwice(p.id));
         const from = idOf(p.id);
         const to = idOf(s.id);
         return [linkKey(from, to), { from, to, type: p.type, lag: p.lag }];
@@ -710,19 +693,19 @@ export function convertGantt(a: { text: string; fileName: string; name?: string;
   );
   const leaves = sources.flatMap((s) => (s.leaf === null ? [] : [{ s, leaf: s.leaf }]));
   const earliestStart = leaves.map((x) => x.leaf.start).sort()[0];
-  if (earliestStart === undefined) throw new GanttError("The .gantt file has no task or milestone");
+  if (earliestStart === undefined) throw new GanttError(TEXT.noLeaves);
   const at = stampOf(a.fileName) ?? earliestStart;
   const baseline: Baseline = {
     id: newId(),
-    name: BASELINE_NAME,
+    name: T.names.importedBaseline,
     at,
     dates: Object.fromEntries(leaves.map(({ s, leaf }) => [idOf(s.id), { start: leaf.start, dur: leaf.dur }])),
   };
   const calendar: Calendar = { region: null, workdays: parsed.workdays, closures: new Map(), tuning: new Map(), holidays: new Map() };
   const plan: PlanState = { id: newPlanId(), name: planName, items, links, calendar, baselines: new Map([[baseline.id, baseline]]), workflow: EMPTY_WORKFLOW, people: peopleFrom(sources, idOf), defaults: null };
-  const action: Action = { id: newId(), dev: a.dev, ses: a.ses, at: a.now, par: [], lbl: `Converted from ${a.fileName}`, w: stateWrites(plan, "own", () => false) };
+  const action: Action = { id: newId(), dev: a.dev, ses: a.ses, at: a.now, par: [], lbl: logLabel.converted(a.fileName), w: stateWrites(plan, "own", () => false) };
   const check: GanttCheck = { sources, ids, today: at };
-  const log = logOf(action, "WebBoard refuses the plan", (m) => new GanttError(m));
+  const log = logOf(action, (why) => new GanttError(TEXT.refused(why)));
   checkFidelity(log, projectPlan(plan.id, log), check);
   const notes = new Map(sources.flatMap((s): [ItemId, string][] => (s.note === "" ? [] : [[idOf(s.id), s.note]])));
   const newNotes = [...items.keys()];
@@ -758,7 +741,7 @@ export const textOfBytes = (bytes: Uint8Array): string => {
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch (e) {
-    throw new GanttError(`The .gantt file is not UTF-8 text: ${e instanceof Error ? e.message : String(e)}`);
+    throw new GanttError(TEXT.notUtf8(e instanceof Error ? e.message : String(e)));
   }
 };
 
@@ -778,7 +761,7 @@ export function importGantt(a: { bytes: Uint8Array; fileName: string; dev: Devic
 }
 
 function checkImported(r: ImportResult, g: GanttPlan): GanttCounts {
-  const log = logOf(r.action, "The written plan does not read back", (m) => new Error(m));
+  const log = logOf(r.action, (why) => new Error(`The written plan does not read back: ${why.join("; ")}`));
   const back = projectPlan(r.planId, log);
   const to = (id: string): string => lookup(r.idMap, id, "read-back id");
   const label = labeller(g.check.sources, g.check.ids);

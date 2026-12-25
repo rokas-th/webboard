@@ -390,13 +390,47 @@ describe("the palette list", () => {
   });
 
   it("caps the items at 46 and never drops a command", () => {
-    const row = (group: string, i: number): Command => ({ id: `${group}:${i}`, group, label: `Item ${i}`, run: () => undefined });
-    const items = Array.from({ length: 50 }, (_, i) => row("Go to", i));
-    const commands = Array.from({ length: 50 }, (_, i) => row("File", i));
+    const row = (group: Command["group"], i: number): Command => ({ id: `${group}:${i}`, group, label: `Item ${i}`, run: () => undefined });
+    const items = Array.from({ length: 50 }, (_, i) => row("goTo", i));
+    const commands = Array.from({ length: 50 }, (_, i) => row("file", i));
     expect(shownCommands(items, "item")).toEqual(items.slice(0, 46));
     expect(shownCommands(items, "")).toEqual([]);
     expect(shownCommands([...items, ...commands], "")).toEqual(commands);
     expect(shownCommands([...items, ...commands], "item")).toEqual([...items.slice(0, 46), ...commands]);
+  });
+
+  it("finds a command by the word its group shows, not by the group's id", () => {
+    const go: Command = { id: "goto:1", group: "goTo", label: "Item", run: () => undefined };
+    expect(shownCommands([go], "go to")).toEqual([go]);
+    expect(shownCommands([go], "goto")).toEqual([]);
+  });
+
+  it("finds a command by its German name only when nothing fits in English, items included", () => {
+    const run = () => undefined;
+    const trash: Command = { id: "trash", group: "edit", label: "Move to Trash", also: "In den Papierkorb verschieben", run };
+    const print: Command = { id: "print", group: "file", label: "Print", also: "Drucken", run };
+    const item: Command = { id: "goto:1", group: "goTo", label: "Drucken lassen", run };
+    const all = [trash, print, item];
+    expect([shownCommands(all, "papierkorb"), shownCommands(all, " DRUCKEN "), shownCommands(all, "datei")]).toEqual([[trash], [item], [print]]);
+    expect([shownCommands(all, "in"), shownCommands(all, "nothing like this")]).toEqual([[print], []]);
+  });
+
+  it.each([
+    ["stage", "t2", "Stage rehearsal"],
+    ["bear", "t3", "Bearing check"],
+  ])("gives only the item for %j, and Enter opens it instead of running a command with a German name like that", async (text, id, name) => {
+    const t = await made([
+      { id: "t1", name: "Mirror polish", start: "2026-11-02", dur: 5 },
+      { id: "t2", name: "Stage rehearsal" },
+      { id: "t3", name: "Bearing check" },
+    ]);
+    await shown(t);
+    setUi({ selected: "t1" });
+    press("k", { metaKey: true });
+    type(text);
+    expect(rows()).toEqual([`Go to${name}`]);
+    press("Enter", {}, query());
+    expect([uiNow()[0].selected, uiNow()[0].settings, t.session.canUndo()]).toEqual([id, null, false]);
   });
 
   it("selects and reveals an item from Go to, expanding its group", async () => {

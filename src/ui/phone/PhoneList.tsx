@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useMemo, useRef, type ButtonHTMLAttributes, type MouseEvent as ReactMouseEvent } from "react";
 import type { ItemId } from "../../domain/model";
 import { useNotes, usePlanView, type PlanSession } from "../../store/session";
+import { T } from "../../text";
 import type { PickSection } from "../common/ContextMenu";
 import { useRoomAboveKeyboard } from "../common/keyboard";
 import { pointBelow, usePickMenu } from "../common/pickMenu";
@@ -14,7 +15,7 @@ import { addKey, focusAdd, useEditState, useListEdit } from "../list/useListEdit
 import { useRowFlash } from "../list/useRowFlash";
 import { useRowMoves } from "../list/useRowMoves";
 import { useListPrefs, writeListPrefs, type ColumnId, type ListPrefs } from "../list/prefs";
-import { itemsText, META_SEP, NO_DATES, BY_HAND, SORT_AND_GROUP, SORT_ASC, SORT_BY, SORT_DESC, spanText } from "../list/text";
+import { itemsText, META_SEP, NO_DATES, BY_HAND, SORT_AND_GROUP, SORT_BY, sortedKeyText, spanText, STATUS_TEXT } from "../list/text";
 import { assigneeName } from "../people/assign";
 import { moreText, UNASSIGNED } from "../people/text";
 import { Highlight } from "../search/Highlight";
@@ -28,7 +29,7 @@ import { useDateStyle, useMe } from "../DeviceProvider";
 import { useUiValue } from "../state";
 import { PhoneNoneFits } from "./PhoneFilter";
 
-export const PHONE_EMPTY_PLAN = "No items yet. Add one with +.";
+export const PHONE_EMPTY_PLAN = T.phone.emptyPlan;
 
 const PLAN_ROW = "order";
 
@@ -62,7 +63,7 @@ const sortSection = (prefs: ListPrefs): PickSection => {
       ...prefs.cols.map((c) => {
         const title = columnById(c.id).title;
         const on = primary !== undefined && primary.id === c.id;
-        return { id: `${SORT_PREFIX}${c.id}`, title: on ? `${title} ${primary.dir === "asc" ? SORT_ASC : SORT_DESC}` : title, checked: on, checkable: true };
+        return { id: `${SORT_PREFIX}${c.id}`, title: on ? sortedKeyText(title, primary.dir) : title, checked: on, checkable: true };
       }),
     ],
   };
@@ -252,7 +253,7 @@ export function PhoneList(p: PhoneListProps) {
           <span id={metaId} className="prow-meta">
             {alarm !== undefined && (
               <>
-                <span className={alarm}>{label}</span>
+                <span className={alarm}>{STATUS_TEXT[label]}</span>
                 {META_SEP}
               </>
             )}

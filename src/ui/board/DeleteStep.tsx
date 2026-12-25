@@ -11,6 +11,7 @@ import { NativeConfirm, STALE_CONFIRM } from "../common/NativeConfirm";
 import { toast } from "../../design/ui/Toast";
 import { useRun } from "../run";
 import { DELETE, DELETE_AND_MOVE, DELETE_STEP, deleteEmptyText, hiddenOfThem, MARKS_DONE, MOVE_TO_GROUP, moveItemsTitle } from "./text";
+import { stepLabel } from "../../text/step";
 
 const swatchStyle = (c: StepColour): CSSProperties => ({ "--step": `var(--s-${c})` });
 
@@ -38,7 +39,7 @@ function NativeDelete(p: { session: PlanSession; step: Step; current: boolean; o
   const { run } = useRun(p.session);
   return (
     <NativeConfirm
-      ask={{ title: DELETE_STEP, message: deleteEmptyText(p.step.name), confirm: { label: DELETE, destructive: true }, cancel: CANCEL_LABEL }}
+      ask={{ title: DELETE_STEP, message: deleteEmptyText(stepLabel(p.step)), confirm: { label: DELETE, destructive: true }, cancel: CANCEL_LABEL }}
       current={p.current}
       run={() => {
         run({ t: "step", op: "delete", step: p.step.id, to: null });
@@ -56,7 +57,7 @@ function EmptyDelete(p: { session: PlanSession; step: Step; onClose(): void }) {
   };
   return (
     <Dialog label={DELETE_STEP} onClose={p.onClose}>
-      <p className="delete-step-text">{deleteEmptyText(p.step.name)}</p>
+      <p className="delete-step-text">{deleteEmptyText(stepLabel(p.step))}</p>
       <div className="modal-actions">
         <button type="button" onClick={p.onClose}>
           {CANCEL_LABEL}
@@ -92,14 +93,14 @@ function MoveDelete(p: { session: PlanSession; step: Step; others: readonly Step
     if (built !== null) p.onClose();
   };
   return (
-    <Dialog label={moveItemsTitle(p.held, p.step.name)} onClose={p.onClose}>
+    <Dialog label={moveItemsTitle(p.held, stepLabel(p.step))} onClose={p.onClose}>
       {p.hidden > 0 && <p className="delete-step-hidden">{hiddenOfThem(p.hidden)}</p>}
       <div className="step-pick" role="radiogroup" aria-label={MOVE_TO_GROUP}>
         {p.others.map((s) => (
           <label key={s.id} className={s.id === picked ? "step-pick-row on" : "step-pick-row"} style={swatchStyle(s.colour)} data-pick={s.id}>
             <input type="radio" name={group} value={s.id} checked={s.id === picked} onChange={() => setPicked(s.id)} />
             <span className="swatch" />
-            <span className="step-pick-name">{s.name}</span>
+            <span className="step-pick-name">{stepLabel(s)}</span>
             {s.completes && <span className="pick-note">{MARKS_DONE}</span>}
           </label>
         ))}

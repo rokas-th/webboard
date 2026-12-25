@@ -1,44 +1,38 @@
 import { useEffect, useId, useLayoutEffect, useRef } from "react";
 import { readPlatform } from "../../platform";
 import { applyLook, zoomNative } from "../../design/theme/apply";
-import { detailsOf, messageOf } from "../common/errorText";
+import { detailsOf } from "../common/errorText";
 import { Switch } from "../../design/ui/Switch";
 import { toast } from "../../design/ui/Toast";
 import { lookOf, SMALL_TEXT_ZOOM, textSizesOn, type Density, type TextSize } from "../device";
 import { useDevice, useLook } from "../DeviceProvider";
+import { T } from "../../text";
 import { SegChoice } from "./General";
 import { Row } from "../../design/ui/Row";
 import { cappedLookRows, LOOK_LABELS } from "./sections";
+import { errorSaid } from "../../services/errorSaid";
 
 const SECTION = "theme";
 
 const ROW_CLASS = "general-row";
 
-export const GLOW_HINT = "Solid outlines instead of neon glow. Increase Contrast always uses them.";
+const TEXT = T.settings.look;
 
-export const TEXT_SIZE_FAILED = "Text size could not be set";
+export const { glowHint: GLOW_HINT, textSizeFailed } = TEXT;
 
 const DENSITY_OPTIONS: readonly (readonly [Density, string])[] = [
-  ["comfortable", "Comfortable"],
-  ["compact", "Compact"],
+  ["comfortable", TEXT.density.comfortable],
+  ["compact", TEXT.density.compact],
 ];
 
 const TEXT_OPTIONS: readonly (readonly [TextSize, string])[] = [
-  ["small", "Small"],
-  ["default", "Default"],
+  ["small", TEXT.textSize.small],
+  ["default", TEXT.textSize.default],
 ];
 
 const ZOOMS: Readonly<Record<TextSize, number>> = { small: SMALL_TEXT_ZOOM, default: 1 };
 
 export const zoomOf = (text: TextSize): number => ZOOMS[text];
-
-const textLabel = (text: TextSize): string => {
-  const found = TEXT_OPTIONS.find(([v]) => v === text);
-  if (found === undefined) throw new Error(`Settings: no Text size label for ${text}`);
-  return found[1];
-};
-
-export const textSizeFailed = (message: string, kept: TextSize): string => `${TEXT_SIZE_FAILED}: ${message}. The page stays at ${textLabel(kept)}.`;
 
 export function useAppliedLook(): void {
   const look = useLook();
@@ -58,7 +52,7 @@ export function useAppliedLook(): void {
       const kept = before ?? "default";
       zoomed.current = kept;
       set({ text: kept });
-      toast(textSizeFailed(messageOf(e), kept), "bad", detailsOf(e));
+      toast(textSizeFailed(errorSaid(e).text, kept), "bad", detailsOf(e));
     });
   }, [text, set]);
 }

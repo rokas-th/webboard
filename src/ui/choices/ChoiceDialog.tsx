@@ -2,11 +2,12 @@ import { useId, useMemo } from "react";
 import type { Built } from "../../actions/intents";
 import type { PlanState } from "../../domain/model";
 import type { UnitKey } from "../../log/types";
-import { sideText, type Choice } from "../../plan/choices";
+import type { Choice, ChoiceSide } from "../../plan/choices";
 import { usePlanView, type PlanSession } from "../../store/session";
+import { T } from "../../text";
 import { Dialog } from "../common/Dialog";
 import { useExec } from "../run";
-import { unitSubject } from "./describe";
+import { sideText, unitSubject } from "./describe";
 import { groupRows, outcomeLine } from "./outcome";
 import { orderedSides } from "./order";
 import { CHOICE_TITLE, NO_PICKS, pickOf, useChoiceDraft, usePicks, useSettledClose } from "./pick";
@@ -14,13 +15,15 @@ import { useDateStyle, useDevice } from "../DeviceProvider";
 import { sideContent, type SideContent } from "./side";
 import { UndoOffer } from "./UndoOffer";
 
-function Column(p: { plan: PlanState; choice: Choice; side: string; label: string; content: SideContent; picked: boolean; readOnly: boolean; onKeep(): void }) {
+const TEXT = T.choices;
+
+function Column(p: { plan: PlanState; choice: Choice; side: ChoiceSide; content: SideContent; picked: boolean; readOnly: boolean; onKeep(): void }) {
   const plan = p.plan;
   const c = p.content;
   const style = useDateStyle();
   return (
     <section className={p.picked ? "choice-col picked" : "choice-col"}>
-      <p className="choice-side">{sideText(p.choice, p.side, plan)}</p>
+      <p className="choice-side">{sideText(p.choice, p.side.key, plan)}</p>
       {c.values.map((v, i) => (
         <p key={i} className="choice-value">
           {v}
@@ -39,7 +42,7 @@ function Column(p: { plan: PlanState; choice: Choice; side: string; label: strin
         </p>
       ))}
       <details className="choice-moves">
-        <summary>Show what moves</summary>
+        <summary>{TEXT.showMoves}</summary>
         {groupRows(c.rows, plan).map((s) => (
           <div key={s.group ?? ""} className="moves-group">
             <p className="moves-title">{s.title}</p>
@@ -52,7 +55,7 @@ function Column(p: { plan: PlanState; choice: Choice; side: string; label: strin
         ))}
       </details>
       <button type="button" className="button-primary" disabled={p.readOnly} onClick={p.onKeep}>
-        Keep {p.label}
+        {TEXT.keep(p.side.said)}
       </button>
     </section>
   );
@@ -88,15 +91,15 @@ function Body(p: { session: PlanSession; choice: Choice; side: string | undefine
       <div className="choice-options">
         <label>
           <input type="checkbox" checked={opts.pushFromPredecessors} onChange={(e) => edit({ opts: { ...opts, pushFromPredecessors: e.target.checked } })} />
-          Push from predecessors
+          {TEXT.pushFromPredecessors}
         </label>
         <label>
           <input type="checkbox" checked={opts.returnPushed} onChange={(e) => edit({ opts: { ...opts, returnPushed: e.target.checked } })} />
-          Return the items the other side's push moved
+          {TEXT.returnPushed}
         </label>
         <label>
           <input type="checkbox" checked={perItem} onChange={(e) => edit({ perItem: e.target.checked })} />
-          Pick per item
+          {TEXT.perItem}
         </label>
       </div>
       {perItem && (
@@ -109,12 +112,12 @@ function Body(p: { session: PlanSession; choice: Choice; side: string | undefine
                   {unitSubject(u, plan)}
                 </span>
                 <select aria-labelledby={subjectId} value={live.get(u) ?? ""} onChange={(e) => pickUnit(u, e.target.value)}>
-                  <option value="">As the kept side</option>
+                  <option value="">{TEXT.asKept}</option>
                   {sides
                     .filter((s) => s.values.has(u))
                     .map((s) => (
                       <option key={s.key} value={s.key}>
-                        {s.label}
+                        {TEXT.sideName(s.said)}
                       </option>
                     ))}
                 </select>
@@ -130,8 +133,7 @@ function Body(p: { session: PlanSession; choice: Choice; side: string | undefine
             plan={plan}
             readOnly={p.session.readOnly}
             choice={choice}
-            side={s.key}
-            label={s.label}
+            side={s}
             content={contents[i]}
             picked={s.key === p.side}
             onKeep={() => p.onKeep(() => p.session.resolve(choice.id, pickOf(s.key, picks), opts))}

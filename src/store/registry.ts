@@ -14,6 +14,8 @@ import { PlanIncomplete, projectPlan } from "../plan/project";
 import { isOs, PHONE_MAX_SCREEN_SHORT, readPlatform, screenShort, type Os } from "../platform";
 import { planRules } from "../plan/rules";
 import { region as regionCodec, validateWrite } from "../plan/units";
+import { WordedError, worded } from "../services/appError";
+import { errorSaid, errorWhole, wordedAround } from "../services/errorSaid";
 import { collected, notifyEach, systemClock, type Clock } from "../services/clock";
 import { HolidayService } from "../services/holidays";
 import { AppError, call, storeDelete, syncPurgePlan, type Membership, type OwnerMembership, type ShareRole, type ShareStage, type ShareState } from "../services/ipc";
@@ -29,6 +31,8 @@ import { shareOffered, syncOffered } from "../sync/offered";
 import { SHARE_TEXT } from "../ui/share/text";
 import { PlanSession, READ_ONLY, type SessionDeps } from "./session";
 import { TemplateStore } from "./templates";
+import { T } from "../text";
+import type { Erased } from "../text/en/plans";
 
 export interface NoteEdits {
   at: number;
@@ -81,17 +85,8 @@ export interface GoneNotice {
   bad: boolean;
 }
 
-const NOT_TRASHED = "Move the plan to the Trash first.";
-export const NOT_DAMAGED = "Nothing was loaded again: it is no longer damaged on this device.";
-const ALREADY_GONE = "This plan was already deleted forever.";
-const BEING_PURGED = "This plan is already being deleted.";
-const CONNECT = "Connect to the space to delete this plan forever.";
-const MOVE_READ_ONLY = "This device was removed from the space. Join again to move plans there.";
-const INCOMPLETE = "This plan has not arrived yet; it opens once it syncs.";
-const INDEX_REPAIRED = "The last change to the plan list before WebBoard closed was not saved.";
-const UNREAD_SPACE = "The plan list of a space on this device could not be read, so WebBoard cannot tell whether this plan belongs to it.";
-const UNREAD_EARLIER = "WebBoard cannot tell whether this plan is one of the plans from an earlier version, so this version does not delete it.";
-const EARLIER = "This plan is one of the plans from an earlier version, so this version cannot move it to the Trash, restore it or delete it.";
+const TEXT = T.plans;
+export const NOT_DAMAGED = TEXT.notDamaged;
 const FOLLOW_WAIT_MS = 5000;
 const LOCAL_INDEX = "local";
 const PROBE = "probe";
@@ -100,7 +95,11 @@ const isIndexDoc = (id: string): boolean => id === LOCAL_INDEX || id.startsWith(
 
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-const sentence = (text: string): string => text.replace(/\.$/, "");
+function bothSaid(first: AppError, second: AppError): WordedError {
+  const both = [first, second].map(errorSaid);
+  const details = both.flatMap((s) => (s.detail === null ? [] : [s.detail]));
+  return new WordedError(first.code, { text: both.map((s) => s.text).join(" "), detail: details.length === 0 ? null : details.join(" ") }, first);
+}
 
 const createdAsExample = (log: LogState): boolean =>
   log.order().some((id) => {
@@ -119,7 +118,7 @@ export function defaultDeviceName(platform: DeviceInfo["platform"], shortSide: n
     case "windows":
       return "Windows";
     case "android":
-      return shortSide < PHONE_MAX_SCREEN_SHORT ? "Android phone" : "Android tablet";
+      return shortSide < PHONE_MAX_SCREEN_SHORT ? T.sync.phone : T.sync.tablet;
   }
 }
 
@@ -253,7 +252,7 @@ const systemTimer: Timer = {
 };
 
 interface HeldNotice {
-  make(by: string | undefined): GoneNotice;
+  make(by: string | null): GoneNotice;
   cancel(): void;
 }
 
@@ -488,7 +487,7 @@ export class Registry {
       this.record(id, e);
       this.emit();
     }
-    throw collected([e, ...also], "failures while loading " + id);
+    throw collected([e, ...also], (n, first) => T.plans.several.loading(n, id, first));
   }
 
   private attach(id: string, d: PersistedDoc): void {
@@ -890,7 +889,7 @@ export class Registry {
     await this.doc(id);
     const tracker = this.trackers.get(id);
     if (tracker === undefined) throw new Error(`Plan ${id} is loaded without a name tracker`);
-    if (!tracker.projected) throw new AppError("plan.incomplete", INCOMPLETE);
+    if (!tracker.projected) throw worded("plan.incomplete", TEXT.incomplete);
     return PlanSession.open(id, this.deps());
   }
 
@@ -1035,7 +1034,7 @@ export class Registry {
   trashPlan(id: PlanId): void {
     this.usable();
     if (isShareId(id)) throw new Refused(SHARE_TEXT.notYours);
-    if (this.isEarlier(id)) throw new Refused(EARLIER);
+    if (this.isEarlier(id)) throw new Refused(TEXT.earlier);
     if (this.ownShare(id) !== null || this.shareMarks().has(id)) throw new Refused(shareOffered() ? SHARE_TEXT.stopFirst : SHARE_TEXT.stopElsewhere);
     this.planIndex(id).trashPlan(id);
   }
@@ -1043,25 +1042,25 @@ export class Registry {
   restorePlan(id: PlanId): void {
     this.usable();
     if (isShareId(id)) throw new Refused(SHARE_TEXT.notYours);
-    if (this.isEarlier(id)) throw new Refused(EARLIER);
+    if (this.isEarlier(id)) throw new Refused(TEXT.earlier);
     this.planIndex(id).restorePlan(id);
   }
 
   purgeRefusal(id: PlanId): string | null {
     if (isShareId(id)) return SHARE_TEXT.notYours;
-    if (this.goneHere(id)) return ALREADY_GONE;
-    if (this.isEarlier(id)) return EARLIER;
+    if (this.goneHere(id)) return TEXT.alreadyGone;
+    if (this.isEarlier(id)) return TEXT.earlier;
     const listing = this.plans().find((p) => p.id === id);
-    if (listing === undefined || !listing.trashed) return NOT_TRASHED;
+    if (listing === undefined || !listing.trashed) return TEXT.notTrashed;
     if (listing.space !== null) return this.readOnlySpace ? READ_ONLY : null;
-    if (this.readSpacesList(id)) return CONNECT;
+    if (this.readSpacesList(id)) return TEXT.connect;
     if (this.spaceIds.every((s) => this.spaces.has(s))) return null;
-    return this.offered ? UNREAD_SPACE : UNREAD_EARLIER;
+    return this.offered ? TEXT.unreadSpace : TEXT.unreadEarlier;
   }
 
   async purgePlan(id: PlanId, capRefused = false): Promise<void> {
     this.usable();
-    if (this.ownPurge.has(id)) throw new Refused(BEING_PURGED);
+    if (this.ownPurge.has(id)) throw new Refused(TEXT.beingPurged);
     const refusal = this.purgeRefusal(id);
     if (refusal !== null) throw new Refused(refusal);
     const listing = this.plans().find((p) => p.id === id);
@@ -1078,7 +1077,7 @@ export class Registry {
     } catch (e) {
       thrown.push(e);
     }
-    if (thrown.length > 0) throw collected(thrown, "failures while purging " + id);
+    if (thrown.length > 0) throw collected(thrown, (n, first) => T.plans.several.purging(n, id, first));
   }
 
   private async purgeSteps(id: PlanId, listing: PlanListing, capRefused: boolean): Promise<void> {
@@ -1099,7 +1098,7 @@ export class Registry {
     [this.local, this.spaceIndex()].filter((ix): ix is IndexDoc => ix !== null && ix.lists(id)).forEach((ix) => ix.purgePlan(id));
     await this.sweep();
     const failure = this.ownFailures.get(id);
-    if (failure !== undefined) throw pending === null ? failure : new AppError(failure.code, `${failure.message} ${pending.message}`);
+    if (failure !== undefined) throw pending === null ? failure : bothSaid(failure, pending);
     if (pending !== null) throw pending;
   }
 
@@ -1164,24 +1163,24 @@ export class Registry {
     const own = this.ownPurge.has(id);
     const told = !own && purger !== this.deviceId;
     const check = told ? await this.unsynced(id) : false;
-    const name = this.settings.names[id];
-    const label = name === undefined ? "A plan" : `“${name}”`;
-    const where = (by: string | undefined): string => (told ? ` on ${by ?? "another device"}` : "");
-    const lost = check === true ? ", including changes that had not synced" : "";
-    const unread = check instanceof AppError ? ` WebBoard could not read it to check for changes that had not synced: ${sentence(check.message)}.` : "";
+    const name = this.settings.names[id] ?? null;
+    const erased = (by: string | null): Erased => ({
+      name,
+      elsewhere: told ? { device: by } : null,
+      unsynced: check === true,
+      unread: check instanceof AppError ? errorWhole(check) : null,
+    });
     this.emit();
-    const failed = (e: AppError, what: string): void => {
-      const failure = (by: string | undefined): AppError =>
-        new AppError(e.code, `${label} was deleted forever${where(by)}${lost}, but ${what}: ${sentence(e.message)}. Restart WebBoard to try again.${unread}`);
-      if (own) this.ownFailures.set(id, failure(undefined));
-      else this.tell(id, purger, (by) => ({ text: failure(by).message, bad: true }));
+    const failed = (e: AppError, say: (what: Erased, why: string) => string): void => {
+      if (own) this.ownFailures.set(id, wordedAround(e.code, (why) => say(erased(null), why), e));
+      else this.tell(id, purger, (by) => ({ text: say(erased(by), errorWhole(e)), bad: true }));
       this.emit();
     };
     try {
       await this.release(id);
     } catch (e) {
       if (!(e instanceof AppError)) throw e;
-      failed(e, "it could not be closed on this device, so its files were not removed");
+      failed(e, TEXT.notClosed);
       return;
     }
     this.detach(id);
@@ -1191,7 +1190,7 @@ export class Registry {
     } catch (e) {
       if (!(e instanceof AppError)) throw e;
       if (e.code !== "store.unsynced") {
-        failed(e, "its files on this device could not be removed");
+        failed(e, TEXT.filesKept);
         return;
       }
       unsyncedRemoval = e;
@@ -1201,11 +1200,11 @@ export class Registry {
     this.settings = withoutPlan(this.settings, id, (room) => room === id);
     const removal = unsyncedRemoval;
     if (told) {
-      const kept = removal === null ? "" : ` ${removal.message}`;
-      this.tell(id, purger, (by) => ({ text: `${label} was deleted forever${where(by)}. It is erased from this device too${lost}.${kept}${unread}`, bad: check !== false || removal !== null }));
+      const kept = removal === null ? null : errorWhole(removal);
+      this.tell(id, purger, (by) => ({ text: TEXT.erased(erased(by), kept), bad: check !== false || removal !== null }));
     } else if (removal !== null) {
       if (own) this.ownFailures.set(id, removal);
-      else this.tell(id, purger, () => ({ text: removal.message, bad: true }));
+      else this.tell(id, purger, () => ({ text: errorWhole(removal), bad: true }));
     }
     try {
       await this.writeSettings();
@@ -1216,9 +1215,9 @@ export class Registry {
     this.emit();
   }
 
-  private tell(id: PlanId, purger: DeviceId | null, make: (by: string | undefined) => GoneNotice): void {
+  private tell(id: PlanId, purger: DeviceId | null, make: (by: string | null) => GoneNotice): void {
     if (purger !== null) {
-      this.goneNotices.push(make(this.knownDevices().get(purger)));
+      this.goneNotices.push(make(this.knownDevices().get(purger) ?? null));
       return;
     }
     this.heldNotices.set(id, { make, cancel: this.timer.set(() => this.settleNotice(id), this.followWaitMs) });
@@ -1230,7 +1229,7 @@ export class Registry {
     held.cancel();
     this.heldNotices.delete(id);
     const purger = this.goneWriters().get(id) ?? null;
-    this.goneNotices.push(held.make(purger === null ? undefined : this.knownDevices().get(purger)));
+    this.goneNotices.push(held.make(purger === null ? null : (this.knownDevices().get(purger) ?? null)));
     this.emit();
   }
 
@@ -1259,7 +1258,7 @@ export class Registry {
   movePlanToSpace(id: PlanId): void {
     this.usable();
     if (isShareId(id)) throw new Refused(SHARE_TEXT.notYours);
-    if (this.readOnlySpace) throw new Refused(MOVE_READ_ONLY);
+    if (this.readOnlySpace) throw new Refused(TEXT.moveReadOnly);
     const ix = this.spaceIndex();
     if (ix === null) throw new Error("No space is attached.");
     movePlan(id, this.local, ix);
@@ -1267,7 +1266,7 @@ export class Registry {
 
   movePlansToSpace(ids: readonly PlanId[]): number {
     this.usable();
-    if (this.readOnlySpace) throw new Refused(MOVE_READ_ONLY);
+    if (this.readOnlySpace) throw new Refused(TEXT.moveReadOnly);
     const ix = this.spaceIndex();
     if (ix === null) throw new Error("No space is attached.");
     const local = this.local.plans();
@@ -1277,16 +1276,16 @@ export class Registry {
     const stray = ids.find((id) => !listed.has(id) || !(live.has(id) || inSpace.has(id)));
     if (stray !== undefined) throw new Error(`Cannot move ${stray}: not a plan on this device.`);
     const half = [...inSpace].filter((id) => !isShareId(id) && live.has(id));
-    half.forEach((id) => this.moveOne(id, ix, (e) => `Could not finish moving ${this.settings.names[id] ?? id} to the space: ${messageOf(e)}`));
-    ids.forEach((id, at) => this.moveOne(id, ix, (e) => `Moved ${at} of ${ids.length} plans to the space. ${this.settings.names[id] ?? id}: ${messageOf(e)}`));
+    half.forEach((id) => this.moveOne(id, ix, (why) => TEXT.moveUnfinished(this.settings.names[id] ?? id, why)));
+    ids.forEach((id, at) => this.moveOne(id, ix, (why) => TEXT.movedPart(at, ids.length, this.settings.names[id] ?? id, why)));
     return new Set([...half, ...ids]).size;
   }
 
-  private moveOne(id: PlanId, ix: IndexDoc, say: (e: unknown) => string): void {
+  private moveOne(id: PlanId, ix: IndexDoc, say: (why: string) => string): void {
     try {
       movePlan(id, this.local, ix);
     } catch (e) {
-      throw new AppError("move.partial", say(e), e);
+      throw wordedAround("move.partial", say, e);
     }
   }
 
@@ -1359,7 +1358,7 @@ export class Registry {
     const results = await Promise.allSettled(failing.map((id) => this.retryIndexDoc(id)));
     this.emit();
     const thrown = results.flatMap((r, i) => (r.status === "rejected" && !this.indexRecorded(failing[i], r.reason) ? [r.reason] : []));
-    if (thrown.length > 0) throw collected(thrown, "plan-list retries failed");
+    if (thrown.length > 0) throw collected(thrown, T.plans.several.retrying);
   }
 
   private indexRecorded(id: string, e: unknown): boolean {
@@ -1528,7 +1527,7 @@ export class Registry {
   takeIndexRepairNotice(): string | null {
     if (!this.indexRepairPending) return null;
     this.indexRepairPending = false;
-    return INDEX_REPAIRED;
+    return TEXT.listRepaired;
   }
 
   async flush(): Promise<void> {
@@ -1536,7 +1535,7 @@ export class Registry {
     await this.settingsQueue;
     await this.templates.settled();
     const thrown = [...new Set(docs.flatMap((r) => (r.status === "rejected" ? [r.reason] : [])))];
-    if (thrown.length > 0) throw collected(thrown, "documents failed to save");
+    if (thrown.length > 0) throw collected(thrown, T.plans.several.saving);
   }
 
   close(): Promise<void> {
@@ -1562,6 +1561,6 @@ export class Registry {
     await this.settingsQueue;
     await this.templates.settled();
     const thrown = [...new Set([...sweeps, ...sessions, ...indexDocs, ...planDocs].flatMap((r) => (r.status === "rejected" ? [r.reason] : [])))];
-    if (thrown.length > 0) throw collected(thrown, "documents failed to close");
+    if (thrown.length > 0) throw collected(thrown, T.plans.several.closing);
   }
 }

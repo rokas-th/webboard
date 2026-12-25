@@ -3,6 +3,7 @@ import { items } from "../../actions/copy";
 import type { PersonId, StepColour } from "../../domain/model";
 import { peopleOf, type Person } from "../../domain/people";
 import { usePlanView, type PlanSession } from "../../store/session";
+import { T } from "../../text";
 import { ColourPop } from "../board/StepPopovers";
 import type { Point } from "../common/ContextMenu";
 import { STALE_CONFIRM } from "../common/NativeConfirm";
@@ -16,7 +17,7 @@ import { liveItemCount } from "./People";
 import { useRemovePerson } from "./RemovePerson";
 import { DetailRow } from "./SettingsPages";
 
-export const PERSON_LABELS = { name: "Name", initials: "Initials", colour: "Colour", items: "Items" } as const;
+export const PERSON_LABELS = T.settings.person;
 
 function Fields(p: { session: PlanSession; readOnly: boolean; person: Person; count: number; focus: "initials" | null; onRemove(): void }) {
   const { run } = useRun(p.session);

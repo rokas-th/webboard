@@ -209,7 +209,7 @@ describe("ItemDetail's header", () => {
     expect([EXPAND_FULL, BACK_TO_MEDIUM]).toEqual(["Expand to full height", "Back to medium height"]);
     const t = await made();
     const glyph = (): string | null | undefined => buttonOf("detail-expand").querySelector("polyline")?.getAttribute("points");
-    const drawn = (container: Container, label: string): string | null | undefined => {
+    const drawn = (container: Container, label: string, inward: boolean): string | null | undefined => {
       cleanup();
       render(
         themed(
@@ -228,6 +228,7 @@ describe("ItemDetail's header", () => {
                   onExpand={() => undefined}
                   expandLabel={label}
                   expandTitle={label}
+                  expandInward={inward}
                   {...(container === "modal" ? { onClose: () => undefined } : {})}
                 />
               </DetailContext.Provider>
@@ -238,10 +239,11 @@ describe("ItemDetail's header", () => {
       expect(buttonOf("detail-expand").getAttribute("aria-label")).toBe(label);
       return glyph();
     };
-    const outward = drawn("sheet", EXPAND_FULL);
-    const inward = drawn("sheet", BACK_TO_MEDIUM);
-    const modal = drawn("modal", COLLAPSE_TEXT.label);
+    const outward = drawn("sheet", EXPAND_FULL, false);
+    const inward = drawn("sheet", BACK_TO_MEDIUM, true);
+    const modal = drawn("modal", COLLAPSE_TEXT.label, false);
     expect([outward === inward, inward === modal]).toEqual([false, true]);
+    expect(drawn("sheet", "Another word", true)).toBe(inward);
   });
 
   it("disables previous on the first item and next on the last, and shows – outside the order", async () => {

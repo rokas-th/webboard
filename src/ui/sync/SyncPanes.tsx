@@ -5,8 +5,8 @@ import { SPACE_PREFIX } from "../../store/plan-id";
 import { chipText, holdsPlan, type SyncState } from "../../sync/manager";
 import { canReload, syncActions } from "../../sync/reload";
 import { useSyncRegistry, useSyncState } from "../../sync/SyncProvider";
+import { T } from "../../text";
 import { focusables } from "../common/Dialog";
-import { toast } from "../../design/ui/Toast";
 import { ReloadButton } from "../shell/PlanFailed";
 import { exportFlow } from "../shell/fileFlows";
 import { ReloadConfirm } from "../shell/ReloadConfirm";
@@ -17,13 +17,15 @@ import { PairPane } from "./PairPane";
 import { SetupPane } from "./SetupPane";
 import { StorePane } from "./StorePane";
 import { STORE_PANE_TELLS, useStorePane } from "./storeRule";
+import { toastError } from "../common/toastError";
+import { errorSaid } from "../../services/errorSaid";
+import { SaidText } from "../common/SaidText";
+import type { Said } from "../../services/appError";
+import { faultSaid, faultWhole } from "../../sync/faultSaid";
 
-export const PANE_LABELS: Record<SyncPane, string> = {
-  setup: "Set up sync",
-  join: "Join with a code",
-  pair: "Add a device",
-  devices: "Devices",
-};
+const TEXT = T.sync;
+
+export const PANE_LABELS: Readonly<Record<SyncPane, string>> = TEXT.pane;
 
 export const PANE_ORDER: readonly SyncPane[] = ["setup", "join", "pair", "devices"];
 
@@ -36,12 +38,12 @@ export function resolvePane(state: SyncState, pane: SyncPane | null): SyncPane {
   return "devices";
 }
 
-export const syncMessage = (state: SyncState, name: (doc: string) => string | null): string => (state.kind === "error" && state.message !== null ? state.message : chipText(state, name));
+export const syncMessage = (state: SyncState, name: (doc: string) => string | null): string => (state.kind === "error" ? faultWhole(state) : null) ?? chipText(state, name);
 
 export function SyncActionButtons(p: { holds: boolean; small?: boolean; onReset?(): void; children?: ReactNode }) {
   const { state, restart } = useSyncState();
   const registry = useSyncRegistry();
-  const [resetError, setResetError] = useState<string | null>(null);
+  const [resetError, setResetError] = useState<Said | null>(null);
   const actions = syncActions(state, p.holds);
   const doc = state.kind === "error" ? state.doc : null;
   const exportPlan = (): void => {
@@ -51,7 +53,7 @@ export function SyncActionButtons(p: { holds: boolean; small?: boolean; onReset?
       .then((session) => exportFlow(session))
       .catch((e: unknown) => {
         if (!(e instanceof AppError)) throw e;
-        toast(e.message, "bad");
+        toastError(e);
       });
   };
   const reset = (): void => {
@@ -63,7 +65,7 @@ export function SyncActionButtons(p: { holds: boolean; small?: boolean; onReset?
       },
       (e: unknown) => {
         if (!(e instanceof AppError)) throw e;
-        setResetError(e.message);
+        setResetError(errorSaid(e));
       },
     );
   };
@@ -76,24 +78,28 @@ export function SyncActionButtons(p: { holds: boolean; small?: boolean; onReset?
           if (a === "export")
             return (
               <button key={a} type="button" className={small} onClick={exportPlan}>
-                Export…
+                {TEXT.export}
               </button>
             );
           if (a === "reset")
             return (
               <button key={a} type="button" className={small === undefined ? "button-danger" : "button-danger button-small"} onClick={reset}>
-                Reset sync
+                {TEXT.reset}
               </button>
             );
           return (
             <button key={a} type="button" className={small} onClick={() => void restart()}>
-              Try again
+              {TEXT.tryAgain}
             </button>
           );
         })}
         {p.children}
       </div>
-      {resetError !== null && <p className="sync-error bad">{resetError}</p>}
+      {resetError !== null && (
+        <p className="sync-error bad">
+          <SaidText of={resetError} />
+        </p>
+      )}
     </>
   );
 }
@@ -107,7 +113,7 @@ function IndexActions(p: { offer: string | null; asking: boolean; reloadRef: Ref
     <>
       <div className="sync-buttons">
         <button type="button" disabled={asking} onClick={() => void registry.retryIndex()}>
-          Try again
+          {TEXT.tryAgain}
         </button>
       </div>
       {offer !== null && <ReloadButton enabled={enabled} asking={asking} buttonRef={p.reloadRef} onOpen={() => p.onReload(offer)} />}
@@ -147,19 +153,24 @@ export function SyncPanes(p: { pane: SyncPane | null; frame: "dialog" | "sheet";
   const offer = errorDoc !== null && registry.indexErrorOf(errorDoc)?.code === "store.corrupt" && !registry.spaceReadOnly() ? errorDoc : null;
   const cancel = (): void => setConfirm(null);
   const shown = error !== null && !(store && STORE_PANE_TELLS.some((code) => code === error.code)) ? error : null;
+  const why = shown === null ? null : faultSaid(shown);
   return (
     <>
       <div ref={rootRef} className="sync-panes">
         {shown !== null && (
           <div className="sync-status">
-            {shown.message !== null && <p className="sync-message bad">{shown.message}</p>}
+            {why !== null && (
+              <p className="sync-message bad">
+                <SaidText of={why} />
+              </p>
+            )}
             {indexDoc ? <IndexActions offer={offer} asking={native && confirm !== null} reloadRef={reloadRef} onReload={setConfirm} /> : <SyncActionButtons holds={holds} onReset={() => p.onPane("join")} />}
           </div>
         )}
         {store && <StorePane frame={p.frame} claim={p.pane === "join"} />}
         {!store && (
           <>
-            <div className="sync-tabs" role="tablist" aria-label="Sync">
+            <div className="sync-tabs" role="tablist" aria-label={TEXT.label}>
               {PANE_ORDER.map((k) => (
                 <button key={k} type="button" role="tab" aria-selected={pane === k} className={pane === k ? "active" : undefined} onClick={() => p.onPane(k)}>
                   {PANE_LABELS[k]}

@@ -1,15 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { sideText } from "../../plan/choices";
 import { NEWER_PLAN, usePlanView, type PlanSession } from "../../store/session";
 import { CalendarBanner } from "../choices/CalendarBanner";
 import { letGoOfFocus, useBackLayer } from "../common/dismiss";
 import { Popover } from "../common/Popover";
 import { HeadCounts } from "../choices/HeadCounts";
-import { orderedSides } from "../choices/order";
+import { choiceText } from "../choices/describe";
 import { TextField } from "../panel/TextField";
 import { useRun } from "../run";
-
-const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+import { T } from "../../text";
 
 type HeadPopup = "choices" | "menu" | null;
 
@@ -56,7 +54,7 @@ export function PlanHead(p: {
     <div className="plan-head" ref={root}>
       <div className="plan-head-main">
         <h1 onFocus={() => setRenaming(true)} onBlur={() => setRenaming(false)}>
-          <TextField className="plan-name-input" label="Plan name" value={plan.name} readOnly={p.readOnly} onCommit={(next) => run.run({ t: "planName", name: next }) !== null} />
+          <TextField className="plan-name-input" label={T.plans.list.name} value={plan.name} readOnly={p.readOnly} onCommit={(next) => run.run({ t: "planName", name: next }) !== null} />
         </h1>
         {view.newer && (
           <p className="head-line warn forward-lock" role="status">
@@ -72,13 +70,13 @@ export function PlanHead(p: {
         <CalendarBanner view={view} onChoose={choose} />
         <div className="chips">
           {view.pending > 0 && (
-            <span className="chip chip-cyan">Receiving… · {plural(view.pending, "change waiting", "changes waiting")}</span>
+            <span className="chip chip-cyan">{T.phone.status.receiving(view.pending)}</span>
           )}
           {view.choices.length > 0 && (
             <span className="chip chip-amber">
-              {plural(view.choices.length, "open choice", "open choices")} ·{" "}
+              {T.shell.head.choices(view.choices.length)}
               <button type="button" className="chip-button" aria-expanded={listOpen} onClick={() => setPopover(listOpen ? null : "choices")}>
-                Choose…
+                {T.choices.chooseMore}
               </button>
             </span>
           )}
@@ -88,12 +86,12 @@ export function PlanHead(p: {
       {p.aside}
       {p.menu === undefined ? null : p.menu(popover === "menu", setMenuOpen)}
       {listOpen && view.choices.length > 0 && (
-        <Popover label="Open choices" className="choice-popover" onClose={closeList}>
-          <ul className="choice-list" aria-label="Open choices">
+        <Popover label={T.phone.status.openChoices} className="choice-popover" onClose={closeList}>
+          <ul className="choice-list" aria-label={T.phone.status.openChoices}>
             {view.choices.map((c) => (
               <li key={c.id}>
                 <button type="button" className="choice-row" onClick={() => choose(c.id)}>
-                  {orderedSides(c, p.local).map((s) => sideText(c, s.key, plan)).join(" or ")}
+                  {choiceText(c, p.local, plan)}
                 </button>
               </li>
             ))}

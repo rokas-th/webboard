@@ -1,10 +1,11 @@
+import { T } from "../../text";
 import { toast } from "../../design/ui/Toast";
 import type { SettingsSection } from "../state";
 import { isPlanSection, SETTINGS_SECTIONS } from "./sections";
 
 export const SETTINGS_KEY = "webboard.settings";
 
-export const SETTINGS_UNREADABLE = "The saved Settings section could not be read; Settings opens on General.";
+export const SETTINGS_UNREADABLE = T.settings.unreadable;
 
 const isSection = (v: unknown): v is SettingsSection => typeof v === "string" && SETTINGS_SECTIONS.some((s) => s.id === v);
 

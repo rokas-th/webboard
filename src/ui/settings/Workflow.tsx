@@ -3,6 +3,7 @@ import { items } from "../../actions/copy";
 import { STEP_COLOURS, type StepColour, type StepId } from "../../domain/model";
 import { projectBoard, stepsOf, type Step } from "../../domain/steps";
 import { usePlanView, type PlanSession } from "../../store/session";
+import { T } from "../../text";
 import { useDeleteStep } from "../board/DeleteStep";
 import { boardLayout } from "../board/layout";
 import { EMPTY_BOARD_PREFS } from "../board/prefs";
@@ -39,8 +40,11 @@ import { TextField } from "../panel/TextField";
 import { useRun } from "../run";
 import { NewStepPick } from "./NewStepPick";
 import { Row, rowKey } from "../../design/ui/Row";
+import { stepLabel } from "../../text/step";
 
 const SECTION = "workflow";
+
+const ROW_TEXT = T.settings.row.workflow;
 
 export const stepStyle = (c: StepColour): CSSProperties => ({ "--step": `var(--s-${c})` });
 
@@ -99,13 +103,13 @@ function ListRows(p: Rows & { editing: boolean; onOpen(id: StepId): void }) {
           return (
             <li key={s.id} className={p.rowClass("ios-row", s.id)} data-step={s.id} style={stepStyle(s.colour)}>
               {p.editing && (
-                <button type="button" className="ios-minus" aria-label={deleteStepLabel(s.name)} onClick={() => p.onDelete(s.id)}>
+                <button type="button" className="ios-minus" aria-label={deleteStepLabel(stepLabel(s))} onClick={() => p.onDelete(s.id)}>
                   <span className="danger-disc" aria-hidden="true" />
                 </button>
               )}
               <button type="button" className="ios-row-main" disabled={p.editing} onClick={() => p.onOpen(s.id)}>
                 <span className="swatch" />
-                <span className="ios-row-name">{s.name}</span>
+                <span className="ios-row-name">{stepLabel(s)}</span>
                 {s.completes && <span className="ios-flag">{COMPLETES_FLAG}</span>}
                 <span className={over ? "ios-row-count over" : "ios-row-count"} title={over && s.limit !== null ? overLimit(s.limit) : undefined}>
                   {countText(n, s.limit)}
@@ -117,7 +121,7 @@ function ListRows(p: Rows & { editing: boolean; onOpen(id: StepId): void }) {
                 )}
               </button>
               {p.editing && (
-                <button type="button" className="ios-grip" aria-label={reorderLabel(s.name)} onKeyDown={(e) => p.onGripKey(e, s)} onPointerDown={(e) => p.onGripDown(e, s)}>
+                <button type="button" className="ios-grip" aria-label={reorderLabel(stepLabel(s))} onKeyDown={(e) => p.onGripKey(e, s)} onPointerDown={(e) => p.onGripDown(e, s)}>
                   <span className="workflow-grip-dots" aria-hidden="true" />
                 </button>
               )}
@@ -168,7 +172,7 @@ function TableRows(p: Rows & TableProps) {
   return (
     <>
       <div className="settings-row settings-row-stack" data-settings-row={rowKey(SECTION, "steps")}>
-        <span className="settings-label">Steps</span>
+        <span className="settings-label">{ROW_TEXT.steps}</span>
         <div className="workflow-control">
           <StatusLine byDates={p.byDates} problems={p.problems} />
           <div className="workflow-head" aria-hidden="true">
@@ -183,26 +187,26 @@ function TableRows(p: Rows & TableProps) {
               const limitText = s.limit === null ? "" : String(s.limit);
               return (
                 <li key={s.id} className={p.rowClass("workflow-row", s.id)} data-step={s.id} style={stepStyle(s.colour)}>
-                  <button type="button" className="workflow-grip" aria-label={reorderLabel(s.name)} disabled={ro} onKeyDown={(e) => p.onGripKey(e, s)} onPointerDown={(e) => p.onGripDown(e, s)}>
+                  <button type="button" className="workflow-grip" aria-label={reorderLabel(stepLabel(s))} disabled={ro} onKeyDown={(e) => p.onGripKey(e, s)} onPointerDown={(e) => p.onGripDown(e, s)}>
                     <span className="workflow-grip-dots" aria-hidden="true" />
                   </button>
-                  <button type="button" className="workflow-swatch" aria-label={colourTitle(s.name)} disabled={ro} onClick={(e) => p.onColour(s.id, e.currentTarget)}>
+                  <button type="button" className="workflow-swatch" aria-label={colourTitle(stepLabel(s))} disabled={ro} onClick={(e) => p.onColour(s.id, e.currentTarget)}>
                     <span className="swatch" />
                   </button>
                   {ro ? (
-                    <input type="text" className="workflow-name" aria-label={renameLabel(s.name)} value={s.name} disabled readOnly />
+                    <input type="text" className="workflow-name" aria-label={renameLabel(stepLabel(s))} value={stepLabel(s)} disabled readOnly />
                   ) : (
-                    <TextField className="workflow-name" label={renameLabel(s.name)} value={s.name} readOnly={false} onCommit={(next) => p.rename(s, next)} />
+                    <TextField className="workflow-name" label={renameLabel(stepLabel(s))} value={stepLabel(s)} readOnly={false} onCommit={(next) => p.rename(s, next)} />
                   )}
                   <span className={over ? "workflow-count over" : "workflow-count"} title={over && s.limit !== null ? overLimit(s.limit) : undefined}>
                     {items(n)}
                   </span>
                   {ro ? (
-                    <input type="text" className="workflow-limit" aria-label={workflowLimitLabel(s.name)} placeholder={LIMIT_NONE} value={limitText} disabled readOnly />
+                    <input type="text" className="workflow-limit" aria-label={workflowLimitLabel(stepLabel(s))} placeholder={LIMIT_NONE} value={limitText} disabled readOnly />
                   ) : (
                     <TextField
                       className="workflow-limit"
-                      label={workflowLimitLabel(s.name)}
+                      label={workflowLimitLabel(stepLabel(s))}
                       placeholder={LIMIT_NONE}
                       inputMode="numeric"
                       value={limitText}
@@ -216,7 +220,7 @@ function TableRows(p: Rows & TableProps) {
                     id={radioIds[i]}
                     className="workflow-completes"
                     aria-checked={s.completes}
-                    aria-label={completesLabel(s.name)}
+                    aria-label={completesLabel(stepLabel(s))}
                     tabIndex={i === radioTab ? 0 : -1}
                     disabled={ro}
                     onKeyDown={(e) => onRadioKey(e, i)}
@@ -342,7 +346,7 @@ export function Workflow(p: { session: PlanSession; readOnly: boolean; form: Wor
     const all = stepsOf(p.session.view().plan);
     const used = new Set(all.map((s) => s.colour));
     const colour = STEP_COLOURS.find((c) => !used.has(c)) ?? "slate";
-    const name = newStepName(all.map((s) => s.name));
+    const name = newStepName(all.flatMap((s) => [s.name, stepLabel(s)]));
     const after = all.length === 0 ? null : all[all.length - 1].id;
     if (run({ t: "step", op: "add", name, colour, after }) === null) return;
     const made = stepsOf(p.session.view().plan).find((s) => s.name === name);
@@ -439,7 +443,7 @@ export function Workflow(p: { session: PlanSession; readOnly: boolean; form: Wor
           noneCompletes={noneCompletes}
         />
       )}
-      <Row section={SECTION} row="new-items" label="New items" stack>
+      <Row section={SECTION} row="new-items" label={ROW_TEXT.newItems} stack>
         <NewStepPick session={p.session} readOnly={ro} align="start" />
       </Row>
       {pop !== null && popStep !== null && (
@@ -451,7 +455,7 @@ export function Workflow(p: { session: PlanSession; readOnly: boolean; form: Wor
             setPop(null);
           }}
         >
-          <ColourPop name={popStep.name} colour={popStep.colour} at={pop.at} back={pop.back} onPick={(c) => pickColour(popStep.id, c)} onClose={() => setPop(null)} />
+          <ColourPop name={stepLabel(popStep)} colour={popStep.colour} at={pop.at} back={pop.back} onPick={(c) => pickColour(popStep.id, c)} onClose={() => setPop(null)} />
         </div>
       )}
       {deleting.node}

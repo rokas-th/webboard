@@ -1,0 +1,21 @@
+import type { Widen } from "../widen";
+
+const LICENCE: ReadonlyMap<string, string> = new Map([
+  ["licence.first_space", "This device syncs in a space that needs no subscription, so there is nothing to buy or restore here."],
+  ["licence.held_elsewhere", "This purchase belongs to another sync account. On a device that uses that account choose Add a device, then enter its link code here."],
+  ["licence.server_unreachable", "The sync server did not answer, so the purchase is not applied yet. The App Store keeps it, and it is sent again when you retry or start the app."],
+  ["licence.unavailable", "The App Store does not offer this at the moment."],
+  ["licence.not_allowed", "Purchases are not allowed on this device. Check the restrictions in Screen Time."],
+  ["licence.network", "The App Store could not be reached. Check the connection, then try again."],
+  ["licence.unverified", "The App Store sent a purchase that could not be verified, so it was not applied."],
+  ["licence.platform", "Subscriptions are sold only in the App Store version of WebBoard."],
+]);
+
+export const errors = {
+  byCode: (_code: string, message: string): string => message,
+  store: (code: string, message: string): string => (code === "licence.system" ? `The App Store reported a problem. ${message}` : (LICENCE.get(code) ?? message)),
+  damagedList: (message: string): string => message,
+  whole: (text: string, original: string): string => `${text} (${original})`,
+} as const;
+
+export type ErrorsText = Widen<typeof errors>;

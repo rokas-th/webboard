@@ -4,8 +4,9 @@ import type { IsoDate, Weekday } from "../../domain/dates";
 import { newId } from "../../log/ids";
 import { planRules } from "../../plan/rules";
 import { key } from "../../plan/units";
+import { T } from "../../text";
 
-export const NO_WORKDAY = "A calendar needs at least one working day.";
+export const { noWorkday: NO_WORKDAY } = T.calendar;
 
 export function setWorkday(cal: Calendar, d: Weekday, on: boolean): Calendar {
   const rest = cal.workdays.filter((x) => x !== d);

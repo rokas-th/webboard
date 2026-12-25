@@ -65,7 +65,7 @@ const refusedWith = (ctx: Ctx, intent: Intent, message: string): void => {
     caught = e;
   }
   if (!(caught instanceof Refused)) throw new Error(`expected a Refused, caught ${String(caught)}`);
-  expect(caught.message).toBe(message);
+  expect([caught.message, caught.kind]).toEqual([message, message === "Nothing to change." ? "nothing" : "other"]);
 };
 
 const thrownWith = (ctx: Ctx, intent: Intent, message: string): void => {
@@ -148,13 +148,13 @@ describe("defaults intents", () => {
   });
 
   it("refuses a step by dates, even an open one", () => {
-    expect(refusal.defaultStepByDates).toBe("This plan follows dates, so new undated items go to “Later”. Use steps first.");
-    refusedWith(ctxFrom(DATES), { t: "defaults", field: "step", value: "next" }, refusal.defaultStepByDates);
+    expect(refusal.defaultStepByDates("Later")).toBe("This plan follows dates, so new undated items go to “Later”. Use steps first.");
+    refusedWith(ctxFrom(DATES), { t: "defaults", field: "step", value: "next" }, refusal.defaultStepByDates("Later"));
   });
 
   it("refuses clearing a step kept from steps once the plan follows dates", () => {
-    refusedWith(ctxFrom([...DATES, w("pd", stored({ step: "next" }))]), { t: "defaults", field: "step", value: null }, refusal.defaultStepByDates);
-    refusedWith(ctxFrom(DATES), { t: "defaults", field: "step", value: null }, refusal.defaultStepByDates);
+    refusedWith(ctxFrom([...DATES, w("pd", stored({ step: "next" }))]), { t: "defaults", field: "step", value: null }, refusal.defaultStepByDates("Later"));
+    refusedWith(ctxFrom(DATES), { t: "defaults", field: "step", value: null }, refusal.defaultStepByDates("Later"));
   });
 
   it("throws for a person who is not live, an item that is trashed, inside the Trash, absent or not a group, and a dead or completing step", () => {

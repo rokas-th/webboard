@@ -2,9 +2,10 @@ import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { Refused } from "../../actions/intents";
 import { AppError } from "../../services/ipc";
 import { usePaneCommands, useSyncState } from "../../sync/SyncProvider";
+import { T } from "../../text";
 import { toast } from "../../design/ui/Toast";
-
-const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+import { errorWhole } from "../../services/errorSaid";
+import { messageOf } from "../common/errorText";
 
 export class PaneFailures extends Error {
   readonly failures: readonly unknown[];
@@ -30,7 +31,7 @@ export async function enrolThenRestart(enrol: () => Promise<void>, restart: () =
 
 const shown = (e: unknown): e is AppError | Refused => e instanceof AppError || e instanceof Refused;
 
-export const nameNotSaved = (done: string, message: string): string => `${done}, but the device name could not be saved here: ${message}`;
+export const { nameNotSaved } = T.sync.form;
 
 export async function enrolNamedThenRestart(enrol: () => Promise<void>, rename: () => void, restart: () => Promise<void>, done: string): Promise<void> {
   const refused: (AppError | Refused)[] = [];
@@ -44,7 +45,7 @@ export async function enrolNamedThenRestart(enrol: () => Promise<void>, rename: 
     }
   }, restart);
   if (refused.length === 0) toast(done);
-  else toast(nameNotSaved(done, refused.map((e) => e.message).join(" ")), "bad");
+  else toast(nameNotSaved(done, refused.map(errorWhole).join(" ")), "bad");
 }
 
 export function usePaneCommand(pane: string, lock: string = pane): { errors: readonly string[]; busy: boolean; run(work: () => Promise<void>): void } {
@@ -62,7 +63,7 @@ export function usePaneCommand(pane: string, lock: string = pane): { errors: rea
         (e: unknown) => {
           const failures = e instanceof PaneFailures ? e.failures : [e];
           if (!failures.every(shown)) throw e;
-          const messages = failures.map((f) => f.message);
+          const messages = failures.map(errorWhole);
           if (failures.some((f) => f instanceof AppError && f.code === "sync.revoked")) void manager.markRevoked();
           if (!commands.keep(pane, messages)) toast(messages.join(" "), "bad");
         },

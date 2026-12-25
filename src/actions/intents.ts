@@ -5,6 +5,7 @@ import type { Conflict, Stop } from "../domain/schedule";
 import type { LogState } from "../log/state";
 import type { Action, DeviceId, SessionId } from "../log/types";
 import type { PlanView } from "../store/doc";
+import { refusal } from "./copy";
 
 export type Intent =
   | { t: "create"; kind: ItemKind; name: string; parent: ItemId | null; after: ItemId | null; start: IsoDate | null; dur?: number; step?: StepId; who?: PersonId }
@@ -89,12 +90,19 @@ export interface Built {
   preview: Preview;
 }
 
+export type RefusalKind = "nothing" | "settled" | "other";
+
 export class Refused extends Error {
-  constructor(message: string) {
+  readonly kind: RefusalKind;
+
+  constructor(message: string, kind: RefusalKind = "other") {
     super(message);
     this.name = "Refused";
+    this.kind = kind;
   }
 }
+
+export const nothingToChange = (): Refused => new Refused(refusal.nothing, "nothing");
 
 export class HeldRefused extends Refused {
   readonly choice: string;

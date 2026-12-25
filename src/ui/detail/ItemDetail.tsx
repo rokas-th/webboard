@@ -4,9 +4,11 @@ import type { Item, ItemId } from "../../domain/model";
 import { usePlanView, type PlanSession } from "../../store/session";
 import { CloseButton, commitFocus } from "../common/dismiss";
 import { pressStep } from "../../design/ui/stepFocus";
-import { itemsText } from "../list/text";
+import { T } from "../../text";
 import { ItemPanel } from "../panel/ItemPanel";
 import { useDetail } from "./DetailContext";
+
+const TEXT = T.panel.detail;
 
 export type DetailContainer = "column" | "drawer" | "modal" | "sheet";
 
@@ -15,30 +17,22 @@ export interface ExpandText {
   title: string;
 }
 
-export const OPEN_AS_MODAL = "Open as modal";
-
-export const BACK_TO_INSPECTOR = "Back to the inspector";
-
 export function promoteText(command: boolean): ExpandText {
-  return { label: OPEN_AS_MODAL, title: `${OPEN_AS_MODAL} (Space, ${command ? "⌘↓" : "Ctrl ↓"})` };
+  return { label: TEXT.openAsModal, title: TEXT.openAsModalTitle(command) };
 }
 
-export const COLLAPSE_TEXT: ExpandText = { label: BACK_TO_INSPECTOR, title: `${BACK_TO_INSPECTOR} (Space)` };
+export const COLLAPSE_TEXT: ExpandText = { label: TEXT.back, title: TEXT.backTitle };
 
-export const EXPAND_FULL = "Expand to full height";
+export const EXPAND_FULL = TEXT.expand;
 
-export const BACK_TO_MEDIUM = "Back to medium height";
+export const BACK_TO_MEDIUM = TEXT.collapse;
 
 export function detentText(detent: "medium" | "large"): ExpandText {
   const label = detent === "medium" ? EXPAND_FULL : BACK_TO_MEDIUM;
   return { label, title: label };
 }
 
-const KIND: Readonly<Record<Item["kind"], string>> = {
-  task: "TASK",
-  milestone: "MILESTONE",
-  group: "GROUP",
-};
+const KIND: Readonly<Record<Item["kind"], string>> = TEXT.kind;
 
 function StepGlyph(p: { up: boolean }) {
   return (
@@ -78,6 +72,7 @@ export function ItemDetail(p: {
   onExpand(): void;
   expandLabel: string;
   expandTitle: string;
+  expandInward?: boolean;
   onClose?(): void;
 }) {
   const view = usePlanView(p.session);
@@ -125,13 +120,13 @@ export function ItemDetail(p: {
     >
       <div className="detail-head">
         <span className="kind">{KIND[it.kind]}</span>
-        <div className="detail-stepper" role="group" aria-label={at < 0 ? `No position among ${itemsText(order.length)}` : `Item ${at + 1} of ${order.length}`}>
+        <div className="detail-stepper" role="group" aria-label={at < 0 ? TEXT.noPosition(order.length) : TEXT.position(at + 1, order.length)}>
           <button
             ref={prevButton}
             type="button"
             className="detail-prev"
-            aria-label="Previous item"
-            title="Previous (↑ or K)"
+            aria-label={TEXT.previous}
+            title={TEXT.previousTitle}
             disabled={order.length === 0 || at === 0}
             onClick={(e) => pressStep(e.currentTarget, () => stepBy(-1), nextButton, "ItemDetail")}
           >
@@ -142,8 +137,8 @@ export function ItemDetail(p: {
             ref={nextButton}
             type="button"
             className="detail-next"
-            aria-label="Next item"
-            title="Next (↓ or J)"
+            aria-label={TEXT.next}
+            title={TEXT.nextTitle}
             disabled={order.length === 0 || at === last}
             onClick={(e) => pressStep(e.currentTarget, () => stepBy(1), prevButton, "ItemDetail")}
           >
@@ -151,7 +146,7 @@ export function ItemDetail(p: {
           </button>
         </div>
         <button type="button" className="detail-expand" aria-label={p.expandLabel} title={p.expandTitle} onClick={() => p.onExpand()}>
-          <ExpandGlyph inward={p.container === "modal" || p.expandLabel === BACK_TO_MEDIUM} />
+          <ExpandGlyph inward={p.container === "modal" || p.expandInward === true} />
         </button>
         {closeClass !== null && onClose !== undefined && <CloseButton className={closeClass} onPress={onClose} />}
       </div>

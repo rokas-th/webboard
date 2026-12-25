@@ -13,6 +13,7 @@ import { useRun } from "../run";
 import { outlineItems } from "../timeline/rows";
 import { heldByAll, runBulk, type BulkEdit } from "./bulkRun";
 import { PICK_TEXT } from "./text";
+import { stepLabel } from "../../text/step";
 
 export const SELBAR_HEIGHT = "--selbar-h";
 
@@ -27,7 +28,7 @@ type Choices = readonly (readonly Choice[])[];
 
 type MenuKey = "step" | "assign" | "dates" | "group";
 
-const stepChoices = (view: PlanView): Choices => [stepsOf(view.plan).map((s) => ({ id: `step:${s.id}`, title: s.name, edit: { t: "step", step: s.id } }))];
+const stepChoices = (view: PlanView): Choices => [stepsOf(view.plan).map((s) => ({ id: `step:${s.id}`, title: stepLabel(s), edit: { t: "step", step: s.id } }))];
 
 function personChoices(view: PlanView, ids: readonly ItemId[]): Choices {
   const held = heldByAll(view, ids);

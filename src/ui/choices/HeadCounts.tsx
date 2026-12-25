@@ -2,6 +2,7 @@ import { useContext } from "react";
 import type { ItemId } from "../../domain/model";
 import type { Conflict } from "../../domain/schedule";
 import type { PlanView } from "../../store/doc";
+import { T } from "../../text";
 import { showItem, type Viewer } from "../filter/show";
 import { useViewer } from "../filter/useFiltered";
 import { UiContext, type UiState } from "../state";
@@ -42,9 +43,9 @@ export function HeadCounts(p: { view: PlanView; onChoose(choice: string): void }
       <HeldChip view={view} onChoose={p.onChoose} />
       {conflicts.length > 0 && (
         <span className="chip chip-magenta">
-          {conflicts.length} {conflicts.length === 1 ? "conflict" : "conflicts"} ·{" "}
+          {T.choices.conflicts(conflicts.length)} ·{" "}
           <button type="button" className="chip-button" onClick={goToFirst}>
-            Go to first conflict
+            {T.choices.goToFirst}
           </button>
         </span>
       )}

@@ -13,6 +13,7 @@ import { assignSection, heldOf, personOfRow } from "../people/assign";
 import { useRun } from "../run";
 import { useUiValue } from "../state";
 import { CARD_MENU, DELETE, DUPLICATE_ROW, MOVE_DOWN, MOVE_TO, MOVE_UP, OPEN_ROW } from "./text";
+import { stepLabel } from "../../text/step";
 
 const STEP_ROW = "step:";
 
@@ -92,7 +93,7 @@ export function useCardMenu(session: PlanSession, readOnly: boolean, onOpen: (it
     const moveRows = [...(moves.up === null ? [] : [actionRow(UP_ROW, MOVE_UP)]), ...(moves.down === null ? [] : [actionRow(DOWN_ROW, MOVE_DOWN)])];
     return [
       open,
-      { title: MOVE_TO, rows: projection.steps.map((s) => ({ id: `${STEP_ROW}${s.id}`, title: s.name, checked: s.id === current, checkable: true })) },
+      { title: MOVE_TO, rows: projection.steps.map((s) => ({ id: `${STEP_ROW}${s.id}`, title: stepLabel(s), checked: s.id === current, checkable: true })) },
       ...(moveRows.length === 0 ? [] : [{ title: null, rows: moveRows }]),
       ...(assign === null ? [] : [assign]),
       { title: null, rows: [actionRow("duplicate", DUPLICATE_ROW), actionRow("delete", DELETE)] },

@@ -6,9 +6,11 @@ import { AppError } from "../../services/ipc";
 import type { ImportResult } from "../../store/file";
 import type { PlanListing, Registry } from "../../store/registry";
 import type { PlanSession } from "../../store/session";
+import { T } from "../../text";
 import { toast } from "../../design/ui/Toast";
 import { holdsNoPlan, pickPlan, releaseNoPlan, useUiValue } from "../state";
 import { importFlow } from "./fileFlows";
+import { errorWhole } from "../../services/errorSaid";
 
 export type PlanMain =
   | { k: "empty" }
@@ -24,14 +26,10 @@ export interface PlanSelection {
   trashOwn(id: PlanId): Promise<boolean>;
 }
 
-export const quoted = (l: PlanListing | undefined): string => (l === undefined || l.name === null ? "the plan" : `“${l.name}”`);
-
-export const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
-
-export const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+const nameOf = (l: PlanListing | undefined): string | null => (l === undefined ? null : l.name);
 
 export function surfaced(e: unknown): string {
-  if (e instanceof AppError || e instanceof Refused) return e.message;
+  if (e instanceof AppError || e instanceof Refused) return errorWhole(e);
   throw e;
 }
 
@@ -84,12 +82,12 @@ export function usePlanSelection(registry: Registry): PlanSelection {
         },
         (e: unknown) => {
           if (!(e instanceof AppError)) {
-            if (selected.current === id) setMain({ k: "error", id, message: messageOf(e) });
+            if (selected.current === id) setMain({ k: "error", id, message: errorWhole(e) });
             throw e;
           }
           const incomplete = e.code === "plan.incomplete";
           const recorded = registry.failures().get(id) === e;
-          if (selected.current === id) setMain(incomplete ? { k: "incomplete", id, message: e.message } : { k: "failed", id, error: e, recorded });
+          if (selected.current === id) setMain(incomplete ? { k: "incomplete", id, message: errorWhole(e) } : { k: "failed", id, error: e, recorded });
           if (!recorded && !incomplete) throw e;
         },
       );
@@ -118,7 +116,7 @@ export function usePlanSelection(registry: Registry): PlanSelection {
       const current = selected.current;
       const listing = plans.find((l) => l.id === current);
       if (current !== null && listing !== undefined && listing.trashed && lastTrashed.current.get(current) === false && !ownTrash.current.has(current)) {
-        toast(`${capital(quoted(listing))} was moved to the Trash on another device. Restore it from the Trash.`);
+        toast(T.shell.trashedElsewhere(nameOf(listing)));
       }
       remember(plans);
       if (!reselect(plans) && current !== null) {
@@ -177,7 +175,7 @@ export function usePlanSelection(registry: Registry): PlanSelection {
       } finally {
         ownTrash.current.delete(id);
       }
-      toast(`Moved ${quoted(listing)} to the Trash. Restore it from the Trash.`);
+      toast(T.shell.trashed(nameOf(listing)));
       return true;
     },
     [registry],
@@ -194,7 +192,7 @@ export function restorePlan(registry: Registry, id: PlanId): void {
     toast(surfaced(e), "bad");
     return;
   }
-  toast(`Restored ${quoted(listing)} from the Trash.`);
+  toast(T.shell.restored(nameOf(listing)));
 }
 
 export interface PlanFiles {

@@ -18,8 +18,8 @@ describe("the settings sections", () => {
 
   it("lists the app sections in order with their rows, Updates only with an updater", () => {
     expect(shownSections(false, false, MAC).map((s) => s.id)).toEqual(["general", "theme", "sync", "files"]);
-    expect(labels("general", false)).toEqual(["Default tab", "Week starts on", "Date format", "This is me", "Device name", "About"]);
-    expect(labels("general", true)).toEqual(["Default tab", "Week starts on", "Date format", "This is me", "Device name", "Updates", "About"]);
+    expect(labels("general", false)).toEqual(["Language", "Default tab", "Week starts on", "Date format", "This is me", "Device name", "About"]);
+    expect(labels("general", true)).toEqual(["Language", "Default tab", "Week starts on", "Date format", "This is me", "Device name", "Updates", "About"]);
     expect(labels("theme", false)).toEqual(["Themes", "Follow the system", "Colours", "Import colours", "Readability", "Save theme", "Density", "Text size", "Reduce glow"]);
     expect(labels("sync", false)).toEqual(["Status", "Set up sync", "Join with a code", "Add a device", "Devices"]);
     expect(labels("files", false)).toEqual(["Import", "Import a table", "Export", "Calendar (ICS)", "Back up all plans"]);
@@ -72,10 +72,10 @@ describe("the settings sections", () => {
       return general.rows.map((r) => r.id);
     };
     expect([generalRows(MAC), generalRows(LINUX), generalRows(IPAD), generalRows(IPHONE)]).toEqual([
-      ["tab", "week", "dates", "me", "device", "updates", "about"],
-      ["tab", "week", "dates", "me", "device", "updates", "about"],
-      ["tab", "week", "dates", "me", "device", "updates", "about"],
-      ["tab", "week", "dates", "me", "device", "updates", "about"],
+      ["language", "tab", "week", "dates", "me", "device", "updates", "about"],
+      ["language", "tab", "week", "dates", "me", "device", "updates", "about"],
+      ["language", "tab", "week", "dates", "me", "device", "updates", "about"],
+      ["language", "tab", "week", "dates", "me", "device", "updates", "about"],
     ]);
     expect(filterSections(shownSections(false, true, IPHONE), "launch").map((m) => [m.section.id, ...m.rows.map((r) => r.id)])).toEqual([["general", "tab"]]);
   });
@@ -87,7 +87,7 @@ describe("the settings sections", () => {
 
   it("keeps the Updates row without an update store where a store that is named there brings the updates, or on Android the website", () => {
     const generalRows = (platform: typeof MAC): string[] | undefined => shownSections(false, false, platform).find((s) => s.id === "general")?.rows.map((r) => r.id);
-    const rows = ["tab", "week", "dates", "me", "device", "updates", "about"];
+    const rows = ["language", "tab", "week", "dates", "me", "device", "updates", "about"];
     expect([generalRows(SNAP), generalRows(MICROSOFT_STORE)]).toEqual([rows, rows]);
     expect([generalRows(ANDROID_PHONE), generalRows(ANDROID_TABLET)]).toEqual([rows, rows]);
     expect([ANDROID_PHONE, ANDROID_TABLET].map(storeUpdatesLine)).toEqual(["New versions are on rokass.org.", "New versions are on rokass.org."]);
@@ -136,6 +136,24 @@ describe("the settings sections", () => {
     expect(rowsFor("device")).toEqual([
       ["general", false, "device"],
       ["sync", false, "pair", "devices"],
+    ]);
+  });
+
+  it("finds the language by its name in both languages", () => {
+    const list = shownSections(false, true, IPHONE);
+    const rowsFor = (q: string): string[][] => filterSections(list, q).map((m) => [m.section.id, ...m.rows.map((r) => r.id)]);
+    expect(["language", "Sprache", "deutsch", "german", "English"].map(rowsFor)).toEqual(Array.from({ length: 5 }, () => [["general", "language"]]));
+  });
+
+  it("finds a section and a row by their German names, and shows them in English", () => {
+    const list = shownSections(true, true, MAC);
+    const found = (q: string): [string, boolean, string[]][] => filterSections(list, q).map((m) => [m.section.title, m.byTitle, m.rows.map((r) => r.label)]);
+    expect([found("Farbschema"), found("Datumsformat"), found("einem code"), found("Feiertage"), found("kalender")]).toEqual([
+      [["Theme", true, ["Themes", "Save theme"]]],
+      [["General", false, ["Date format"]]],
+      [["Sync", false, ["Join with a code"]]],
+      [["Working time", false, ["Days off and holidays"]]],
+      [["Import & export", false, ["Calendar (ICS)"]]],
     ]);
   });
 

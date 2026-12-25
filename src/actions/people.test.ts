@@ -92,7 +92,7 @@ const refusedWith = (ctx: Ctx, intent: Intent, message: string): void => {
     caught = e;
   }
   if (!(caught instanceof Refused)) throw new Error(`expected a Refused, caught ${String(caught)}`);
-  expect(caught.message).toBe(message);
+  expect([caught.message, caught.kind]).toEqual([message, message === "Nothing to change." ? "nothing" : "other"]);
   expect([...ctx.log.order()]).toEqual(before);
 };
 

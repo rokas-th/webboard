@@ -8,9 +8,11 @@ import { useShareState, useSyncState } from "../../sync/SyncProvider";
 import { RemoveCopyButton } from "../share/RemoveCopy";
 import { failureActions, guestFailureActions } from "./failure";
 import { RELOAD_LABEL, ReloadConfirm } from "./ReloadConfirm";
+import { errorSaid } from "../../services/errorSaid";
+import { SaidText } from "../common/SaidText";
+import { T } from "../../text";
 
-export const FILES_STAY = "The plan’s files stay on this device.";
-export const NEEDS_CONNECTION = "Needs a connection to the server.";
+export const { filesStay: FILES_STAY, needsConnection: NEEDS_CONNECTION } = T.shell.reload;
 
 export function ReloadButton(p: { enabled: boolean; small?: boolean; asking?: boolean; buttonRef?: Ref<HTMLButtonElement>; onOpen(): void }) {
   return (
@@ -41,16 +43,18 @@ export function FailedPlanView(p: {
   const reloadEnabled = guest === null ? p.reloadEnabled : canReload(shareState);
   return (
     <div className="plan-failed">
-      <p className="failed-message bad">{p.error.message}</p>
+      <p className="failed-message bad">
+        <SaidText of={errorSaid(p.error)} />
+      </p>
       <div className="failed-actions">
         {action === "retry" && (
           <button type="button" onClick={p.onRetry}>
-            Try again
+            {T.common.tryAgain}
           </button>
         )}
         {action === "trash" && (
           <button type="button" className="button-danger" onClick={() => p.onTrash(p.id)}>
-            Move to Trash
+            {T.plans.list.toTrash}
           </button>
         )}
         {action === "reload" && <ReloadButton enabled={reloadEnabled} asking={usesNativeAlert() && (confirm !== null || p.registry.reloading(p.id))} onOpen={() => setConfirm(p.id)} />}

@@ -11,6 +11,7 @@ import { COPY_TEXT, TEMPLATE_TEXT } from "./copyText";
 import { exportFlow, importFlow, updateFlow } from "./fileFlows";
 import { openTable } from "./tableDraft";
 import { TABLE_TEXT } from "./tableText";
+import { T } from "../../text";
 
 const mounted = (b: HTMLButtonElement | null, missing: string): HTMLButtonElement => {
   if (b === null) throw new Error(missing);
@@ -35,10 +36,10 @@ const planRows = (p: Props): readonly NativeMenuSection[] => [
     rows: [
       ...(p.onDuplicate === null ? [] : [{ id: "duplicate", title: COPY_TEXT.menu, checked: false }]),
       ...(p.onSaveTemplate === null ? [] : [{ id: "template", title: TEMPLATE_TEXT.saveMenu, checked: false }]),
-      { id: "export", title: "Export plan…", checked: false },
-      { id: "import", title: "Import plan…", checked: false },
+      { id: "export", title: T.plans.file.export, checked: false },
+      { id: "import", title: T.plans.file.import, checked: false },
       { id: "table", title: TABLE_TEXT.menu, checked: false },
-      { id: "update", title: "Update from file…", checked: false },
+      { id: "update", title: T.shell.menu.update, checked: false },
     ],
   },
 ];
@@ -76,7 +77,7 @@ function NativePlanMenu(p: Props) {
         type="button"
         ref={toggle}
         className="button-small"
-        aria-label="Plan menu"
+        aria-label={T.shell.menu.label}
         aria-haspopup="menu"
         aria-expanded={shown}
         onClick={() => {
@@ -203,7 +204,7 @@ function HtmlPlanMenu(p: Props) {
         type="button"
         ref={toggle}
         className="button-small"
-        aria-label="Plan menu"
+        aria-label={T.shell.menu.label}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => (open ? close() : onOpenChange(true))}
@@ -211,7 +212,7 @@ function HtmlPlanMenu(p: Props) {
         ⋯
       </button>
       {open && (
-        <div ref={list} className={MENU_LIST} role="menu" aria-label="Plan">
+        <div ref={list} className={MENU_LIST} role="menu" aria-label={T.phone.plan}>
           {duplicatePlan === null ? (
             <button type="button" role="menuitem" className="choice-row" disabled>
               {COPY_TEXT.emptyPlan}
@@ -227,10 +228,10 @@ function HtmlPlanMenu(p: Props) {
             </button>
           )}
           <button type="button" role="menuitem" ref={exportItem} className="choice-row" onClick={exportPlan}>
-            Export plan…
+            {T.plans.file.export}
           </button>
           <button type="button" role="menuitem" ref={importItem} className="choice-row" onClick={importPlan}>
-            Import plan…
+            {T.plans.file.import}
           </button>
           {importTable !== null && (
             <button type="button" role="menuitem" ref={tableItem} className="choice-row" onClick={importTable}>
@@ -238,7 +239,7 @@ function HtmlPlanMenu(p: Props) {
             </button>
           )}
           <button type="button" role="menuitem" ref={updateItem} className="choice-row" onClick={updatePlan}>
-            Update from file…
+            {T.shell.menu.update}
           </button>
           {sharePlan !== null && (
             <button type="button" role="menuitem" ref={shareItem} className="choice-row" onClick={sharePlan}>
@@ -247,7 +248,7 @@ function HtmlPlanMenu(p: Props) {
           )}
           {printPlan !== null && (
             <button type="button" role="menuitem" ref={printItem} className="choice-row" onClick={printPlan}>
-              Print…
+              {T.palette.print}
             </button>
           )}
         </div>

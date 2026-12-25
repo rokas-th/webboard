@@ -1,4 +1,5 @@
 import { readPlatform } from "../platform";
+import { T } from "../text";
 import { AppError, answerOf, call } from "./ipc";
 
 export interface NativeAsk {
@@ -10,7 +11,7 @@ export interface NativeAsk {
 
 export type NativeAnswer = "confirm" | "cancel";
 
-export const CANCEL_LABEL = "Cancel";
+export const CANCEL_LABEL = T.common.cancel;
 
 export const usesNativeAlert = (): boolean => readPlatform(window).os === "ios";
 

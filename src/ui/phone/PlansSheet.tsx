@@ -6,6 +6,7 @@ import type { SyncState } from "../../sync/manager";
 import { syncOffered } from "../../sync/offered";
 import { canReload } from "../../sync/reload";
 import { useSyncState } from "../../sync/SyncProvider";
+import { T } from "../../text";
 import { inFlight } from "../../design/ui/inFlight";
 import { Sheet } from "../common/Sheet";
 import { EarlierLine } from "../shell/EarlierLine";
@@ -19,12 +20,14 @@ import { TABLE_TEXT } from "../shell/tableText";
 import { lastSection } from "../settings/lastSection";
 import { useUiValue, type SyncPane } from "../state";
 
-export const NEW_PLAN = "New plan";
+const TEXT = T.plans.list;
+
+export const NEW_PLAN = T.names.newPlan;
 
 export function ImportButton(p: { files: PlanFiles }) {
   return (
     <button type="button" {...inFlight(p.files.importing, p.files.importPlan)}>
-      {p.files.importing ? <span className="dim">Importing…</span> : "Import plan…"}
+      {p.files.importing ? <span className="dim">{T.plans.file.importing}</span> : T.plans.file.import}
     </button>
   );
 }
@@ -40,7 +43,7 @@ export function SettingsRow(p: { hasPlan: boolean; onClose(): void }) {
         p.onClose();
       }}
     >
-      Settings…
+      {T.settings.open}
     </button>
   );
 }
@@ -64,13 +67,13 @@ function PlanRow(p: {
   return (
     <li className={p.current ? "entry active" : "entry"}>
       <button type="button" className="entry-open" aria-current={p.current ? "page" : undefined} onClick={() => p.onOpen(l.id)}>
-        <span className="entry-name">{l.name ?? "Loading…"}</span>
+        <span className="entry-name">{l.name ?? TEXT.loading}</span>
         <EntryTag listing={l} shown={p.tagged} />
       </button>
       {failure === undefined ? (
         <div className="entry-actions">
           <button type="button" className="button-small" disabled={p.locked} onClick={() => p.onTrash(l.id)}>
-            Move to Trash
+            {TEXT.toTrash}
           </button>
         </div>
       ) : (
@@ -97,11 +100,11 @@ function SyncRows(p: { state: SyncState; onSync(pane: SyncPane): void }) {
     <div className="plans-sync">
       {out && (
         <button type="button" className="choice-row" onClick={() => p.onSync("setup")}>
-          Set up sync
+          {T.sync.pane.setup}
         </button>
       )}
       <button type="button" className="choice-row" onClick={() => p.onSync("join")}>
-        Join with a code
+        {T.sync.pane.join}
       </button>
     </div>
   );
@@ -135,10 +138,10 @@ export function PlansSheet(p: {
   const live = plans.filter((l) => !l.trashed);
   const trashed = plans.filter((l) => l.trashed);
   return (
-    <Sheet open title="Plans" onClose={p.onClose}>
-      <nav ref={nav} className="sidebar plans-sheet" aria-label="Plans">
+    <Sheet open title={TEXT.title} onClose={p.onClose}>
+      <nav ref={nav} className="sidebar plans-sheet" aria-label={TEXT.title}>
         <div className="sidebar-new plans-new">
-          <input type="text" aria-label="Plan name" value={name} onChange={(e) => setName(e.target.value)} />
+          <input type="text" aria-label={TEXT.name} value={name} onChange={(e) => setName(e.target.value)} />
           <NewPlanButton creating={p.files.creating} onNew={() => p.onNew(name)} />
           <CreateError error={p.error} />
           <ImportButton files={p.files} />
@@ -147,7 +150,7 @@ export function PlansSheet(p: {
           </button>
         </div>
         {syncOffered() && <SyncRows state={state} onSync={p.onSync} />}
-        <div className="group-title">Plans</div>
+        <div className="group-title">{TEXT.title}</div>
         <ul className="entries">
           {live.map((l) => (
             <PlanRow
@@ -167,18 +170,18 @@ export function PlansSheet(p: {
         <EarlierLine registry={registry} />
         <TemplatesSection registry={registry} root={nav} frame="sheet" onUse={p.onTemplate} />
         {trashed.length > 0 && (
-          <section aria-label="Trash">
-            <div className="group-title">Trash</div>
+          <section aria-label={TEXT.trash}>
+            <div className="group-title">{TEXT.trash}</div>
             <ul className="entries">
               {trashed.map((l) => (
                 <li key={l.id} className="entry">
-                  <span className="entry-name">{l.name ?? "Loading…"}</span>
+                  <span className="entry-name">{l.name ?? TEXT.loading}</span>
                   <div className="entry-actions">
                     <button type="button" className="button-small" disabled={locked(l) || p.asking === true} onClick={() => restorePlan(registry, l.id)}>
-                      Restore
+                      {TEXT.restore}
                     </button>
                     <button type="button" className="button-small button-danger" disabled={locked(l) || p.asking === true} onClick={() => p.onPurge(l.id)}>
-                      Delete forever
+                      {TEXT.deleteForever}
                     </button>
                   </div>
                 </li>

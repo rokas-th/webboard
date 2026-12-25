@@ -12,6 +12,10 @@ import { Dialog } from "../common/Dialog";
 import { Sheet } from "../common/Sheet";
 import { TEMPLATE_TEXT } from "./copyText";
 import { announceSaved, sourceOf, type SaveAsk } from "./templateFlows";
+import { toastError } from "../common/toastError";
+import { errorSaid } from "../../services/errorSaid";
+import { SaidText } from "../common/SaidText";
+import type { Said } from "../../services/appError";
 
 type Frame = "dialog" | "sheet";
 
@@ -21,7 +25,7 @@ function NameDialog(p: { title: string; name: string; note: string | null; confi
   const saving = useRef(false);
   const [name, setName] = useState(p.name);
   const [pending, setPending] = useState(false);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<Said | null>(null);
   const errorId = useId();
 
   const focusField = (): void => {
@@ -40,10 +44,10 @@ function NameDialog(p: { title: string; name: string; note: string | null; confi
   const refuse = (e: unknown): void => {
     if (!(e instanceof Refused || e instanceof AppError)) throw e;
     if (!shown.current) {
-      toast(e.message, "bad");
+      toastError(e);
       return;
     }
-    setRefusal(e.message);
+    setRefusal(errorSaid(e));
     focusField();
   };
   const submit = async (): Promise<void> => {
@@ -88,7 +92,7 @@ function NameDialog(p: { title: string; name: string; note: string | null; confi
       </label>
       {refusal !== null && (
         <p id={errorId} className="sync-error bad" role="alert">
-          {refusal}
+          <SaidText of={refusal} />
         </p>
       )}
       {p.note !== null && <p className="view-note">{p.note}</p>}

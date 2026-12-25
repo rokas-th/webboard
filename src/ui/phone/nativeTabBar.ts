@@ -22,12 +22,12 @@ import {
 } from "../../services/tabBar";
 import { detailsOf, messageOf } from "../common/errorText";
 import { toast } from "../../design/ui/Toast";
+import { errorSaid } from "../../services/errorSaid";
+import { T } from "../../text";
 
 export const TABBAR_HEIGHT = "--tabbar-h";
 
-export const INSTALL_FAILED = (m: string): string => `The tab bar could not be installed: ${m} The views stay at the bottom of the screen.`;
-
-export const SET_FAILED = (m: string): string => `The tab bar stopped following the app: ${m} The views stay at the bottom of the screen.`;
+export const { installFailed: INSTALL_FAILED, setFailed: SET_FAILED } = T.phone.tabBar;
 
 export type TabBarMark = { height: number; mark: "bar" | "covered" } | null;
 
@@ -48,7 +48,7 @@ function guarded(run: () => void): void {
     run();
   } catch (e) {
     const err = asApp("tabbar.event", e);
-    shout(err, err.message);
+    shout(err, errorSaid(err).text);
   }
 }
 
@@ -67,14 +67,14 @@ function onGeometry(payload: unknown): void {
 function onFault(payload: unknown): void {
   guarded(() => {
     const fault = parseFault(payload);
-    if (faultTabBar(fault) && firstTabBarFault()) shout(fault, SET_FAILED(fault.message));
+    if (faultTabBar(fault) && firstTabBarFault()) shout(fault, SET_FAILED(errorSaid(fault).text));
   });
 }
 
 function installFailed(e: unknown): void {
   const err = asApp("tabbar.install", e);
   if (tabBarStatus().k !== "failed") failTabBar(err.message);
-  if (firstTabBarFault()) shout(err, INSTALL_FAILED(err.message));
+  if (firstTabBarFault()) shout(err, INSTALL_FAILED(errorSaid(err).text));
 }
 
 const fulfilled = (r: PromiseSettledResult<UnlistenFn>): r is PromiseFulfilledResult<UnlistenFn> => r.status === "fulfilled";
@@ -125,7 +125,7 @@ export function useNativeTabBar(state: TabBarState, onPick: (p: TabPick) => void
     if (same(wantedTabBar(), next)) return;
     setTabBar(next).catch((e: unknown) => {
       const err = asApp("tabbar.set", e);
-      if (firstTabBarFault()) shout(err, SET_FAILED(err.message));
+      if (firstTabBarFault()) shout(err, SET_FAILED(errorSaid(err).text));
     });
   }, [installed, selected, hidden, tint]);
 

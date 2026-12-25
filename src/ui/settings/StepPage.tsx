@@ -3,6 +3,7 @@ import { items } from "../../actions/copy";
 import type { StepColour, StepId } from "../../domain/model";
 import { projectBoard, stepsOf, type Step } from "../../domain/steps";
 import { usePlanView, type PlanSession } from "../../store/session";
+import { T } from "../../text";
 import { useDeleteStep } from "../board/DeleteStep";
 import { ColourPop, limitOfText } from "../board/StepPopovers";
 import { colourTitle, COMPLETES_ROW, completesLabel, DELETE_STEP, LIMIT_NONE, overLimit, renameLabel, STEP_GONE, workflowLimitLabel } from "../board/text";
@@ -15,8 +16,9 @@ import { TextField } from "../panel/TextField";
 import { useRun } from "../run";
 import { DetailRow } from "./SettingsPages";
 import { stepStyle } from "./Workflow";
+import { stepLabel } from "../../text/step";
 
-export const STEP_LABELS = { name: "Name", colour: "Colour", limit: "Limit", completes: COMPLETES_ROW, items: "Items" } as const;
+export const STEP_LABELS = { ...T.settings.step, completes: COMPLETES_ROW };
 
 function Fields(p: { session: PlanSession; readOnly: boolean; step: Step; count: number; select: boolean; onDelete(): void }) {
   const { run } = useRun(p.session);
@@ -66,16 +68,16 @@ function Fields(p: { session: PlanSession; readOnly: boolean; step: Step; count:
       <div className="settings-detail-card">
         <DetailRow label={STEP_LABELS.name}>
           {ro ? (
-            <input type="text" className="workflow-name" aria-label={renameLabel(s.name)} value={s.name} disabled readOnly />
+            <input type="text" className="workflow-name" aria-label={renameLabel(stepLabel(s))} value={stepLabel(s)} disabled readOnly />
           ) : (
-            <TextField className="workflow-name" label={renameLabel(s.name)} value={s.name} readOnly={false} onCommit={(next) => run({ t: "step", op: "rename", step: s.id, name: next }) !== null} />
+            <TextField className="workflow-name" label={renameLabel(stepLabel(s))} value={stepLabel(s)} readOnly={false} onCommit={(next) => run({ t: "step", op: "rename", step: s.id, name: next }) !== null} />
           )}
         </DetailRow>
         <DetailRow label={STEP_LABELS.colour}>
           <button
             type="button"
             className="workflow-swatch"
-            aria-label={colourTitle(s.name)}
+            aria-label={colourTitle(stepLabel(s))}
             aria-haspopup="dialog"
             aria-expanded={pop !== null}
             disabled={ro}
@@ -86,13 +88,13 @@ function Fields(p: { session: PlanSession; readOnly: boolean; step: Step; count:
         </DetailRow>
         <DetailRow label={STEP_LABELS.limit}>
           {ro ? (
-            <input type="text" className="workflow-limit" aria-label={workflowLimitLabel(s.name)} placeholder={LIMIT_NONE} value={limitText} disabled readOnly />
+            <input type="text" className="workflow-limit" aria-label={workflowLimitLabel(stepLabel(s))} placeholder={LIMIT_NONE} value={limitText} disabled readOnly />
           ) : (
-            <TextField className="workflow-limit" label={workflowLimitLabel(s.name)} placeholder={LIMIT_NONE} inputMode="numeric" value={limitText} readOnly={false} onCommit={limit} />
+            <TextField className="workflow-limit" label={workflowLimitLabel(stepLabel(s))} placeholder={LIMIT_NONE} inputMode="numeric" value={limitText} readOnly={false} onCommit={limit} />
           )}
         </DetailRow>
         <DetailRow label={STEP_LABELS.completes}>
-          <Switch label={completesLabel(s.name)} checked={s.completes} disabled={ro} onToggle={toggleCompletes} />
+          <Switch label={completesLabel(stepLabel(s))} checked={s.completes} disabled={ro} onToggle={toggleCompletes} />
         </DetailRow>
         <DetailRow label={STEP_LABELS.items}>
           <span className={over ? "settings-detail-value over" : "settings-detail-value"} title={over && s.limit !== null ? overLimit(s.limit) : undefined}>
@@ -112,7 +114,7 @@ function Fields(p: { session: PlanSession; readOnly: boolean; step: Step; count:
             setPop(null);
           }}
         >
-          <ColourPop name={s.name} colour={s.colour} at={pop.at} back={pop.back} onPick={pickColour} onClose={() => setPop(null)} />
+          <ColourPop name={stepLabel(s)} colour={s.colour} at={pop.at} back={pop.back} onPick={pickColour} onClose={() => setPop(null)} />
         </div>
       )}
     </div>

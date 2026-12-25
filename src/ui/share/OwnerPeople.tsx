@@ -5,6 +5,7 @@ import { CANCEL_LABEL } from "../../services/alert";
 import { shareCancelInvite, shareEditMember, shareInvite, shareRemoveMember, type GuestRole, type InviteCode, type ShareInvite, type ShareMember } from "../../services/ipc";
 import type { OwnerView } from "../../sync/shares";
 import { useLiveShares } from "../../sync/SyncProvider";
+import type { Invitee } from "../../text/en/share";
 import { inFlight } from "../../design/ui/inFlight";
 import { toast } from "../../design/ui/Toast";
 import { useDateStyle } from "../DeviceProvider";
@@ -205,11 +206,11 @@ function Invites(p: { shareId: string; view: OwnerView; busy: boolean; run: Run 
   const style = useDateStyle();
   const { invites, members } = p.view;
   if (invites.length === 0) return null;
-  const nameOf = (i: ShareInvite): string => (i.kind === "device" ? SHARE_TEXT.deviceInvite(members.find((m) => m.id === i.member)?.name ?? null) : (i.name ?? SHARE_TEXT.noName));
+  const inviteeOf = (i: ShareInvite): Invitee => (i.kind === "device" ? { k: "device", of: members.find((m) => m.id === i.member)?.name ?? null } : { k: "person", name: i.name });
   const cancel = (i: ShareInvite): void =>
     p.run(async () => {
       await shareCancelInvite(p.shareId, i.id);
-      return SHARE_TEXT.inviteCanceled(nameOf(i));
+      return SHARE_TEXT.inviteCanceled(inviteeOf(i));
     });
   return (
     <section className="share-invites" aria-label={SHARE_TEXT.invitesTitle}>
@@ -219,13 +220,13 @@ function Invites(p: { shareId: string; view: OwnerView; busy: boolean; run: Run 
           <li key={i.id} className="share-person">
             <div className="share-person-line">
               <span className="share-who">
-                <span className="share-name" title={nameOf(i)}>
-                  {nameOf(i)}
+                <span className="share-name" title={SHARE_TEXT.invitee(inviteeOf(i))}>
+                  {SHARE_TEXT.invitee(inviteeOf(i))}
                 </span>
                 <span className="share-devices dim">{[...(i.role === null ? [] : [ROLE_LABEL[i.role]]), SHARE_TEXT.inviteUntil(dayTime(i.expiresAt, style))].join(" · ")}</span>
               </span>
               <span className="share-person-actions">
-                <button type="button" className="button-small" aria-label={SHARE_TEXT.inviteCancelOf(nameOf(i))} {...inFlight(p.busy, () => cancel(i))}>
+                <button type="button" className="button-small" aria-label={SHARE_TEXT.inviteCancelOf(inviteeOf(i))} {...inFlight(p.busy, () => cancel(i))}>
                   {SHARE_TEXT.inviteCancel}
                 </button>
               </span>
@@ -287,7 +288,7 @@ export function OwnerPeople(p: { shareId: string }) {
       {error !== null && <p className="sync-error bad">{error}</p>}
       {view !== null && (
         <>
-          <ul className="share-people" aria-label="People">
+          <ul className="share-people" aria-label={SHARE_TEXT.peopleList}>
             {view.members
               .filter((m) => !m.removed)
               .map((m, i) => (

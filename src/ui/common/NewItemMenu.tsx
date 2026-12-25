@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import type { ItemKind } from "../../domain/model";
 import { usesNativeMenu, type NativeMenuSection } from "../../services/nativeMenu";
+import { T } from "../../text";
 import { NEW_NAME } from "../palette/commands";
 import { MENU_LIST, useMenu, useNativeMenu } from "./menu";
 
@@ -60,7 +61,7 @@ function HtmlNewItemMenu(p: Props) {
         {p.label}
       </button>
       {menu.open && (
-        <div ref={menu.list} className={MENU_LIST} role="menu" aria-label="New item">
+        <div ref={menu.list} className={MENU_LIST} role="menu" aria-label={T.common.newItem}>
           {KINDS.map((kind) => (
             <button
               key={kind}

@@ -1,5 +1,7 @@
 import * as Y from "yjs";
-import { AppError } from "../services/appError";
+import { AppError, WordedError, type Said } from "../services/appError";
+import { errorSaid } from "../services/errorSaid";
+import { T } from "../text";
 
 export const HOLD_MS = 30_000;
 const FIRST_PAUSE_MS = 1000;
@@ -41,15 +43,15 @@ export const holds = (room: Y.Doc, update: Uint8Array): boolean => Y.snapshotCon
 
 async function readUntil(ok: (room: Y.Doc) => boolean, read: ReadRoom, clock: FlowClock): Promise<void> {
   const until = clock.now() + HOLD_MS;
-  let last = "the plan on the server is not complete yet.";
+  let last: Said | null = null;
   for (let pause = FIRST_PAUSE_MS; ; pause = Math.min(pause * 2, LONGEST_PAUSE_MS)) {
     const left = until - clock.now();
-    if (left <= 0) throw new AppError("share.incomplete", `WebBoard could not confirm that the server holds the whole plan: ${last}`);
+    if (left <= 0) throw new WordedError("share.incomplete", { text: T.share.unconfirmed(last?.text ?? null), detail: last?.detail ?? null });
     try {
       if (ok(await read(left))) return;
     } catch (e) {
       if (!(e instanceof AppError) || !AGAIN.has(e.code)) throw e;
-      last = e.message;
+      last = errorSaid(e);
     }
     await clock.wait(Math.max(0, Math.min(pause, until - clock.now())));
   }

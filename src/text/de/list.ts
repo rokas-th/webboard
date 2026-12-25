@@ -1,0 +1,93 @@
+import type { ListText, SortWay } from "../en/list";
+import { status as statuses } from "./label";
+import { amount, count, ended, items, quoted as q } from "./words";
+
+const way: Readonly<Record<SortWay, string>> = { asc: "aufsteigend", desc: "absteigend" };
+
+const byHand = "Von Hand";
+
+const addTask = "Aufgabe hinzufügen";
+
+const sortedKey = (title: string, dir: SortWay): string => `${title} ${dir === "asc" ? "↑" : "↓"}`;
+
+export const list: ListText = {
+  prefsUnreadable: "Die gespeicherten Einstellungen der Liste für diesen Plan konnten nicht gelesen werden; sie wurden zurückgesetzt.",
+  sortLimit: "Die Liste sortiert nach höchstens 3 Spalten. Klicken Sie mit gedrückter Umschalttaste auf eine sortierte Spalte, um sie wegzulassen.",
+  sortTitle: "Zum Sortieren klicken · Mit Umschalt-Klick zusätzlich nach dieser Spalte sortieren",
+  sortWay: (dir) => way[dir],
+  sortRank: (rank, of, dir) => `${way[dir]}, Sortierspalte ${rank} von ${of}`,
+  column: {
+    name: "Name",
+    step: "Schritt",
+    status: "Status",
+    assignees: "Zuständig",
+    start: "Start",
+    end: "Ende",
+    days: "Tage",
+    progress: "Fortschritt",
+    late: "Verspätet um",
+    group: "Gruppe",
+    kind: "Art",
+    note: "Notiz",
+  },
+  csvColumn: { deps: "Wartet auf", blocks: "Blockiert" },
+  noStep: "Ohne Schritt",
+  kind: { task: "Aufgabe", milestone: "Meilenstein" },
+  grouping: { outline: "Gliederung", step: "Schritt", assignee: "Zuständig", none: "Keine" },
+  status: { conflict: "Konflikt", held: "zurückgehalten", late: "verspätet", "in progress": statuses.doing, done: statuses.done, "not started": statuses.todo },
+  notInGroup: "Nicht in einer Gruppe",
+  groupBy: "Gruppieren nach",
+  groupButton: "Gruppierung: ",
+  byHand,
+  arrangeByHand: "Von Hand anordnen",
+  sorted: (keys) => `Sortiert nach ${keys.map((k) => sortedKey(k.title, k.dir)).join(", dann ")}`,
+  sortedKey,
+  sortedRefusal: (columns) =>
+    `Die Liste ist nach ${columns.map(q).join(", dann nach ")} sortiert, deshalb behalten die Zeilen diese Reihenfolge. Um Zeilen selbst zu platzieren, stellen Sie die Reihenfolge auf ${q(byHand)} um.`,
+  moved: (name) => `${q(name)} verschoben`,
+  inGroup: (name, group) => (group === null ? `${q(name)} ist nicht mehr in einer Gruppe` : `${q(name)} ist jetzt in der Gruppe ${q(group)}`),
+  inStep: (name, step) => `${q(name)} ist jetzt im Schritt ${q(step)}`,
+  assigned: (name, person, under) => `${q(name)} ist jetzt ${q(person)} zugewiesen${under === null ? "" : `. ${q(under)} bleibt zuständig, und die Liste zeigt den Eintrag dort`}`,
+  unassigned: (name) => `${q(name)} ist jetzt niemandem zugewiesen`,
+  into: (name, group) => `${name} → ${group}`,
+  notShown: (name) => `${q(name)} wird in dieser Liste nicht angezeigt und lässt sich deshalb hier nicht verschieben.`,
+  addTask,
+  addTaskTo: (section) => (section === "" ? addTask : `Aufgabe zu ${q(section)} hinzufügen`),
+  tooManyLines: (n) => `Das sind ${count(n, "Zeile", "Zeilen")}. Fügen Sie höchstens 200 auf einmal ein.`,
+  groupLost: (text) => `Die Gruppe gibt es nicht mehr. Nicht hinzugefügt: ${q(text)}`,
+  stepLost: (text) => `Den Schritt gibt es nicht mehr. Nicht hinzugefügt: ${q(text)}`,
+  personLost: (text) => `Die Person ist nicht mehr in diesem Plan. Nicht hinzugefügt: ${q(text)}`,
+  savedHidden: (name) => `${q(name)} ist gespeichert. Diese Ansicht zeigt den Eintrag nicht.`,
+  savedHiddenMany: (n) => `${count(n, "Aufgabe ist", "Aufgaben sind")} gespeichert. Diese Ansicht zeigt sie nicht.`,
+  cell: (column, task, value) => `${q(task)}, ${column}: ${value === "" ? "leer" : value}`,
+  editor: (column, task) => `${q(task)}, ${column}`,
+  oldStays: (why) => `${ended(why)} Der alte Wert bleibt.`,
+  goneUnsaved: (name) => `${q(name)} ist nicht mehr in diesem Plan. Ihre Änderung wurde nicht gespeichert.`,
+  changedUnsaved: (name) => `${q(name)} wurde auf einem anderen Gerät geändert. Ihre Änderung wurde nicht gespeichert.`,
+  items,
+  lateBy: (days) => `${amount(days)} T`,
+  progress: (percent) => `${percent} %`,
+  menu: {
+    title: "Spalte",
+    ascending: "Aufsteigend sortieren",
+    descending: "Absteigend sortieren",
+    second: "Als zweite Sortierspalte hinzufügen",
+    third: "Als dritte Sortierspalte hinzufügen",
+    unsort: "Nicht mehr nach dieser Spalte sortieren",
+    hide: "Spalte ausblenden",
+    fit: "An den Inhalt anpassen",
+    auto: "Automatische Breite",
+    columns: "Spalten…",
+    reset: "Spalten zurücksetzen",
+  },
+  resize: (title) => `Breite der Spalte ${q(title)} ändern`,
+  columns: "Spalten",
+  move: (title) => `Spalte ${q(title)} verschieben`,
+  handle: (command) => `Zum Verschieben ziehen · ${command ? "⌥↑ ⌥↓" : "Alt ↑ Alt ↓"}`,
+  pinned: "fixiert",
+  sortAndGroup: "Sortieren und gruppieren",
+  sortBy: "Sortieren nach",
+  noDates: "Ohne Termine",
+  span: (start, end) => `${start} – ${end}`,
+  record: (reason, raw, shown) => `${ended(reason)} Gespeichert war: ${raw.length > shown ? `${raw.slice(0, shown)}… (${amount(raw.length)} Zeichen)` : raw}`,
+};

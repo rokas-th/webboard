@@ -1,6 +1,6 @@
 import type { PlanId } from "../../domain/model";
 import { AppError } from "../../services/ipc";
-import { q } from "../../actions/copy";
+import { T } from "../../text";
 import type { Clock } from "../../services/clock";
 import { Refused } from "../../actions/intents";
 import type { UpdateFile } from "../../actions/update";
@@ -20,6 +20,8 @@ import { earlierText } from "./earlier";
 import { showConverted } from "./ConvertedReport";
 import { icsOf } from "./ics";
 import { showUpdate } from "./UpdatePreview";
+import { toastError } from "../common/toastError";
+import { errorWhole } from "../../services/errorSaid";
 
 type Outcome<T> = { ok: true; value: T } | { ok: false };
 
@@ -28,21 +30,15 @@ async function shown<T>(work: Promise<T>): Promise<Outcome<T>> {
     return { ok: true, value: await work };
   } catch (e) {
     if (!(e instanceof AppError)) throw e;
-    if (e.message.includes("\n")) toast(e.message, "bad", e.message);
-    else toast(e.message, "bad");
+    if (e.message.includes("\n")) toastError(e, e.message);
+    else toastError(e);
     return { ok: false };
   }
 }
 
-const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+const TEXT = T.files;
 
-export const LIST_CSV_EMPTY = "The List shows no items, so there is nothing to export.";
-
-export const LIST_CSV_UNREADABLE = "Saved List settings for this plan could not be read, so nothing was exported. Open the List to reset them.";
-
-export const LIST_CSV_FILTER_UNREADABLE = "The saved filter could not be read, so nothing was exported.";
-
-export const LIST_CSV_NONE_FITS = "No task fits the filter, so there is nothing to export.";
+export const { empty: LIST_CSV_EMPTY, prefsUnreadable: LIST_CSV_UNREADABLE, filterUnreadable: LIST_CSV_FILTER_UNREADABLE, noneFits: LIST_CSV_NONE_FITS } = TEXT.csv;
 
 const exporting = new Map<PlanSession, Promise<void>>();
 const exportingCsv = new Map<PlanSession, Promise<void>>();
@@ -52,11 +48,7 @@ async function exportOnce(session: PlanSession): Promise<void> {
   const written = await shown(exportPlan(session));
   if (!written.ok || written.value === null) return;
   const { name, unreadable } = written.value;
-  toast(
-    unreadable === 0
-      ? `Exported to ${name}`
-      : `Exported. This file holds ${count(unreadable, "action", "actions")} this app cannot read yet, so Import will refuse it until they are resolved.`,
-  );
+  toast(unreadable === 0 ? TEXT.exported(name) : TEXT.exportedUnread(unreadable));
 }
 
 async function exportCsvOnce(session: PlanSession, { me, week }: Viewer): Promise<void> {
@@ -86,7 +78,7 @@ async function exportCsvOnce(session: PlanSession, { me, week }: Viewer): Promis
   }
   const written = await shown(exportListCsv(view.plan.name, text));
   if (!written.ok || written.value === null) return;
-  toast(`Exported ${count(rows, "row", "rows")} to ${written.value}`);
+  toast(TEXT.csv.exported(rows, written.value));
 }
 
 async function importOnce(registry: Registry, open: (id: PlanId) => void): Promise<void> {
@@ -97,9 +89,7 @@ async function importOnce(registry: Registry, open: (id: PlanId) => void): Promi
   const session = await shown(registry.session(id));
   if (!session.ok) return;
   const view = session.value.view();
-  const conflicts = countedConflicts(view).length;
-  const name = `Imported “${view.plan.name}”`;
-  toast(conflicts === 0 ? name : `${name} — ${count(conflicts, "conflict", "conflicts")} to fix`);
+  toast(TEXT.imported(view.plan.name, countedConflicts(view).length));
 }
 
 export function exportFlow(session: PlanSession): Promise<void> {
@@ -118,16 +108,9 @@ export function exportListCsvFlow(session: PlanSession, viewer: Viewer): Promise
   return run;
 }
 
-export const ICS_EMPTY = "This plan has no dated milestones, so there is nothing to export.";
+export const { empty: ICS_EMPTY } = TEXT.ics;
 
-export const BACKUP_EMPTY = "There are no plans to back up.";
-
-const undatedLine = (n: number): string => (n === 1 ? " 1 milestone without a date was left out." : ` ${n} milestones without dates were left out.`);
-
-const unreadablePlansLine = (n: number): string =>
-  n === 1
-    ? " 1 plan holds changes this app cannot read yet; Import will refuse it until they are resolved."
-    : ` ${n} plans hold changes this app cannot read yet; Import will refuse them until they are resolved.`;
+export const BACKUP_EMPTY = TEXT.backup.empty(null);
 
 interface OpenFailure {
   reason: unknown;
@@ -141,14 +124,10 @@ interface OpenRefusal {
 
 const isRefusal = (f: OpenFailure): f is OpenRefusal => f.reason instanceof AppError;
 
-const planName = (name: string | null): string => (name === null ? "A plan" : q(name));
-
-const andList = (names: readonly string[]): string => (names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
-
 function openFailedText(refused: readonly OpenRefusal[]): [string, string | null] {
-  if (refused.length === 1) return [`${planName(refused[0].name)} could not be opened, so nothing was backed up. ${refused[0].reason.message}`, null];
-  const names = refused.map((r, i) => (r.name !== null ? q(r.name) : i === 0 ? "A plan" : "a plan"));
-  return [`${andList(names)} could not be opened, so nothing was backed up.`, refused.map((r) => `${planName(r.name)}: ${r.reason.message}`).join("\n")];
+  const unopened = refused.map((r) => ({ name: r.name, why: errorWhole(r.reason) }));
+  if (unopened.length === 1) return [TEXT.backup.unopened(unopened[0]), null];
+  return [TEXT.backup.severalUnopened(unopened.map((u) => u.name)), unopened.map(TEXT.backup.unopenedLine).join("\n")];
 }
 
 const exportingIcs = new Map<PlanSession, Promise<void>>();
@@ -164,14 +143,15 @@ async function exportIcsOnce(session: PlanSession, clock: Clock): Promise<void> 
   }
   const written = await shown(exportIcs(view.plan.name, text));
   if (!written.ok || written.value === null) return;
-  toast(`Exported ${count(events, "milestone", "milestones")} to ${written.value}${undated === 0 ? "" : undatedLine(undated)}`);
+  toast(TEXT.ics.exported(events, written.value, undated));
 }
 
 async function backupOnce(registry: Registry, clock: Clock): Promise<void> {
   const listed = registry.plans().filter((l) => !l.trashed);
-  const earlier = registry.earlierPlans();
+  const plansBefore = registry.earlierPlans();
+  const earlier = plansBefore === null ? null : earlierText(plansBefore);
   if (listed.length === 0) {
-    toast(earlier === null ? BACKUP_EMPTY : `${BACKUP_EMPTY} ${earlierText(earlier)}`);
+    toast(TEXT.backup.empty(earlier));
     return;
   }
   const opened = await Promise.allSettled(listed.map((l) => registry.session(l.id)));
@@ -189,9 +169,7 @@ async function backupOnce(registry: Registry, clock: Clock): Promise<void> {
   const written = await shown(exportBackup(sessions, clock.today(), new Date(clock.now())));
   if (!written.ok || written.value === null) return;
   const { name, plans, unreadable } = written.value;
-  const unread = unreadable === 0 ? "" : unreadablePlansLine(unreadable);
-  const backedUp = `Backed up ${count(plans, "plan", "plans")} to ${name}`;
-  toast(earlier === null ? `${backedUp}${unread}` : `${backedUp}.${unread} ${earlierText(earlier)}`);
+  toast(TEXT.backup.made(plans, name, unreadable, earlier));
 }
 
 export function exportIcsFlow(session: PlanSession, clock: Clock): Promise<void> {
@@ -218,7 +196,7 @@ function refusedHere<T>(work: () => T): Outcome<T> {
     return { ok: true, value: work() };
   } catch (e) {
     if (!(e instanceof AppError) && !(e instanceof Refused)) throw e;
-    toast(e.message, "bad");
+    toastError(e);
     return { ok: false };
   }
 }

@@ -1,11 +1,12 @@
+import { T } from "../../text";
 import type { UiState, ViewKind } from "../state";
 
 export const VIEWS_HEIGHT = "--views-h";
 
 export const PHONE_VIEWS: readonly (readonly [ViewKind, string])[] = [
-  ["timeline", "Timeline"],
-  ["board", "Board"],
-  ["list", "List"],
+  ["timeline", T.common.view.timeline],
+  ["board", T.common.view.board],
+  ["list", T.common.view.list],
 ];
 
 export function phoneViewPatch(from: ViewKind, to: ViewKind): Partial<UiState> | null {

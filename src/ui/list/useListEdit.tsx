@@ -75,7 +75,7 @@ export interface EditState {
   patch: Patch;
 }
 
-type Saved = { k: "ok" } | { k: "refused"; message: string } | { k: "stopped" };
+type Saved = { k: "ok" } | { k: "refused"; message: string; nothing?: true } | { k: "stopped" };
 
 const OK: Saved = { k: "ok" };
 
@@ -356,7 +356,7 @@ export function useListEdit(p: ListEditInput): ListEdit {
     const got = save(c);
     patch((e) => ({
       cell: e.cell?.n === c.n ? null : e.cell,
-      notice: got.k === "refused" ? refusal(got.message === REFUSAL.nothing ? got.message : oldStaysText(got.message), null, false) : calm(e.notice),
+      notice: got.k === "refused" ? refusal(got.nothing === true ? got.message : oldStaysText(got.message), null, false) : calm(e.notice),
     }));
     return got.k !== "stopped";
   };
@@ -423,7 +423,7 @@ export function useListEdit(p: ListEditInput): ListEdit {
     if (cells === null) throw new Error("List: this list has no cells to move between");
     const rows = sections.flatMap((s) => s.rows);
     const got = save(c);
-    const idle = got.k === "refused" && got.message === REFUSAL.nothing;
+    const idle = got.k === "refused" && got.nothing === true;
     if (got.k === "refused") {
       patch((e) => ({ notice: refusal(got.message, null, !idle), bring: e.bring + 1 }));
       if (!idle) return;

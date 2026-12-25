@@ -378,3 +378,9 @@ html:is([data-os="ios"], [data-os="android"]) .sync-store button {
   min-width: var(--tap);
   min-height: var(--tap);
 }
+
+.said-detail {
+  display: block;
+  color: var(--dim);
+  overflow-wrap: anywhere;
+}

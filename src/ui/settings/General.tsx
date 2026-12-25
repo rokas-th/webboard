@@ -1,5 +1,5 @@
-import { useId, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import { formerText, q } from "../../actions/copy";
+import { useId, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { formerText } from "../../actions/copy";
 import { Refused } from "../../actions/intents";
 import { readPlatform } from "../../platform";
 import { usesNativeMenu } from "../../services/nativeMenu";
@@ -8,17 +8,23 @@ import { meOf, type MeState } from "../../domain/me";
 import { peopleOf } from "../../domain/people";
 import type { Clock } from "../../services/clock";
 import { usePlanView, type PlanSession } from "../../store/session";
-import type { Updates } from "../../store/updates";
+import { holdsThePage, type Updates } from "../../store/updates";
 import { syncOffered } from "../../sync/offered";
+import { BOOT, T } from "../../text";
+import { langOf, type LangChoice } from "../../text/lang";
 import { AboutText } from "../common/About";
+import { useAskFirst, type DraftGuard } from "../common/dismiss";
 import { STALE_CONFIRM } from "../common/NativeConfirm";
 import { pointBelowEnd, usePickMenu } from "../common/pickMenu";
+import { toastError } from "../common/toastError";
 import { toast } from "../../design/ui/Toast";
+import { wordedAround } from "../../services/errorSaid";
 import { meFor } from "../device";
 import { useDateStyle, useDevice } from "../DeviceProvider";
 import { TextField } from "../panel/TextField";
 import { ADD_PEOPLE_IN_SETTINGS, meGoneText } from "../people/text";
-import { UpdateLine } from "../shell/UpdateLine";
+import { UpdateLine, useUpdateState } from "../shell/UpdateLine";
+import { changeLanguage, saveLanguage, storedLanguage, type LanguageWorld } from "../language";
 import type { ViewKind } from "../state";
 import { checkRow, idOfRow } from "./defaultsPick";
 import { Row } from "../../design/ui/Row";
@@ -28,35 +34,44 @@ const SECTION = "general";
 
 const ROW_CLASS = "general-row";
 
-export const TAB_HINT = "Used when WebBoard has no last place to reopen.";
-export const WEEK_HINT = "The Timeline, printed weeks and Working days start on this day. Date pickers follow the system.";
-export const CSV_KEEPS_ISO = "CSV keeps ISO dates.";
-export const NOBODY = "Nobody";
-export const NO_PLAN_ME = "Open a plan to choose who you are in it.";
-export const DEVICE_HINT = "Shown in History and on your other devices. The sync server keeps the name this device joined with.";
-export const DEVICE_HINT_LOCAL = "Shown in History.";
+const TEXT = T.settings.general;
 
-export const meHint = (plan: string): string => `For ${q(plan)} on this device only. Turns on Mine under More in the filter.`;
+export const {
+  tabHint: TAB_HINT,
+  weekHint: WEEK_HINT,
+  csvKeepsIso: CSV_KEEPS_ISO,
+  nobody: NOBODY,
+  noPlanMe: NO_PLAN_ME,
+  deviceHint: DEVICE_HINT,
+  deviceHintLocal: DEVICE_HINT_LOCAL,
+  meHint,
+} = TEXT;
 
 const NONE_ROW = "none";
 const PERSON_ROW = "person:";
 const PEOPLE_SETTINGS_ROW = "people-settings";
 
+const LANGUAGE_OPTIONS: readonly (readonly [LangChoice, string])[] = [
+  ["system", TEXT.languages.system],
+  ["en", TEXT.languages.en],
+  ["de", TEXT.languages.de],
+];
+
 const TAB_OPTIONS: readonly (readonly [ViewKind, string])[] = [
-  ["timeline", "Timeline"],
-  ["board", "Board"],
-  ["list", "List"],
+  ["timeline", TEXT.tabs.timeline],
+  ["board", TEXT.tabs.board],
+  ["list", TEXT.tabs.list],
 ];
 
 const WEEK_OPTIONS: readonly (readonly [WeekStart, string])[] = [
-  [1, "Monday"],
-  [7, "Sunday"],
+  [1, TEXT.weeks.monday],
+  [7, TEXT.weeks.sunday],
 ];
 
 const DATE_OPTIONS: readonly (readonly [DateFormat, string])[] = [
-  ["system", "System"],
-  ["iso", "ISO"],
-  ["dmy", "D.M.YYYY"],
+  ["system", TEXT.dates.system],
+  ["iso", TEXT.dates.iso],
+  ["dmy", TEXT.dates.dmy],
 ];
 
 const STEPS: ReadonlyMap<string, -1 | 1> = new Map([
@@ -72,6 +87,7 @@ interface ChoiceProps<T extends string | number> {
   hint?: string;
   options: readonly (readonly [T, string])[];
   value: T;
+  disabled?: boolean;
   onChange(v: T): void;
 }
 
@@ -103,6 +119,7 @@ function PullChoice<T extends string | number>(p: ChoiceProps<T>) {
         aria-describedby={p.hint}
         aria-haspopup="menu"
         aria-expanded={menu.openFor === p.field}
+        disabled={p.disabled}
         onClick={(e) => open(e.currentTarget)}
       >
         {shown[1]}
@@ -141,6 +158,7 @@ function RadioChoice<T extends string | number>(p: ChoiceProps<T>) {
             className={on ? "active" : undefined}
             aria-checked={on}
             tabIndex={on ? 0 : -1}
+            disabled={p.disabled}
             onKeyDown={(e) => onKey(e, i)}
             onClick={() => p.onChange(v)}
           >
@@ -152,10 +170,15 @@ function RadioChoice<T extends string | number>(p: ChoiceProps<T>) {
   );
 }
 
-export function datesHint(today: ReactNode): ReactNode {
+const HOLE = "{}";
+
+export function datesHint(today: string): ReactNode {
+  const [before, after] = TEXT.todayReads(HOLE).split(HOLE);
   return (
     <>
-      Today reads <span className="mono">{today}</span>. {CSV_KEEPS_ISO}
+      {before}
+      <span className="mono">{today}</span>
+      {after} {CSV_KEEPS_ISO}
     </>
   );
 }
@@ -250,7 +273,45 @@ function DeviceRow(p: { device: string; renameDevice(name: string): void }) {
   );
 }
 
-export function General(p: { session: PlanSession | null; device: string; renameDevice(name: string): void; clock: Clock; updates: Updates | null; onPeople(): void }) {
+function LanguageRow(p: { updates: Updates | null; draft: DraftGuard | null; world: LanguageWorld }) {
+  const hint = useId();
+  const update = useUpdateState(p.updates);
+  const askFirst = useAskFirst();
+  const [choice, setChoice] = useState(() => storedLanguage(window.localStorage));
+  const [busy, setBusy] = useState(false);
+  const kept = (e: unknown): void => toastError(wordedAround("language.kept", T.language.kept, e));
+  const change = async (next: LangChoice): Promise<void> => {
+    setBusy(true);
+    try {
+      await changeLanguage(p.world, window.localStorage, next);
+      setChoice(next);
+    } catch (e) {
+      kept(e);
+      setBusy(false);
+    }
+  };
+  const choose = (next: LangChoice): void => {
+    if (next === choice) return;
+    if (langOf(next, window.navigator.languages) !== BOOT.lang) {
+      askFirst(p.draft === null ? [] : [p.draft], () => void change(next));
+      return;
+    }
+    try {
+      saveLanguage(window.localStorage, next);
+    } catch (e) {
+      kept(e);
+      return;
+    }
+    setChoice(next);
+  };
+  return (
+    <Row section={SECTION} row="language" label={GENERAL_LABELS.language} rowClassName={ROW_CLASS} hint={{ id: hint, text: TEXT.languageHint }}>
+      <SegChoice field="language" label={GENERAL_LABELS.language} hint={hint} options={LANGUAGE_OPTIONS} value={choice} disabled={busy || (update !== null && holdsThePage(update))} onChange={choose} />
+    </Row>
+  );
+}
+
+export function General(p: { session: PlanSession | null; device: string; renameDevice(name: string): void; clock: Clock; updates: Updates | null; draft: DraftGuard | null; language: LanguageWorld; onPeople(): void }) {
   const { prefs, set } = useDevice();
   const style = useDateStyle();
   const hints = useId();
@@ -261,6 +322,7 @@ export function General(p: { session: PlanSession | null; device: string; rename
   const storeLine = storeUpdatesLine(readPlatform(window));
   return (
     <>
+      <LanguageRow updates={p.updates} draft={p.draft} world={p.language} />
       <Row section={SECTION} row="tab" label={GENERAL_LABELS.tab} rowClassName={ROW_CLASS} hint={{ id: tabHint, text: TAB_HINT }}>
         <SegChoice field="tab" label={GENERAL_LABELS.tab} hint={tabHint} options={TAB_OPTIONS} value={prefs.tab} onChange={(tab) => set({ tab })} />
       </Row>

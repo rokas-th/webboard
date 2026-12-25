@@ -7,7 +7,7 @@ import { UNDO } from "../run";
 import { useUiValue, type UiState, type ViewKind } from "../state";
 import { BLANK_FILTER, isBlank, MAX_VIEW_NAME, MAX_VIEWS, sameFilter } from "./filter";
 import { updateViews, useViews, writeFilter, type FilterRecord, type SavedView, type ViewsRead } from "./store";
-import { ALL_TASKS, ENTER_NAME, NAME_RESERVED, NAME_TOO_LONG, nameTaken, NEW_VIEW, VIEW_LIMIT, viewDeleted, viewGone, viewSaved } from "./text";
+import { ENTER_NAME, NAME_TOO_LONG, nameReserved, nameTaken, NEW_VIEW, RESERVED_NAMES, VIEW_LIMIT, viewDeleted, viewGone, viewSaved } from "./text";
 import type { Filtered } from "./useFiltered";
 
 const NO_VIEWS: readonly SavedView[] = [];
@@ -18,7 +18,9 @@ export const isChanged = (record: FilterRecord, active: SavedView | null): boole
 
 const sameName = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
-const isFree = (views: readonly SavedView[], name: string): boolean => !sameName(name, ALL_TASKS) && !views.some((v) => sameName(v.name, name));
+const reservedLike = (name: string): string | undefined => RESERVED_NAMES.find((r) => sameName(r, name));
+
+const isFree = (views: readonly SavedView[], name: string): boolean => reservedLike(name) === undefined && !views.some((v) => sameName(v.name, name));
 
 const cleanName = (raw: string): string => raw.replace(/[\n\r\t]+/g, " ").trim();
 
@@ -43,7 +45,8 @@ export function withView(views: readonly SavedView[], view: SavedView): readonly
   const name = cleanName(view.name);
   if (name === "") throw new Refused(ENTER_NAME);
   if (name.length > MAX_VIEW_NAME) throw new Refused(NAME_TOO_LONG);
-  if (sameName(name, ALL_TASKS)) throw new Refused(NAME_RESERVED);
+  const reserved = reservedLike(name);
+  if (reserved !== undefined) throw new Refused(nameReserved(reserved));
   const taken = views.find((v) => sameName(v.name, name));
   if (taken !== undefined) throw new Refused(nameTaken(taken.name));
   roomIn(views);

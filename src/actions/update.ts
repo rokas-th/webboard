@@ -1,16 +1,18 @@
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 import { derive } from "../domain/derive";
-import { linkKey, type Item, type ItemId, type Link, type LinkKey, type PersonId, type PersonValue, type PlanState, type Status } from "../domain/model";
+import { linkKey, type Item, type ItemId, type Link, type LinkKey, type PersonId, type PersonValue, type PlanState } from "../domain/model";
 import { personNameKey } from "../domain/people";
 import { derivedId } from "../log/derived";
 import { newId } from "../log/ids";
 import type { Action, Write } from "../log/types";
 import { cmp, projectPlan } from "../plan/project";
 import { assignees, existence, key, link, linkEnds, name, person, place, refs, sched } from "../plan/units";
-import { AppError } from "../services/ipc";
+import { worded } from "../services/appError";
+import { T } from "../text";
 import { previewOf } from "./build";
-import { q, toastOf } from "./copy";
+import { labelToast } from "./copy";
 import type { Built, Ctx } from "./intents";
+import { labelOf, writeLabel } from "./logLabel";
 
 export interface UpdateFile {
   fileName: string;
@@ -59,7 +61,7 @@ export interface ChangeSet {
 
 export const changeCount = (s: ChangeSet): number => s.added.length + s.changed.length + s.people.length;
 
-const STATUS: Readonly<Record<Status, string>> = { todo: "to do", doing: "in progress", done: "done" };
+const TEXT = T.actions.update;
 
 const own = (u: string, v: unknown): Write => ({ u, v, c: "own" });
 
@@ -70,12 +72,10 @@ const lagText = (l: { type: string; lag: number }): string => `${l.type}${l.lag 
 const EXCERPT = 60;
 
 const excerpt = (text: string): string => {
-  if (text === "") return "empty";
+  if (text === "") return TEXT.emptyNote;
   const chars = [...text.replace(/\r\n|\r|\n/g, " ")];
   return chars.length <= EXCERPT ? chars.join("") : `${chars.slice(0, EXCERPT - 1).join("")}…`;
 };
-
-const days = (n: number): string => `${n} ${n === 1 ? "day" : "days"}`;
 
 const canon = (v: unknown): string =>
   JSON.stringify(v, (_, x: unknown) => {
@@ -126,7 +126,7 @@ export function changeSetOf(plan: PlanState, noteOf: (item: ItemId) => string, f
   fileItems.forEach((f) => {
     const there = plan.items.get(target(f.id));
     if (there !== undefined && (there.kind === "group") !== (f.kind === "group")) {
-      throw new AppError("update.kind", `${q(there.name)} is a ${there.kind} in this plan and a ${f.kind} in ${file.fileName}; WebBoard cannot turn a group into a task or milestone or back.`);
+      throw worded("update.kind", TEXT.kindClash(there.name, there.kind, f.kind, file.fileName));
     }
   });
 
@@ -153,11 +153,11 @@ export function changeSetOf(plan: PlanState, noteOf: (item: ItemId) => string, f
 
   const fileAssignees = (f: Item): PersonId[] =>
     (file.plan.people.assignees.get(f.id) ?? []).map((p) => {
-      if (!fileNameOf.has(p)) throw new AppError("update.person", `${q(f.name)} is assigned to a person removed in ${file.fileName}; assign it again there and export it once more.`);
+      if (!fileNameOf.has(p)) throw worded("update.person", TEXT.personGone(f.name, file.fileName));
       return must(personOf, p, "plan person");
     });
   const personName = new Map<PersonId, string>([...planNameOf, ...added.map(([, id, v]): [PersonId, string] => [id, v.n])]);
-  const namesOf = (ids: readonly PersonId[]): string => (ids.length === 0 ? "nobody" : ids.map((p) => personName.get(p) ?? "a removed person").sort(cmp).join(", "));
+  const namesOf = (ids: readonly PersonId[]): string => (ids.length === 0 ? TEXT.nobody : ids.map((p) => personName.get(p) ?? TEXT.removedPerson).sort(cmp).join(", "));
 
   const keyOf = new Map<ItemId, string>();
   const positions = new Map<ItemId, FieldChange>();
@@ -191,12 +191,12 @@ export function changeSetOf(plan: PlanState, noteOf: (item: ItemId) => string, f
     kids.forEach((t, i) => keyOf.set(t, fresh[i]));
     kept.forEach((t, i) => {
       const was = inPlan.indexOf(t);
-      if (was !== i) positions.set(t, { field: "position", plan: String(was + 1), file: String(i + 1) });
+      if (was !== i) positions.set(t, { field: TEXT.field.position, plan: String(was + 1), file: String(i + 1) });
     });
   });
 
   const nameIn = (id: ItemId): string => fileOf.get(id)?.name ?? plan.items.get(id)?.name ?? id;
-  const parentName = (id: ItemId | null): string => (id === null ? "top level" : nameIn(id));
+  const parentName = (id: ItemId | null): string => (id === null ? TEXT.topLevel : nameIn(id));
   const fileLinks = [...file.plan.links.values()]
     .filter((l) => fileOf.has(target(l.from)) && fileOf.has(target(l.to)))
     .map((l): Link => ({ ...l, from: target(l.from), to: target(l.to) }));
@@ -211,13 +211,13 @@ export function changeSetOf(plan: PlanState, noteOf: (item: ItemId) => string, f
     const there = plan.links.get(linkKey(l.from, l.to));
     if (there !== undefined && there.type === l.type && there.lag === l.lag) return;
     linkWrites.push(own(key.l(l.from, l.to), link.enc({ type: l.type, lag: l.lag })));
-    row(l.to, { field: `link from ${nameIn(l.from)}`, plan: there === undefined ? "none" : lagText(there), file: lagText(l) });
+    row(l.to, { field: TEXT.field.linkFrom(nameIn(l.from)), plan: there === undefined ? TEXT.none : lagText(there), file: lagText(l) });
   });
   [...plan.links.entries()]
     .filter(([k, l]: [LinkKey, Link]) => targets.has(l.from) && targets.has(l.to) && !fileLinkKeys.has(k))
     .forEach(([, l]) => {
       linkWrites.push(own(key.l(l.from, l.to), link.enc(null)));
-      row(l.to, { field: `link from ${nameIn(l.from)}`, plan: lagText(l), file: "none" });
+      row(l.to, { field: TEXT.field.linkFrom(nameIn(l.from)), plan: lagText(l), file: TEXT.none });
     });
 
   const itemWrites: Write[] = [];
@@ -225,7 +225,7 @@ export function changeSetOf(plan: PlanState, noteOf: (item: ItemId) => string, f
   const changed: ChangedItem[] = [];
   const notes: (readonly [ItemId, string])[] = [];
   const replaced: NoteReplacement[] = [];
-  const noteRow = (planNote: string, fileNote: string): FieldChange => ({ field: "note", plan: excerpt(planNote), file: excerpt(fileNote) });
+  const noteRow = (planNote: string, fileNote: string): FieldChange => ({ field: TEXT.field.note, plan: excerpt(planNote), file: excerpt(fileNote) });
   fileItems.forEach((f) => {
     const t = target(f.id);
     const planNote = noteOf(t);
@@ -253,27 +253,27 @@ export function changeSetOf(plan: PlanState, noteOf: (item: ItemId) => string, f
     }
     const fields: FieldChange[] = [];
     if (p.name !== f.name) {
-      fields.push({ field: "name", plan: p.name, file: f.name });
+      fields.push({ field: TEXT.field.name, plan: p.name, file: f.name });
       itemWrites.push(own(key.n(t), name.enc(f.name)));
     }
     if (p.kind !== f.kind) {
-      fields.push({ field: "kind", plan: p.kind, file: f.kind });
+      fields.push({ field: TEXT.field.kind, plan: TEXT.kind[p.kind], file: TEXT.kind[f.kind] });
       itemWrites.push(own(key.e(t), existence.enc({ k: f.kind, t: false })));
     }
     if (p.schedule !== null && f.schedule !== null) {
       const a = p.schedule;
       const b = f.schedule;
       const timing: FieldChange[] = [
-        ...(a.start === b.start ? [] : [{ field: "start", plan: a.start ?? "none", file: b.start ?? "none" }]),
-        ...(a.dur === b.dur ? [] : [{ field: "duration", plan: days(a.dur), file: days(b.dur) }]),
-        ...(a.progress === b.progress ? [] : [{ field: "progress", plan: `${a.progress}%`, file: `${b.progress}%` }]),
-        ...(a.status === b.status ? [] : [{ field: "status", plan: STATUS[a.status], file: STATUS[b.status] }]),
+        ...(a.start === b.start ? [] : [{ field: TEXT.field.start, plan: a.start ?? TEXT.none, file: b.start ?? TEXT.none }]),
+        ...(a.dur === b.dur ? [] : [{ field: TEXT.field.duration, plan: TEXT.days(a.dur), file: TEXT.days(b.dur) }]),
+        ...(a.progress === b.progress ? [] : [{ field: TEXT.field.progress, plan: TEXT.percent(a.progress), file: TEXT.percent(b.progress) }]),
+        ...(a.status === b.status ? [] : [{ field: TEXT.field.status, plan: TEXT.status[a.status], file: TEXT.status[b.status] }]),
       ];
       fields.push(...timing);
       if (timing.length > 0) itemWrites.push(own(key.s(t), sched.enc({ ...a, start: b.start, dur: b.dur, progress: b.progress, status: b.status })));
     }
     const moved = p.place.parent !== parent;
-    if (moved) fields.push({ field: "group", plan: parentName(p.place.parent), file: parentName(parent) });
+    if (moved) fields.push({ field: TEXT.field.group, plan: parentName(p.place.parent), file: parentName(parent) });
     const position = positions.get(t);
     if (position !== undefined) fields.push(position);
     const order = keyOf.get(t);
@@ -282,7 +282,7 @@ export function changeSetOf(plan: PlanState, noteOf: (item: ItemId) => string, f
     const hadNames = namesOf(had);
     const wantNames = namesOf(wanted);
     if (canon([...had].sort(cmp)) !== canon([...wanted].sort(cmp))) {
-      fields.push({ field: "assignees", plan: hadNames, file: wantNames });
+      fields.push({ field: TEXT.field.assignees, plan: hadNames, file: wantNames });
       itemWrites.push(own(key.pa(t), assignees.enc(wanted.length === 0 ? null : [...wanted].sort(cmp))));
     }
     fields.push(...(linkRows.get(t) ?? []));
@@ -305,12 +305,12 @@ export function changeSetOf(plan: PlanState, noteOf: (item: ItemId) => string, f
           step: d.step === null ? null : (steps.get(d.step)?.n ?? d.step),
         };
   const notUpdated = [
-    ...(plan.name === file.plan.name ? [] : ["plan name"]),
-    ...(canon(liveSteps(plan)) === canon(liveSteps(file.plan)) ? [] : ["steps"]),
-    ...(restyled ? ["people’s initials and colours"] : []),
-    ...(canon(calendarOf(plan)) === canon(calendarOf(file.plan)) ? [] : ["calendar"]),
-    ...(canon(baselinesOf(plan, (id) => id)) === canon(baselinesOf(file.plan, target)) ? [] : ["baselines"]),
-    ...(canon(defaultsOf(plan.defaults, (id) => id, planNameOf, plan.workflow.steps)) === canon(defaultsOf(fileDefaults, target, fileNameOf, file.plan.workflow.steps)) ? [] : ["defaults"]),
+    ...(plan.name === file.plan.name ? [] : [TEXT.leftOut.planName]),
+    ...(canon(liveSteps(plan)) === canon(liveSteps(file.plan)) ? [] : [TEXT.leftOut.steps]),
+    ...(restyled ? [TEXT.leftOut.peopleLooks] : []),
+    ...(canon(calendarOf(plan)) === canon(calendarOf(file.plan)) ? [] : [TEXT.leftOut.calendar]),
+    ...(canon(baselinesOf(plan, (id) => id)) === canon(baselinesOf(file.plan, target)) ? [] : [TEXT.leftOut.baselines]),
+    ...(canon(defaultsOf(plan.defaults, (id) => id, planNameOf, plan.workflow.steps)) === canon(defaultsOf(fileDefaults, target, fileNameOf, file.plan.workflow.steps)) ? [] : [TEXT.leftOut.defaults]),
   ];
   const peopleWrites = added.map(([, id, v]) => own(key.pp(id), person.enc(v)));
   return {
@@ -327,33 +327,30 @@ export function changeSetOf(plan: PlanState, noteOf: (item: ItemId) => string, f
   };
 }
 
-const replacedLine = (n: number): string[] =>
-  n === 0 ? [] : [n === 1 ? "Replaced 1 note; Undo does not bring it back." : `Replaced ${n} notes; Undo does not bring them back.`];
-
 export function buildUpdate(ctx: Ctx, set: ChangeSet, hasNote: (item: ItemId) => boolean): Built {
-  const lbl = `Updated from ${set.fileName}`;
-  const action: Action = { id: newId(), dev: ctx.dev, ses: ctx.ses, at: ctx.now, par: [...ctx.log.heads], lbl, w: set.writes };
+  const label = labelOf("updated", set.fileName);
+  const action: Action = { id: newId(), dev: ctx.dev, ses: ctx.ses, at: ctx.now, par: [...ctx.log.heads], lbl: writeLabel(label), w: set.writes };
   const fork = ctx.log.fork();
   const delta = fork.add([action]);
-  if (delta.refused.length > 0) throw new AppError("update.refused", `WebBoard refuses the update from ${set.fileName}: ${delta.refused.map((r) => r.message).join("; ")}`);
+  if (delta.refused.length > 0) throw worded("update.refused", TEXT.refused(set.fileName, delta.refused.map((r) => r.message)));
   const after = projectPlan(ctx.view.plan.id, fork);
   const next = derive(after, ctx.view.held, ctx.view.today);
   const before = new Set(ctx.view.derived.conflicts.flatMap((c) => (c.kind === "loop" ? [c.link] : [])));
   const loops = next.conflicts.flatMap((c) => (c.kind === "loop" && !before.has(c.link) ? [c.link] : []));
   if (loops.length > 0) {
-    const named = (id: ItemId): string => q(after.items.get(id)?.name ?? id);
-    const text = loops.map((l) => {
+    const named = (id: ItemId): string => after.items.get(id)?.name ?? id;
+    const links = loops.map((l) => {
       const { from, to } = linkEnds(`l:${l}`);
-      return `${named(from)} → ${named(to)}`;
+      return { from: named(from), to: named(to) };
     });
-    throw new AppError("update.loop", `The update from ${set.fileName} would make a loop of links: ${text.join("; ")}`);
+    throw worded("update.loop", TEXT.loop(set.fileName, links));
   }
-  const sentences = replacedLine(set.replaced.length);
+  const sentences = set.replaced.length === 0 ? [] : [TEXT.notesReplaced(set.replaced.length)];
   return {
     action,
     newNotes: [...set.notes.map(([item]) => item), ...set.replaced.map((r) => r.item)].filter((item) => !hasNote(item)),
     noteTexts: [...set.notes.filter(([item, text]) => text !== "" || hasNote(item)), ...set.replaced.map((r): readonly [ItemId, string] => [r.item, r.file])],
-    toast: toastOf(lbl, sentences),
+    toast: labelToast(label, sentences),
     sentences,
     preview: previewOf(ctx, after, { push: null, recal: null }, [], next),
   };

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { label } from "../../actions/copy";
+import { logLabel } from "../../actions/logLabel";
 import { Refused } from "../../actions/intents";
 import { normalizeName } from "../../actions/names";
 import { workCalendar, type Calendar } from "../../domain/calendar";
@@ -24,8 +24,11 @@ import { DATE_UNREADABLE } from "../copy";
 import { useDateStyle } from "../DeviceProvider";
 import { COPY_TEXT, TEMPLATE_TEXT } from "./copyText";
 import type { Made } from "./madeToast";
-import { messageOf, type PlanFiles } from "./selection";
+import type { PlanFiles } from "./selection";
 import { sourceOf, templateList, useTemplates, type TemplateAsk } from "./templateFlows";
+import { errorSaid, errorWhole } from "../../services/errorSaid";
+import { SaidText } from "../common/SaidText";
+import type { Said } from "../../services/appError";
 
 export interface PlanAsk {
   from: "plan";
@@ -52,7 +55,7 @@ const workingFrom = (calendar: Calendar, day: number): IsoDate => toIso(workCale
 type CopyDates =
   | { k: "unreadable" }
   | { k: "loading"; years: readonly number[] }
-  | { k: "failed"; message: string; again: boolean }
+  | { k: "failed"; said: Said; again: boolean }
   | { k: "ready"; value: CopyCalendar };
 
 function datesAtOnce(plan: PlanState, start: string | null, today: IsoDate): CopyDates {
@@ -63,7 +66,7 @@ function datesAtOnce(plan: PlanState, start: string | null, today: IsoDate): Cop
     return { k: "ready", value: { calendar: plan.calendar, span, failed: [] } };
   } catch (e) {
     if (!(e instanceof Refused)) throw e;
-    return { k: "failed", message: e.message, again: false };
+    return { k: "failed", said: errorSaid(e), again: false };
   }
 }
 
@@ -80,7 +83,7 @@ function useCopyDates(registry: Registry, plan: PlanState, start: string | null,
     copyCalendar(registry.holidays, plan, plan.calendar, start, today).then(
       (value) => take({ k: "ready", value }),
       (e: unknown) => {
-        take({ k: "failed", message: messageOf(e), again: !(e instanceof Refused) });
+        take({ k: "failed", said: errorSaid(e), again: !(e instanceof Refused) });
         if (!(e instanceof AppError || e instanceof Refused)) throw e;
       },
     );
@@ -224,13 +227,13 @@ function CopyPlanBody(p: BodyProps) {
         {dates.k === "loading" && <p className="note">{COPY_TEXT.loading(dates.years)}</p>}
         {range !== null && <p className="note copy-range">{COPY_TEXT.range(fmtFull(range.from, style), fmtFull(range.to, style))}</p>}
         {dates.k === "ready" && dates.value.failed.length > 0 && (
-          <p className="note bad">{COPY_TEXT.yearsFailed(dates.value.failed.map((f) => ({ year: f.year, reason: f.error.message })))}</p>
+          <p className="note bad">{COPY_TEXT.yearsFailed(dates.value.failed.map((f) => ({ year: f.year, reason: errorWhole(f.error) })))}</p>
         )}
       </div>
       {dates.k === "failed" && (
         <div className="sync-buttons">
           <p className="sync-error bad" role="alert">
-            {dates.message}
+            <SaidText of={dates.said} />
           </p>
           {dates.again && (
             <button type="button" className="button-small" onClick={again}>
@@ -294,7 +297,7 @@ function FromPlan(p: Common & { ask: PlanAsk; session: PlanSession }) {
       said={[...(view.choices.length > 0 ? [COPY_TEXT.openChoices] : []), COPY_TEXT.notCopied]}
       noDates={COPY_TEXT.noDates}
       confirm={COPY_TEXT.confirm}
-      label={label.copied(view.plan.name)}
+      label={logLabel.copied(view.plan.name)}
       before={ask.id}
       source={source}
       made={COPY_TEXT.made}
@@ -317,7 +320,7 @@ function FromTemplate(p: Common & { ask: TemplateAsk; template: Template }) {
       said={[]}
       noDates={TEMPLATE_TEXT.noDates}
       confirm={TEMPLATE_TEXT.useConfirm}
-      label={label.fromTemplate(template.name)}
+      label={logLabel.fromTemplate(template.name)}
       before={ask.before}
       source={() => content}
       made={TEMPLATE_TEXT.made}

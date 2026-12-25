@@ -1,10 +1,10 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
-import { q, workingDays } from "../../actions/copy";
 import { haptic } from "../../services/haptics";
 import { fmtShort, toDay, toIso, type DateStyle, type Day } from "../../domain/dates";
 import { linkKey, type Item, type ItemId } from "../../domain/model";
 import { liveLinks } from "../../plan/project";
 import type { PlanView } from "../../store/doc";
+import { T } from "../../text";
 import { useBackLayer } from "../common/dismiss";
 import type { Matcher } from "../search/match";
 import type { SetUi, UiState, Zoom } from "../state";
@@ -15,7 +15,6 @@ import { pinched, PPD, ROW, WEEK_TICKS_PPD, type Geometry } from "./geometry";
 import type { Marks, Placed } from "./Grid";
 import { linkPath, type End } from "./linkPath";
 import { dayLabel } from "./dayText";
-import { EARLY } from "./earlyText";
 import { TouchGesture, type GestureEvent, type Handle, type Sample } from "./touch";
 
 export interface Point {
@@ -30,6 +29,8 @@ export interface TouchHost {
   drop(item: ItemId, handle: Handle, dx: number, target: ItemId | null): void;
   clear(): void;
 }
+
+const TEXT = T.timeline;
 
 const HIT_PX = 44;
 const HANDLE_INSIDE_PX = 14;
@@ -384,15 +385,15 @@ function Links(p: ChartProps & { height: number }) {
 
 function titleOf(p: ChartProps, item: Item, start: Day, end: Day): string {
   const shownFrom = p.marks.dayoff.get(item.id);
-  if (shownFrom !== undefined) return `Starts on a day off — shown from ${dayLabel(shownFrom, p.style)}`;
+  if (shownFrom !== undefined) return T.choices.fix.dayOff(dayLabel(shownFrom, p.style));
   const early = p.marks.early.get(item.id);
   if (early !== undefined && early.doneOrDoing) {
     const pred = p.view.plan.items.get(early.pred);
     if (pred === undefined) throw new Error(`Conflict predecessor ${early.pred} is not in the plan`);
-    return EARLY[early.type](q(pred.name));
+    return TEXT.early(early.type, pred.name);
   }
-  if (item.kind === "milestone") return `${item.name} · ${dayLabel(start, p.style)}`;
-  return `${item.name} · ${fmt(start, p.style)} – ${fmt(end, p.style)} · ${workingDays(p.geo.cal.workBetween(start, end))}`;
+  if (item.kind === "milestone") return TEXT.milestone(item.name, dayLabel(start, p.style));
+  return TEXT.bar(item.name, fmt(start, p.style), fmt(end, p.style), p.geo.cal.workBetween(start, end));
 }
 
 function BarLabel(p: { left: number; top: number; bar: number; fit: boolean; faint: "aside" | "dimmed" | false; children: ReactNode }) {
@@ -455,17 +456,16 @@ function Bar(p: ChartProps & { placed: Placed; picks: ReadonlySet<ItemId>; slip:
   const extra: ReactNode[] = [
     conflict ? (
       <span key="c" className="bad">
-        starts before its predecessor allows
+        {TEXT.tooEarly}
       </span>
     ) : late ? (
       <span key="l" className="warn">
-        late
+        {TEXT.late}
       </span>
     ) : null,
     slip !== undefined && slip !== 0 ? (
       <span key="s" className="meta">
-        {slip > 0 ? "+" : ""}
-        {slip}d vs baseline
+        {TEXT.slip(slip)}
       </span>
     ) : null,
   ];
@@ -490,7 +490,7 @@ function Bar(p: ChartProps & { placed: Placed; picks: ReadonlySet<ItemId>; slip:
   const w = geo.x(span.end) - x + geo.ppd;
   if (item.schedule === null) throw new Error(`Timeline row ${row.id} has no schedule`);
   const progress = item.schedule.progress;
-  const meta = done ? "done" : progress > 0 ? `${progress}%` : "";
+  const meta = done ? TEXT.done : progress > 0 ? TEXT.progress(progress) : "";
   return (
     <>
       <div className={classes("bar", late && "late", ...shared)} {...id} style={{ left: x, width: w, top: y + 8 }} title={title}>

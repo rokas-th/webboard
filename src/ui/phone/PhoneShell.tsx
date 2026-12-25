@@ -61,6 +61,7 @@ import { SaveView } from "../filter/SaveView";
 import { PhoneFilter, PhoneNoneFits } from "./PhoneFilter";
 import { PhoneList } from "./PhoneList";
 import { useNativeTabBar } from "./nativeTabBar";
+import { T } from "../../text";
 import { PHONE_VIEWS, phoneViewPatch, scrollToStart, VIEWS_HEIGHT } from "./views";
 import { PhoneStatus } from "./PhoneStatus";
 import { PhoneTopBar } from "./PhoneTopBar";
@@ -133,7 +134,7 @@ function PhoneViews(p: { value: ViewKind; onPick(v: ViewKind): void }) {
   const tabs = useRef<HTMLDivElement>(null);
   useHeightVar(tabs, VIEWS_HEIGHT);
   return (
-    <div ref={tabs} className="seg phone-views" role="tablist" aria-label="Views">
+    <div ref={tabs} className="seg phone-views" role="tablist" aria-label={T.common.views}>
       {PHONE_VIEWS.map(([v, label]) => (
         <button
           key={v}
@@ -333,7 +334,7 @@ function Main(p: {
         <p className="sync-message bad">{syncMessage(p.sync, docName(p.registry))}</p>
         <SyncActionButtons holds={false}>
           <button type="button" onClick={() => p.onSync(null)}>
-            Open sync
+            {T.sync.open}
           </button>
         </SyncActionButtons>
       </div>
@@ -357,7 +358,7 @@ function Main(p: {
       <div className="banner bad">
         <span className="banner-text">{m.message}</span>
         <button type="button" className="button-small" onClick={() => p.open(m.id)}>
-          Try again
+          {T.common.tryAgain}
         </button>
       </div>
     );
@@ -368,7 +369,7 @@ function Main(p: {
 function listedName(registry: Registry, main: PlanMain, selected: PlanId | null): string | null {
   if (main.k === "empty") return null;
   const listing = registry.plans().find((l) => l.id === main.id);
-  if (listing !== undefined) return listing.name ?? "Loading…";
+  if (listing !== undefined) return listing.name ?? T.plans.list.loading;
   if (main.id !== selected) return null;
   throw new Error(`Plan ${main.id} is not listed`);
 }

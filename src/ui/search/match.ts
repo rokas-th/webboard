@@ -1,7 +1,7 @@
 import type { Item, ItemId } from "../../domain/model";
 import { childrenOf } from "../../plan/project";
 import type { PlanView } from "../../store/doc";
-import { rowContext, stepOf, type NoteText, type RowContext } from "../list/columns";
+import { rowContext, stepNameOf, type NoteText, type RowContext } from "../list/columns";
 import { planGroupPath } from "../list/groups";
 import { fold, searchQuery } from "./fold";
 
@@ -17,7 +17,7 @@ function ownText(ctx: RowContext, item: Item): string[] {
   if (ctx.ghosts.has(item.id)) return [item.name];
   const parent = item.place.parent;
   const people = (ctx.view.people.assignees.get(item.id) ?? []).map((a) => (a.kind === "live" ? a.person.name : (a.name ?? "")));
-  return [item.name, ctx.notes(item.id), stepOf(ctx, item.id)?.name ?? "", ...people, parent === null ? "" : planGroupPath(ctx.view.plan, parent)];
+  return [item.name, ctx.notes(item.id), stepNameOf(ctx, item.id) ?? "", ...people, parent === null ? "" : planGroupPath(ctx.view.plan, parent)];
 }
 
 export function searchMatcher(ctx: RowContext, query: string): Matcher | null {

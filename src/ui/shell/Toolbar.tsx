@@ -8,18 +8,21 @@ import { NewItemMenu } from "../common/NewItemMenu";
 import { pressStep } from "../../design/ui/stepFocus";
 import { DISPLAY_OPTIONS, useDisplayMenu, type DisplayMenu } from "./display";
 import { MoreMenu } from "./MoreMenu";
-import { paneTitle } from "../../design/ui/paneTitle";
+import { inspectorTitle, planListTitle } from "./paneText";
 import type { ToolbarTier } from "./planListMode";
 import { SyncChip, type HiddenPlans } from "./SyncChip";
 import { useSearchField, useToolbarTight } from "./toolbarFit";
 import { useFullscreen } from "./useFullscreen";
 import { SearchField, type SearchProps } from "../search/SearchField";
 import { ZoomControl } from "./ZoomControl";
+import { T } from "../../text";
+
+const TEXT = T.shell.toolbar;
 
 const TABS: readonly (readonly [ViewKind, string, string])[] = [
-  ["timeline", "Timeline", "Timeline"],
-  ["board", "Board", "Board"],
-  ["list", "List", "List"],
+  ["timeline", T.common.view.timeline, T.common.view.timeline],
+  ["board", T.common.view.board, T.common.view.board],
+  ["list", T.common.view.list, T.common.view.list],
 ];
 
 const TEETH = Array.from({ length: 8 }, (_, i) => {
@@ -29,7 +32,7 @@ const TEETH = Array.from({ length: 8 }, (_, i) => {
 
 function SettingsButton(p: { open: boolean; onToggle(): void; button: RefObject<HTMLButtonElement | null> }) {
   return (
-    <button ref={p.button} type="button" className="icon-button" aria-label="Settings" title="Settings" aria-pressed={p.open} onClick={p.onToggle}>
+    <button ref={p.button} type="button" className="icon-button" aria-label={TEXT.settings} title={TEXT.settings} aria-pressed={p.open} onClick={p.onToggle}>
       <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor">
         <circle cx="8" cy="8" r="4.6" strokeWidth="1.4" />
         <circle cx="8" cy="8" r="1.9" strokeWidth="1.4" />
@@ -48,7 +51,7 @@ const SLIDERS: readonly { y: number; x: number }[] = [
 ];
 
 function DisplayButton(p: { display: DisplayMenu }) {
-  const menu = usePickMenu("Display");
+  const menu = usePickMenu(TEXT.display);
   const latest = useRef(p.display);
   useLayoutEffect(() => {
     latest.current = p.display;
@@ -98,13 +101,13 @@ export interface SidebarToggle {
 }
 
 function SidebarButton(p: SidebarToggle & { command: boolean }) {
-  const title = paneTitle("list", p.open, p.command, p.attention);
+  const title = planListTitle(p.open, p.command, p.attention);
   return (
     <button
       ref={p.button}
       type="button"
       className="icon-button sidebar-toggle"
-      aria-label="Plan list"
+      aria-label={TEXT.planList}
       aria-expanded={p.open}
       aria-controls={PLAN_LIST_ID}
       title={title}
@@ -127,13 +130,13 @@ export interface InspectorToggle {
 }
 
 function InspectorButton(p: InspectorToggle & { command: boolean }) {
-  const title = paneTitle("inspector", p.open, p.command, false);
+  const title = inspectorTitle(p.open, p.command);
   return (
     <button
       ref={p.button}
       type="button"
       className="icon-button inspector-toggle"
-      aria-label="Inspector"
+      aria-label={TEXT.inspector}
       aria-expanded={p.open}
       aria-controls={INSPECTOR_ID}
       title={title}
@@ -167,7 +170,7 @@ interface ToolbarProps {
 
 function ViewTabs(p: { ui: UiState; setUi(patch: Partial<UiState>): void; short: boolean }) {
   return (
-    <div className="seg seg-modes" role="tablist" aria-label="Views">
+    <div className="seg seg-modes" role="tablist" aria-label={T.common.views}>
       {TABS.map(([kind, label, short]) => (
         <button
           key={kind}
@@ -206,26 +209,26 @@ function PlanControls(p: {
     <>
       {zoom !== null && <ZoomControl zoom={zoom} fitPpd={p.fitPpd} command={p.command} onZoom={onZoom} />}
       {onToday !== null && (
-        <button type="button" title="Jump to today" onClick={onToday}>
-          Today
+        <button type="button" title={TEXT.jumpToday} onClick={onToday}>
+          {TEXT.today}
         </button>
       )}
       {p.glyphs ? (
         <>
-          <button ref={undoButton} type="button" className="glyph-button" aria-label="Undo" title="Undo" disabled={p.readOnly || !p.session.canUndo()} onClick={pressUndo}>
+          <button ref={undoButton} type="button" className="glyph-button" aria-label={T.common.undo} title={T.common.undo} disabled={p.readOnly || !p.session.canUndo()} onClick={pressUndo}>
             ↶
           </button>
-          <button ref={redoButton} type="button" className="glyph-button" aria-label="Redo" title="Redo" disabled={p.readOnly || !p.session.canRedo()} onClick={pressRedo}>
+          <button ref={redoButton} type="button" className="glyph-button" aria-label={T.common.redo} title={T.common.redo} disabled={p.readOnly || !p.session.canRedo()} onClick={pressRedo}>
             ↷
           </button>
         </>
       ) : (
         <>
           <button ref={undoButton} type="button" disabled={p.readOnly || !p.session.canUndo()} onClick={pressUndo}>
-            Undo
+            {T.common.undo}
           </button>
           <button ref={redoButton} type="button" disabled={p.readOnly || !p.session.canRedo()} onClick={pressRedo}>
-            Redo
+            {T.common.redo}
           </button>
         </>
       )}
@@ -246,7 +249,7 @@ export function Toolbar(p: ToolbarProps) {
   const field = useSearchField(bar, search !== null && !folded && !tight);
   const moreAnchor = (): HTMLElement => {
     const header = bar.current;
-    const button = header === null ? null : header.querySelector<HTMLElement>('.toolbar-end button[aria-label="More"]');
+    const button = header === null ? null : header.querySelector<HTMLElement>('.toolbar-end [data-tb="more"]');
     if (button === null) throw new Error("Toolbar: Search was asked from More, but the toolbar has no More button");
     return button;
   };
@@ -278,7 +281,7 @@ export function Toolbar(p: ToolbarProps) {
         {p.sidebar !== null && <SidebarButton {...p.sidebar} command={p.command} />}
         {p.sidebar === null && p.compact !== null && (
           <button ref={p.compact.button} type="button" onClick={p.compact.onPlans}>
-            Plans
+            {T.plans.list.title}
           </button>
         )}
         <SyncChip compact={folded} onShare={() => setUi({ dialog: { t: "share-people" } })} hidden={p.hiddenPlans} />
@@ -290,19 +293,19 @@ export function Toolbar(p: ToolbarProps) {
           <PlanControls session={p.session} readOnly={p.readOnly} zoom={inline ? zoom : null} fitPpd={p.ui.fitPpd} command={p.command} onZoom={zoomTo} onToday={inline ? goToday : null} glyphs={trimmed} />
         )}
         {!trimmed && display === null && (
-          <button type="button" className="kbd-button" title="Command palette" onClick={() => p.onCommand("palette")}>
-            {p.command ? "⌘K" : "Ctrl K"}
+          <button type="button" className="kbd-button" title={T.palette.title} onClick={() => p.onCommand("palette")}>
+            {p.command ? "⌘K" : `${T.common.key.ctrl} K`}
           </button>
         )}
         {search !== null && <SearchField {...search} form={folded ? "more" : field ? "field" : "glass"} moreAnchor={moreAnchor} />}
         {p.session !== null && (
-          <NewItemMenu label="+ New" className="button-primary" disabled={p.readOnly} onPick={(kind) => p.onCommand(`new-${kind}`)} />
+          <NewItemMenu label={TEXT.new} className="button-primary" disabled={p.readOnly} onPick={(kind) => p.onCommand(`new-${kind}`)} />
         )}
         {!folded && display !== null && <DisplayButton display={display} />}
         {!folded && <SettingsButton open={p.ui.settings !== null} onToggle={toggleSettings} button={settingsButton} />}
         {!folded && onPlan !== null && (
           <button type="button" onClick={onPlan}>
-            Plan
+            {T.phone.plan}
           </button>
         )}
         {folded && (

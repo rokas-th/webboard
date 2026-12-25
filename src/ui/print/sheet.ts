@@ -3,6 +3,7 @@ import { goneSet } from "../../domain/derive";
 import type { ItemId, ItemKind } from "../../domain/model";
 import { childrenOf } from "../../plan/project";
 import type { PlanView } from "../../store/doc";
+import { T } from "../../text";
 import type { Matcher } from "../search/match";
 
 export interface PrintRow {
@@ -16,8 +17,6 @@ export interface Tick {
   at: Day;
   label: string;
 }
-
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
 
 const WEEKS_UP_TO = 62;
 const MONTHS_UP_TO = 550;
@@ -54,7 +53,7 @@ const parts = (d: Day): { y: number; m: number; day: number } => {
 const withYears = (ticks: readonly { at: Day; label: string }[]): Tick[] =>
   ticks.map((t, n) => {
     const y = parts(t.at).y;
-    return n === 0 || parts(ticks[n - 1].at).y !== y ? { at: t.at, label: `${t.label} ${y}` } : t;
+    return n === 0 || parts(ticks[n - 1].at).y !== y ? { at: t.at, label: T.print.withYear(t.label, y) } : t;
   });
 
 const between = (first: Day, last: Day): Day[] => Array.from({ length: last - first + 1 }, (_, i) => first + i);
@@ -70,6 +69,6 @@ export function printScale(first: Day, last: Day, week: WeekStart, style: DateSt
   const all = between(first, last);
   if (days <= WEEKS_UP_TO) return weekTicks(all, week, style);
   const starts = all.filter((d) => parts(d).day === 1);
-  if (days <= MONTHS_UP_TO) return withYears(starts.map((d) => ({ at: d, label: MONTHS[parts(d).m - 1] })));
-  return withYears(starts.filter((d) => (parts(d).m - 1) % 3 === 0).map((d) => ({ at: d, label: `Q${(parts(d).m - 1) / 3 + 1}` })));
+  if (days <= MONTHS_UP_TO) return withYears(starts.map((d) => ({ at: d, label: T.dates.months[parts(d).m - 1] })));
+  return withYears(starts.filter((d) => (parts(d).m - 1) % 3 === 0).map((d) => ({ at: d, label: T.print.quarter((parts(d).m - 1) / 3 + 1) })));
 }

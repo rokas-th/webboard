@@ -1,4 +1,5 @@
 import { localToday, toDay, type IsoDate } from "../domain/dates";
+import { errorSaid } from "./errorSaid";
 
 export interface Clock {
   today(): IsoDate;
@@ -17,13 +18,13 @@ export function notifyEach(subscribers: Iterable<() => void>): void {
       return [e];
     }
   });
-  if (thrown.length > 0) throw collected(thrown, "subscribers threw");
+  if (thrown.length > 0) throw collected(thrown, (n, first) => `${n} subscribers threw; the first: ${first}`);
 }
 
-export function collected(thrown: readonly unknown[], what: string): unknown {
+export function collected(thrown: readonly unknown[], say: (n: number, first: string) => string): unknown {
   if (thrown.length === 1) return thrown[0];
   const first = thrown[0];
-  return Object.assign(new Error(`${thrown.length} ${what}; the first: ${first instanceof Error ? first.message : String(first)}`), { cause: first });
+  return Object.assign(new Error(say(thrown.length, errorSaid(first).text)), { cause: first });
 }
 
 export function createClock(opts?: { now?: () => Date; tickMs?: number; target?: Window }): Clock {

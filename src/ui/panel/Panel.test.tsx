@@ -937,15 +937,15 @@ describe("PlanPanel", () => {
       true,
     ]);
     expect([one(".summary-progress", summary).textContent, one(".summary-bar > span", summary).style.width]).toEqual(["Progress 40 %", "40%"]);
-    expect(["Items", "Done", "Unscheduled", "Late", "Held", "Conflicts", "Not started", "In progress"].map((k) => [k, stat(k).textContent])).toEqual([
-      ["Items", "5"],
-      ["Done", "1"],
-      ["Unscheduled", "1"],
-      ["Late", "0"],
-      ["Held", "0"],
-      ["Conflicts", "0"],
-      ["Not started", "2"],
-      ["In progress", "2"],
+    expect(all("[data-stat]", summary).map((x) => [x.dataset.stat, x.previousElementSibling?.textContent, x.textContent])).toEqual([
+      ["items", "Items", "5"],
+      ["done", "Done", "1"],
+      ["unscheduled", "Unscheduled", "1"],
+      ["late", "Late", "0"],
+      ["held", "Held", "0"],
+      ["conflicts", "Conflicts", "0"],
+      ["todo", "Not started", "2"],
+      ["doing", "In progress", "2"],
     ]);
     const rows = all("button.summary-row", summary);
     expect(rows.map((r) => [r.dataset.summaryRow, one(".summary-row-label", r).textContent, one(".summary-row-count, .summary-row-value", r).textContent, r instanceof HTMLButtonElement && r.disabled])).toEqual([
@@ -994,7 +994,7 @@ describe("PlanPanel", () => {
   it("omits the span of a plan with nothing dated, and the progress of a plan without a task", async () => {
     const t = await made([{ name: "Gate", kind: "milestone" }, { name: "G", kind: "group" }]);
     await shown(t);
-    expect([panel().querySelector(".summary-span"), panel().querySelector(".summary-progress"), stat("Items").textContent]).toEqual([null, null, "1"]);
+    expect([panel().querySelector(".summary-span"), panel().querySelector(".summary-progress"), stat("items").textContent]).toEqual([null, null, "1"]);
   });
 
   it("counts items, done, unscheduled, late, held and conflicts", async () => {
@@ -1015,24 +1015,24 @@ describe("PlanPanel", () => {
     await shown(t);
     expect(t.session.view().held.size).toBe(1);
     const read = (k: string): [string, string | null, boolean, boolean] => [k, stat(k).textContent, stat(k).classList.contains("amber"), stat(k).classList.contains("magenta")];
-    expect(["Items", "Done", "Unscheduled", "Late", "Held", "Conflicts"].map(read)).toEqual([
-      ["Items", "6", false, false],
-      ["Done", "1", false, false],
-      ["Unscheduled", "1", false, false],
-      ["Late", "1", true, false],
-      ["Held", "1", true, false],
-      ["Conflicts", "1", false, true],
+    expect(["items", "done", "unscheduled", "late", "held", "conflicts"].map(read)).toEqual([
+      ["items", "6", false, false],
+      ["done", "1", false, false],
+      ["unscheduled", "1", false, false],
+      ["late", "1", true, false],
+      ["held", "1", true, false],
+      ["conflicts", "1", false, true],
     ]);
   });
 
   it("updates Late when the day rolls over, without a remount (Review Focus 3)", async () => {
     const t = await made([{ name: "A", start: "2026-11-10", dur: 3 }]);
     await shown(t);
-    const before = stat("Late");
+    const before = stat("late");
     expect([before.textContent, before.classList.contains("amber")]).toEqual(["0", false]);
     act(() => t.clock.set("2026-11-30"));
-    expect(stat("Late")).toBe(before);
-    expect([stat("Late").textContent, stat("Late").classList.contains("amber")]).toEqual(["1", true]);
+    expect(stat("late")).toBe(before);
+    expect([stat("late").textContent, stat("late").classList.contains("amber")]).toEqual(["1", true]);
   });
 
   it("summarises the plan's calendar in a Working time row that opens Settings at Working time, read-only too", async () => {

@@ -37,7 +37,10 @@ import { applyLook, applyTokens } from "./design/theme/apply";
 import { tokensOf } from "./design/theme/presets";
 import { loadStore, shownTheme } from "./design/theme/store";
 import { ThemeProvider } from "./design/theme/ThemeContext";
+import { BOOT, T } from "./text";
 import { bootDevice } from "./ui/device";
+import { startLanguage } from "./ui/language";
+import { reloadPage } from "./ui/reload";
 import { DeviceProvider } from "./ui/DeviceProvider";
 import { attachedGlass, readPlatform, stampGlass, stampPlatform, type Glass } from "./platform";
 import { call } from "./services/ipc";
@@ -45,13 +48,15 @@ import { call } from "./services/ipc";
 const root = document.getElementById("root");
 if (root === null) throw new Error("index.html has no #root element");
 
+startLanguage(BOOT, () => window.localStorage, document.documentElement, root);
+
 const readStamped = (): ReturnType<typeof readPlatform> => {
   try {
     const platform = readPlatform(window);
     stampPlatform(document.documentElement, platform);
     return platform;
   } catch (e) {
-    root.textContent = `WebBoard could not start: it could not tell which platform it runs on (${e instanceof Error ? e.message : String(e)}).`;
+    root.textContent = T.common.start.platform(e instanceof Error ? e.message : String(e));
     throw e;
   }
 };
@@ -64,7 +69,7 @@ const loadTheme = (glass: Glass): ReturnType<typeof loadStore> => {
     applyTokens(document.documentElement, tokensOf(shownTheme(loaded.store, window.matchMedia("(prefers-color-scheme: dark)").matches)), glass);
     return loaded;
   } catch (e) {
-    root.textContent = `WebBoard could not start: its theme settings could not be loaded (${e instanceof Error ? e.message : String(e)}).`;
+    root.textContent = T.common.start.theme(e instanceof Error ? e.message : String(e));
     throw e;
   }
 };
@@ -75,7 +80,7 @@ const confirmGlass = async (): Promise<Glass> => {
     stampGlass(document.documentElement, glass);
     return glass;
   } catch (e) {
-    root.textContent = `WebBoard could not start: it could not confirm which window glass attached (${e instanceof Error ? e.message : String(e)}).`;
+    root.textContent = T.common.start.glass(e instanceof Error ? e.message : String(e));
     throw e;
   }
 };
@@ -93,7 +98,7 @@ const start = (glass: Glass): void => {
     const device = bootDevice(window.localStorage, platform, (look) => applyLook(document.documentElement, look), root);
     ReactDOM.createRoot(root).render(
       <React.StrictMode>
-        <RootBoundary reload={() => window.location.reload()}>
+        <RootBoundary reload={reloadPage}>
           <ThemeProvider storage={window.localStorage} initial={boot}>
             <DeviceProvider storage={window.localStorage} locale={new Intl.DateTimeFormat().resolvedOptions().locale} initial={device}>
               <App />

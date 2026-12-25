@@ -6,6 +6,7 @@ import { MENU_LIST, useMenu, useNativeMenu } from "../common/menu";
 import { STALE_CONFIRM } from "../common/NativeConfirm";
 import { toast } from "../../design/ui/Toast";
 import { MOVE_ALL } from "./text";
+import { stepLabel } from "../../text/step";
 
 type Props = { steps: readonly Step[]; onPick(step: StepId): void };
 
@@ -26,7 +27,7 @@ function NativeMoveAll(p: Props) {
   useLayoutEffect(() => {
     latest.current = p;
   });
-  const sections: readonly NativeMenuSection[] = [{ title: null, rows: p.steps.map((s) => ({ id: s.id, title: s.name, checked: false })) }];
+  const sections: readonly NativeMenuSection[] = [{ title: null, rows: p.steps.map((s) => ({ id: s.id, title: stepLabel(s), checked: false })) }];
   return (
     <div className="plan-menu move-all-menu">
       <button
@@ -66,7 +67,7 @@ function HtmlMoveAll(p: Props) {
                 p.onPick(s.id);
               }}
             >
-              {s.name}
+              {stepLabel(s)}
             </button>
           ))}
         </div>

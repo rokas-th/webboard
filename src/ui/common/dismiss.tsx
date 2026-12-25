@@ -17,8 +17,9 @@ import { flushSync } from "react-dom";
 import { askNative, usesNativeAlert } from "../../services/alert";
 import { AppError } from "../../services/ipc";
 import { CloseGlyph } from "../../design/ui/CloseGlyph";
+import { T } from "../../text";
 import { detailsOf } from "./errorText";
-import { toast } from "../../design/ui/Toast";
+import { toastError } from "./toastError";
 
 export { CloseGlyph };
 
@@ -29,9 +30,9 @@ export interface DraftGuard {
   message: string;
 }
 
-export const KEEP_EDITING = "Keep editing";
+export const KEEP_EDITING = T.common.discard.keep;
 
-export const DISCARD = "Discard";
+export const DISCARD = T.common.discard.discard;
 
 export const ASK_WAIT_MS = 1000;
 
@@ -41,7 +42,7 @@ export const CLOSE_CONTROLS = ".sheet-close, .modal-close, .drawer-close, .popov
 
 export function CloseButton(p: { className: CloseClass; onPress(): void }) {
   return (
-    <button type="button" className={p.className} aria-label="Close" onClick={() => p.onPress()}>
+    <button type="button" className={p.className} aria-label={T.common.close} onClick={() => p.onPress()}>
       <CloseGlyph />
     </button>
   );
@@ -101,7 +102,7 @@ export function letGoOfFocus(): boolean {
   return !(active instanceof HTMLElement) || !reportsError(() => active.blur());
 }
 
-export const UNSAVED_TITLE = "Discard unsaved changes?";
+export const UNSAVED_TITLE = T.common.discard.ask;
 
 export function pendingGuard(guards: readonly (DraftGuard | null)[]): DraftGuard | null {
   const set = guards.filter((g): g is DraftGuard => g !== null);
@@ -143,6 +144,18 @@ export function useCloseGuard(guard: DraftGuard | null): void {
 
 export type AfterClose = () => void;
 
+export type AskFirst = (drafts: readonly DraftGuard[], then: () => void) => boolean;
+
+const AskFirstContext = createContext<AskFirst | null>(null);
+
+export function useAskFirst(): AskFirst {
+  const askFirst = useContext(AskFirstContext);
+  return (drafts, then) => {
+    if (askFirst === null) throw new Error("useAskFirst needs a Dialog or Sheet around it");
+    return askFirst(drafts, then);
+  };
+}
+
 export interface CloseRequest {
   close(reason: CloseReason, then?: AfterClose): boolean;
   scope(children: ReactNode): ReactNode;
@@ -161,7 +174,7 @@ export function useRequestClose(ref: RefObject<HTMLElement | null>, onClose: () 
   const latest = useRef(onClose);
   const kept = useRef(onKeep);
   const back = useRef<Element | null>(null);
-  const after = useRef<AfterClose | null>(null);
+  const after = useRef<(() => void) | null>(null);
   const [asking, setAsking] = useState<DraftGuard | null>(null);
   useLayoutEffect(() => {
     latest.current = onClose;
@@ -173,8 +186,8 @@ export function useRequestClose(ref: RefObject<HTMLElement | null>, onClose: () 
       mounted.current = false;
     };
   }, []);
-  const close = useCallback(
-    (reason: CloseReason, then?: AfterClose): boolean => {
+  const request = useCallback(
+    (reason: CloseReason, drafts: readonly DraftGuard[], act: () => void): boolean => {
       if (inline.current) return false;
       const waiting = native.current;
       if (waiting !== null) {
@@ -186,16 +199,15 @@ export function useRequestClose(ref: RefObject<HTMLElement | null>, onClose: () 
       if (root === null) throw new Error(`${what} closed without its element`);
       const was = document.activeElement;
       if (reason !== "escape" && !flushSync(() => commitFocus(root, what))) return false;
-      const guard = pendingGuard(slot.current.map((h) => h.guard));
+      const guard = pendingGuard([...new Set([...slot.current.map((h) => h.guard), ...drafts])]);
       if (guard === null) {
-        latest.current();
-        then?.();
+        act();
         return true;
       }
       if (!usesNativeAlert()) {
         inline.current = true;
         back.current = was;
-        after.current = then ?? null;
+        after.current = act;
         setAsking(guard);
         return false;
       }
@@ -211,18 +223,35 @@ export function useRequestClose(ref: RefObject<HTMLElement | null>, onClose: () 
             kept.current?.(guard);
             return;
           }
-          latest.current();
-          then?.();
+          act();
         },
         (e: unknown) => {
           if (current()) native.current = null;
           if (!(e instanceof AppError)) throw e;
-          toast(e.message, "bad", detailsOf(e));
+          toastError(e, detailsOf(e));
         },
       );
       return false;
     },
     [ref, what],
+  );
+  const close = useCallback(
+    (reason: CloseReason, then?: AfterClose): boolean =>
+      request(reason, [], () => {
+        latest.current();
+        then?.();
+      }),
+    [request],
+  );
+  const askFirst = useCallback<AskFirst>(
+    (drafts, then) =>
+      request("x", drafts, () => {
+        const root = ref.current;
+        if (root === null) throw new Error(`${what} went on without its element`);
+        if (!root.contains(document.activeElement)) root.focus();
+        then();
+      }),
+    [request, ref, what],
   );
   const keep = (): void => {
     inline.current = false;
@@ -241,15 +270,15 @@ export function useRequestClose(ref: RefObject<HTMLElement | null>, onClose: () 
   const discard = (): void => {
     inline.current = false;
     back.current = null;
-    const then = after.current;
+    const act = after.current;
+    if (act === null) throw new Error(`${what} discarded without a next step`);
     after.current = null;
     flushSync(() => setAsking(null));
-    latest.current();
-    then?.();
+    act();
   };
   const scope = (children: ReactNode): ReactNode => (
     <GuardContext.Provider value={slot}>
-      {children}
+      <AskFirstContext.Provider value={askFirst}>{children}</AskFirstContext.Provider>
       {asking !== null && <DiscardAsk guard={asking} onDismiss={keep} onKeep={() => keepEditing(asking)} onDiscard={discard} />}
     </GuardContext.Provider>
   );

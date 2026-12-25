@@ -8,6 +8,7 @@ import { useLiveShares, useSyncRegistry } from "../../sync/SyncProvider";
 import { SHARE_TEXT } from "../share/text";
 import { authorOf, type Author } from "./historyAuthor";
 import { NameReader, OLD_SERVER, type Names } from "./nameReader";
+import { errorWhole } from "../../services/errorSaid";
 
 export interface NamedShare {
   share: PlanShare;
@@ -35,10 +36,10 @@ const said = (text: string): NamesNote => ({ text, failed: false });
 const failure = (error: string): NamesNote => ({ text: SHARE_TEXT.namesFailed(error), failed: true });
 
 function notesOf({ book, heldError, error }: Names, reach: Reach): readonly NamesNote[] {
-  const held = heldError === null ? [] : [failure(heldError.message)];
+  const held = heldError === null ? [] : [failure(errorWhole(heldError))];
   if (reach === "live") {
     if (error === null) return [];
-    return [error.code === OLD_SERVER ? said(SHARE_TEXT.namesOldServer) : failure(error.message), ...held];
+    return [error.code === OLD_SERVER ? said(SHARE_TEXT.namesOldServer) : failure(errorWhole(error)), ...held];
   }
   if (book !== null) return [said(reach === "offline" ? SHARE_TEXT.namesOffline : SHARE_TEXT.namesOver), ...held];
   return held.length > 0 || reach === "over" ? held : [said(SHARE_TEXT.namesOfflineNone)];

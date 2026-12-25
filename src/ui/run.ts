@@ -3,6 +3,7 @@ import { toastOf } from "../actions/copy";
 import { HeldRefused, Refused, type Built, type Intent } from "../actions/intents";
 import { OfferRefused } from "../actions/undo";
 import type { PlanSession } from "../store/session";
+import { T } from "../text";
 import { requestUndo } from "./choices/undo";
 import { toast } from "../design/ui/Toast";
 import { toastWithPlanAction } from "./planOffers";
@@ -15,7 +16,7 @@ export type Say = string | ((built: Built) => string);
 
 type Done = { k: "done"; built: Built };
 
-type Stopped = { k: "refused"; message: string } | { k: "choice" };
+type Stopped = { k: "refused"; message: string; nothing?: true } | { k: "choice" };
 
 type Nothing = { k: "nothing" };
 
@@ -29,7 +30,7 @@ export interface Run {
   redo(): Built | null;
 }
 
-export const UNDO = "Undo";
+export const UNDO = T.common.undo;
 
 type Exec = (write: () => Built | null, say?: (built: Built) => void) => Built | null;
 
@@ -53,7 +54,7 @@ const attemptWith =
         open(e.offer.choice, e.offer.side);
         return { k: "choice" };
       }
-      if (e instanceof Refused) return { k: "refused", message: e.message };
+      if (e instanceof Refused) return { k: "refused", message: e.message, ...(e.kind === "nothing" ? { nothing: true } : {}) };
       throw e;
     }
   };

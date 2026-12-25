@@ -2,8 +2,10 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import { askNative, type NativeAsk } from "../../services/alert";
 import { AppError } from "../../services/ipc";
 import { toast } from "../../design/ui/Toast";
+import { T } from "../../text";
+import { toastError } from "./toastError";
 
-export const STALE_CONFIRM = "Nothing was changed: that confirmation was no longer current.";
+export const STALE_CONFIRM = T.common.staleConfirm;
 
 export function NativeConfirm(p: { ask: NativeAsk; current?: boolean; run(): Promise<void> | void; onClose(): void }) {
   const sent = useRef(false);
@@ -43,7 +45,7 @@ export function NativeConfirm(p: { ask: NativeAsk; current?: boolean; run(): Pro
       (e: unknown) => {
         close();
         if (!(e instanceof AppError)) throw e;
-        toast(e.message, "bad");
+        toastError(e);
       },
     );
   }, []);

@@ -2,10 +2,13 @@ import { useState } from "react";
 import { normalizeName } from "../../actions/build";
 import { syncSetup } from "../../services/ipc";
 import { useSyncRegistry, useSyncState } from "../../sync/SyncProvider";
+import { T } from "../../text";
 import { inFlight } from "../../design/ui/inFlight";
 import { enrolNamedThenRestart, usePaneCommand } from "./command";
 
 export const DEFAULT_SERVER = "https://webboard.rokass.org";
+
+const TEXT = T.sync.form;
 
 export function SetupPane() {
   const registry = useSyncRegistry();
@@ -24,26 +27,26 @@ export function SetupPane() {
         },
         () => registry.renameDevice(deviceName),
         restart,
-        "Sync set up",
+        TEXT.created,
       );
     });
   return (
     <div className="sync-form">
       <label className="sync-field">
-        <span>Server address</span>
+        <span>{TEXT.server}</span>
         <input type="url" value={server} onChange={(e) => setServer(e.target.value)} />
       </label>
       <label className="sync-field">
-        <span>Setup secret</span>
+        <span>{TEXT.secret}</span>
         <input type="password" autoComplete="off" value={secret} onChange={(e) => setSecret(e.target.value)} />
       </label>
       <label className="sync-field">
-        <span>Device name</span>
+        <span>{TEXT.device}</span>
         <input type="text" value={name} onChange={(e) => setName(e.target.value)} />
       </label>
       <div className="sync-buttons">
         <button type="button" className="button-primary" {...inFlight(cmd.busy, create)}>
-          Create or join space
+          {TEXT.create}
         </button>
       </div>
       {cmd.errors.map((m, i) => (

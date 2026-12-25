@@ -13,8 +13,10 @@ import { assigneeName } from "../people/assign";
 import { moreText } from "../people/text";
 import { planGroupPath, statusLabel, type StatusLabel } from "./groups";
 import type { ColumnId } from "./prefs";
-import { lateText, MILESTONE, NO_STEP, progressText, TASK } from "./text";
+import { lateText, MILESTONE, NO_STEP, progressText, STATUS_TEXT, TASK } from "./text";
 import { Highlight } from "../search/Highlight";
+import { T } from "../../text";
+import { stepLabel } from "../../text/step";
 
 export type NoteText = (id: ItemId) => string;
 
@@ -153,6 +155,11 @@ export function stepOf(ctx: RowContext, id: ItemId): Step | null {
   return live(storedStepOf(ctx.view.plan, item));
 }
 
+export function stepNameOf(ctx: RowContext, id: ItemId): string | null {
+  const step = stepOf(ctx, id);
+  return step === null ? null : stepLabel(step);
+}
+
 const assigneesOf = (ctx: RowContext, id: ItemId) => ctx.view.people.assignees.get(id) ?? [];
 
 const personKey = (ctx: RowContext, id: ItemId): number | null => {
@@ -239,9 +246,11 @@ function AssigneesCell(p: { ctx: RowContext; id: ItemId }) {
   );
 }
 
+const TITLE = T.list.column;
+
 export const COLUMNS: readonly ColumnSpec[] = [
   column(
-    { id: "name", title: "Name", minWidth: 180, defaultWidth: 300, pinned: true, ghost: true },
+    { id: "name", title: TITLE.name, minWidth: 180, defaultWidth: 300, pinned: true, ghost: true },
     {
       value: (ctx, id) => itemOf(ctx.view, id).name,
       sortKey: (ctx, id) => itemOf(ctx.view, id).name.toLocaleLowerCase(),
@@ -257,10 +266,10 @@ export const COLUMNS: readonly ColumnSpec[] = [
     },
   ),
   column(
-    { id: "step", title: "Step", minWidth: 90, defaultWidth: 140 },
+    { id: "step", title: TITLE.step, minWidth: 90, defaultWidth: 140 },
     {
-      value: (ctx, id) => stepOf(ctx, id)?.name ?? NO_STEP,
-      csv: (ctx, id) => stepOf(ctx, id)?.name ?? "",
+      value: (ctx, id) => stepNameOf(ctx, id) ?? NO_STEP,
+      csv: (ctx, id) => stepNameOf(ctx, id) ?? "",
       sortKey: (ctx, id) => {
         const step = stepOf(ctx, id);
         return step === null ? -1 : stepRankOf(ctx, step);
@@ -271,25 +280,25 @@ export const COLUMNS: readonly ColumnSpec[] = [
         return (
           <span className="cell-step" style={{ "--step": `var(--s-${step.colour})` }}>
             <span className="swatch" />
-            {step.name}
+            {stepLabel(step)}
           </span>
         );
       },
     },
   ),
   column(
-    { id: "status", title: "Status", minWidth: 90, defaultWidth: 110, ghost: true },
+    { id: "status", title: TITLE.status, minWidth: 90, defaultWidth: 110, ghost: true },
     {
-      value: (ctx, id) => statusLabel(ctx.view, id),
+      value: (ctx, id) => STATUS_TEXT[statusLabel(ctx.view, id)],
       sortKey: (ctx, id) => statusRank(statusLabel(ctx.view, id)),
       render: (ctx, id) => {
         const label = statusLabel(ctx.view, id);
-        return <span className={STATUS_CLASS[label]}>{label}</span>;
+        return <span className={STATUS_CLASS[label]}>{STATUS_TEXT[label]}</span>;
       },
     },
   ),
   column(
-    { id: "assignees", title: "Assignees", minWidth: 110, defaultWidth: 170 },
+    { id: "assignees", title: TITLE.assignees, minWidth: 110, defaultWidth: 170 },
     {
       value: (ctx, id) => assigneesOf(ctx, id).map(assigneeName).join(", "),
       csv: (ctx, id) => assigneesOf(ctx, id).map(assigneeName).join("; "),
@@ -298,19 +307,19 @@ export const COLUMNS: readonly ColumnSpec[] = [
     },
   ),
   column(
-    { id: "start", title: "Start", minWidth: 78, defaultWidth: 88, align: "end" },
+    { id: "start", title: TITLE.start, minWidth: 78, defaultWidth: 88, align: "end" },
     { value: (ctx, id) => fmtDay(startOf(ctx, id), styleOf(ctx)), csv: (ctx, id) => isoDay(startOf(ctx, id)), sortKey: startOf },
   ),
   column(
-    { id: "end", title: "End", minWidth: 78, defaultWidth: 88, align: "end" },
+    { id: "end", title: TITLE.end, minWidth: 78, defaultWidth: 88, align: "end" },
     { value: (ctx, id) => fmtDay(endOf(ctx, id), styleOf(ctx)), csv: (ctx, id) => isoDay(endOf(ctx, id)), sortKey: endOf },
   ),
   column(
-    { id: "days", title: "Days", minWidth: 70, defaultWidth: 72, align: "end" },
+    { id: "days", title: TITLE.days, minWidth: 70, defaultWidth: 72, align: "end" },
     { value: (ctx, id) => numText(durOf(ctx, id)), sortKey: durOf },
   ),
   column(
-    { id: "progress", title: "Progress", minWidth: 110, defaultWidth: 110 },
+    { id: "progress", title: TITLE.progress, minWidth: 110, defaultWidth: 110 },
     {
       value: (ctx, id) => {
         const p = progressOf(ctx, id);
@@ -321,7 +330,7 @@ export const COLUMNS: readonly ColumnSpec[] = [
     },
   ),
   column(
-    { id: "late", title: "Late by", minWidth: 88, defaultWidth: 92, align: "end" },
+    { id: "late", title: TITLE.late, minWidth: 88, defaultWidth: 92, align: "end" },
     {
       value: (ctx, id) => {
         const days = lateOf(ctx, id);
@@ -336,15 +345,15 @@ export const COLUMNS: readonly ColumnSpec[] = [
     },
   ),
   column(
-    { id: "deps", title: HEADING.waits, minWidth: 120, defaultWidth: 180, csvTitle: "Depends on" },
+    { id: "deps", title: HEADING.waits, minWidth: 120, defaultWidth: 180, csvTitle: T.list.csvColumn.deps },
     { value: (ctx, id) => depsOf(ctx.view, ctx.links, id), sortKey: (ctx, id) => textKey(depsOf(ctx.view, ctx.links, id)) },
   ),
   column(
-    { id: "blocks", title: HEADING.blocks, minWidth: 120, defaultWidth: 180, csvTitle: "Blocks" },
+    { id: "blocks", title: HEADING.blocks, minWidth: 120, defaultWidth: 180, csvTitle: T.list.csvColumn.blocks },
     { value: (ctx, id) => blocksOf(ctx.view, ctx.links, id), sortKey: (ctx, id) => textKey(blocksOf(ctx.view, ctx.links, id)) },
   ),
   column(
-    { id: "group", title: "Group", minWidth: 110, defaultWidth: 160 },
+    { id: "group", title: TITLE.group, minWidth: 110, defaultWidth: 160 },
     {
       value: (ctx, id) => {
         const parent = parentOf(ctx, id);
@@ -357,14 +366,14 @@ export const COLUMNS: readonly ColumnSpec[] = [
     },
   ),
   column(
-    { id: "kind", title: "Kind", minWidth: 80, defaultWidth: 90 },
+    { id: "kind", title: TITLE.kind, minWidth: 80, defaultWidth: 90 },
     {
       value: (ctx, id) => (itemOf(ctx.view, id).kind === "milestone" ? MILESTONE : TASK),
       sortKey: (ctx, id) => (itemOf(ctx.view, id).kind === "milestone" ? 1 : 0),
     },
   ),
   column(
-    { id: "note", title: "Note", minWidth: 140, defaultWidth: 240 },
+    { id: "note", title: TITLE.note, minWidth: 140, defaultWidth: 240 },
     {
       value: (ctx, id) => firstLine(ctx.notes(id)),
       csv: (ctx, id) => ctx.notes(id),

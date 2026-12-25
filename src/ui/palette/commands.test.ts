@@ -18,7 +18,8 @@ import type { UpdateState, Updates } from "../../store/updates";
 import type { ThemeApi } from "../../design/theme/ThemeContext";
 import { ANDROID_PHONE, LINUX, MAC, MAC_STORE, MAC_STORE_ABSENT, setPlatform, WINDOWS } from "../../test/platform";
 import { uiState } from "../../test/ui";
-import { commands, createdItem, type CommandCtx } from "./commands";
+import { commands as allCommands, createdItem, type Command, type CommandCtx } from "./commands";
+import { GROUP_TEXT } from "./text";
 import type { Picking } from "../pick/usePicks";
 import { keyToCommand } from "./keymap";
 
@@ -133,6 +134,8 @@ function harness(t: TestSession, ui: Partial<UiState> = {}, plans: readonly stri
   return { ctx, setUi, select, newPlan, newExample, copyPlan, saveTemplate, useTemplate, reveal, print, open, useCyberdeck, preview, toggleList, promote, toggleModal, rename };
 }
 
+const commands = (ctx: CommandCtx): (Omit<Command, "group"> & { group: string })[] => allCommands(ctx).map((c) => ({ ...c, group: GROUP_TEXT[c.group] }));
+
 const find = (ctx: CommandCtx, id: string) => {
   const c = commands(ctx).find((x) => x.id === id);
   if (c === undefined) throw new Error("no command " + id);
@@ -144,6 +147,22 @@ const ids = (ctx: CommandCtx): string[] => commands(ctx).map((c) => c.id);
 const created = (apply: { mock: { calls: Intent[][] } }): Intent[] => apply.mock.calls.map((c) => c[0]);
 
 describe("commands()", () => {
+  it("names every command in the other language too, but not the items to go to", async () => {
+    const t = await made(SMALL);
+    const h = harness(t, { selected: "a" });
+    const all = allCommands(h.ctx);
+    expect(all.filter((c) => (c.also === undefined) !== (c.group === "goTo")).map((c) => c.id)).toEqual([]);
+    const also = new Map(all.map((c) => [c.id, c.also]));
+    expect(["new-task", "view-list", "trash", "undo", "settings", "print"].map((id) => also.get(id))).toEqual([
+      "Neue Aufgabe",
+      "Liste",
+      "«A» in den Papierkorb verschieben",
+      "Rückgängig",
+      "Einstellungen…",
+      "Drucken…",
+    ]);
+  });
+
   it("holds every command a key returns but close-dialog and deselect, plus the palette-only ones", async () => {
     const t = await made(SMALL);
     t.session.apply({ t: "baseline", op: "save", name: "B1" });

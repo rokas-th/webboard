@@ -7,7 +7,7 @@ import { assigneeName, cardPeople } from "../people/assign";
 import { Avatar } from "../people/Avatar";
 import { assigneesLabel, moreText } from "../people/text";
 import { nearnessOf, type BoardLayout } from "./layout";
-import { LATE, soonText } from "./text";
+import { LATE, soonText, UNSCHEDULED } from "./text";
 
 const DOT: Readonly<Record<StatusLabel, string>> = {
   conflict: "dot conflict",
@@ -28,7 +28,7 @@ function When(p: { view: PlanView; item: Item }) {
   const style = useDateStyle();
   const sc = p.item.schedule;
   if (sc === null) throw new Error(`Board: item ${p.item.id} has no schedule`);
-  if (sc.start === null) return <span className="unsched">unscheduled</span>;
+  if (sc.start === null) return <span className="unsched">{UNSCHEDULED}</span>;
   const start = dayOf(p.view.derived.start, p.item.id, "start", style);
   if (p.item.kind === "milestone") return <span className="when">◆ {start}</span>;
   return <span className="when">{`${start} – ${dayOf(p.view.derived.end, p.item.id, "end", style)}`}</span>;

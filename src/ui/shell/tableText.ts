@@ -1,64 +1,34 @@
 import type { PlacedField } from "../../actions/table";
 import type { Field } from "../../import/table/columns";
-import { yearsText } from "./copyText";
+import { T } from "../../text";
 
-const count = (n: number): string => (n === 1 ? "1 task" : `${n} tasks`);
+const { field, head, ...dialog } = T.import.dialog;
 
-export const TABLE_TEXT = {
-  menu: "Import CSV…",
-  title: "Import a CSV table",
-  choose: "Choose a file…",
-  paste: "or paste rows from a spreadsheet:",
-  text: "Table text",
-  columns: "Which column holds what? WebBoard has guessed from the headings.",
-  dates: "Dates like 03/05/2027 mean",
-  more: "More columns",
-  notThere: "(not in the table)",
-  into: "Import into",
-  newPlan: "A new plan",
-  planName: "Plan name",
-  presetName: "Imported table",
-  noCell: "—",
-  check: "Please check:",
-  chooseName: "Choose the column with the task names.",
-  chooseInto: "Choose where the tasks go.",
-  loading: "Loading holidays…",
-  changed: "The plan changed; check the list again.",
-  discardTitle: "Discard this import?",
-  discardMessage: "Nothing has been imported yet.",
-  thisPlan: (name: string): string => `This plan, “${name}”`,
-  guessedEncoding: (file: string): string => `“${file}” is not Unicode text, so it was read as Windows-1252. Check the accented letters.`,
-  missing: (years: readonly number[]): string => `Holidays for ${yearsText(years)} could not be loaded. The days are counted without them.`,
-  lacking: (years: readonly number[]): string => `The plan has no holidays for ${yearsText(years)}. The days are counted without them.`,
-  closed: (name: string): string => `“${name}” is no longer open.`,
-  others: (n: number): string => `and ${n} more`,
-  ready: (n: number, of: number): string => `${n} of ${of} rows can be imported.`,
-  confirm: (n: number): string => `Import ${count(n)}`,
-} as const;
+export const TABLE_TEXT = { ...dialog, presetName: T.names.importedTable, noCell: "—" };
 
 export const TABLE_FIELDS: readonly (readonly [Field, string])[] = [
-  ["name", "Task name"],
-  ["group", "Group"],
-  ["start", "Start"],
-  ["end", "End"],
-  ["days", "Days"],
-  ["who", "Person"],
-  ["step", "Step"],
+  ["name", field.name],
+  ["group", field.group],
+  ["start", field.start],
+  ["end", field.end],
+  ["days", field.days],
+  ["who", field.who],
+  ["step", field.step],
 ];
 
 export const TABLE_MORE_FIELDS: readonly (readonly [Field, string])[] = [
-  ["progress", "Progress"],
-  ["status", "Status"],
-  ["links", "Depends on"],
-  ["kind", "Kind"],
-  ["note", "Note"],
+  ["progress", field.progress],
+  ["status", field.status],
+  ["links", field.links],
+  ["kind", field.kind],
+  ["note", field.note],
 ];
 
 export const TABLE_HEADS: readonly (readonly [PlacedField, string])[] = [
-  ["name", "Task"],
-  ["group", "Group"],
-  ["step", "Step"],
-  ["who", "Person"],
-  ["start", "Start"],
-  ["days", "Days"],
+  ["name", head.name],
+  ["group", head.group],
+  ["step", head.step],
+  ["who", head.who],
+  ["start", head.start],
+  ["days", head.days],
 ];

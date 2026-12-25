@@ -1,6 +1,9 @@
 import { useRef, type MouseEvent, type RefObject } from "react";
+import { T } from "../../text";
 import type { FixedZoom, Zoom } from "../state";
 import { zoomKeys, zoomName, zoomStep } from "./zooms";
+
+const TEXT = T.shell.zoom;
 
 export interface ZoomControlProps {
   zoom: Zoom;
@@ -31,13 +34,13 @@ export function ZoomControl(p: ZoomControlProps) {
     to.focus();
   };
   return (
-    <div className="seg seg-zoom" role="group" aria-label="Zoom">
+    <div className="seg seg-zoom" role="group" aria-label={TEXT.title}>
       <button
         ref={outButton}
         type="button"
         className="zoom-step"
-        aria-label="Zoom out"
-        title={`Zoom out (${keys.out})`}
+        aria-label={TEXT.out}
+        title={TEXT.outKeys(keys.out)}
         disabled={out === null}
         onClick={(e) => press(e, present(out, "out"), -1, inButton)}
       >
@@ -48,8 +51,8 @@ export function ZoomControl(p: ZoomControlProps) {
         ref={inButton}
         type="button"
         className="zoom-step"
-        aria-label="Zoom in"
-        title={`Zoom in (${keys.in})`}
+        aria-label={TEXT.in}
+        title={TEXT.inKeys(keys.in)}
         disabled={into === null}
         onClick={(e) => press(e, present(into, "in"), 1, outButton)}
       >
@@ -59,12 +62,12 @@ export function ZoomControl(p: ZoomControlProps) {
         type="button"
         className={fit ? "zoom-fit active" : "zoom-fit"}
         aria-pressed={fit}
-        title={`Fit the whole plan (${keys.fit})`}
+        title={TEXT.fitKeys(keys.fit)}
         onClick={() => {
           if (!fit) onZoom("F");
         }}
       >
-        Fit
+        {TEXT.level.F}
       </button>
     </div>
   );

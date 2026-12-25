@@ -1,11 +1,15 @@
 import { notifyEach } from "../services/clock";
 import { AppError, syncMarkRevoked, syncStatus, syncTicket, type SpaceInfo, type SyncStatus } from "../services/ipc";
+import { saidPlainly } from "../services/errorSaid";
 import type { PersistedDoc } from "../store/persist";
 import { isShareId, SPACE_PREFIX } from "../store/plan-id";
 import { PlanGone, RegistryClosed, type Registry } from "../store/registry";
 import type { PlanSession } from "../store/session";
-import { Links, rateWait, type Asked, type Link } from "./link";
+import { T } from "../text";
+import { faultWhole, raisedBy, type FaultWords } from "./faultSaid";
+import { Links, type Asked, type Link } from "./link";
 import type { ProviderFactory, ProviderStatus } from "./provider";
+import { rateWait } from "./rateWait";
 
 export type ErrorCode =
   | "revoked"
@@ -28,16 +32,14 @@ export type SyncState<W = number> =
   | { kind: "syncing" }
   | { kind: "receiving" }
   | { kind: "offline"; waiting: W }
-  | {
+  | ({
       kind: "error";
       code: ErrorCode;
       since: number;
       doc: string | null;
       waiting: W;
-      message: string | null;
-      cause: string | null;
       op: "load" | "save" | null;
-    };
+    } & FaultWords);
 
 type ErrorState = Extract<SyncState, { kind: "error" }>;
 export type Fault = Omit<ErrorState, "kind" | "waiting">;
@@ -89,20 +91,7 @@ export const outranksOffline = (c: ErrorCode): boolean => rank(c) <= LIMITED;
 export const graver = (held: Fault | null, next: Fault): Fault => (held === null || rank(next.code) <= rank(held.code) ? next : held);
 
 const isIndex = (doc: string): boolean => doc.startsWith(SPACE_PREFIX);
-const RESET_HINT = " Reset sync, then join with a code again.";
-
-const MESSAGES = {
-  tooLargeHeld: "This plan is too large to sync. It keeps working on this device; export it to keep a copy.",
-  tooLargeMissing: "This plan is too large to send to this device. Export it on a device that has it.",
-  tooLargeIndex: "The plan list is too large to sync. Plans keep working on this device.",
-  rejectedNamed: (name: string) => `The server refused a change to “${name}” from this device. Update WebBoard, then try again.`,
-  rejected: "The server refused a change from this device. Update WebBoard, then try again.",
-  storeNamed: (name: string) => `The server could not store a change to “${name}”. Try again; if it repeats, export it.`,
-  store: "The server could not store a change from this device. Try again.",
-  storeIndex: "The server could not store a change to the plan list. Try again.",
-  indexGone: "The server says this space’s plan list was deleted. Sync is stopped.",
-  lapsed: "Sync is paused because the subscription ended. Your plans are still on this device.",
-} as const;
+const { chip: CHIP, fault: FAULT } = T.sync;
 
 export function holdsPlan(registry: Registry, doc: string): boolean {
   return registry.plans().find((p) => p.id === doc)?.loaded === true;
@@ -114,61 +103,61 @@ const hhmm = (ms: number): string => {
 };
 
 function localFailedText(s: ErrorState): string {
-  if (s.doc === null) return "Sync state on this device could not be read";
+  if (s.doc === null) return CHIP.stateUnread;
   if (!isIndex(s.doc)) throw new Error(`local-failed names ${s.doc}, which is not a plan list`);
-  if (s.op === "save") return "The space’s plan list on this device could not be saved";
-  if (s.cause === "store.corrupt") return "The space’s plan list on this device is damaged";
-  return "The space’s plan list on this device could not be read";
+  if (s.op === "save") return CHIP.listUnsaved;
+  if (s.cause === "store.corrupt") return CHIP.listDamaged;
+  return CHIP.listUnread;
 }
 
 function errorText(s: ErrorState, docName: (doc: string) => string | null): string {
   const name = s.doc === null || isIndex(s.doc) ? null : docName(s.doc);
   switch (s.code) {
     case "revoked":
-      return "Device removed";
+      return CHIP.revoked;
     case "unauthorized":
-      return "Not in the space — set up sync again";
+      return CHIP.unauthorized;
     case "unknown-account":
-      return "No longer signed in to this sync space — set up sync again";
+      return CHIP.unknownAccount;
     case "lapsed":
-      return "Sync paused — subscription ended";
+      return CHIP.lapsed;
     case "keychain":
-      return "Keychain unavailable";
+      return CHIP.keychain;
     case "local-failed":
       return localFailedText(s);
     case "not-configured":
-      return "Sync is not set up on the server";
-    case "failed":
-      if (s.message === null) throw new Error("A failed sync state carries no message");
-      return `Sync stopped: ${s.message}`;
+      return CHIP.notConfigured;
+    case "failed": {
+      const why = faultWhole(s);
+      if (why === null) throw new Error("A failed sync state carries no message");
+      return CHIP.failed(why);
+    }
     case "limited":
-      return "Server asked to wait — retrying";
+      return CHIP.limited;
     case "unreachable":
-      return `Server unreachable since ${hhmm(s.since)}`;
+      return CHIP.unreachable(hhmm(s.since));
     case "store-failed":
-      return name === null ? `Server could not store changes since ${hhmm(s.since)}` : `Server could not store changes to “${name}” since ${hhmm(s.since)}`;
+      return CHIP.storeFailed(name, hhmm(s.since));
     case "rejected":
-      if (s.doc !== null && isIndex(s.doc)) return "The server refused a change to the plan list — update WebBoard";
-      return name === null
-        ? "The server refused a change from this device — update WebBoard"
-        : "The server refused a change from this device — export this plan and check for an update";
+      if (s.doc !== null && isIndex(s.doc)) return CHIP.rejectedList;
+      return name === null ? CHIP.rejected : CHIP.rejectedPlan;
     case "too-large":
-      return s.doc !== null && isIndex(s.doc) ? "The plan list is too large to sync" : `Too large to sync: ${name ?? "a plan"}`;
+      return s.doc !== null && isIndex(s.doc) ? CHIP.listTooLarge : CHIP.tooLarge(name);
   }
 }
 
 export function chipText(c: SyncState, docName: (doc: string) => string | null): string {
   switch (c.kind) {
     case "off":
-      return "Local only";
+      return CHIP.off;
     case "synced":
-      return "Synced";
+      return CHIP.synced;
     case "syncing":
-      return "Syncing";
+      return CHIP.syncing;
     case "receiving":
-      return "Receiving…";
+      return CHIP.receiving;
     case "offline":
-      return c.waiting === 0 ? "Offline" : `Offline — ${c.waiting} ${c.waiting === 1 ? "change" : "changes"} waiting`;
+      return c.waiting === 0 ? CHIP.offline : CHIP.waiting(c.waiting);
     case "error":
       return errorText(c, docName);
   }
@@ -262,8 +251,12 @@ export class SyncManager implements OwnRooms {
     return this.space.account === undefined ? doc : `${this.space.account}.${doc}`;
   }
 
-  private fault(code: ErrorCode, doc: string | null, message: string | null, cause: string | null, op: Fault["op"] = null): Fault {
-    return { code, since: this.deps.now(), doc, message, cause, op };
+  private fault(code: ErrorCode, doc: string | null, message: string | null, op: Fault["op"] = null): Fault {
+    return { code, since: this.deps.now(), doc, message, cause: null, op };
+  }
+
+  private raised(code: ErrorCode, doc: string | null, e: AppError, op: Fault["op"] = null): Fault {
+    return { ...this.fault(code, doc, null, op), ...raisedBy(e) };
   }
 
   private emit(): void {
@@ -315,7 +308,7 @@ export class SyncManager implements OwnRooms {
       if (status.revoked) {
         this.registry.setSpaceReadOnly(true);
         this.revokedLatch = true;
-        this.global = this.fault("revoked", null, null, null);
+        this.global = this.fault("revoked", null, null);
       }
       await this.attachRecorded(space.spaceId, true);
       if (gen === this.gen) this.emit();
@@ -343,7 +336,7 @@ export class SyncManager implements OwnRooms {
     this.revokedLatch = true;
     const gen = this.gen;
     if (this.read !== null) this.read = { ...this.read, revoked: true };
-    this.global = this.fault("revoked", null, null, null);
+    this.global = this.fault("revoked", null, null);
     this.links.all().forEach((l) => this.links.halt(l));
     this.emit();
     let failure: AppError | null = null;
@@ -355,7 +348,7 @@ export class SyncManager implements OwnRooms {
     }
     if (failure !== null && failure.code === "sync.not_joined") {
       if (gen !== this.gen) throw failure;
-      this.global = this.fault("failed", null, failure.message, failure.code);
+      this.global = this.raised("failed", null, failure);
       this.emit();
       return;
     }
@@ -364,7 +357,7 @@ export class SyncManager implements OwnRooms {
       if (failure !== null) throw failure;
       return;
     }
-    if (failure !== null || this.global?.code !== "revoked") this.global = this.fault("revoked", null, failure?.message ?? null, failure?.code ?? null);
+    if (failure !== null || this.global?.code !== "revoked") this.global = failure === null ? this.fault("revoked", null, null) : this.raised("revoked", null, failure);
     this.emit();
   }
 
@@ -390,11 +383,15 @@ export class SyncManager implements OwnRooms {
     return { kind: "synced" };
   }
 
+  private lost(e: AppError): Fault {
+    return { ...this.raised("local-failed", null, e), reset: true };
+  }
+
   private statusFault(e: AppError): Fault {
-    if (e.code.startsWith("keychain.")) return this.fault("keychain", null, e.message, e.code);
-    if (e.code === "sync.http") return this.fault("unreachable", null, e.message, e.code);
-    if (e.code === "sync.io") return this.fault("local-failed", null, e.message + RESET_HINT, e.code);
-    return this.fault("failed", null, e.message, e.code);
+    if (e.code.startsWith("keychain.")) return this.raised("keychain", null, e);
+    if (e.code === "sync.http") return this.raised("unreachable", null, e);
+    if (e.code === "sync.io") return this.lost(e);
+    return this.raised("failed", null, e);
   }
 
   private async attachTheOneOnDisk(joined: boolean): Promise<void> {
@@ -406,12 +403,7 @@ export class SyncManager implements OwnRooms {
   private async attachTheOnlyOne(): Promise<void> {
     const spaces = this.registry.localSpaces();
     if (spaces.length > 1) {
-      this.global = this.fault(
-        "failed",
-        null,
-        `This device holds the plan lists of ${spaces.length} spaces (${spaces.join(", ")}) and has joined none, so their plans are not listed. Join one of them with a code.`,
-        null,
-      );
+      this.global = this.fault("failed", null, FAULT.manySpaces(spaces));
       return;
     }
     await this.attachTheOneOnDisk(false);
@@ -436,7 +428,7 @@ export class SyncManager implements OwnRooms {
       if (!(e instanceof AppError)) throw e;
       if (gen !== this.gen) return;
       this.attaching = false;
-      this.indexFault = this.fault("local-failed", this.indexId, e.message, e.code, "load");
+      this.indexFault = this.raised("local-failed", this.indexId, e, "load");
       this.emit();
       return;
     }
@@ -482,7 +474,7 @@ export class SyncManager implements OwnRooms {
   private indexFaultFor(e: AppError, op: "load" | "save"): Fault {
     const f = this.indexFault;
     if (f !== null && f.op === op && f.cause === e.code && f.message === e.message) return f;
-    return this.fault("local-failed", this.indexId, e.message, e.code, op);
+    return this.raised("local-failed", this.indexId, e, op);
   }
 
   private failing(doc: string): boolean {
@@ -558,46 +550,46 @@ export class SyncManager implements OwnRooms {
         return;
       case "sync.unauthorized":
       case "keychain.missing":
-        this.stopAll(this.fault("unauthorized", null, e.message, e.code));
+        this.stopAll(this.raised("unauthorized", null, e));
         return;
       case "sync.unknown_account":
-        this.stopAll(this.fault("unknown-account", null, e.message, e.code));
+        this.stopAll(this.raised("unknown-account", null, e));
         return;
       case "sync.lapsed":
-        this.stopAll(this.fault("lapsed", null, MESSAGES.lapsed, e.code));
+        this.stopAll({ ...this.fault("lapsed", null, FAULT.lapsed), cause: e.code, said: saidPlainly(FAULT.lapsed) });
         return;
       case "keychain.unavailable":
       case "keychain.io":
-        this.stopAll(this.fault("keychain", null, e.message, e.code));
+        this.stopAll(this.raised("keychain", null, e));
         return;
       case "sync.not_configured":
-        this.stopAll(this.fault("not-configured", null, e.message, e.code));
+        this.stopAll(this.raised("not-configured", null, e));
         return;
       case "sync.io":
-        this.stopAll(this.fault("local-failed", null, e.message + RESET_HINT, e.code));
+        this.stopAll(this.lost(e));
         return;
       case "sync.gone":
-        if (isIndex(link.doc)) this.stopAll(this.fault("failed", null, e.message, e.code));
+        if (isIndex(link.doc)) this.stopAll(this.raised("failed", null, e));
         else this.erase(link);
         return;
       case "sync.rate_limited": {
         const wait = rateWait(e.message);
         if (wait === null) {
-          this.stopDoc(link, this.fault("failed", link.doc, e.message, e.code));
+          this.stopDoc(link, this.raised("failed", link.doc, e));
           return;
         }
-        this.setFault(link, this.fault("limited", link.doc, e.message, e.code));
+        this.setFault(link, this.raised("limited", link.doc, e));
         this.links.schedule(link, wait);
         this.emit();
         return;
       }
       case "sync.http":
-        this.setFault(link, link.fault?.code === "unreachable" ? { ...link.fault, message: e.message, cause: e.code } : this.fault("unreachable", link.doc, e.message, e.code));
+        this.setFault(link, link.fault?.code === "unreachable" ? { ...link.fault, ...raisedBy(e) } : this.raised("unreachable", link.doc, e));
         this.links.backOff(link);
         this.emit();
         return;
       default:
-        this.stopDoc(link, this.fault("failed", link.doc, e.message, e.code));
+        this.stopDoc(link, this.raised("failed", link.doc, e));
     }
   }
 
@@ -611,7 +603,7 @@ export class SyncManager implements OwnRooms {
   }
 
   private unreachable(link: SyncLink): void {
-    if (link.fault?.code !== "unreachable") this.setFault(link, this.fault("unreachable", link.doc, null, null));
+    if (link.fault?.code !== "unreachable") this.setFault(link, this.fault("unreachable", link.doc, null));
   }
 
   private warm(): void {
@@ -652,21 +644,21 @@ export class SyncManager implements OwnRooms {
         void this.markRevoked();
         return;
       case 4402:
-        this.stopAll(this.fault("lapsed", null, MESSAGES.lapsed, null));
+        this.stopAll(this.fault("lapsed", null, FAULT.lapsed));
         return;
       case 4410:
-        if (isIndex(link.doc)) this.stopAll(this.fault("failed", null, MESSAGES.indexGone, null));
+        if (isIndex(link.doc)) this.stopAll(this.fault("failed", null, FAULT.indexGone));
         else this.erase(link);
         return;
       case 4413:
-        this.stopDoc(link, this.fault("too-large", link.doc, this.tooLargeText(link.doc), null));
+        this.stopDoc(link, this.fault("too-large", link.doc, this.tooLargeText(link.doc)));
         return;
       case 1007:
-        this.stopDoc(link, this.fault("rejected", link.doc, this.rejectedText(link.doc), null));
+        this.stopDoc(link, this.fault("rejected", link.doc, this.rejectedText(link.doc)));
         return;
       case 1011:
       case 4500:
-        this.stopDoc(link, this.fault("store-failed", link.doc, this.storeText(link.doc), null));
+        this.stopDoc(link, this.fault("store-failed", link.doc, this.storeText(link.doc)));
         return;
       default:
         if (link.status === "connected") return;
@@ -680,19 +672,19 @@ export class SyncManager implements OwnRooms {
   }
 
   private tooLargeText(doc: string): string {
-    if (isIndex(doc)) return MESSAGES.tooLargeIndex;
-    return holdsPlan(this.registry, doc) ? MESSAGES.tooLargeHeld : MESSAGES.tooLargeMissing;
+    if (isIndex(doc)) return FAULT.tooLargeIndex;
+    return holdsPlan(this.registry, doc) ? FAULT.tooLargeHeld : FAULT.tooLargeMissing;
   }
 
   private rejectedText(doc: string): string {
     const name = isIndex(doc) ? null : this.planName(doc);
-    return name === null ? MESSAGES.rejected : MESSAGES.rejectedNamed(name);
+    return FAULT.rejected(name);
   }
 
   private storeText(doc: string): string {
-    if (isIndex(doc)) return MESSAGES.storeIndex;
+    if (isIndex(doc)) return FAULT.storeIndex;
     const name = this.planName(doc);
-    return name === null ? MESSAGES.store : MESSAGES.storeNamed(name);
+    return FAULT.store(name);
   }
 
   private stopDoc(link: SyncLink, fault: Fault): void {
@@ -721,7 +713,7 @@ export class SyncManager implements OwnRooms {
     if (this.space === null) return null;
     const synced = link !== undefined && this.links.settled(link) && !link.stopped && this.global === null && this.deps.online();
     const fault = this.global ?? link?.fault ?? null;
-    return { host: this.host, room: this.room(doc), synced, message: fault?.message ?? null, fault: fault?.code ?? null, halted: this.global === null && link?.stopped === true };
+    return { host: this.host, room: this.room(doc), synced, message: fault === null ? null : faultWhole(fault), fault: fault?.code ?? null, halted: this.global === null && link?.stopped === true };
   }
 
   capRefused(doc: string): boolean {

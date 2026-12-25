@@ -1,12 +1,9 @@
 import { useId, type ReactNode, type RefObject } from "react";
+import { T } from "../../text";
 import type { SettingsSection } from "../state";
 import type { SectionSpec } from "./sections";
 
-export const BACK_TO_SETTINGS = "Back to Settings";
-
-export const BACK_TO_PEOPLE = "Back to People";
-
-export const BACK_TO_WORKFLOW = "Back to Workflow";
+export const { settings: BACK_TO_SETTINGS, people: BACK_TO_PEOPLE, workflow: BACK_TO_WORKFLOW } = T.settings.back;
 
 export function DetailRow(p: { label: string; children: ReactNode }) {
   return (
@@ -17,11 +14,7 @@ export function DetailRow(p: { label: string; children: ReactNode }) {
   );
 }
 
-export const EDIT_LABEL = "Edit";
-
-export const DONE_LABEL = "Done";
-
-export const APP_GROUP_LABEL = "App";
+export const { edit: EDIT_LABEL, done: DONE_LABEL, app: APP_GROUP_LABEL } = T.settings;
 
 function RootRows(p: { sections: readonly SectionSpec[]; onOpen(s: SettingsSection): void }) {
   return (

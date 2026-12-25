@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useSyncExternalStore } from "re
 import { version } from "../../../package.json";
 import type { UpdateState, Updates } from "../../store/updates";
 import { clockTime } from "../sync/time";
+import { T } from "../../text";
 
 export const UpdatesContext = createContext<Updates | null>(null);
 
@@ -23,7 +24,9 @@ interface Line {
   control: { label: string; act: "check" | "install" } | null;
 }
 
-export const UNPUBLISHED = "No update is published for this platform yet";
+const TEXT = T.shell.version;
+
+export const { unpublished: UNPUBLISHED } = TEXT;
 
 function lineOf(s: UpdateState): Line | null {
   switch (s.k) {
@@ -33,21 +36,21 @@ function lineOf(s: UpdateState): Line | null {
     case "installerFailed":
       return null;
     case "checking":
-      return { text: "Checking for updates…", tone: "plain", control: null };
+      return { text: TEXT.checking, tone: "plain", control: null };
     case "current":
-      return { text: `Up to date · checked ${clockTime(s.at)}`, tone: "plain", control: null };
+      return { text: TEXT.current(clockTime(s.at)), tone: "plain", control: null };
     case "unpublished":
       return { text: UNPUBLISHED, tone: "plain", control: null };
     case "available":
-      return { text: `WebBoard ${s.version} is available`, tone: "amber", control: { label: "Install and restart", act: "install" } };
+      return { text: TEXT.available(s.version), tone: "amber", control: { label: TEXT.install, act: "install" } };
     case "downloading":
-      return { text: `Downloading ${s.version}…${s.percent === null ? "" : ` ${s.percent}%`}`, tone: "plain", control: null };
+      return { text: TEXT.downloading(s.version, s.percent), tone: "plain", control: null };
     case "installing":
-      return { text: `Installing ${s.version}…`, tone: "plain", control: null };
+      return { text: TEXT.installing(s.version), tone: "plain", control: null };
     case "checkFailed":
-      return { text: `Could not check for updates: ${s.message}`, tone: "bad", control: { label: "Try again", act: "check" } };
+      return { text: TEXT.checkFailed(s.message), tone: "bad", control: { label: T.common.tryAgain, act: "check" } };
     case "installFailed":
-      return { text: `Could not install ${s.version}: ${s.message}`, tone: "bad", control: { label: "Try again", act: "install" } };
+      return { text: TEXT.installFailed(s.version, s.message), tone: "bad", control: { label: T.common.tryAgain, act: "install" } };
   }
 }
 
@@ -60,7 +63,7 @@ export function UpdateLine(p: { updates: Updates }) {
   const control = line?.control ?? null;
   return (
     <div className="update-line">
-      <p className="update-version">{`WebBoard ${version}`}</p>
+      <p className="update-version">{T.shell.app(version)}</p>
       {line !== null && (
         <p className={line.tone === "plain" ? "update-status" : `update-status ${line.tone}`} title={line.text}>
           {line.text}

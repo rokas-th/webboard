@@ -19,6 +19,7 @@ import { hold, offeredSettings, resetTauri, tauri, type Answer, type Call } from
 import { ANDROID_PHONE, ANDROID_TABLET, IPAD, IPHONE, LINUX, MAC, WINDOWS, setPlatform } from "../test/platform";
 import type { Platform } from "../platform";
 import { VALID_WEBBOARD } from "../test/fixtures/webboard";
+import { T } from "../text";
 import { SHARE_TEXT } from "../ui/share/text";
 import { decodeAction, encodeAction, PlanDoc } from "./doc";
 import { buildImport } from "./file";
@@ -1547,8 +1548,10 @@ describe("Registry: lifecycle and failures", () => {
     await r.warm();
     e.mem.fail("store_compact", "local", { code: "store.io", message: "Local disk full." });
     e.mem.fail("store_compact", "P", { code: "store.io", message: "Plan disk full." });
+    const said = vi.spyOn(T.plans.several, "closing");
     const err = await rejection(r.close());
     forget(r);
+    expect(said.mock.calls).toEqual([[2, "Local disk full."]]);
     expect(err).toBeInstanceOf(Error);
     expect(err).toMatchObject({ message: "2 documents failed to close; the first: Local disk full." });
     expect(err).toHaveProperty("cause.code", "store.io");

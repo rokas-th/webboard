@@ -5,6 +5,7 @@ import { liveItems } from "../../store/copyPlan";
 import type { Registry } from "../../store/registry";
 import { usePlanView, type PlanSession } from "../../store/session";
 import { chipText } from "../../sync/manager";
+import { T } from "../../text";
 import { syncOffered } from "../../sync/offered";
 import { docName, useSyncRegistry, useSyncState } from "../../sync/SyncProvider";
 import { CalendarBody, type CalendarReview } from "../calendar/CalendarDialog";
@@ -28,7 +29,7 @@ import { useReadOnly } from "../common/readOnly";
 
 export function CalendarSheet(p: { session: PlanSession; registry: Registry; clock: Clock; review?: CalendarReview; onClose(): void }) {
   return (
-    <Sheet open title="Calendar" onClose={p.onClose}>
+    <Sheet open title={T.phone.calendar} onClose={p.onClose}>
       <div className="calendar-sheet">
         <CalendarBody session={p.session} registry={p.registry} clock={p.clock} review={p.review} frame="sheet" onClose={p.onClose} />
       </div>
@@ -53,11 +54,11 @@ function SyncSection(p: { session: PlanSession; onClose(): void }) {
       toast(e.message, "bad");
       return;
     }
-    toast("Moved to the space");
+    toast(T.plans.list.movedToSpace(1));
   };
   return (
     <>
-      <h2>Sync</h2>
+      <h2>{T.sync.label}</h2>
       <button
         type="button"
         className="choice-row sync-row"
@@ -66,12 +67,12 @@ function SyncSection(p: { session: PlanSession; onClose(): void }) {
           p.onClose();
         }}
       >
-        <span className="sync-row-label">Sync</span> <span className="sync-row-state">{chipText(state, docName(registry))}</span>
+        <span className="sync-row-label">{T.sync.label}</span> <span className="sync-row-state">{chipText(state, docName(registry))}</span>
       </button>
       {movable && (
         <div className="actions">
           <button type="button" className="button-small" onClick={move}>
-            Move to space
+            {T.plans.list.toSpace}
           </button>
         </div>
       )}
@@ -92,13 +93,13 @@ export function PlanSheet(p: { session: PlanSession; files: PlanFiles; onDuplica
   };
   const rename = (next: string): boolean => commitPlanName(run, plan.name, next);
   return (
-    <Sheet open title="Plan" onClose={p.onClose}>
+    <Sheet open title={T.phone.plan} onClose={p.onClose}>
       <div className="panel plan-sheet">
-        <TextField className="title-input" label="Plan name" value={plan.name} readOnly={readOnly} onCommit={rename} />
+        <TextField className="title-input" label={T.plans.list.name} value={plan.name} readOnly={readOnly} onCommit={rename} />
         <History session={p.session} readOnly={readOnly} />
         <Trash view={view} readOnly={readOnly} run={run} />
         <Baselines view={view} readOnly={readOnly} run={run} titled />
-        <h2>Calendar</h2>
+        <h2>{T.phone.calendar}</h2>
         <p className="val-line">{calendarSummary(plan.calendar, week)}</p>
         <div className="actions">
           <button
@@ -109,11 +110,11 @@ export function PlanSheet(p: { session: PlanSession; files: PlanFiles; onDuplica
               p.onClose();
             }}
           >
-            Change calendar…
+            {T.phone.changeCalendar}
           </button>
         </div>
         {syncOffered() && <SyncSection session={p.session} onClose={p.onClose} />}
-        <h2>File</h2>
+        <h2>{T.phone.file}</h2>
         <div className="actions">
           {liveItems(plan).length > 0 && (
             <>
@@ -126,7 +127,7 @@ export function PlanSheet(p: { session: PlanSession; files: PlanFiles; onDuplica
             </>
           )}
           <button type="button" className="button-small" onClick={() => void exportFlow(p.session)}>
-            Export plan…
+            {T.plans.file.export}
           </button>
           <ImportButton files={p.files} />
         </div>

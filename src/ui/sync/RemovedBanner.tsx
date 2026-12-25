@@ -2,10 +2,13 @@ import type { PlanId } from "../../domain/model";
 import type { PlanListing, Registry } from "../../store/registry";
 import type { PlanSession } from "../../store/session";
 import { useSyncRegistry, useSyncState } from "../../sync/SyncProvider";
+import { T } from "../../text";
 import { exportFlow } from "../shell/fileFlows";
 import { useUiValue } from "../state";
 
-export const REMOVED_TEXT = "This device was removed from the space. Its plans are read-only. Export saves changes the server never received.";
+const TEXT = T.sync;
+
+export const REMOVED_TEXT = TEXT.removed;
 
 function listingOf(registry: Registry, id: PlanId): PlanListing {
   const listing = registry.plans().find((l) => l.id === id);
@@ -29,14 +32,14 @@ export function RemovedBanner(p: { session: PlanSession | null }) {
       <span className="banner-text">{REMOVED_TEXT}</span>
       {space !== null && (
         <button type="button" className="button-small" onClick={exportOpen}>
-          Export…
+          {TEXT.export}
         </button>
       )}
       <button type="button" className="button-small" onClick={() => setUi({ settings: "sync", syncPane: "join" })}>
-        Join with a code
+        {TEXT.pane.join}
       </button>
       <button type="button" className="button-small" onClick={() => setUi({ settings: "sync", syncPane: "setup" })}>
-        Set up sync
+        {TEXT.pane.setup}
       </button>
     </div>
   );

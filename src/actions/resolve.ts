@@ -7,11 +7,13 @@ import type { LogState } from "../log/state";
 import type { Action, ActionId, UnitKey, Write } from "../log/types";
 import { heldItems, silentLoops, type Choice, type ChoiceSide } from "../plan/choices";
 import { applyWrites, cmp, liveLinks, projectPlan } from "../plan/project";
+import { sideStart, type SideDevice } from "../plan/side";
 import { planRules } from "../plan/rules";
 import { decodeAs, parseKey, validateWrite } from "../plan/units";
 import { previewOf, withDerived, type Derivation } from "./build";
-import { calendarSuffix, items, refusal, toastOf } from "./copy";
+import { labelToast, refusal, sentence } from "./copy";
 import { Refused, type Built, type Ctx, type Preview } from "./intents";
+import { calendarEffect, labelOf, writeLabel, type Label } from "./logLabel";
 import { forkWith, subjectOf, unique } from "./settle";
 
 export { settleText } from "./settle";
@@ -160,22 +162,37 @@ interface Resolved {
   fork: LogState;
 }
 
-const activityLabel = (ctx: Ctx, choice: Choice, side: ChoiceSide, w: readonly Write[]): string => {
+const devicesOf = (side: ChoiceSide): readonly SideDevice[] => {
+  if (side.said.k !== "devices") throw new Error(`Side ${side.key} is not named by its devices`);
+  return side.said.of;
+};
+
+const resultLabel = (side: ChoiceSide): Label => {
+  switch (side.said.k) {
+    case "action":
+      return labelOf("recorded", side.said.lbl);
+    case "start":
+      return labelOf("sideStarts", side.said.item, sideStart(side.said.start), side.said.moves);
+    case "devices":
+      throw new Error(`Side ${side.key} is not named by its result`);
+  }
+};
+
+const activityLabel = (ctx: Ctx, choice: Choice, side: ChoiceSide, w: readonly Write[]): Label => {
   const units = choice.units.filter(isActivity);
-  if (units.length !== 1) return `Kept the ${side.label} version of ${units.length} changes`;
+  if (units.length !== 1) return labelOf("keptChanges", devicesOf(side), units.length);
   const u = units[0];
   const x = w.find((y) => y.u === u);
   if (x === undefined) throw new Error(`Resolution of choice ${choice.id} writes no ${u}`);
   const target = actionOf(ctx.log, parseKey(u).arg);
-  return `Kept the ${side.label} version, so ${target.lbl} ${decodeAs("activity", u, x.v) ? "stays" : "is undone"}`;
+  return [...labelOf("keptSo", devicesOf(side)), ...labelOf("recorded", target.lbl), ...labelOf("stays", decodeAs("activity", u, x.v))];
 };
 
-const labelOf = (ctx: Ctx, choice: Choice, side: ChoiceSide, w: readonly Write[], after: PlanState, preview: Preview): string => {
-  if (choice.kind === "resolutions") return `Kept the version where ${side.label}`;
+const keptLabel = (ctx: Ctx, choice: Choice, side: ChoiceSide, w: readonly Write[], after: PlanState, preview: Preview): Label => {
+  if (choice.kind === "resolutions") return [...labelOf("keptWhere"), ...resultLabel(side)];
   if (choice.kind === "activity") return activityLabel(ctx, choice, side, w);
-  const head = `Kept the ${side.label} version of`;
-  if (choice.kind === "calendar") return `${head} the calendar${calendarSuffix(preview.endsChanged, preview.movedLater)}`;
-  return `${head} ${subjectOf(ctx.log, [after, ctx.view.plan], choice.items, choice.units)}`;
+  if (choice.kind === "calendar") return [...labelOf("keptOf", devicesOf(side), { k: "calendar" }), ...calendarEffect(preview.endsChanged, preview.movedLater)];
+  return labelOf("keptOf", devicesOf(side), subjectOf(ctx.log, [after, ctx.view.plan], choice.items, choice.units));
 };
 
 const resolved = (ctx: Ctx, choice: Choice, pick: Pick, opts: ResolveOptions): Resolved => {
@@ -200,11 +217,11 @@ const resolved = (ctx: Ctx, choice: Choice, pick: Pick, opts: ResolveOptions): R
   const fork = forkWith(ctx.log, draft);
   const after = projectPlan(plan.id, fork);
   const preview = previewOf(ctx, after, d, []);
-  const lbl = labelOf(ctx, choice, sideOf(choice, pick.side), w, after, preview);
+  const label = keptLabel(ctx, choice, sideOf(choice, pick.side), w, after, preview);
   const moved = d.push?.moves.size ?? 0;
-  const action: Action = { ...draft, lbl };
-  const sentences = moved === 0 ? [] : [`${items(moved)} moved.`];
-  return { built: { action, newNotes: [], toast: toastOf(lbl, sentences), sentences, preview }, after, fork };
+  const action: Action = { ...draft, lbl: writeLabel(label) };
+  const sentences = moved === 0 ? [] : [sentence.moved(moved)];
+  return { built: { action, newNotes: [], toast: labelToast(label, sentences), sentences, preview }, after, fork };
 };
 
 export function buildResolve(ctx: Ctx, choice: Choice, pick: Pick, opts: ResolveOptions): Built {

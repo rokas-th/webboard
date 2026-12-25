@@ -7,6 +7,7 @@ import { peopleOf } from "../../domain/people";
 import { fixedClock } from "../../services/clock";
 import type { PlanSession } from "../../store/session";
 import { IPAD, MAC, setPlatform, stubVisualViewport } from "../../test/platform";
+import { NO_LANGUAGE } from "../../test/language";
 import { testSession, type SeedItem, type TestSession } from "../../test/session";
 import { testRegistry } from "../../test/shell";
 import { resetTauri, tauri } from "../../test/tauriMock";
@@ -862,6 +863,7 @@ describe("People in the phone Settings sheet", () => {
           <UiContext.Provider value={{ ui: UI, setUi: vi.fn() }}>
             <ThemeProvider storage={window.localStorage} initial={{ store: DEFAULT_STORE, unreadable: null }}>
               <SettingsView
+                language={NO_LANGUAGE}
                 frame="sheet"
                 section="people"
                 root={false}

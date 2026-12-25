@@ -5,6 +5,7 @@ import type { PlanView } from "../../store/doc";
 import { fitting, narrowMatcher, type Narrow } from "../filter/filter";
 import type { BoardPrefs } from "./prefs";
 import { completesTwiceText, hiddenDoneText, NO_OPEN_STEP, openInCompletingText, sameNameText } from "./text";
+import { stepLabel } from "../../text/step";
 
 export interface ColumnCards {
   items: readonly Item[];
@@ -41,7 +42,7 @@ export const statusOf = (view: PlanView, id: ItemId) => {
 const nameOf = (steps: readonly Step[], id: StepId): string => {
   const found = steps.find((s) => s.id === id);
   if (found === undefined) throw new Error(`Board: a problem names step ${id}, which is not live`);
-  return found.name;
+  return stepLabel(found);
 };
 
 const problemText = (steps: readonly Step[], p: StepProblem): string => {

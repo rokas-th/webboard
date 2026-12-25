@@ -1,5 +1,6 @@
 import { trashRoots } from "../../plan/project";
 import type { PlanView } from "../../store/doc";
+import { T } from "../../text";
 import type { Run } from "../run";
 
 export function Trash(p: { view: PlanView; readOnly: boolean; run: Run }) {
@@ -12,14 +13,14 @@ export function Trash(p: { view: PlanView; readOnly: boolean; run: Run }) {
   if (roots.length === 0) return null;
   return (
     <>
-      <h2>Trash</h2>
+      <h2>{T.panel.trash.title}</h2>
       <div className="links">
         {roots.map((it) => (
           <div key={it.id} className="link-row" data-trashed={it.id}>
             <span className="t">{it.name}</span>
             {!p.readOnly && (
               <button type="button" className="button-small" onClick={() => p.run.run({ t: "restore", items: [it.id] })}>
-                Restore
+                {T.panel.trash.restore}
               </button>
             )}
           </div>
