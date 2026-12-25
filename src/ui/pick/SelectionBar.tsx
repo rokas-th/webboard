@@ -117,13 +117,14 @@ export function SelectionBar(p: SelectionBarProps) {
   const edit = (e: BulkEdit): void => void runBulk(p.session, run, [...latest.current.picks], e);
 
   const openMenu = (spec: MenuSpec, anchor: HTMLElement): void => {
+    if (bar.current === null) throw new Error("Select: a menu opens without its bar");
     const choices = spec.choices(view, [...p.picks]);
     const onChosen = (id: string): void => {
       const chosen = choices.flat().find((c) => c.id === id);
       if (chosen === undefined) throw new Error(`Select: the ${spec.key} menu has no row ${id}`);
       edit(chosen.edit);
     };
-    menu.open(spec.key, anchor, pointAbove(anchor), sectionsOf(choices), onChosen, spec.heading, spec.heading);
+    menu.open(spec.key, anchor, pointAbove(anchor, bar.current), sectionsOf(choices), onChosen, spec.heading, spec.heading);
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {

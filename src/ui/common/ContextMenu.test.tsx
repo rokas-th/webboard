@@ -215,6 +215,13 @@ describe("ContextMenu", () => {
     expect(pointAbove(anchor)).toEqual({ x: 500, y: 696, above: true });
   });
 
+  it("pointAbove takes its height from the bar the opener stands in", () => {
+    const [anchor, bar] = [document.createElement("button"), document.createElement("div")];
+    vi.spyOn(anchor, "getBoundingClientRect").mockReturnValue(new DOMRect(500, 760, 100, 28));
+    vi.spyOn(bar, "getBoundingClientRect").mockReturnValue(new DOMRect(400, 700, 400, 100));
+    expect(pointAbove(anchor, bar)).toEqual({ x: 500, y: 696, above: true });
+  });
+
   it("pointBelowEnd marks the opener's right edge as the menu's end, below the opener", () => {
     const anchor = document.createElement("button");
     vi.spyOn(anchor, "getBoundingClientRect").mockReturnValue(new DOMRect(420, 100, 180, 28));

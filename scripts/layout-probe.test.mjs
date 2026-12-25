@@ -710,7 +710,7 @@ test("eachWidth passes boxes of different widths in the range and names the firs
 async function measured(body, state = {}) {
   const { frameTree } = await page.cdp.send("Page.getFrameTree", {}, page.sessionId);
   await page.cdp.send("Page.setDocumentContent", { frameId: frameTree.frame.id, html: `<!doctype html><html><head><style>${CSS}</style></head><body><div id="root"><div class="app">${body}</div></div></body></html>` }, page.sessionId);
-  const probe = { dialog: false, across: [], clip: [], clipIn: [], fonts: [], fixture: { platform: null }, ...state };
+  const probe = { dialog: false, across: [], floats: [], clip: [], clipIn: [], fonts: [], fixture: { platform: null }, ...state };
   await evaluate(page.cdp, page.sessionId, `Object.assign(window, { __PROBE__: ${JSON.stringify(probe)}, __PROBE_MISSING__: [], __PROBE_ALERTS__: [], __PROBE_TICKETS__: {} }); true`);
   return evaluate(page.cdp, page.sessionId, MEASURE);
 }
@@ -748,4 +748,40 @@ test("a head whose visible sliver rounds onto the window's edge is not asked for
   assert.equal(await covered(`<div style="position: relative; height: 300px; overflow: hidden">${head(299.4)}</div>`), 0);
   assert.equal(await covered(`<div style="position: relative; height: 300px; overflow: hidden">${head(100)}</div>`), 0);
   assert.equal(await covered(`<div style="position: relative; height: 300px; overflow: hidden">${head(100)}<div style="position: absolute; left: 0; top: 90px; width: 200px; height: 80px"></div></div>`), 1);
+});
+
+test("a field that lies over its neighbour fails until the state declares it, and a declared field must do so", async () => {
+  const body = (wide) => `<div style="display: flex"><div style="flex: none; width: 100px; height: 20px">Mira</div><div style="flex: none; display: flex; justify-content: flex-end; width: 80px; height: 20px"><input class="f" style="box-sizing: border-box; flex: none; width: ${wide}px; height: 20px"></div></div>`;
+  const read = async (html, floats) => {
+    const got = await measured(html, { floats });
+    return [got.overpaints.length, got.idleFloats];
+  };
+  assert.deepEqual(await read(body(140), []), [1, []]);
+  assert.deepEqual(await read(body(140), [".f"]), [0, []]);
+  assert.deepEqual(await read(body(140), [".other"]), [1, [".other"]]);
+  assert.deepEqual(await read(body(80), [".f"]), [0, [".f"]]);
+});
+
+test("rows of a scrolled list may lie under its head and head cells under the pinned one, and only then", async () => {
+  const cell = "box-sizing: border-box; padding: 0; height: 30px; background: white";
+  const body = (rows, shift) => `<div class="list-wrap" style="width: 200px; height: 90px; overflow: auto; scrollbar-width: none"><table class="list" style="table-layout: fixed; width: 400px; border-collapse: separate; border-spacing: 0"><thead><tr><th style="${cell}; position: sticky; top: 0; left: 0; z-index: 3; width: 100px">Name</th><th style="${cell}; position: sticky; top: 0; z-index: 2; width: 60px"><span style="position: relative; left: ${shift}px">Step</span></th><th style="${cell}; position: sticky; top: 0; z-index: 2">End</th></tr></thead><tbody>${`<tr><td style="${cell}; position: sticky; left: 0; z-index: 1; transform: translateY(${rows}px)">Row</td><td style="${cell}">Now</td><td style="${cell}">Nov</td></tr>`.repeat(8)}</tbody></table></div>`;
+  const covered = async (html, top, left) => {
+    await measured(html);
+    await evaluate(page.cdp, page.sessionId, `Object.assign(document.querySelector(".list-wrap"), { scrollTop: ${top}, scrollLeft: ${left} }); true`);
+    return (await evaluate(page.cdp, page.sessionId, MEASURE)).covered.length;
+  };
+  assert.equal(await covered(body(0, 0), 0, 0), 0);
+  assert.equal(await covered(body(0, 0), 25, 0), 0);
+  assert.equal(await covered(body(0, 0), 0, 70), 0);
+  assert.notEqual(await covered(body(-25, 0), 0, 0), 0);
+});
+
+test("a toast may lie over a row of the list, never over its head, and nothing else may", async () => {
+  const cell = "box-sizing: border-box; padding: 0; height: 30px; background: white";
+  const body = (name, top) => `<div class="list-wrap" style="width: 200px; height: 90px; overflow: auto; scrollbar-width: none"><table class="list" style="table-layout: fixed; width: 200px; border-collapse: separate; border-spacing: 0"><thead><tr><th style="${cell}; position: sticky; top: 0; z-index: 2">Name</th></tr></thead><tbody><tr><td style="${cell}; position: sticky; left: 0">Add</td></tr></tbody></table></div><div class="${name}" style="position: fixed; left: 0; top: ${top}px; width: 200px; height: 30px; background: gray; z-index: 9">Deleted</div>`;
+  const covered = async (name, top) => (await measured(body(name, top))).covered.length;
+  assert.equal(await covered("toasts", 200), 0);
+  assert.equal(await covered("toasts", 30), 0);
+  assert.equal(await covered("toasts", 0), 1);
+  assert.equal(await covered("banner", 30), 1);
 });

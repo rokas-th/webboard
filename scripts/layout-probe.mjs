@@ -143,7 +143,7 @@ export const CHROME = Object.freeze({
   linkPicker: [".link-picker input", ".link-option"],
   listBar: [".filter-bar button", ".list-status button", ".th-sort", ".th-edge", ".cols-btn", ".add-row input"],
   filterPop: [".filter-pop .popover-close", ".filter-pop .filter-row"],
-  filterSheet: [".sheet-close", ".filter-sheet .filter-row"],
+  filterSheet: [".sheet-close"],
   viewsBar: [".views-bar button"],
   columnsPop: [".cols-pop .popover-close", ".cols-pop .cols-handle", ".cols-pop .cols-check", ".cols-pop .cols-reset"],
   phoneList: [`.plist-top ${CONTROL}`, ".plist-top input", ".phone-filter button", ".phone-list .psec:first-of-type .prow", ".phone-list .psec:first-of-type button.psec-title", ".phone-list .psec:first-of-type .padd input"],
@@ -207,6 +207,7 @@ const shown = (selector, n) => ({ shown: [selector, n] });
 const width = (selector, min, max) => ({ width: [selector, min, max] });
 const height = (selector, min, max) => ({ height: [selector, min, max] });
 const widths = (selector, min, max) => ({ widths: [selector, min, max] });
+const eachWidth = (selector, min, max) => ({ eachWidth: [selector, min, max] });
 const scrollsX = (selector, scrolls) => ({ scrollsX: [selector, scrolls] });
 const movedBy = (selector, side, dx) => ({ movedBy: [selector, side, dx] });
 const widest = (selector, which) => ({ widest: [selector, which] });
@@ -237,6 +238,7 @@ const nearCentre = (selector) => ({ nearCentre: selector });
 const edgeAt = (selector, side, at) => ({ edgeAt: [selector, side, at] });
 const headRows = (selector, rows) => ({ headRows: [selector, rows, HEAD_WORST] });
 const oneLine = (selector, o) => (o !== undefined && o.scrolls === true ? { oneLine: selector, scrolls: true } : { oneLine: selector });
+const partsInLine = (selector) => ({ oneLine: selector, parts: true });
 const spare = (selector, min, below) => ({ spare: [selector, min, below === undefined ? null : below] });
 const focus = (selector) => ({ focus: selector });
 const focusOn = (selector) => ({ focusOn: selector });
@@ -318,7 +320,9 @@ function states() {
       place: o.place ?? { view: "timeline", zoom: "W" },
       actions: o.actions ?? [],
       sizes: o.sizes ?? "desktop",
-      dialog: o.dialog === true,
+      dialog: o.dialog ?? false,
+      across: o.across ?? [],
+      floats: o.floats ?? [],
       clip: o.clip === true ? LONG_NAMES : o.clip ?? [],
       clipIn: o.clipIn ?? [],
       logs: o.logs ?? [],
@@ -462,7 +466,7 @@ function states() {
     height("table.list tbody tr[data-lrow]", 34, 34),
     height("table.list tbody tr.grp", 34, 34),
     expect("table.list tbody tr[data-lrow] .cell-who .avatar"),
-    oneLine(".list-status"),
+    partsInLine(".list-status"),
   ];
   add("list/table", "mesa-people", { place: listPlace, actions: listTable });
   add("list/table-ipad", "mesa-people-ios-pad", { place: listPlace, sizes: "ipad-column", actions: [...listTable, height('table.list th[data-col="name"]', 44, 44)] });
@@ -506,16 +510,25 @@ function states() {
   const filterOf = (o) => ({ v: 1, filter: { values: [], when: "any", only: "any", ...o }, view: null, others: "hide" });
   const filterButton = (part, text) => expect(`.filter-bar[role="group"][aria-label="Filter"] button[data-filter="${part}"] .filter-btn-text`, text);
   const filterButtons = (person, step, dates, more) => [filterButton("person", person), filterButton("step", step), filterButton("dates", dates), filterButton("more", more)];
+  const everyRow = [
+    expect(".list-status .list-count", "22 items"),
+    atMost("table.list tbody tr[data-lrow]", 22),
+    expect("table.list tbody tr[data-lrow] .list-name", "Pour the pier and the dome footings"),
+    reveal("table.list tbody tr:last-child"),
+    expect("table.list tbody tr[data-lrow] .list-name", "Gift shop counter"),
+    reveal("table.list"),
+    expect("table.list tbody tr[data-lrow] .list-name", "Pour the pier and the dome footings"),
+  ];
   const filterBlank = [
     viewExpect("list"),
     ...filterButtons("Person: all", "Step: all", "Any dates", "More"),
     count('.filter-bar button[aria-haspopup="dialog"]', 4),
     count('.filter-bar [data-filter="clear"]', 0),
     count(".filter-bar .filter-count", 0),
-    expect(".list-status .list-count", "22 items"),
+    ...everyRow,
     unclipped(".filter-bar .filter-btn-text"),
     oneLine(".filter-bar"),
-    oneLine(".list-status"),
+    partsInLine(".list-status"),
     trailsIn(".list-status > .list-tools", ".list-status", 0, ".list-status > .list-count"),
   ];
   const filterOn = (shown) => [
@@ -528,7 +541,7 @@ function states() {
     uncovered(".filter-bar button"),
   ];
   const LATE_OPEN = filterOf({ values: [{ f: "kind", v: "task" }], when: "late", only: "open" });
-  add("filter/bar/mac", "mesa", { place: listPlace, sizes: "standard", actions: filterBlank });
+  add("filter/bar/mac", "mesa", { place: listPlace, sizes: "standard", actions: [...filterBlank, count("table.list tbody tr[data-lrow]", 22)] });
   add("filter/bar/linux", "mesa-linux", { place: listPlace, sizes: "panes-1024", actions: filterBlank });
   add("filter/bar/smallest", "mesa", { place: listPlace, sizes: "smallest", filter: LATE_OPEN, actions: [...filterButtons("Person: all", "Step: all", "Late", "More: 2 chosen"), count(".filter-bar .tool-btn.on", 2), ...filterOn(1)] });
   add("filter/bar/ipad", "mesa-ios-pad", {
@@ -580,7 +593,7 @@ function states() {
       click('.filter-bar [data-filter="clear"]'),
       count(".none-fits", 0),
       focusOn('.filter-bar [data-filter="person"]'),
-      expect(".list-status .list-count", "22 items"),
+      ...everyRow,
     ],
   });
   add("filter/removed-person", "mesa-people", {
@@ -665,7 +678,7 @@ function states() {
     count(".views-bar .view-btn", 21),
     expect(VIEW_SHOWN, LONG_VIEWS[19]),
     ellipsed(`${VIEW_SHOWN} .view-name`),
-    widths(".views-bar .view-btn", 0, 260),
+    eachWidth(".views-bar .view-btn", 0, 260),
     scrollsX(".views-row", true),
     oneLine(".views-row", { scrolls: true }),
     inWindow(VIEW_SHOWN),
@@ -724,7 +737,7 @@ function states() {
     filter: filterOf({ only: "open" }),
     actions: [viewExpect("list"), expect(".views-trouble p", "The saved views for this plan come from a newer WebBoard. Update WebBoard to use them."), inWindow(".views-trouble p"), count('.filter-bar [data-filter="save"]', 0), count(".views-trouble button", 0)],
   });
-  const mineBar = [viewExpect("list"), ...filterButtons("Person: all", "Step: all", "Any dates", "More: Mine"), ...filterOn(1), expect("table.list tbody tr[data-lrow] .list-name", "Dome shell delivery, crane and bolts"), count(".mine-note", 0), oneLine(".list-status")];
+  const mineBar = [viewExpect("list"), ...filterButtons("Person: all", "Step: all", "Any dates", "More: Mine"), ...filterOn(1), expect("table.list tbody tr[data-lrow] .list-name", "Dome shell delivery, crane and bolts"), count(".mine-note", 0), partsInLine(".list-status")];
   add("filter/bar/mine/mac", "mesa-people", { place: listPlace, sizes: "smallest", device: ME_MIRA, list: listPrefs({ scope: "mine" }), actions: mineBar });
   add("filter/bar/mine/ipad", "mesa-people-ios-pad", { place: listPlace, sizes: "ipad-11-portrait", device: ME_MIRA, list: listPrefs({ scope: "mine" }), actions: [...mineBar, { hit44: [".filter-bar button", ".list-status button"] }] });
   add("list/mine-needs-me", "mesa", {
@@ -767,7 +780,11 @@ function states() {
       viewExpect("list"),
       expect("table.list tr.grp .grp-name", "Now"),
       expect("table.list tr.grp .grp-name", "Later"),
-      none("table.list tr.grp .grp-name", "Done"),
+      reveal("table.list tbody tr:last-child"),
+      expect("table.list tr.grp .grp-name", "Done"),
+      reveal("table.list"),
+      ...filterButtons("Person: all", "Step: all", "Any dates", "More"),
+      count('.filter-bar [data-filter="clear"]', 0),
       expect('.tool-btn[data-list="group"] .tool-val', "Step"),
       height("table.list tbody tr.grp", 34, 34),
     ],
@@ -1002,12 +1019,12 @@ function states() {
   add("list/sorted-refusal/ipad", "mesa-ios-pad", { place: listPlace, sizes: "ipad-11-portrait", list: byStart, actions: [...refused("touch"), NOTE_BUTTONS] });
   const ADD_IN = (section) => `tr.add-row[data-add="${section}"] input`;
   const NOTICE = ".list-body + .list-notice";
-  const addRows = (sections, px) => [
+  const addRows = (sections, px, part = ".add-cell") => [
     viewExpect("list"),
     count("table.list tbody tr.grp", sections),
     count("table.list tr.add-row", sections),
     height("table.list tr.add-row", px, px),
-    within_("tr.add-row .add-cell", "td", sections),
+    within_(`tr.add-row ${part}`, "td", sections),
   ];
   const noticed = (text) => [expect(`${NOTICE} [role="status"]`, text), expect(`${NOTICE} .list-notice-undo`, "Undo"), count(`${NOTICE} button[aria-label="Close"]`, 1), inWindow(NOTICE), uncovered(`${NOTICE} button`)];
   const addTyped = [
@@ -1025,7 +1042,7 @@ function states() {
     place: listPlace,
     sizes: "ipad-11-portrait",
     list: byHand,
-    actions: [...addRows(5, 34), fontMin("tr.add-row input", 16), { hit44: [".add-row input"], whole: true }, ...addTyped, { hit44: [`${NOTICE} button`] }],
+    actions: [...addRows(5, 34, ".add-plus"), height("tr.add-row .add-in", 44, 44), fontMin("tr.add-row input", 16), { hit44: [".add-row input"], whole: true }, ...addTyped, { hit44: [`${NOTICE} button`] }],
   });
   add("list/add/compact", "mesa-people", { place: listPlace, sizes: "standard", device: compact, list: byHand, actions: [...addRows(5, 28), within_("tr.add-row input", "td", 5)] });
   add("list/add/empty", "blank-plan", {
@@ -1081,8 +1098,9 @@ function states() {
   add("list/edit/name/ipad", "mesa-people-ios-pad", { place: listPlace, sizes: "ipad-11-portrait", list: byHand, actions: [...nameOpened, count(".inspector-overlay-layer", 0), fontMin(EDITOR, 16)] });
   add("list/edit/name/compact", "mesa-people", { place: listPlace, sizes: "standard", device: compact, list: byHand, actions: [viewExpect("list"), clickWith(ROW_NAME("t2"), 0), ...editing("t2", "name", 28), within_(EDITOR, "td", 1)] });
   const dateOpened = [viewExpect("list"), clickWith(CELL("t2", "start"), 0), ...editing("t2", "start", 34), widths(EDITOR, 140, 240)];
-  add("list/edit/date", "mesa-people", { place: listPlace, sizes: "widest", list: byHand, actions: [...dateOpened, count(`${EDITOR}[type="date"]`, 1)] });
-  add("list/edit/date/ipad", "mesa-people-ios-pad", { place: listPlace, sizes: "ipad-11-portrait", list: byHand, actions: [...dateOpened, fontMin(EDITOR, 16)] });
+  const DATE_FLOATS = [`${EDITOR}[type="date"]`];
+  add("list/edit/date", "mesa-people", { place: listPlace, sizes: "widest", floats: DATE_FLOATS, list: byHand, actions: [...dateOpened, count(`${EDITOR}[type="date"]`, 1)] });
+  add("list/edit/date/ipad", "mesa-people-ios-pad", { place: listPlace, sizes: "ipad-11-portrait", floats: DATE_FLOATS, list: byHand, actions: [...dateOpened, fontMin(EDITOR, 16)] });
   const SELECT = ".cell-edit select";
   const stepOpened = [viewExpect("list"), clickWith(CELL("t2", "step"), 0), count(`${CELL("t2", "step")} > .cell-edit`, 1), height(ROW("t2"), 34, 34), height(SELECT, 33, 33), within_(SELECT, "td", 1), valued(SELECT, "now"), inWindow(SELECT), uncovered(SELECT)];
   add("list/edit/step", "mesa-people", { place: listPlace, sizes: "standard-and-smallest", list: byHand, actions: stepOpened });
@@ -1173,6 +1191,7 @@ function states() {
         inWindow(PHONE_NOTICE),
         uncovered(`${PHONE_NOTICE} button`),
         { hit44: [`${PHONE_NOTICE} button`] },
+        partsInLine(PHONE_NOTICE),
         inWindow(PADD_IN),
         uncovered(PADD_IN),
         endsAbove(PADD_IN, PHONE_NOTICE),
@@ -1324,6 +1343,10 @@ function states() {
     actions: [...picks("t2", "m1", "m2"), ...pickedAre(3), click(BULK("step")), click(BULK_ROW, "Done"), ...pickedAre(3), count(".toasts .toast", 1), endsAbove(".toasts", ".selbar"), ...selbarPlaced, inWindow(".toasts")],
   });
   add("select/narrow", "mesa", { place: listPlace, sizes: "sheet-desk", actions: [...picks("t2"), ...pickedAre(1), click(BOX("t3")), ...pickedAre(2), count(".inspector-overlay-layer", 0), ...selbarPlaced] });
+  const PAPER = { v: 1, mode: "fixed", active: "paper", dark: "cyberdeck", light: "daylight", mine: [] };
+  const onPaper = count('html[data-scheme="light"]', 1);
+  add("select/list/light", "mesa-people", { place: listPlace, sizes: "standard", theme: PAPER, actions: [onPaper, ...threePicked, click(BULK("assign")), ...bulkMenu("Assign to", null), uncovered(BULK_ROW)] });
+  add("list/edit/light", "mesa-people", { place: listPlace, sizes: "smallest", theme: PAPER, list: byHand, actions: [onPaper, ...nameOpened, fill(EDITOR, ""), key("Enter", "Enter"), expect(`${NOTICE} [role="alert"]`), inWindow(NOTICE), uncovered(`${NOTICE} button`)] });
   add("select/read-only", "share-viewer", { place: listPlace, sizes: "smallest", net: { ws: "silent" }, actions: [viewExpect("list"), expect(".filter-bar"), count(".pick-box", 0), count("[data-select-mode]", 0), count("table.list.rows-pick", 0)] });
   add("select/density-compact", "mesa", { place: listPlace, sizes: "standard", device: compact, actions: [...threePicked, height("table.list tbody tr[data-lrow]", 28, 28), height(".pick-mark", 18, 18)] });
   add("select/text-small", "mesa", { place: listPlace, sizes: "standard", device: small, actions: [...threePicked, oneLine(".selbar")] });
@@ -1347,7 +1370,7 @@ function states() {
       style("body > .print-sheet", "display", "none"),
     ],
   });
-  add("print/filtered", "mesa", {
+  add("print/filtered", "mesa-print", {
     sizes: "standard",
     shotMedia: "print",
     filter: filterOf({ when: "now" }),
@@ -1861,7 +1884,7 @@ function states() {
       ...GENERAL_PULLS.flatMap(([field, rows]) => [click(`${SETTINGS_SHOWN} button.settings-pick[data-pick="${field}"]`), count(".context-menu", 0), askedExactly([[0, rows]])]),
     ],
   });
-  const FILES_ROWS = ["import", "export", "ics", "backup"].map((row) => `${SETTINGS_SHOWN} [data-settings-row="files.${row}"]`);
+  const FILES_ROWS = ["import", "table", "export", "ics", "backup"].map((row) => `${SETTINGS_SHOWN} [data-settings-row="files.${row}"]`);
   add("settings-files/desk", "mesa", {
     sizes: "desktop-and-compact",
     dialog: true,
@@ -1870,7 +1893,7 @@ function states() {
       click(`${SETTINGS_MODAL} .settings-nav-item`, "Import & export"),
       ...sectionOn("Import & export"),
       ...modalFrame(780, 580),
-      count(`${SETTINGS_SHOWN} .settings-row`, 4),
+      count(`${SETTINGS_SHOWN} .settings-row`, FILES_ROWS.length),
       ...sectionChecks(SETTINGS_SHOWN)[SECTION_SLUGS.indexOf("files")][2],
       ...FILES_ROWS.map((row) => within_(row, SETTINGS_MODAL, 1)),
       ...["ics", "backup"].flatMap((row) => [
@@ -2615,12 +2638,13 @@ function states() {
     expect('[data-col="later"] .col-body .note', "No task here fits the filter."),
     expect('.col-strip[data-strip="done"] .strip-count', "0"),
     count("[data-filter-chip]", 0),
-    oneLine(".filter-bar"),
     inWindow(".filter-bar .filter-count"),
     uncovered(".filter-bar button"),
   ];
-  add("filter/board", "mesa-steps", { place: boardPlace, sizes: "standard-and-smallest", filter: RUNNING, actions: boardFiltered });
-  add("filter/board/ipad", "mesa-steps-ios-pad", { place: boardPlace, sizes: "ipad-11-portrait", filter: RUNNING, actions: [...boardFiltered, { hit44: [".filter-bar button"] }] });
+  add("filter/board", "mesa-steps", { place: boardPlace, sizes: "widest", filter: RUNNING, actions: [...boardFiltered, oneLine(".filter-bar")] });
+  add("filter/board/1440", "mesa-steps", { place: boardPlace, sizes: "panes-1440", filter: RUNNING, actions: [...boardFiltered, height(".filter-bar", 76, 76)] });
+  add("filter/board/smallest", "mesa-steps", { place: boardPlace, sizes: "smallest", filter: RUNNING, actions: [...boardFiltered, height(".filter-bar", 76, 76)] });
+  add("filter/board/ipad", "mesa-steps-ios-pad", { place: boardPlace, sizes: "ipad-11-portrait", filter: RUNNING, actions: [...boardFiltered, oneLine(".filter-bar"), { hit44: [".filter-bar button"] }] });
   add("filter/none-fits/board", "mesa", {
     place: boardPlace,
     sizes: "standard-and-smallest",
@@ -2642,7 +2666,7 @@ function states() {
     expect(".filter-others > span", "In the Timeline, other tasks are"),
     count('.filter-others .seg[role="group"][aria-label="Other tasks in the Timeline"] > button', 2),
     expect('.filter-others button[aria-pressed="true"]', chosen),
-    oneLine(".filter-others"),
+    partsInLine(".filter-others"),
     uncovered(".filter-others button"),
   ];
   const timelineHidden = [
@@ -2655,7 +2679,6 @@ function states() {
     count(".tl-chart [data-bar]", 4),
     count("[data-aside]", 0),
     expect(".tray-title", "Unscheduled · 0 of 5"),
-    oneLine(".filter-bar"),
     uncovered(".filter-bar button"),
   ];
   const timelineDimmed = [
@@ -2670,15 +2693,17 @@ function states() {
     style(".tl-chart .bar[data-aside]", "opacity", "0.22"),
     count(".tl-row.aside[tabindex]", 0),
   ];
-  add("filter/timeline-hidden", "mesa", { place: timelinePlace, sizes: "standard-and-smallest", filter: RUNNING, actions: timelineHidden });
-  add("filter/timeline-hidden/ipad", "mesa-ios-pad", { place: timelinePlace, sizes: "ipad-11-portrait", filter: RUNNING, actions: [...timelineHidden, { hit44: [".filter-bar button", ".filter-others button"] }] });
+  add("filter/timeline-hidden", "mesa", { place: timelinePlace, sizes: "widest", filter: RUNNING, actions: [...timelineHidden, oneLine(".filter-bar")] });
+  add("filter/timeline-hidden/1440", "mesa", { place: timelinePlace, sizes: "panes-1440", filter: RUNNING, actions: [...timelineHidden, height(".filter-bar", 76, 76)] });
+  add("filter/timeline-hidden/smallest", "mesa", { place: timelinePlace, sizes: "smallest", filter: RUNNING, actions: [...timelineHidden, height(".filter-bar", 76, 76)] });
+  add("filter/timeline-hidden/ipad", "mesa-ios-pad", { place: timelinePlace, sizes: "ipad-11-portrait", filter: RUNNING, actions: [...timelineHidden, oneLine(".filter-bar"), { hit44: [".filter-bar button", ".filter-others button"] }] });
   add("filter/timeline-dimmed", "mesa", { place: timelinePlace, sizes: "standard-and-smallest", filter: RUNNING_DIMMED, actions: timelineDimmed });
   add("filter/timeline-dimmed/ipad", "mesa-ios-pad", { place: timelinePlace, sizes: "ipad-11-portrait", filter: RUNNING_DIMMED, actions: [...timelineDimmed, { hit44: [".filter-others button"] }] });
   add("filter/timeline-switch", "mesa", {
     place: timelinePlace,
     sizes: "smallest",
     filter: RUNNING,
-    actions: [count(".tl-row", 6), click('.filter-others [data-others="dim"]'), ...timelineDimmed, click('.filter-others [data-others="hide"]'), ...timelineHidden],
+    actions: [count(".tl-row", 6), click('.filter-others [data-others="dim"]'), ...timelineDimmed, click('.filter-others [data-others="hide"]'), ...timelineHidden, height(".filter-bar", 76, 76)],
   });
   add("filter/none-fits/timeline", "mesa", {
     place: timelinePlace,
@@ -3120,7 +3145,9 @@ function states() {
     actions: [
       expect(".phone-list .plist-top .search-field input"),
       expect('.phone-list .plist-top button[data-list="sort"]'),
-      count(".phone-filter button", 1),
+      expect('.phone-filter [data-filter="open"]', "Filter"),
+      expect(".phone-filter [data-select-mode]", "Select"),
+      count(".phone-filter button", 2),
       count(".phone-list .scope-bar, .phone-list .chip-row", 0),
       height(".phone-list .prow", 56, 56),
       style(".phone-list .prow-name", "text-overflow", "ellipsis"),
@@ -3137,9 +3164,13 @@ function states() {
     expect(".phone-filter button", "Filter"),
     count(".phone-filter .filter-count", 0),
     count(".phone-list .prow", 22),
-    oneLine(".phone-filter"),
+    partsInLine(".phone-filter"),
     unclipped(".phone-filter .view-name"),
     { hit44: [".phone-filter button"] },
+  ];
+  const sheetRowsHit = (parts) => [
+    hitChrome("filterSheet"),
+    ...Array.from({ length: parts }, (_, i) => `.filter-sheet .filter-part:nth-of-type(${i + 1})`).flatMap((part) => [reveal(part), { hit44: [`${part} .filter-row`] }]),
   ];
   const phoneFilterSheet = [
     click(".phone-filter button"),
@@ -3154,11 +3185,11 @@ function states() {
     expect(".phone-filter .phone-filter-name", "All tasks (changed)"),
     expect(".phone-filter .filter-count", "1 of 22 tasks"),
     expect(".phone-filter button", "Filter · 2"),
-    oneLine(".phone-filter"),
+    partsInLine(".phone-filter"),
     inWindow(".sheet"),
     style(".filter-sheet", "padding-left", "20px"),
     trailsIn(".phone-filter > .filter-count", ".phone-filter", 0, ".phone-filter > button"),
-    hitChrome("filterSheet"),
+    ...sheetRowsHit(7),
     reveal('.filter-sheet [data-filter="clear"]'),
     expect('.filter-sheet [data-filter="save"]', "Save as view…"),
     { hit44: ['.filter-sheet [data-filter="clear"]', '.filter-sheet [data-filter="save"]'] },
@@ -3174,7 +3205,7 @@ function states() {
     sheetView("Open work"),
     expect(".phone-filter .phone-filter-name", "Open work"),
     expect('.filter-sheet [data-view-id="viewOpen"][aria-pressed="true"] .view-name', "Open work"),
-    oneLine(".phone-filter"),
+    partsInLine(".phone-filter"),
     { hit44: [".filter-sheet [data-view-id]", `.filter-sheet ${VIEW_MENU}`] },
     click(`.filter-sheet ${VIEW_MENU}`),
   ];
@@ -3196,7 +3227,7 @@ function states() {
     expect(".phone-filter .phone-filter-name", `${LONG_VIEWS[0]} (changed)`),
     ellipsed(".phone-filter .view-name"),
     unclipped(".phone-filter .view-changed"),
-    oneLine(".phone-filter"),
+    partsInLine(".phone-filter"),
     inWindow(".phone-filter .filter-count"),
     trailsIn(".phone-filter > .filter-count", ".phone-filter", 0, ".phone-filter > button"),
     { hit44: [".phone-filter button"] },
@@ -3859,7 +3890,7 @@ function states() {
       board: { v: 1, hidden: [STEP_QA], doneOpen: false },
       actions: [
         expect(".phone-filter .filter-count", "4 of 22 tasks"),
-        oneLine(".phone-filter"),
+        partsInLine(".phone-filter"),
         count(`${tabOf("next")} .step-tab-count.over`, 1),
         expect(`${tabOf("next")} .step-tab-count`, "2"),
         ...pageTo("next"),
@@ -3869,7 +3900,7 @@ function states() {
         expect(`${pageOf(STEP_QA)} .page-left`, "1 of them fits the filter."),
         ...pageTo("later"),
         expect(`${pageOf("later")} .page-body .note`, "No task here fits the filter."),
-        { hit44: [PB_TABS, ".phone-filter button"] },
+        boardHit(".phone-filter button"),
       ],
     });
     add(`phone-filter/timeline${suffix}`, fixture, {
@@ -3879,17 +3910,17 @@ function states() {
       filter: RUNNING,
       actions: [
         expect(".phone-filter .filter-count", "4 of 22 tasks"),
-        oneLine(".phone-filter"),
+        partsInLine(".phone-filter"),
         count(".tl-row", 6),
         count(".filter-others", 0),
         { hit44: [".phone-filter button"] },
         click('.phone-filter [data-filter="open"]'),
         still(),
-        count(".filter-sheet .filter-part", 7),
+        count(".filter-sheet .filter-part", 8),
         expect(".filter-sheet legend", "Other tasks"),
         reveal(".filter-sheet .filter-row", "Dimmed"),
         click(".filter-sheet .filter-row", "Dimmed"),
-        hitChrome("filterSheet"),
+        ...sheetRowsHit(8),
         count(".tl-row", 21),
         count(".tl-row.aside", 13),
       ],
@@ -3943,6 +3974,7 @@ function states() {
     add(`select/phone/toast${suffix}`, fixture, { place: listPlace, sizes, list: byHand, actions: phoneToast(at) });
   });
   add("select/phone/list/android-split", "mesa-android-phone", { place: listPlace, sizes: "android-split", list: byHand, actions: [...phoneRows(SPLIT), shown(".phone-head", 0)] });
+  add("select/phone/list/light", "mesa-android-phone", { place: listPlace, sizes: "android-phones", theme: PAPER, list: byHand, actions: [onPaper, ...phoneRows(ABOVE_TABS)] });
   add("select/phone/board-drag", "mesa-android-phone", {
     place: phoneBoardPlace,
     sizes: "android-phones",
@@ -5288,6 +5320,7 @@ function states() {
   const templateMenu = [click(TEMPLATE_MORE), ...viewMenuShown(TEMPLATE_NAMES[0], ["Rename…", "Delete template"])];
   add("template/sidebar", "mesa-templates", {
     sizes: "both",
+    panes: OUTLINE_CLOSED,
     clip: true,
     actions: [viewExpect("timeline"), ...templatesListed, inWindow(`${TEMPLATES} .entry-template`), uncovered(`${TEMPLATES} .entry-open`), uncovered(TEMPLATE_MORE), ...templateMenu],
   });
@@ -5299,6 +5332,7 @@ function states() {
   });
   add("template/use", "mesa-templates", {
     sizes: "both",
+    panes: OUTLINE_CLOSED,
     dialog: true,
     actions: [
       viewExpect("timeline"),
@@ -5338,12 +5372,17 @@ function states() {
     count(`${NEW_PLAN_POP} .popover-close`, 1),
     inWindow(NEW_PLAN_POP),
     uncovered(`${NEW_PLAN_POP} .popover-close`),
-    uncovered(`${NEW_PLAN_POP} .new-plan-row`),
   ];
+  const newPlanRowsAtOnce = uncovered(`${NEW_PLAN_POP} .new-plan-row`);
+  const newPlanRowsScrolled = NEW_PLAN_ROWS.flatMap((title, i) => {
+    const row = `${NEW_PLAN_POP} li:nth-child(${i + 1}) .new-plan-row`;
+    return [reveal(row, title), uncovered(row)];
+  });
   const newPlanInSheet = [viewExpect("timeline"), click(".toolbar button", "Plans"), expect('.sheet[role="dialog"] .sheet-title', "Plans"), ...newPlanShown];
-  add("new-plan/menu", "mesa-templates", { sizes: "both", dialog: true, clip: true, actions: [viewExpect("timeline"), ...newPlanShown] });
-  add("new-plan/menu/sheet", "mesa-templates", { sizes: "sheet-desk", dialog: true, clip: true, actions: newPlanInSheet });
-  add("new-plan/menu/sheet/android", "mesa-templates-android-pad", { sizes: "ipad-699", dialog: true, clip: true, actions: newPlanInSheet });
+  const SHEET_AND_POP = ['.sheet[role="dialog"]', NEW_PLAN_POP];
+  add("new-plan/menu", "mesa-templates", { sizes: "both", panes: OUTLINE_CLOSED, dialog: true, clip: true, actions: [viewExpect("timeline"), ...newPlanShown, newPlanRowsAtOnce] });
+  add("new-plan/menu/sheet", "mesa-templates", { sizes: "sheet-desk", dialog: SHEET_AND_POP, clip: true, actions: [...newPlanInSheet, newPlanRowsAtOnce] });
+  add("new-plan/menu/sheet/android", "mesa-templates-android-pad", { sizes: "ipad-699", dialog: SHEET_AND_POP, clip: true, actions: [...newPlanInSheet, scrollsX(`${NEW_PLAN_POP} .filter-scroll`, false), ...newPlanRowsScrolled] });
   add("new-plan/menu/overlay", "mesa-templates-ios-pad", {
     sizes: "ipad-overlay-open",
     dialog: true,
@@ -5352,6 +5391,7 @@ function states() {
   });
   add("template/failed", "mesa-templates-failed", {
     sizes: "both",
+    panes: OUTLINE_CLOSED,
     actions: [
       viewExpect("timeline"),
       expect(`${TEMPLATES} .group-title`, "Templates"),
@@ -5368,6 +5408,8 @@ function states() {
 
   const TABLE_DIALOG = '.modal.modal-table[role="dialog"][aria-label="Import a CSV table"]';
   const TABLE_ACTION = "button.button-primary";
+  const TABLE_PASTED = [".table-text"];
+  const TABLE_ACROSS = [".table-text", ".table-preview"];
   const tableOpened = [viewExpect("timeline"), click('.plan-head button[aria-label="Plan menu"]'), click('.plan-menu [role="menuitem"]', "Import CSV…"), count(TABLE_DIALOG, 1)];
   const tableFile = (scope) => [
     click(`${scope} .table-choose button`, "Choose a file…"),
@@ -5408,6 +5450,7 @@ function states() {
   });
   add("import-table/filled", "mesa-table", {
     sizes: "desktop-and-compact",
+    across: TABLE_PASTED,
     dialog: true,
     actions: [
       ...tableOpened,
@@ -5419,7 +5462,7 @@ function states() {
       ...tableFoot,
       reveal(`${TABLE_DIALOG} .table-preview`),
       within_(`${TABLE_DIALOG} .table-preview`, TABLE_DIALOG, 1),
-      scrollsX(`${TABLE_DIALOG} .table-preview`, true),
+      scrollsX(`${TABLE_DIALOG} .table-preview`, false),
       reveal(`${TABLE_DIALOG} .table-problems`),
       within_(`${TABLE_DIALOG} .table-problems`, TABLE_DIALOG, 1),
       unclipped(`${TABLE_DIALOG} .table-problems li`),
@@ -5428,6 +5471,7 @@ function states() {
   });
   add("import-table/new-plan", "mesa-table", {
     sizes: "desktop-and-compact",
+    across: TABLE_PASTED,
     dialog: true,
     actions: [
       ...tableOpened,
@@ -5458,6 +5502,7 @@ function states() {
   });
   add("import-table/ios-pad", "mesa-table-ios-pad", {
     sizes: "ipad-all",
+    across: TABLE_PASTED,
     dialog: true,
     actions: [
       viewExpect("timeline"),
@@ -5503,8 +5548,8 @@ function states() {
     uncovered(`${TABLE_SHEET} .modal-actions button`),
     expect(`${TABLE_SHEET} ${TABLE_ACTION}:not(:disabled, [aria-disabled="true"])`, "Import 5 tasks"),
   ];
-  add("import-table/ios-phone", "mesa-table-ios-phone", { sizes: "phone", dialog: true, actions: tablePhone });
-  add("import-table/android-phone", "mesa-table-android-phone", { sizes: "android-phones", dialog: true, actions: tablePhone });
+  add("import-table/ios-phone", "mesa-table-ios-phone", { sizes: "phone", dialog: true, across: TABLE_ACROSS, actions: tablePhone });
+  add("import-table/android-phone", "mesa-table-android-phone", { sizes: "android-phones", dialog: true, across: TABLE_ACROSS, actions: tablePhone });
 
   const androidToo = (sizes, names, o = {}) =>
     names.forEach((name) => {
@@ -5745,7 +5790,7 @@ function states() {
     if (names.has(s.name)) throw new Error(`layout-probe: two states are named ${s.name}`);
     names.add(s.name);
     const last = s.actions[s.actions.length - 1];
-    if (last === undefined || (last.expect === undefined && last.count === undefined && last.loaded === undefined && last.shown === undefined && last.width === undefined && last.height === undefined && last.style === undefined && last.valued === undefined && last.ellipsed === undefined && last.unclipped === undefined && last.noOverhang === undefined && last.within === undefined && last.fitLabels === undefined && last.weekStart === undefined && last.monthCut === undefined && last.scaleClear === undefined && last.badgeClear === undefined && last.centred === undefined && last.nearCentre === undefined && last.edgeAt === undefined && last.oneLine === undefined && last.headRows === undefined && last.spare === undefined && last.hit44 === undefined && last.fontMin === undefined && last.kept === undefined && last.meets === undefined && last.centreOn === undefined && last.trailsIn === undefined && last.centredIn === undefined && last.centredAcross === undefined && last.corner === undefined && last.inWindow === undefined && last.uncovered === undefined && last.whole === undefined && last.nativeMenu === undefined && last.alerted === undefined && last.aligned === undefined && last.paged === undefined && last.tabBar === undefined && last.insetBy === undefined && last.placed === undefined && last.scrolledTo === undefined && last.stripClear === undefined && last.widths === undefined && last.scrollsX === undefined && last.movedBy === undefined && last.widest === undefined && last.shareOf === undefined && last.endsBefore === undefined)) {
+    if (last === undefined || (last.expect === undefined && last.count === undefined && last.loaded === undefined && last.shown === undefined && last.width === undefined && last.height === undefined && last.style === undefined && last.valued === undefined && last.ellipsed === undefined && last.unclipped === undefined && last.noOverhang === undefined && last.within === undefined && last.fitLabels === undefined && last.weekStart === undefined && last.monthCut === undefined && last.scaleClear === undefined && last.badgeClear === undefined && last.centred === undefined && last.nearCentre === undefined && last.edgeAt === undefined && last.oneLine === undefined && last.headRows === undefined && last.spare === undefined && last.hit44 === undefined && last.fontMin === undefined && last.kept === undefined && last.meets === undefined && last.centreOn === undefined && last.trailsIn === undefined && last.centredIn === undefined && last.centredAcross === undefined && last.corner === undefined && last.inWindow === undefined && last.uncovered === undefined && last.whole === undefined && last.nativeMenu === undefined && last.alerted === undefined && last.aligned === undefined && last.paged === undefined && last.tabBar === undefined && last.insetBy === undefined && last.placed === undefined && last.scrolledTo === undefined && last.stripClear === undefined && last.widths === undefined && last.scrollsX === undefined && last.movedBy === undefined && last.widest === undefined && last.shareOf === undefined && last.endsBefore === undefined && last.endsAbove === undefined)) {
       throw new Error(`layout-probe: state ${s.name} does not end with an expect`);
     }
   });
@@ -5991,11 +6036,13 @@ const SHIM = String.raw`
 })();
 `;
 
-const MEASURE = String.raw`
+export const MEASURE = String.raw`
 (function () {
   var EPS = 1;
   var P = window.__PROBE__;
-  if (typeof P.dialog !== "boolean") throw new Error("__PROBE__ carries no dialog flag");
+  if (typeof P.dialog !== "boolean" && !Array.isArray(P.dialog)) throw new Error("__PROBE__ carries no dialog flag");
+  if (!Array.isArray(P.across)) throw new Error("__PROBE__ carries no list of areas that scroll sideways");
+  if (!Array.isArray(P.floats)) throw new Error("__PROBE__ carries no list of fields that lie over their neighbours");
   var se = document.scrollingElement || document.documentElement;
   var vw = window.innerWidth;
   var vh = window.innerHeight;
@@ -6224,12 +6271,19 @@ const MEASURE = String.raw`
       if (!overflows) continue;
       var last = lastRendered(el);
       if (last === null) continue;
-      var wasTop = el.scrollTop, wasLeft = el.scrollLeft;
-      el.scrollTop = el.scrollHeight; el.scrollLeft = el.scrollWidth;
+      var held = [];
+      for (var a = last; a !== null; a = a.parentElement) {
+        if (a === el || scrolls(a, "Y") || scrolls(a, "X")) held.push({ el: a, top: a.scrollTop, left: a.scrollLeft, down: a === el || scrolls(a, "Y"), along: a === el || scrolls(a, "X") });
+        if (a === el) break;
+      }
+      held.forEach(function (h) {
+        if (h.down) h.el.scrollTop = h.el.scrollHeight;
+        if (h.along) h.el.scrollLeft = h.el.scrollWidth;
+      });
       var pr = el.getBoundingClientRect();
       var lr = last.getBoundingClientRect();
       var reached = lr.bottom <= pr.bottom + 4 && lr.right <= pr.right + 4;
-      el.scrollTop = wasTop; el.scrollLeft = wasLeft;
+      held.forEach(function (h) { h.el.scrollTop = h.top; h.el.scrollLeft = h.left; });
       out.push({ path: sel(el), reached: reached, overflowBy: Math.round(el.scrollHeight - el.clientHeight),
                  last: path(last), lastPosition: getComputedStyle(last).position,
                  lastBottom: Math.round(lr.bottom), paneBottom: Math.round(pr.bottom),
@@ -6321,6 +6375,7 @@ const MEASURE = String.raw`
     var ox = Math.min(x.right, y.right) - Math.max(x.left, y.left);
     return oy > EPS && ox > EPS ? { y: oy, x: ox } : null;
   }
+  var floated = [];
   function paintsOver(a, b) {
     var reach = crosses(extentOf.get(a), inkOf.get(b));
     if (reach === null) return null;
@@ -6328,7 +6383,9 @@ const MEASURE = String.raw`
     (function descend(el) {
       var hit = crosses(inkOf.get(el), inkOf.get(b));
       if (hit !== null && solid(el)) {
-        culprits.push({ el: el, hit: hit });
+        var declared = P.floats.filter(function (s) { return el.matches(s); });
+        if (declared.length > 0) floated.push.apply(floated, declared);
+        else culprits.push({ el: el, hit: hit });
         return;
       }
       var kids = flowKidsOf.get(el) || [];
@@ -6362,6 +6419,14 @@ const MEASURE = String.raw`
 
   var POPUPS = ".overlay, .popover, .context-menu, .popover-scrim, .plan-menu-list, .plan-overlay-layer, .inspector-overlay-layer, .selbar, html[data-selbar] .toasts";
   var ON_TOP = [".tl-head", ".tl-corner", "table.list th", ".col-head"];
+  function scrolledUnder(el, front) {
+    var wrap = el.closest(".list-wrap");
+    if (wrap !== null && el.closest("tbody") !== null && front !== null && front.closest(".toasts") !== null) return true;
+    if (wrap === null || front === null || front.closest(".list-wrap") !== wrap) return false;
+    if (el.closest("tbody") !== null && front.closest("thead") !== null) return wrap.scrollTop > 0;
+    var pinned = front.closest("table.list th");
+    return el.matches("table.list th") && pinned !== null && pinned !== el && pinned.cellIndex === 0 && getComputedStyle(pinned).left === "0px" && wrap.scrollLeft > 0;
+  }
   function coveredUp() {
     var out = [];
     var targets = all.filter(function (el) {
@@ -6373,7 +6438,7 @@ const MEASURE = String.raw`
       if (ink === null || ink === undefined) continue;
       var x = (ink.left + ink.right) / 2;
       var y = (ink.top + ink.bottom) / 2;
-      if (x < 0 || y < 0 || x > vw || y > vh) continue;
+      if (x < 0 || y < 0 || Math.round(x) >= vw || Math.round(y) >= vh) continue;
       var hits = document.elementsFromPoint(x, y).filter(function (h) {
         if (!h.matches(".outline-strip")) return true;
         var sb = h.getBoundingClientRect();
@@ -6381,6 +6446,7 @@ const MEASURE = String.raw`
       });
       var front = hits.length > 0 ? hits[0] : null;
       if (front !== null && (front === el || el.contains(front))) continue;
+      if (scrolledUnder(el, front)) continue;
       if (front !== null && el.matches("table.list th") && front.matches("table.list th > .th-edge") && front.parentElement === el.previousElementSibling) {
         var bandEnd = front.getBoundingClientRect().right;
         if (ink.right <= bandEnd + 0.5) continue;
@@ -6474,10 +6540,20 @@ const MEASURE = String.raw`
   }
   function dialogs() {
     var found = Array.prototype.slice.call(document.querySelectorAll('[role="dialog"]')).filter(rendered);
-    if (found.length !== 1) return { count: found.length, faults: [] };
-    var d = found[0];
+    if (!Array.isArray(P.dialog)) {
+      if (found.length !== 1) return { count: found.length, faults: P.dialog ? [found.length + ' elements have role="dialog", not one'] : [] };
+      return { count: 1, faults: dialogFaults(found[0]) };
+    }
+    var unlike = P.dialog.filter(function (s) { return found.filter(function (d) { return d.matches(s); }).length !== 1; });
+    if (unlike.length > 0 || found.length !== P.dialog.length) {
+      return { count: found.length, faults: [found.length + ' elements have role="dialog" (' + found.map(sel).join(", ") + "), not one each of " + P.dialog.join(" and ")] };
+    }
+    return { count: found.length, faults: Array.prototype.concat.apply([], found.map(dialogFaults)) };
+  }
+  function dialogFaults(d) {
     var box = d.getBoundingClientRect();
     var faults = [];
+    var across = [];
     if (box.left < -EPS || box.top < -EPS || box.right > vw + EPS || box.bottom > vh + EPS) {
       faults.push(path(d) + " lies outside the viewport (" + Math.round(box.left) + "," + Math.round(box.top) + " to " +
         Math.round(box.right) + "," + Math.round(box.bottom) + ")");
@@ -6494,7 +6570,14 @@ const MEASURE = String.raw`
       if (!rendered(el) || overX(el) <= EPS) return;
       var s = getComputedStyle(el);
       if (s.textOverflow === "ellipsis" || s.display === "inline") return;
+      if (P.across.some(function (a) { return el.matches(a); }) && scrolls(el, "X") && inside(el.getBoundingClientRect(), box)) {
+        across.push(el);
+        return;
+      }
       faults.push(path(el) + " overflows horizontally by " + overX(el) + "px inside the dialog");
+    });
+    P.across.forEach(function (a) {
+      if (!across.some(function (el) { return el.matches(a); })) faults.push("no " + a + " scrolls sideways inside " + sel(d) + ", though the state declares it");
     });
     Array.prototype.forEach.call(d.querySelectorAll("button"), function (b) {
       if (!rendered(b)) return;
@@ -6510,7 +6593,7 @@ const MEASURE = String.raw`
         faults.push(path(b) + " (" + JSON.stringify(b.textContent.trim().slice(0, 30)) + ") lies outside the dialog's box");
       }
     });
-    return { count: 1, box: { left: Math.round(box.left), top: Math.round(box.top), right: Math.round(box.right), bottom: Math.round(box.bottom) }, faults: faults.slice(0, 12) };
+    return faults.slice(0, 12);
   }
 
   function textLines(el) {
@@ -6612,6 +6695,7 @@ const MEASURE = String.raw`
     clipped: clipped(),
     panes: panes(),
     overpaints: overpainting,
+    idleFloats: P.floats.filter(function (s) { return floated.indexOf(s) === -1; }),
     covered: coverings,
     toolbar: toolbarControls(),
     names: names(),
@@ -7482,6 +7566,13 @@ window.__probeAct = function (a) {
     if (wsHi - wsLo > 1) return { fail: a.widths[0] + " are " + tenth(wsLo) + ".." + tenth(wsHi) + " px wide, more than 1 px apart" };
     return { ok: true };
   }
+  if (a.eachWidth !== undefined) {
+    var ewEls = Array.prototype.slice.call(document.querySelectorAll(a.eachWidth[0])).filter(onScreen);
+    if (ewEls.length === 0) return { fail: "no " + a.eachWidth[0] + " on screen to measure" };
+    var ewOut = ewEls.filter(function (el) { var w = el.getBoundingClientRect().width; return w < a.eachWidth[1] - 0.5 || w > a.eachWidth[2] + 0.5; });
+    if (ewOut.length > 0) return { fail: ewOut.length + " of " + ewEls.length + " " + a.eachWidth[0] + " are not " + a.eachWidth[1] + ".." + a.eachWidth[2] + " px wide, first " + tenth(ewOut[0].getBoundingClientRect().width) + " px" };
+    return { ok: true };
+  }
   if (a.scrollsX !== undefined) {
     var sxEl = firstShown(a.scrollsX[0]);
     if (sxEl === undefined) return { fail: "no " + a.scrollsX[0] + " on screen to measure" };
@@ -7658,12 +7749,12 @@ window.__probeAct = function (a) {
   if (a.oneLine !== undefined) {
     var lineBar = document.querySelector(a.oneLine);
     if (lineBar === null || !onScreen(lineBar)) return { fail: "no " + a.oneLine + " on screen" };
-    var lineCtls = Array.prototype.slice.call(lineBar.querySelectorAll("button, .seg, .brand-mark, .wordmark")).filter(onScreen);
+    var lineCtls = Array.prototype.slice.call(a.parts === true ? lineBar.children : lineBar.querySelectorAll("button, .seg, .brand-mark, .wordmark")).filter(onScreen);
     var lineTop = lineCtls.filter(function (el) { return !lineCtls.some(function (other) { return other !== el && other.contains(el); }); });
-    if (lineTop.length < 2) return { fail: a.oneLine + " shows " + lineTop.length + " controls, too few to tell a row" };
+    if (lineTop.length < 2) return { fail: a.oneLine + " shows " + lineTop.length + (a.parts === true ? " parts" : " controls") + ", too few to tell a row" };
     var mids = lineTop.map(function (el) { var r0 = el.getBoundingClientRect(); return (r0.top + r0.bottom) / 2; });
     var off = lineTop.filter(function (el, i) { return Math.abs(mids[i] - mids[0]) > 1; });
-    if (off.length > 0) return { fail: a.oneLine + " runs onto more than one row: " + off.map(function (el) { return JSON.stringify((el.getAttribute("aria-label") || el.textContent.trim()).slice(0, 20)); }).join(", ") + " sit off the first control's line" };
+    if (off.length > 0) return { fail: a.oneLine + " runs onto more than one row: " + off.map(function (el) { return JSON.stringify((el.getAttribute("aria-label") || el.textContent.trim()).slice(0, 20)); }).join(", ") + " sit off the first " + (a.parts === true ? "part" : "control") + "'s line" };
     var lineBox = lineBar.getBoundingClientRect();
     var lineScrolls = a.scrolls === true && /^(auto|scroll)$/.test(getComputedStyle(lineBar).overflowX) && lineBar.scrollWidth > lineBar.clientWidth;
     if (lineScrolls && (lineBox.left < -0.5 || lineBox.right > window.innerWidth + 0.5)) return { fail: a.oneLine + " scrolls sideways but runs out of the window" };
@@ -8382,6 +8473,7 @@ function judge(state, viewport, r, errors, notFound, form) {
     const by = o.by.map((b) => `${b.path} (bottom ${b.bottom}, ${b.spill}px past its box, ${b.covers}px onto it)`).join("; ");
     problems.push(`${o.a} paints ${o.overY}x${o.overX}px over ${o.b}, both children of ${o.parent} — by ${by}`);
   });
+  r.idleFloats.forEach((s) => problems.push(`no ${s} lies over its neighbour, though the state declares it`));
   r.covered.forEach((c) => problems.push(`${c.path} is not the topmost thing at its own centre (${c.at}): ${c.on} is, over ${c.stack.join(" / ")}${c.sizes === null ? "" : ` (${c.sizes})`}`));
   if (TOOLBAR.includes(viewport)) {
     if (!r.toolbar.found) problems.push("this viewport renders no .toolbar, so nothing was checked for overlap");
@@ -8394,8 +8486,7 @@ function judge(state, viewport, r, errors, notFound, form) {
     r.names.faults.forEach((f) => problems.push(f));
     r.names.missing.forEach((s) => problems.push(`no ${s} shows one of the long names`));
   }
-  if (state.dialog) {
-    if (r.dialogs.count !== 1) problems.push(`${r.dialogs.count} elements have role="dialog", not one`);
+  if (state.dialog !== false) {
     r.dialogs.faults.forEach((f) => problems.push(f));
   }
   const unloaded = r.fonts.filter((f) => !f.loaded).map((f) => `${f.family} (${f.faces} faces)`);
@@ -8653,6 +8744,8 @@ async function main() {
       clip: state.clip,
       clipIn: state.clipIn,
       dialog: state.dialog,
+      across: state.across,
+      floats: state.floats,
       net: state.net,
       fonts: FONTS,
     }).replace(/</g, "\\u003c");

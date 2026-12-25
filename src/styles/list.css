@@ -477,6 +477,14 @@ table.list .cell-edit :is(input, select) {
   text-align: inherit;
 }
 
+table.list .cell-edit input {
+  text-overflow: ellipsis;
+}
+
+table.list td.item > .cell-edit input {
+  padding-left: 4px;
+}
+
 table.list .cell-edit input[type="date"] {
   min-width: 140px;
 }
@@ -831,9 +839,13 @@ table.list tr.add-row:focus-within td {
 }
 
 .list-notice-text {
-  flex: 1 1 200px;
+  flex: 1 1 140px;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.list-notice > :empty {
+  margin-right: -12px;
 }
 
 .list-notice-undo {

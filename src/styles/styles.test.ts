@@ -1292,6 +1292,20 @@ describe("selecting several tasks", () => {
   });
 });
 
+describe("the List's open cell and notice", () => {
+  const of = (sel: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 0).map((r) => r.decls));
+
+  it("opens a name where its text stood, and ends a long one in an ellipsis", () => {
+    expect([of("table.list td.item > .cell-edit input")["padding-left"], of("td.item > .cell-open")["padding-left"]]).toEqual(["4px", "4px"]);
+    expect(of("table.list .cell-edit input")["text-overflow"]).toBe("ellipsis");
+  });
+
+  it("keeps a notice's text and buttons on one line on a phone, and gives its empty region no gap", () => {
+    expect(of(".list-notice-text")["flex"]).toBe("1 1 140px");
+    expect([of(".list-notice")["gap"], of(".list-notice > :empty")["margin-right"]]).toEqual(["8px 12px", "-12px"]);
+  });
+});
+
 describe("the saved views", () => {
   const of = (sel: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 0).map((r) => r.decls));
 

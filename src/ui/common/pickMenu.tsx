@@ -30,10 +30,7 @@ export const pointBelowEnd = (el: HTMLElement): Point => {
   return { x: r.right, y: r.bottom + 4, edge: "end" };
 };
 
-export const pointAbove = (el: HTMLElement): Point => {
-  const r = el.getBoundingClientRect();
-  return { x: r.left, y: r.top - 4, above: true };
-};
+export const pointAbove = (el: HTMLElement, over: HTMLElement = el): Point => ({ x: el.getBoundingClientRect().left, y: over.getBoundingClientRect().top - 4, above: true });
 
 export function usePickMenu(name: string): PickMenu {
   const native = useNativeMenu(name);
