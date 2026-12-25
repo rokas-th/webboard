@@ -49,6 +49,15 @@ export const COPY_TEXT = {
   closed: (name: string): string => `${q(name)} is no longer open, so nothing was copied.`,
 } as const;
 
+export const NEW_PLAN_TEXT = {
+  button: "New plan…",
+  creating: "Creating…",
+  title: "New plan",
+  empty: "Empty plan",
+  fromTemplate: (name: string): string => `From template: ${name}`,
+  fromPlan: (name: string): string => `From this plan: ${name}`,
+} as const;
+
 export const TEMPLATE_TEXT = {
   heading: "Templates",
   saveMenu: "Save as template…",

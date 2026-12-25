@@ -193,7 +193,7 @@ describe("the plan list shortcut and palette entry", () => {
     await shown(await made());
     const nav = list();
     if (nav === null) throw new Error("no plan list");
-    const inside = within(nav).getByRole("button", { name: "New plan" });
+    const inside = within(nav).getByRole("button", { name: "New plan…" });
     inside.focus();
     expect(document.activeElement).toBe(inside);
     press(inside, "b", { meta: true });
@@ -205,7 +205,7 @@ describe("the plan list shortcut and palette entry", () => {
     await shown(await made());
     const nav = list();
     if (nav === null) throw new Error("no plan list");
-    const inside = within(nav).getByRole("button", { name: "New plan" });
+    const inside = within(nav).getByRole("button", { name: "New plan…" });
     inside.focus();
     press(inside, "k", { meta: true });
     const item = screen.getByText("Hide the plan list").closest('[role="option"]');
@@ -220,7 +220,7 @@ describe("the plan list shortcut and palette entry", () => {
     await shown(await made());
     const nav = list();
     if (nav === null) throw new Error("no plan list");
-    within(nav).getByRole("button", { name: "New plan" }).focus();
+    within(nav).getByRole("button", { name: "New plan…" }).focus();
     act(() => setScreen(1000, 800));
     await settle();
     expect(list()).toBeNull();
@@ -233,7 +233,7 @@ describe("the plan list shortcut and palette entry", () => {
     await shown(await made());
     const nav = list();
     if (nav === null) throw new Error("no plan list");
-    const inside = within(nav).getByRole("button", { name: "New plan" });
+    const inside = within(nav).getByRole("button", { name: "New plan…" });
     inside.focus();
     act(() => inside.blur());
     await settle();
@@ -247,7 +247,7 @@ describe("the plan list shortcut and palette entry", () => {
     await shown(await made());
     const nav = list();
     if (nav === null) throw new Error("no plan list");
-    const inside = within(nav).getByRole("button", { name: "New plan" });
+    const inside = within(nav).getByRole("button", { name: "New plan…" });
     inside.focus();
     act(() => {
       inside.blur();
@@ -261,7 +261,7 @@ describe("the plan list shortcut and palette entry", () => {
     await shown(await made());
     const nav = list();
     if (nav === null) throw new Error("no plan list");
-    const inside = within(nav).getByRole("button", { name: "New plan" });
+    const inside = within(nav).getByRole("button", { name: "New plan…" });
     inside.focus();
     act(() => inside.blur());
     await settle();

@@ -518,11 +518,17 @@ function WideShell(p: WideProps) {
     if (session === null) throw new Error("Shell: no open plan to save as a template");
     setSaving(askSave(registry, session));
   };
-  const fromTemplate = (id: TemplateId): void => {
+  const closePlanList = (): void =>
     flushSync(() => {
       setSheet(null);
       closeDrawer();
     });
+  const copyFromList = (): void => {
+    closePlanList();
+    copyPlan();
+  };
+  const fromTemplate = (id: TemplateId): void => {
+    closePlanList();
     setCopying(askTemplate(registry, id, ui.plan));
   };
   const runner = useMemo(() => (session === null ? null : runWith(session, openChoice)), [session, openChoice]);
@@ -839,6 +845,7 @@ function WideShell(p: WideProps) {
         openPeople();
       }}
       onTemplate={fromTemplate}
+      source={session === null || liveItems(session.view().plan).length === 0 ? null : { name: session.view().plan.name, onDuplicate: copyFromList }}
     />
   );
 

@@ -425,7 +425,8 @@ describe('compact shell, data-form="compact"', () => {
     if (nav === null) throw new Error("no Plans navigation");
     const box = nav.querySelector(".sidebar-new");
     if (!(box instanceof HTMLElement)) throw new Error("no sidebar New plan");
-    fireEvent.click(within(box).getByRole("button"));
+    fireEvent.click(within(box).getByRole("button", { name: "New plan…" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "New plan" })).getByRole("button", { name: "Empty plan" }));
     await settle();
     expect(screen.queryByRole("dialog")).toBeNull();
     const name = document.querySelector('.plan-head h1 input[aria-label="Plan name"]');

@@ -11,6 +11,7 @@ import { EarlierLine } from "./EarlierLine";
 import { EntryFailure } from "./EntryFailure";
 import { EntryTag, LocalLine } from "./LocalLine";
 import { canMoveToSpace } from "./moving";
+import { NewPlanMenu, type OpenPlanSource } from "./NewPlanMenu";
 import { useRowHandOver } from "./rowHandOver";
 import { TemplatesSection } from "./TemplatesSection";
 import { UpdateLine, useUpdates } from "./UpdateLine";
@@ -48,6 +49,7 @@ interface SidebarProps {
   onJoinShare(): void;
   onPeople(id: PlanId): void;
   onTemplate(id: TemplateId): void;
+  source: OpenPlanSource | null;
 }
 
 export function Sidebar(p: SidebarProps) {
@@ -73,7 +75,7 @@ export function Sidebar(p: SidebarProps) {
   return (
     <nav ref={nav} id={PLAN_LIST_ID} className="sidebar" aria-label="Plans">
       <div className="sidebar-new">
-        <NewPlanButton creating={p.creating} onNew={p.onNew} />
+        <NewPlanMenu registry={p.registry} creating={p.creating} source={p.source} onEmpty={p.onNew} onTemplate={p.onTemplate} />
       </div>
       <div className="group-title">Plans</div>
       <ul className="entries">

@@ -5,32 +5,37 @@ import { AppError } from "../../services/ipc";
 import type { PlanListing, Registry } from "../../store/registry";
 import type { PlanSession } from "../../store/session";
 import { setReducedMotion } from "../../test/matchMedia";
-import { ANDROID_TABLET, IPAD, LINUX, WINDOWS, setPlatform } from "../../test/platform";
+import { ANDROID_TABLET, IPAD, LINUX, WINDOWS, setPlatform, stubVisualViewport } from "../../test/platform";
 import { seedPanesClosed } from "../../test/panes";
 import { MESA_SEED, testSession, type TestSession } from "../../test/session";
 import { setScreen } from "../../test/setup";
 import { shellFor } from "../../test/shell";
-import { hold, resetTauri, tauri } from "../../test/tauriMock";
+import { emitFromRust, hold, resetTauri, tauri } from "../../test/tauriMock";
 import { withSync } from "../../test/withSync";
 import { clearToasts } from "../../design/ui/Toast";
 import { PLACE_KEY } from "../state";
 import { PaneOverlay } from "./PlanOverlay";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
+vi.mock("@tauri-apps/api/event", () => import("../../test/tauriMock"));
 
 const sessions: PlanSession[] = [];
 const OTHER: PlanId = "zz000000001";
 const ON_IPAD: Partial<Registry> = { device: { deviceId: "ipad", name: "iPad", platform: "ios" } };
+
+let unstub = (): void => undefined;
 
 beforeEach(() => {
   window.localStorage.clear();
   resetTauri({});
   setPlatform(IPAD);
   setScreen(834, 1194);
+  unstub = stubVisualViewport();
 });
 
 afterEach(async () => {
   cleanup();
+  unstub();
   clearToasts();
   vi.restoreAllMocks();
   await Promise.all(sessions.splice(0).map((s) => s.close()));
@@ -70,6 +75,16 @@ const bar = (): HTMLElement => {
   const el = document.querySelector("header.toolbar");
   if (!(el instanceof HTMLElement)) throw new Error("no toolbar");
   return el;
+};
+
+const chooseEmpty = async (): Promise<void> => {
+  await settle();
+  const asked = tauri.calls.filter((c) => c.cmd === "menu_show").map((c) => (c.args as { menu: { token: string } }).menu);
+  expect(asked).toHaveLength(1);
+  act(() => {
+    emitFromRust("menu-ended", { token: asked[0].token });
+    emitFromRust("menu-chosen", { token: asked[0].token, id: "empty" });
+  });
 };
 
 const toggle = (): HTMLElement => within(bar()).getByRole("button", { name: "Plan list" });
@@ -242,7 +257,8 @@ describe("the plan list overlay on an iPad at 700-1179", () => {
     const createPlan = vi.fn(() => new Promise<PlanId>((r) => (made_ = r)));
     await shown(t, twoPlans(t, { createPlan, session: () => new Promise<PlanSession>(() => undefined) }));
     fireEvent.click(toggle());
-    fireEvent.click(within(opened()).getByRole("button", { name: "New plan" }));
+    fireEvent.click(within(opened()).getByRole("button", { name: "New plan…" }));
+    await chooseEmpty();
     expect(createPlan).toHaveBeenCalledTimes(1);
     await settle();
     expect(toggle().getAttribute("aria-expanded")).toBe("true");
@@ -256,7 +272,8 @@ describe("the plan list overlay on an iPad at 700-1179", () => {
     const createPlan = vi.fn(() => Promise.reject(new AppError("store.io", "the disk is full")));
     await shown(t, twoPlans(t, { createPlan }));
     fireEvent.click(toggle());
-    fireEvent.click(within(opened()).getByRole("button", { name: "New plan" }));
+    fireEvent.click(within(opened()).getByRole("button", { name: "New plan…" }));
+    await chooseEmpty();
     await settle();
     expect(createPlan).toHaveBeenCalledTimes(1);
     expect(screen.getByText(/the disk is full/)).toBeTruthy();
@@ -299,8 +316,8 @@ describe("the plan list overlay on an iPad at 700-1179", () => {
     const d = opened();
     act(() => d.blur());
     press(document.body, "Tab");
-    expect(document.activeElement).toBe(within(d).getByRole("button", { name: "New plan" }));
-    act(() => within(d).getByRole("button", { name: "New plan" }).blur());
+    expect(document.activeElement).toBe(within(d).getByRole("button", { name: "New plan…" }));
+    act(() => within(d).getByRole("button", { name: "New plan…" }).blur());
     press(document.body, "Tab", { shift: true });
     const stops = Array.from(d.querySelectorAll<HTMLElement>("button:not(:disabled)"));
     expect(document.activeElement).toBe(stops[stops.length - 1]);
@@ -315,14 +332,14 @@ describe("the plan list overlay on an iPad at 700-1179", () => {
     within(d).getByRole("navigation", { name: "Plans" }).append(stray);
     act(() => stray.focus());
     press(stray, "Tab");
-    expect(document.activeElement).toBe(within(d).getByRole("button", { name: "New plan" }));
+    expect(document.activeElement).toBe(within(d).getByRole("button", { name: "New plan…" }));
     stray.remove();
   });
 
   it("gives the button focus when closed from the palette", async () => {
     await shown(await made());
     fireEvent.click(toggle());
-    const newPlan = within(opened()).getByRole("button", { name: "New plan" });
+    const newPlan = within(opened()).getByRole("button", { name: "New plan…" });
     act(() => newPlan.focus());
     press(newPlan, "k", { meta: true });
     const item = screen.getByText("Hide the plan list").closest('[role="option"]');
@@ -410,7 +427,7 @@ describe("the plan list overlay on an iPad at 700-1179", () => {
     await shown(await made());
     fireEvent.click(toggle());
     const d = opened();
-    const newPlan = within(d).getByRole("button", { name: "New plan" });
+    const newPlan = within(d).getByRole("button", { name: "New plan…" });
     const close = within(d).getByRole("button", { name: "Close" });
     press(d, "Tab");
     expect(document.activeElement).toBe(newPlan);

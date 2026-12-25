@@ -10,11 +10,11 @@ import { Registry } from "../../store/registry";
 import type { PlanSession } from "../../store/session";
 import type { Template } from "../../store/templates";
 import { CH_ZH } from "../../test/fixtures/calendars";
-import { IPAD, MAC, setPlatform, stubVisualViewport } from "../../test/platform";
+import { ANDROID_TABLET, IPAD, MAC, setPlatform, stubVisualViewport } from "../../test/platform";
 import { testSession, type SeedItem } from "../../test/session";
 import { setScreen } from "../../test/setup";
 import { seededStore, shellFor } from "../../test/shell";
-import { tauri } from "../../test/tauriMock";
+import { emitFromRust, tauri } from "../../test/tauriMock";
 import { namesOnDisk, savedTemplate, templatesOnDisk, type TemplateDisk } from "../../test/templates";
 import { withSync } from "../../test/withSync";
 import { Shell } from "./Shell";
@@ -388,6 +388,151 @@ describe("the menu of a template", () => {
     const [shown] = tauri.calls.filter((c) => c.cmd === "menu_show");
     expect(shown.args).toMatchObject({ menu: { sections: [{ title: null, rows: [{ id: "rename", title: "Rename…" }, { id: "delete", title: "Delete template" }] }] } });
     expect(document.querySelector(".context-menu")).toBeNull();
+  });
+});
+
+describe("New plan…", () => {
+  const newPlan = (): HTMLElement => within(nav()).getByRole("button", { name: "New plan…" });
+  const pop = (): HTMLElement => screen.getByRole("dialog", { name: "New plan" });
+  const popRows = (): (string | null)[] => Array.from(pop().querySelectorAll("li button")).map((b) => b.textContent);
+  const popRow = (name: string): HTMLElement => within(pop()).getByRole("button", { name });
+  const openPop = (): void => {
+    newPlan().focus();
+    fireEvent.click(newPlan());
+  };
+  const key = (k: string, o: { shiftKey?: boolean } = {}): void => {
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: k, ...o });
+  };
+
+  it("opens a popover with an empty plan, each template and the open plan, and creates nothing by itself", async () => {
+    const { registry } = await opened([await later("t1", "Mirror run"), await later("t2", "Dome run")]);
+    const createPlan = vi.spyOn(registry, "createPlan");
+    expect([newPlan().getAttribute("aria-haspopup"), newPlan().getAttribute("aria-expanded")]).toEqual(["dialog", "false"]);
+    openPop();
+    expect(popRows()).toEqual(["Empty plan", "From template: Mirror run", "From template: Dome run", "From this plan: Alpha"]);
+    expect([within(pop()).getAllByRole("button", { name: "Close" }).length, newPlan().getAttribute("aria-expanded"), pop().hasAttribute("data-keys-off")]).toEqual([1, "true", true]);
+    expect(within(pop()).getByRole("heading", { name: "New plan" })).toBeTruthy();
+    fireEvent.click(within(pop()).getByRole("button", { name: "Close" }));
+    expect([screen.queryByRole("dialog"), document.activeElement === newPlan(), createPlan.mock.calls]).toEqual([null, true, []]);
+  });
+
+  it("reads the same without templates, and leaves the open plan out while it has no item", async () => {
+    await opened([], { plans: ["Alpha", "Beta"] });
+    openPop();
+    expect(popRows()).toEqual(["Empty plan", "From this plan: Alpha"]);
+    key("Escape");
+    fireEvent.click(within(nav()).getByRole("button", { name: "Beta" }));
+    await settle();
+    openPop();
+    expect(popRows()).toEqual(["Empty plan"]);
+  });
+
+  it("creates and opens an empty plan with its name ready to type over", async () => {
+    const { registry } = await opened([await later("t1", "Mirror run")]);
+    const createPlan = vi.spyOn(registry, "createPlan");
+    openPop();
+    fireEvent.click(popRow("Empty plan"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await settle();
+    expect([createPlan.mock.calls, currentName(), document.activeElement?.getAttribute("aria-label")]).toEqual([[["New plan"]], "New plan", "Plan name"]);
+  });
+
+  it("opens the dialog of a template and of the open plan, and gives the focus back to the button", async () => {
+    await opened([await later("t1", "Mirror run")]);
+    openPop();
+    fireEvent.click(popRow("From template: Mirror run"));
+    expect(screen.getAllByRole("dialog")).toEqual([dialog("New plan from “Mirror run”")]);
+    await press(dialog("New plan from “Mirror run”"), "Cancel");
+    expect(document.activeElement).toBe(newPlan());
+    openPop();
+    fireEvent.click(popRow("From this plan: Alpha"));
+    expect([screen.getAllByRole("dialog").length, nameField(dialog("Duplicate plan")).value]).toEqual([1, "Alpha copy"]);
+    await press(dialog("Duplicate plan"), "Cancel");
+    expect(document.activeElement).toBe(newPlan());
+  });
+
+  it("is worked with the keys: arrows between the rows, Tab to the ✕ and Escape back to the button", async () => {
+    await opened([await later("t1", "Mirror run")]);
+    openPop();
+    expect(document.activeElement).toBe(popRow("Empty plan"));
+    key("ArrowDown");
+    expect(document.activeElement).toBe(popRow("From template: Mirror run"));
+    key("End");
+    expect(document.activeElement).toBe(popRow("From this plan: Alpha"));
+    key("Tab");
+    expect(document.activeElement).toBe(within(pop()).getByRole("button", { name: "Close" }));
+    key("Tab");
+    expect(document.activeElement).toBe(popRow("Empty plan"));
+    key("Tab", { shiftKey: true });
+    expect(document.activeElement).toBe(within(pop()).getByRole("button", { name: "Close" }));
+    key("Escape");
+    expect([screen.queryByRole("dialog"), document.activeElement === newPlan()]).toEqual([null, true]);
+  });
+
+  it("closes alone on Escape over the plan drawer, and takes the drawer with it once a row is picked", async () => {
+    setScreen(834, 1194);
+    await opened([await later("t1", "Mirror run")], { platform: ANDROID_TABLET });
+    const toolbar = document.querySelector<HTMLElement>("header.toolbar");
+    if (toolbar === null) throw new Error("no toolbar");
+    const button = within(toolbar).getByRole("button", { name: "Plan list" });
+    fireEvent.click(button);
+    await settle();
+    openPop();
+    key("Escape");
+    expect([screen.queryByRole("dialog", { name: "New plan" }), button.getAttribute("aria-expanded"), document.activeElement === newPlan()]).toEqual([null, "true", true]);
+    openPop();
+    fireEvent.click(popRow("From this plan: Alpha"));
+    await settle();
+    expect([button.getAttribute("aria-expanded"), nameField(dialog("Duplicate plan")).value]).toEqual(["false", "Alpha copy"]);
+    await press(dialog("Duplicate plan"), "Cancel");
+    expect(document.activeElement).toBe(button);
+  });
+
+  it("closes the Plans sheet of a narrow window once a row is picked", async () => {
+    setScreen(760, 900);
+    await opened([await later("t1", "Mirror run")]);
+    fireEvent.click(screen.getByRole("button", { name: "Plans" }));
+    await settle();
+    openPop();
+    fireEvent.click(popRow("From template: Mirror run"));
+    await settle();
+    expect(screen.getAllByRole("dialog")).toEqual([dialog("New plan from “Mirror run”")]);
+  });
+
+  it("is the system's own menu on an iPad, with the same rows", async () => {
+    unstub.run = stubVisualViewport();
+    await opened([await later("t1", "Mirror run")], { platform: IPAD });
+    expect(newPlan().getAttribute("aria-haspopup")).toBe("menu");
+    fireEvent.click(newPlan());
+    await settle();
+    const [asked] = tauri.calls.filter((c) => c.cmd === "menu_show");
+    expect(asked.args).toMatchObject({ menu: { sections: [{ title: null, rows: [{ title: "Empty plan" }, { title: "From template: Mirror run" }, { title: "From this plan: Alpha" }] }] } });
+    expect(screen.queryByRole("dialog", { name: "New plan" })).toBeNull();
+    const { token, sections } = (asked.args as { menu: { token: string; sections: { rows: { id: string }[] }[] } }).menu;
+    act(() => {
+      emitFromRust("menu-ended", { token });
+      emitFromRust("menu-chosen", { token, id: sections[0].rows[1].id });
+    });
+    expect(nameField(dialog("New plan from “Mirror run”")).value).toBe("Mirror run");
+  });
+
+  it("stays New plan in the empty state, which creates at once", async () => {
+    const template = await later("t1", "Mirror run");
+    await seededStore([]);
+    tauri.answers.device_info = () => ({ deviceId: "mac", platform: MAC.os });
+    templatesOnDisk([template]);
+    const registry = await Registry.open({ clock: fixedClock(TODAY) });
+    registries.push(registry);
+    render(withSync(<Shell registry={registry} clock={fixedClock(TODAY)} />));
+    await settle();
+    const state = document.querySelector<HTMLElement>(".empty-state");
+    if (state === null) throw new Error("no empty state");
+    openPop();
+    expect(popRows()).toEqual(["Empty plan", "From template: Mirror run"]);
+    key("Escape");
+    fireEvent.click(within(state).getByRole("button", { name: "New plan" }));
+    await settle();
+    expect(currentName()).toBe("New plan");
   });
 });
 

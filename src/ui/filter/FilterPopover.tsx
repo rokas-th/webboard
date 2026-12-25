@@ -1,32 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
-import { Popover } from "../common/Popover";
-import { systemBars } from "../common/systemBars";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { PopUnder } from "../common/PopUnder";
 import { WHENS } from "./filter";
 import { MoreParts, ValueTicks, type PartProps } from "./FilterParts";
 import { DATES, MORE, PERSON, STEP, WHEN_LABELS } from "./text";
 import type { FilterPart } from "./values";
 
-const POP_GAP = 6;
-const EDGE_GAP = 8;
-const POP_WIDTH = 260;
 const CHECK = "✓";
-
-interface Place {
-  top: number;
-  left: number;
-  max: number;
-}
-
-const placeUnder = (anchor: HTMLElement): Place => {
-  const box = anchor.getBoundingClientRect();
-  const top = box.bottom + POP_GAP;
-  return {
-    top,
-    left: Math.max(EDGE_GAP, Math.min(box.left, document.documentElement.clientWidth - POP_WIDTH - EDGE_GAP)),
-    max: Math.max(window.innerHeight - systemBars().bottom - top - EDGE_GAP, 0),
-  };
-};
 
 const TITLES: Readonly<Record<FilterPart, string>> = { person: PERSON, step: STEP, dates: DATES, more: MORE };
 
@@ -76,13 +55,6 @@ const bodyOf = (part: FilterPart, p: PartProps & { onClose(): void }): ReactNode
 export function FilterPopover(p: PartProps & { part: FilterPart; anchor: HTMLElement; onClose(): void }) {
   const { part, anchor, ...rest } = p;
   const body = useRef<HTMLDivElement>(null);
-  const [place, setPlace] = useState<Place>(() => placeUnder(anchor));
-
-  useEffect(() => {
-    const onResize = (): void => setPlace(placeUnder(anchor));
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, [anchor]);
 
   useLayoutEffect(() => {
     const root = body.current;
@@ -92,15 +64,9 @@ export function FilterPopover(p: PartProps & { part: FilterPart; anchor: HTMLEle
     first.focus();
   }, [part]);
 
-  return createPortal(
-    <div className="filter-pop-host" style={{ top: place.top, left: place.left, width: POP_WIDTH }}>
-      <Popover label={TITLES[part]} className="filter-pop" returnFocus={anchor} onClose={p.onClose}>
-        <div ref={body} className="filter-body" style={{ maxHeight: place.max }}>
-          <h3 className="filter-pop-title">{TITLES[part]}</h3>
-          <div className="filter-scroll">{bodyOf(part, rest)}</div>
-        </div>
-      </Popover>
-    </div>,
-    document.body,
+  return (
+    <PopUnder title={TITLES[part]} anchor={anchor} body={body} onClose={p.onClose}>
+      {bodyOf(part, rest)}
+    </PopUnder>
   );
 }

@@ -155,6 +155,10 @@ const newPlanIn = (nav: HTMLElement): HTMLElement => {
   return within(box).getByRole("button");
 };
 
+const chooseEmptyPlan = (): void => {
+  fireEvent.click(within(screen.getByRole("dialog", { name: "New plan" })).getByRole("button", { name: "Empty plan" }));
+};
+
 const trashSection = (): HTMLElement | null => screen.queryByRole("region", { name: "Trash" });
 
 const xdoc = (c: Call): string | null => new Headers(c.options?.headers).get("x-doc");
@@ -1770,6 +1774,7 @@ describe("Shell on Registry.open", () => {
       pressed.focus();
       fireEvent.click(pressed);
     });
+    if (from === "sidebar") chooseEmptyPlan();
     await settle();
     expect(document.activeElement).toBe(pressed);
     const creating = screen.getAllByRole("button", { name: "Creating…" });
@@ -1816,6 +1821,7 @@ describe("Shell on Registry.open", () => {
     expect(currentName()).toBe("Alpha");
     const nav = screen.getByRole("navigation", { name: "Plans" });
     fireEvent.click(newPlanIn(nav));
+    chooseEmptyPlan();
     await settle();
     await settle();
     const localAppends = tauri.calls.slice(from).filter((c) => c.cmd === "store_append" && xdoc(c) === "local");
@@ -1830,6 +1836,7 @@ describe("Shell on Registry.open", () => {
     await settle();
     vi.spyOn(registry, "createPlan").mockRejectedValueOnce(new AppError("store.io", "Could not save the plan: disk full."));
     fireEvent.click(newPlanIn(nav));
+    chooseEmptyPlan();
     await settle();
     expect(toastNodes().filter((n) => n.textContent === "Could not save the plan: disk full.").map((n) => n.className)).toEqual(["toast bad"]);
     expect(registry.plans()).toHaveLength(3);

@@ -506,7 +506,7 @@ describe("a viewer", () => {
   const EDITS = 'button, input, textarea, select, [contenteditable="true"], [draggable="true"]';
   const VIEW_ONLY = [
     /^(Synced|Timeline|Board|List|Zoom out|Zoom in|Fit|Today|⌘K|Search|Settings|Plan list|Display options|Inspector)$/,
-    /^(New plan|HarbourFROM MIRA|Open a shared plan…|EDITOR|VIEWER|Plan menu)$/,
+    /^(New plan…|HarbourFROM MIRA|Open a shared plan…|EDITOR|VIEWER|Plan menu)$/,
     /^(Choose region|Working time.*|Baselines.*|History.*)$/,
     /^(Previous item|Next item|Open as modal|Close)$/,
     /^((Now|Next|Later) options|Collapse (Now|Next|Later)|Done, 0 items\. Expand)$/,

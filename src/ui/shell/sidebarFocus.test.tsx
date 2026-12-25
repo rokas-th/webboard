@@ -93,10 +93,10 @@ describe("a plan row that leaves its list hands the focus on", () => {
     expect(document.activeElement).toBe(control(plansList(), "Beta", "Move to Trash"));
   });
 
-  it("Move to Trash on the only row hands the focus to New plan", async () => {
+  it("Move to Trash on the only row hands the focus to New plan…", async () => {
     await mounted(["Alpha"]);
     await pressWithFocus(control(plansList(), "Alpha", "Move to Trash"));
-    expect(document.activeElement).toBe(within(nav()).getByRole("button", { name: "New plan" }));
+    expect(document.activeElement).toBe(within(nav()).getByRole("button", { name: "New plan…" }));
   });
 
   it("Restore hands the focus to Restore of the row that took its place in the Trash", async () => {
@@ -125,7 +125,7 @@ describe("a plan row that leaves its list hands the focus on", () => {
     await pressWithFocus(control(trashList(), "Alpha", "Delete forever"));
     const d = screen.getByRole("dialog", { name: "Delete “Alpha” forever?" });
     await pressWithFocus(within(d).getByRole("button", { name: "Cancel" }));
-    const elsewhere = within(nav()).getByRole("button", { name: "New plan" });
+    const elsewhere = within(nav()).getByRole("button", { name: "New plan…" });
     act(() => elsewhere.focus());
     const alpha = registryIdOf(r, "Alpha");
     await act(async () => r.purgePlan(alpha));
