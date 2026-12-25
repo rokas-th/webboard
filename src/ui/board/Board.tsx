@@ -250,6 +250,17 @@ export function Board(p: { session: PlanSession; readOnly: boolean; filtered: Fi
     };
   }, []);
 
+  const { follow } = ui;
+  useEffect(() => {
+    if (follow === null) return;
+    const root = lane.current;
+    if (root === null) throw new Error("Board: no lane to scroll");
+    const at = [...root.querySelectorAll<HTMLElement>("[data-card]")].find((c) => c.dataset.card === follow);
+    if (at === undefined) throw new Error(`Board: no card for ${follow} to keep in view`);
+    at.scrollIntoView({ block: "nearest", inline: "nearest" });
+    setUi({ follow: null });
+  }, [follow, setUi]);
+
   const setPrefs = (next: BoardPrefs): boolean => writeBoardPrefs(window.localStorage, view.plan.id, next, live);
 
   const columnEl = (id: StepId): HTMLElement => {

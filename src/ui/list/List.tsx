@@ -19,6 +19,7 @@ import { HoldGesture, type HoldEvent } from "../board/hold";
 import type { Point } from "../common/ContextMenu";
 import { useBackLayer } from "../common/dismiss";
 import { pointBelow, usePickMenu } from "../common/pickMenu";
+import { clearBelow } from "../common/scrollClear";
 import { EMPTY_PLAN } from "../copy";
 import { useDetail } from "../detail/DetailContext";
 import { useDateStyle, useLook, useMe } from "../DeviceProvider";
@@ -182,7 +183,7 @@ const portOf = (el: HTMLElement): Port => {
 
 const scrollToEntry = (el: HTMLElement, headH: number, at: number, rowH: number): boolean => {
   const top = at * rowH;
-  const bottom = headH + (at + 1) * rowH;
+  const bottom = headH + (at + 1) * rowH + clearBelow(el);
   if (top < el.scrollTop) el.scrollTop = top;
   else if (bottom > el.scrollTop + el.clientHeight) el.scrollTop = bottom - el.clientHeight;
   else return false;
@@ -362,6 +363,19 @@ function ListTable(p: ListProps) {
     if (thead === null) throw new Error("List: no header");
     if (scrollToEntry(el, thead.offsetHeight, selectedAt, rowH)) setPort(portOf(el));
   }, [lastPicked, selectedAt, rowH]);
+
+  const { follow } = ui;
+  const followAt = follow === null ? -1 : entries.findIndex((e) => e.kind === "row" && e.id === follow);
+
+  useEffect(() => {
+    if (follow === null) return;
+    if (followAt < 0) throw new Error(`List: no row for ${follow} to keep in view`);
+    const el = wrap.current;
+    const thead = head.current;
+    if (el === null || thead === null) throw new Error("List: nothing to scroll to a picked row");
+    if (scrollToEntry(el, thead.offsetHeight, followAt, rowH)) setPort(portOf(el));
+    setUi({ follow: null });
+  }, [follow, followAt, rowH, setUi]);
 
   useLayoutEffect(() => {
     const id = refocus.current;

@@ -9,6 +9,7 @@ import type { PlanView } from "../../store/doc";
 import type { PlanSession } from "../../store/session";
 import { STALE_CONFIRM } from "../common/NativeConfirm";
 import { planGroupPath } from "../list/groups";
+import { heldOf } from "../people/assign";
 import type { Run } from "../run";
 import { PICK_TEXT, type LeftOut, type SkippedBy } from "./text";
 
@@ -35,6 +36,11 @@ const nameOf = (view: PlanView, id: ItemId): string => {
 };
 
 export const hasGroup = (view: PlanView, ids: Ids): boolean => ids.some((id) => view.plan.items.get(id)?.kind === "group");
+
+export function heldByAll(view: PlanView, ids: Ids): ReadonlySet<PersonId> {
+  const held = ids.filter((id) => view.plan.items.get(id)?.kind !== "group").map((id) => new Set(heldOf(view, id)));
+  return new Set(view.people.people.map((p) => p.id).filter((id) => held.length > 0 && held.every((h) => h.has(id))));
+}
 
 function planned(view: PlanView, ids: Ids, edit: BulkEdit): Planned | null {
   switch (edit.t) {

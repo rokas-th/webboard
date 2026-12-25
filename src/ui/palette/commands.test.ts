@@ -1095,10 +1095,13 @@ describe("inspector and outline commands", () => {
 });
 
 describe("commands for several items", () => {
-  const picking = (picked: readonly string[], pickable: readonly string[] = SMALL.map((s) => s.id ?? s.name)) => {
+  const picking = (picked: readonly string[], pickable: readonly string[] = SMALL.map((s) => s.id ?? s.name), selecting = false) => {
     const all = vi.fn<() => void>();
-    const pick: Picking = { state: { picked: new Set(picked), pickAnchor: null, selecting: false, selected: null }, pickable, api: null, press: () => false, all, toggleMode: vi.fn(), clear: vi.fn() };
-    return { pick, all };
+    const toggleMode = vi.fn<() => void>();
+    const clear = vi.fn<() => void>();
+    const extend = vi.fn<(by: 1 | -1) => void>();
+    const pick: Picking = { state: { picked: new Set(picked), pickAnchor: null, selecting, selected: null }, pickable, api: null, press: () => false, all, toggleMode, clear, extend };
+    return { pick, all, toggleMode, clear, extend };
   };
 
   it("offers Select all shown where something can be picked", async () => {
@@ -1113,11 +1116,90 @@ describe("commands for several items", () => {
     expect(ids({ ...ctx, pick: picking([], []).pick }).includes("select-all")).toBe(false);
   });
 
+  it("turns select mode on and off by its name", async () => {
+    const t = await made(SMALL);
+    const { ctx } = harness(t);
+    const off = picking([]);
+    const c = find({ ...ctx, pick: off.pick }, "select-mode");
+    expect([c.group, c.label]).toEqual(["Edit", "Select several"]);
+    c.run();
+    expect(off.toggleMode).toHaveBeenCalledTimes(1);
+    expect(find({ ...ctx, pick: picking([], undefined, true).pick }, "select-mode").label).toBe("Done selecting");
+    expect(find({ ...ctx, pick: picking([], [], true).pick }, "select-mode").label).toBe("Done selecting");
+    expect(ids(ctx).includes("select-mode")).toBe(false);
+  });
+
+  it("offers Clear the selection only while several items are selected", async () => {
+    const t = await made(SMALL);
+    const { ctx } = harness(t);
+    const { pick, clear } = picking(["a", "one"]);
+    const c = find({ ...ctx, pick }, "select-clear");
+    expect([c.group, c.label, c.keys]).toEqual(["Edit", "Clear the selection", "Esc"]);
+    c.run();
+    expect(clear).toHaveBeenCalledTimes(1);
+    expect(ids({ ...ctx, pick: picking([]).pick }).includes("select-clear")).toBe(false);
+  });
+
+  it("extends the selection down and up", async () => {
+    const t = await made(SMALL);
+    const { ctx } = harness(t);
+    const { pick, extend } = picking([]);
+    const both = ["extend-next", "extend-prev"].map((id) => find({ ...ctx, pick }, id));
+    expect(both.map((c) => [c.group, c.label, c.keys])).toEqual([
+      ["Edit", "Add the next task to the selection", "⇧↓"],
+      ["Edit", "Add the previous task to the selection", "⇧↑"],
+    ]);
+    expect(find({ ...ctx, pick, command: false }, "extend-next").keys).toBe("Shift ↓");
+    both.forEach((c) => c.run());
+    expect(extend.mock.calls).toEqual([[1], [-1]]);
+  });
+
+  it("sets the step of the set, with the keys of the first nine steps", async () => {
+    const t = await made(SMALL);
+    const { ctx } = harness(t);
+    const set = { ...ctx, pick: picking(["a", "one"]).pick };
+    expect(ids(ctx).filter((x) => x.startsWith("set-step:"))).toEqual([]);
+    const steps = commands(set).filter((c) => c.id.startsWith("set-step:"));
+    expect(steps.map((c) => [c.group, c.label, c.keys])).toEqual([
+      ["Edit", "Move 2 tasks to Now", "⌥⌘1"],
+      ["Edit", "Move 2 tasks to Next", "⌥⌘2"],
+      ["Edit", "Move 2 tasks to Later", "⌥⌘3"],
+      ["Edit", "Move 2 tasks to Done", "⌥⌘4"],
+    ]);
+    expect(commands({ ...set, command: false }).find((c) => c.id === steps[0].id)?.keys).toBe("Ctrl Alt 1");
+    const apply = vi.spyOn(t.session, "apply");
+    steps[2].run();
+    expect(created(apply)).toEqual([{ t: "toStep", items: ["a", "one"], step: "later" }]);
+  });
+
+  it("assigns the set to a person, and takes one off it whom every task has", async () => {
+    const t = await made(SMALL);
+    ["Ada", "Ben"].forEach((name) => t.session.apply({ t: "person", op: "add", name, initials: name.slice(0, 2).toUpperCase(), colour: "sky", after: null }));
+    const idOf = (name: string): string => {
+      const p = t.session.view().people.people.find((x) => x.name === name);
+      if (p === undefined) throw new Error(`no person ${name}`);
+      return p.id;
+    };
+    t.session.apply({ t: "assign", items: ["a", "one"], person: idOf("Ada") });
+    t.session.apply({ t: "assign", items: ["a"], person: idOf("Ben") });
+    const { ctx } = harness(t);
+    const set = { ...ctx, pick: picking(["a", "one"]).pick };
+    const [ada, ben] = ["Ada", "Ben"].map((name) => find(set, `assign-set:${idOf(name)}`));
+    expect([ada.group, ada.label, ben.label]).toEqual(["Assign", "Unassign 2 tasks from Ada", "Assign 2 tasks to Ben"]);
+    const apply = vi.spyOn(t.session, "apply");
+    ada.run();
+    ben.run();
+    expect(created(apply)).toEqual([
+      { t: "unassign", items: ["a", "one"], person: idOf("Ada") },
+      { t: "assign", items: ["one"], person: idOf("Ben") },
+    ]);
+  });
+
   it("puts the edits of the set in place of those of one item, each one action", async () => {
     const t = await made(SMALL);
     const { ctx } = harness(t);
     const set = { ...ctx, pick: picking(["a", "one"]).pick };
-    expect(ids(set).filter((x) => /^(nudge|resize|trash|duplicate|rename|detail|move)/.test(x))).toEqual(["nudge+1", "nudge-1", "nudge+5", "nudge-5", "trash"]);
+    expect(ids(set).filter((x) => /^(nudge|resize|trash|duplicate|rename|detail|move|assign:)/.test(x))).toEqual(["nudge+1", "nudge-1", "nudge+5", "nudge-5", "trash"]);
     expect(["nudge+1", "nudge-5", "trash"].map((x) => find(set, x).label)).toEqual(["Move 2 tasks later by 1 working day", "Move 2 tasks earlier by 5 working days", "Move 2 tasks to the Trash"]);
     expect(find({ ...ctx, pick: picking(["g1", "one"]).pick }, "trash").label).toBe("Move 2 items to the Trash");
     const apply = vi.spyOn(t.session, "apply");

@@ -6,7 +6,7 @@ import type { PlanSession } from "../../store/session";
 import { ghostIds } from "../ghosts";
 import type { SetUi, UiState } from "../state";
 import { toastRemoteTrashOf } from "../trashed";
-import { clearPicks, howOf, livePicks, pickAll, pickPress, startSelecting, type PickState, type PressKeys } from "./picks";
+import { clearPicks, extendPick, howOf, livePicks, pickAll, pickPress, startSelecting, type PickState, type PressKeys } from "./picks";
 
 export interface PickApi {
   picks: ReadonlySet<ItemId>;
@@ -22,6 +22,7 @@ export interface Picking {
   api: PickApi | null;
   press(id: ItemId, keys: PressKeys): boolean;
   all(): void;
+  extend(by: 1 | -1): void;
   toggleMode(): void;
   clear(): void;
 }
@@ -84,6 +85,11 @@ export function usePicks({ ui, setUi, pickable, view, opensColumn, onPruned }: P
     press: (id, keys) => pick(id, keys, false),
     all: () => {
       if (live().some(leaf)) setUi({ ...pickAll(from(), live(), leaf) });
+    },
+    extend: (by) => {
+      const start = from();
+      const next = extendPick(start, by, live(), leaf);
+      if (next !== start) setUi({ ...next, follow: next.pickAnchor });
     },
     toggleMode: () => setUi({ ...(state.selecting ? clearPicks(state) : startSelecting(state, live())) }),
     clear: () => setUi({ ...clearPicks(state) }),

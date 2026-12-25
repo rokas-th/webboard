@@ -9,10 +9,9 @@ import { useHeightVar } from "../common/heightVar";
 import { pointAbove, usePickMenu } from "../common/pickMenu";
 import { planGroupPath } from "../list/groups";
 import { NOT_IN_A_GROUP } from "../list/text";
-import { heldOf } from "../people/assign";
 import { useRun } from "../run";
 import { outlineItems } from "../timeline/rows";
-import { runBulk, type BulkEdit } from "./bulkRun";
+import { heldByAll, runBulk, type BulkEdit } from "./bulkRun";
 import { PICK_TEXT } from "./text";
 
 export const SELBAR_HEIGHT = "--selbar-h";
@@ -31,11 +30,8 @@ type MenuKey = "step" | "assign" | "dates" | "group";
 const stepChoices = (view: PlanView): Choices => [stepsOf(view.plan).map((s) => ({ id: `step:${s.id}`, title: s.name, edit: { t: "step", step: s.id } }))];
 
 function personChoices(view: PlanView, ids: readonly ItemId[]): Choices {
-  const held = ids.filter((id) => view.plan.items.get(id)?.kind !== "group").map((id) => new Set(heldOf(view, id)));
-  const people = view.people.people.map((p): Choice => {
-    const all = held.length > 0 && held.every((h) => h.has(p.id));
-    return { id: `person:${p.id}`, title: p.name, checked: all, edit: { t: "assign", person: p.id, adding: !all } };
-  });
+  const held = heldByAll(view, ids);
+  const people = view.people.people.map((p): Choice => ({ id: `person:${p.id}`, title: p.name, checked: held.has(p.id), edit: { t: "assign", person: p.id, adding: !held.has(p.id) } }));
   return [people, [{ id: "nobody", title: PICK_TEXT.nobody, edit: { t: "nobody" } }]];
 }
 

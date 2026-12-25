@@ -1080,6 +1080,31 @@ function states() {
     sizes: "standard-and-smallest",
     actions: [viewExpect("list"), key("a", "KeyA", 4), expect(".selbar .selbar-count", "22 selected"), reveal(ROW("u5")), endsAbove(ROW("u5"), ".selbar"), ...selbarPlaced],
   });
+  add("select/list/extend", "mesa", {
+    place: listPlace,
+    sizes: "standard-and-smallest",
+    actions: [
+      viewExpect("list"),
+      clickWith(ROW_NAME("t3"), 0),
+      ...Array.from({ length: 12 }, () => key("ArrowDown", "ArrowDown", 8)),
+      ...pickedAre(13),
+      endsAbove("table.list tbody tr:nth-last-child(1 of .selected)", ".selbar"),
+      ...selbarPlaced,
+    ],
+  });
+  add("select/palette", "mesa", {
+    place: listPlace,
+    sizes: "standard",
+    dialog: true,
+    actions: [
+      ...threePicked,
+      key("k", "KeyK", 4),
+      expect('.palette[role="dialog"]'),
+      expect(".palette-item .palette-label", "Clear the selection"),
+      expect(".palette-item .palette-label", "Move 3 tasks to the Trash"),
+      expect(".palette-item .palette-label", "Move 3 tasks to Done"),
+    ],
+  });
   add("select/list/drag", "mesa", {
     place: listPlace,
     sizes: "standard",

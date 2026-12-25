@@ -22,6 +22,8 @@ const ARROWS: Readonly<Record<string, number>> = { ArrowRight: 1, ArrowLeft: -1 
 
 const STEPS: Readonly<Record<string, string>> = { ArrowUp: "move-up", ArrowDown: "move-down" };
 
+const EXTENDS: Readonly<Record<string, string>> = { ArrowUp: "extend-prev", ArrowDown: "extend-next" };
+
 const TEXT_TYPES: ReadonlySet<string> = new Set(["text", "search", "email", "url", "tel", "password", "number", "date"]);
 
 const STEPPED_TYPES: ReadonlySet<string> = new Set(["range", "radio"]);
@@ -104,7 +106,7 @@ export function keyToCommand(e: KeyInput, s: KeyState): string | null {
   if (e.key === "Delete" || e.key === "Backspace") return s.selected || s.picked ? "trash" : null;
   if (e.key.toLowerCase() === "n") return "new-task";
   if (e.key.toLowerCase() === "m") return "new-milestone";
-  if (e.shiftKey) return null;
+  if (e.shiftKey) return s.pickable ? (EXTENDS[e.key] ?? null) : null;
   if (e.key === " " || e.key === "Enter") return s.selected && !s.control ? (e.key === " " ? "detail-modal" : "rename") : null;
   if (e.key === "ArrowDown" || e.key === "ArrowUp") return e.key === "ArrowDown" ? "select-next" : "select-prev";
   const letter = e.key.toLowerCase();

@@ -134,7 +134,9 @@ const DRAWER_PASS: ReadonlySet<string> = new Set(["sidebar", "inspector", "outli
 
 const SETTINGS_PASSES = "[data-item-modal], [data-settings-modal]";
 
-const INSPECTOR_DRAWER_PASS: ReadonlySet<string> = new Set(["select-all", "select-next", "select-prev", "detail-modal", "detail-open", "rename"]);
+const INSPECTOR_DRAWER_PASS: ReadonlySet<string> = new Set(["select-all", "extend-next", "extend-prev", "select-next", "select-prev", "detail-modal", "detail-open", "rename"]);
+
+const GROWS_SET: ReadonlySet<string> = new Set(["select-all", "extend-next", "extend-prev"]);
 
 const TO_STEP = /^to-step-([1-9])$/;
 
@@ -755,7 +757,7 @@ function WideShell(p: WideProps) {
       const cmd = commands(c).find((x) => x.id === id);
       if (cmd === undefined) return;
       e.preventDefault();
-      if (id === "select-all") setDrawerAsked(null);
+      if (GROWS_SET.has(id)) setDrawerAsked(null);
       cmd.run();
     };
     window.addEventListener("keydown", onKey);

@@ -87,6 +87,13 @@ export const PICK_TEXT = {
   },
   nothingChanged: (skipped: readonly LeftOut[], by: SkippedBy): string => `Nothing was changed: ${whyText(skipped, by)}.`,
   selectAll: "Select all shown",
+  selectSeveral: "Select several",
+  clearCommand: "Clear the selection",
+  extendNext: "Add the next task to the selection",
+  extendPrev: "Add the previous task to the selection",
   moveCommand: (what: string, days: number): string => `Move ${what} ${days > 0 ? "later" : "earlier"} by ${workingDays(Math.abs(days))}`,
   trashCommand: (what: string): string => `Move ${what} to the Trash`,
+  stepCommand: (what: string, step: string): string => `Move ${what} to ${step}`,
+  assignCommand: (what: string, person: string): string => `Assign ${what} to ${person}`,
+  unassignCommand: (what: string, person: string): string => `Unassign ${what} from ${person}`,
 };

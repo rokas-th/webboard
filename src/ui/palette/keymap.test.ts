@@ -29,6 +29,14 @@ describe("keys with several items selected", () => {
     expect([k("ArrowDown"), k("ArrowUp"), k("j"), k("k")].map((e) => keyToCommand(e, SET))).toEqual(["select-next", "select-prev", "select-next", "select-prev"]);
   });
 
+  it("extends by one with Shift and an arrow, with or without a set", () => {
+    const down = k("ArrowDown", { shiftKey: true });
+    const up = k("ArrowUp", { shiftKey: true });
+    expect([SET, MAC, { ...MAC, selected: true }, PC].map((s) => [keyToCommand(down, s), keyToCommand(up, s)])).toEqual(Array.from({ length: 4 }, () => ["extend-next", "extend-prev"]));
+    expect([{ typing: true }, { dialog: true }, { pickable: false }].map((o) => keyToCommand(down, { ...SET, ...o }))).toEqual([null, null, null]);
+    expect([{ altKey: true }, { metaKey: true }, { ctrlKey: true }].map((o) => keyToCommand(k("ArrowDown", { shiftKey: true, ...o }), SET))).toEqual([null, null, null]);
+  });
+
   it("does nothing on the keys of a single item", () => {
     const single = [
       k("ArrowLeft", { shiftKey: true }),
@@ -116,7 +124,7 @@ describe("keyToCommand on macOS", () => {
   it("moves the selection by ArrowUp and ArrowDown, with or without one, never while typing or in a dialog", () => {
     expect([keyToCommand(k("ArrowDown"), MAC), keyToCommand(k("ArrowUp"), { ...MAC, selected: true })]).toEqual(["select-next", "select-prev"]);
     expect([keyToCommand(k("ArrowDown"), { ...MAC, typing: true }), keyToCommand(k("ArrowUp"), { ...MAC, dialog: true })]).toEqual([null, null]);
-    expect([keyToCommand(k("ArrowDown", { shiftKey: true }), MAC), keyToCommand(k("ArrowUp", { altKey: true }), MAC)]).toEqual([null, null]);
+    expect(keyToCommand(k("ArrowUp", { altKey: true }), MAC)).toBeNull();
   });
 
   it("opens the item modal on Space and renames on Return, only with a selection, never on a control, while typing or in a dialog", () => {

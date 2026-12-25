@@ -21,6 +21,7 @@ import { PHONE_OUTLINE } from "../../design/ui/paneLayout";
 import type { PaneState } from "../../design/ui/panes";
 import { Chart, itemOf, rowAt, type DropGhost, type Point, type TempLink, type TouchHost } from "./Chart";
 import { fitSpan, geometry, leadFor, pinched, PPD, ROW, type Geometry } from "./geometry";
+import { clearBelow } from "../common/scrollClear";
 import { gestureIntent, isClick, startIntent } from "./gesture";
 import { useDetail } from "../detail/DetailContext";
 import { runBulk } from "../pick/bulkRun";
@@ -370,14 +371,14 @@ export function Timeline(p: { session: PlanSession; filtered: Filtered; outline:
     setUi({ reveal: null });
   }, [reveal, index, geo, today, empty, setUi]);
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     if (follow === null) return;
     const el = scroller.current;
     if (el === null) throw new Error("Timeline: no scroller");
     const at = index.get(follow);
     if (at === undefined) throw new Error(`Timeline: no row for ${follow} to keep in view`);
     const top = at * ROW;
-    const shown = el.clientHeight - headHeight(el);
+    const shown = el.clientHeight - headHeight(el) - clearBelow(el);
     if (top < el.scrollTop) el.scrollTop = top;
     else if (top + ROW > el.scrollTop + shown) el.scrollTop = Math.min(top, top + ROW - shown);
     setScrollTop(el.scrollTop);

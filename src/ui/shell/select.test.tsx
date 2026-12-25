@@ -367,6 +367,51 @@ describe("keys with several tasks selected", () => {
     expect([picked(), uiNow().selecting]).toEqual([["a", "b", "c", "u"], true]);
   });
 
+  it("adds the next and the previous task on Shift with an arrow, from the selected one on", async () => {
+    await shown();
+    press("a");
+    expect(key("ArrowDown", { shiftKey: true })).toBe(false);
+    expect([picked(), uiNow().pickAnchor]).toEqual([["a", "b"], "b"]);
+    key("ArrowDown", { shiftKey: true });
+    expect([picked(), said()]).toEqual([["a", "b", "c"], "3 selected"]);
+    key("Escape");
+    press("c");
+    key("ArrowUp", { shiftKey: true });
+    expect(picked()).toEqual(["b", "c"]);
+  });
+
+  it("stays as it is on Shift with an arrow at the end", async () => {
+    await shown();
+    pick("c", "u");
+    key("ArrowDown", { shiftKey: true });
+    expect([picked(), uiNow().pickAnchor]).toEqual([["c", "u"], "u"]);
+  });
+
+  it("closes the inspector drawer on Shift with an arrow", async () => {
+    setPlatform(IPAD);
+    setScreen(834, 1194);
+    await shown({ ipad: true });
+    press("a");
+    const expanded = (): string | null => screen.getByRole("button", { name: "Inspector" }).getAttribute("aria-expanded");
+    expect(expanded()).toBe("true");
+    key("ArrowDown", { shiftKey: true });
+    expect([expanded(), picked(), uiNow().selecting]).toEqual(["false", ["a", "b"], true]);
+  });
+
+  it("scrolls the List to the added task, clear of the bar", async () => {
+    await shown();
+    const wrap = document.querySelector<HTMLElement>(".list-wrap");
+    if (wrap === null) throw new Error("no List");
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(function (this: Element) {
+      return this === wrap ? 136 : 0;
+    });
+    wrap.style.scrollPaddingBottom = "68px";
+    press("a");
+    expect(wrap.scrollTop).toBe(0);
+    key("ArrowDown", { shiftKey: true });
+    expect([picked(), wrap.scrollTop, uiNow().follow]).toEqual([["a", "b"], 3 * 34 - 68, null]);
+  });
+
   it("moves the set by days, sets its step and trashes it, each one undo step", async () => {
     const t = await shown();
     pick("a", "c");
@@ -674,6 +719,17 @@ describe("picking cards on the Board", () => {
     choose("Step", "Done");
     expect(apply.mock.calls.map(([i]) => i)).toEqual([{ t: "toStep", items: ["a", "b"], step: "done" }]);
     expect([picked(), bar(), document.activeElement]).toEqual([[], null, card("c")]);
+  });
+
+  it("adds the next card on Shift with an arrow, over a column's end too, and scrolls to it", async () => {
+    await shown({ view: "board" });
+    const seen: (string | undefined)[] = [];
+    vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(function (this: HTMLElement) {
+      seen.push(this.dataset.card);
+    });
+    pressOn(card("c"));
+    key("ArrowDown", { shiftKey: true });
+    expect([picked(), seen, uiNow().follow]).toEqual([["c", "u"], ["u"], null]);
   });
 
   it("hands the focus to the last picked card when the bar is closed", async () => {
@@ -1055,6 +1111,16 @@ describe("picking rows and bars in the Timeline", () => {
     setUiNow({ collapsed: new Set(["h"]) });
     key("a", { metaKey: true, code: "KeyA" });
     expect(picked()).toEqual(["a", "b", "c"]);
+  });
+
+  it("adds the next task past a group on Shift with an arrow, and keeps it in view", async () => {
+    await timeline();
+    fireEvent.click(line("c"));
+    const scroller = found(".tl-scroll");
+    scroller.scrollTop = 900;
+    key("ArrowDown", { shiftKey: true });
+    expect([picked(), uiNow().follow]).toEqual([["c", "e"], null]);
+    expect(scroller.scrollTop).toBeLessThan(900);
   });
 
   it("keeps the set coming from the List, less what has no dates", async () => {

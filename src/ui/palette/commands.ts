@@ -1,6 +1,7 @@
 import type { Built, Intent } from "../../actions/intents";
 import { newItemIntent } from "../../actions/newItem";
 import type { WeekStart } from "../../domain/dates";
+import { stepsOf } from "../../domain/steps";
 import type { Item, ItemId, ItemKind, PersonId, PlanId } from "../../domain/model";
 import { isTouchOs } from "../../platform";
 import type { Clock } from "../../services/clock";
@@ -24,7 +25,7 @@ import { readListPrefs } from "../list/prefs";
 import { stepPatch, tabSearch, unfoldOnBoard } from "../detail/order";
 import { savedMatcher, showItem } from "../filter/show";
 import { readFilter } from "../filter/store";
-import { hasGroup, runBulk } from "../pick/bulkRun";
+import { hasGroup, heldByAll, runBulk } from "../pick/bulkRun";
 import { PICK_TEXT } from "../pick/text";
 import type { Picking } from "../pick/usePicks";
 import type { Run } from "../run";
@@ -155,12 +156,27 @@ function resize(session: PlanSession, run: (i: Intent) => Built | null, id: Item
 
 function pickCommands(ctx: CommandCtx): Command[] {
   const { pick } = ctx;
-  if (pick === null || pick.pickable.length === 0) return [];
-  return [{ id: "select-all", group: "Edit", label: PICK_TEXT.selectAll, keys: ctx.command ? "⌘A" : "Ctrl A", run: () => pick.all() }];
+  if (pick === null) return [];
+  const { selecting, picked } = pick.state;
+  const shift = ctx.command ? "⇧" : "Shift ";
+  const offered = pick.pickable.length > 0;
+  return [
+    ...(offered
+      ? [
+          { id: "select-all", group: "Edit", label: PICK_TEXT.selectAll, keys: ctx.command ? "⌘A" : "Ctrl A", run: () => pick.all() },
+          { id: "extend-next", group: "Edit", label: PICK_TEXT.extendNext, keys: `${shift}↓`, run: () => pick.extend(1) },
+          { id: "extend-prev", group: "Edit", label: PICK_TEXT.extendPrev, keys: `${shift}↑`, run: () => pick.extend(-1) },
+        ]
+      : []),
+    ...(offered || selecting ? [{ id: "select-mode", group: "Edit", label: selecting ? PICK_TEXT.doneSelecting : PICK_TEXT.selectSeveral, run: () => pick.toggleMode() }] : []),
+    ...(picked.size > 0 ? [{ id: "select-clear", group: "Edit", label: PICK_TEXT.clearCommand, keys: "Esc", run: () => pick.clear() }] : []),
+  ];
 }
 
 function bulkCommands(ctx: CommandCtx, session: PlanSession, run: Run["run"], picks: readonly ItemId[]): Command[] {
-  const what = PICK_TEXT.what(picks.length, hasGroup(session.view(), picks));
+  const view = session.view();
+  const what = PICK_TEXT.what(picks.length, hasGroup(view, picks));
+  const held = heldByAll(view, picks);
   const nudges = STEPS.map(
     (n): Command => ({
       id: `nudge${signed(n)}`,
@@ -170,7 +186,26 @@ function bulkCommands(ctx: CommandCtx, session: PlanSession, run: Run["run"], pi
       run: () => void runBulk(session, run, picks, { t: "move", days: n }),
     }),
   );
-  return [...nudges, { id: "trash", group: "Edit", label: PICK_TEXT.trashCommand(what), keys: "Delete", run: () => void runBulk(session, run, picks, { t: "trash" }) }];
+  const trash: Command = { id: "trash", group: "Edit", label: PICK_TEXT.trashCommand(what), keys: "Delete", run: () => void runBulk(session, run, picks, { t: "trash" }) };
+  const steps = stepsOf(view.plan).map(
+    (s, n): Command => ({
+      id: `set-step:${s.id}`,
+      group: "Edit",
+      label: PICK_TEXT.stepCommand(what, s.name),
+      ...(n < 9 ? { keys: `${ctx.command ? "⌥⌘" : "Ctrl Alt "}${n + 1}` } : {}),
+      run: () => void runBulk(session, run, picks, { t: "step", step: s.id }),
+    }),
+  );
+  const people = view.people.people.map((p): Command => {
+    const adding = !held.has(p.id);
+    return {
+      id: `assign-set:${p.id}`,
+      group: ASSIGN,
+      label: adding ? PICK_TEXT.assignCommand(what, p.name) : PICK_TEXT.unassignCommand(what, p.name),
+      run: () => void runBulk(session, run, picks, { t: "assign", person: p.id, adding }),
+    };
+  });
+  return [...nudges, trash, ...steps, ...people];
 }
 
 function editCommands(ctx: CommandCtx, session: PlanSession, run: Run["run"]): Command[] {
