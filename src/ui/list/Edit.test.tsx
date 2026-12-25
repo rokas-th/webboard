@@ -1,0 +1,766 @@
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { refusal } from "../../actions/copy";
+import { HeldRefused } from "../../actions/intents";
+import type { ItemId } from "../../domain/model";
+import { READ_ONLY, type PlanSession } from "../../store/session";
+import { deleteClash } from "../../test/fixtures/deleteClash";
+import { ANDROID_TABLET, IPAD, LINUX, MAC, setPlatform } from "../../test/platform";
+import { TEST_PLAN, testSession, type SeedItem, type TestSession } from "../../test/session";
+import { setScreen } from "../../test/setup";
+import { shellFor } from "../../test/shell";
+import { pressBack, resetTauri } from "../../test/tauriMock";
+import { withSync } from "../../test/withSync";
+import { clearToasts } from "../../design/ui/Toast";
+import { followSystemBack } from "../common/systemBack";
+import { DATE_UNREADABLE, DUR_NOT_WHOLE } from "../copy";
+import { BLANK_FILTER, type PlanFilter } from "../filter/filter";
+import { BLANK_RECORD, writeFilter } from "../filter/store";
+import { useUi, type UiState } from "../state";
+import type { EditCol } from "./cells";
+import { DEFAULT_LIST_PREFS, listKey, type ColumnId, type ListPrefs } from "./prefs";
+
+vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
+vi.mock("@tauri-apps/api/event", () => import("../../test/tauriMock"));
+vi.mock("../state", async (importOriginal) => {
+  const m = await importOriginal<typeof import("../state")>();
+  return { ...m, useUi: vi.fn(m.useUi) };
+});
+
+const SEED: readonly SeedItem[] = [
+  { id: "S", name: "Site", kind: "group" },
+  { id: "a", name: "Survey", parent: "S", start: "2026-11-10", dur: 2 },
+  { id: "b", name: "Road", parent: "S", start: "2026-11-16", dur: 3 },
+  { id: "D", name: "Dome", kind: "group" },
+  { id: "d", name: "Shell", parent: "D", start: "2026-11-20" },
+  { id: "m", name: "Dome set", parent: "D", kind: "milestone", start: "2026-11-27" },
+];
+
+const HUNDRED: readonly SeedItem[] = [{ id: "S", name: "Site", kind: "group" }, ...Array.from({ length: 100 }, (_, i): SeedItem => ({ id: `s${i}`, name: `Stone ${i}`, parent: "S" }))];
+
+const COLS: readonly ColumnId[] = ["name", "status", "start", "end", "days", "progress"];
+
+const sessions: PlanSession[] = [];
+
+beforeEach(() => {
+  window.localStorage.clear();
+  setPlatform(MAC);
+});
+
+afterEach(async () => {
+  cleanup();
+  clearToasts();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.mocked(useUi).mockClear();
+  await Promise.all(sessions.splice(0).map((s) => s.close()));
+  window.localStorage.clear();
+  setPlatform(MAC);
+});
+
+const settle = async (): Promise<void> => {
+  await act(async () => {
+    await new Promise<void>((r) => setTimeout(r, 0));
+    await new Promise<void>((r) => setTimeout(r, 0));
+  });
+};
+
+const store = (over: Partial<ListPrefs>): void => {
+  act(() => window.localStorage.setItem(listKey(TEST_PLAN), JSON.stringify({ ...DEFAULT_LIST_PREFS, cols: COLS.map((id) => ({ id, w: null })), ...over })));
+};
+
+const show = async (t: TestSession, prefs: Partial<ListPrefs> = {}): Promise<TestSession> => {
+  sessions.push(t.session);
+  store(prefs);
+  render(withSync(shellFor(t).ui));
+  await settle();
+  fireEvent.click(screen.getByRole("tab", { name: "List" }));
+  return t;
+};
+
+const list = async (prefs: Partial<ListPrefs> = {}, seed: readonly SeedItem[] = SEED): Promise<TestSession> => show(await testSession(seed), prefs);
+
+const all = (sel: string): HTMLElement[] => [...document.querySelectorAll<HTMLElement>(sel)];
+
+const one = (sel: string): HTMLElement => {
+  const [el] = all(sel);
+  if (el === undefined) throw new Error("no " + sel);
+  return el;
+};
+
+const row = (id: ItemId): HTMLElement => one(`tr[data-lrow="${id}"]`);
+
+const cell = (id: ItemId, col: EditCol): HTMLElement => one(`tr[data-lrow="${id}"] td[data-cell="${col}"]`);
+
+const opener = (id: ItemId, col: EditCol): HTMLElement => {
+  const el = cell(id, col).querySelector<HTMLElement>(".cell-open");
+  if (el === null) throw new Error(`no button in ${id}.${col}`);
+  return el;
+};
+
+const plain = (id: ItemId, col: ColumnId): HTMLElement => {
+  const td = row(id).children[COLS.indexOf(col)];
+  if (!(td instanceof HTMLElement)) throw new Error(`no ${col} in ${id}`);
+  return td;
+};
+
+const editor = (): HTMLInputElement => {
+  const [el, more] = all(".cell-edit input");
+  if (!(el instanceof HTMLInputElement) || more !== undefined) throw new Error("not one open cell");
+  return el;
+};
+
+const at = (): string | null => {
+  const [el] = all(".cell-edit");
+  return el === undefined ? null : `${el.closest<HTMLElement>("tr")?.dataset.lrow}.${el.closest<HTMLElement>("td")?.dataset.cell}`;
+};
+
+const MOUSE = { clientX: 10, clientY: 10, button: 0, pointerId: 1, pointerType: "mouse" };
+
+const pressWith =
+  (kind: "mouse" | "touch") =>
+  (el: HTMLElement, keys: object = {}): void => {
+    const init = { ...MOUSE, pointerType: kind, ...keys };
+    fireEvent.pointerDown(el, init);
+    if (kind === "mouse" && fireEvent.mouseDown(el, init)) {
+      const takes = el.closest<HTMLElement>("button, input, tr[tabindex]");
+      act(() => (takes === null ? undefined : takes.focus()));
+    }
+    fireEvent.pointerUp(el, init);
+    if (el.isConnected) fireEvent.click(el, { ...init, detail: 1 });
+  };
+
+const press = pressWith("mouse");
+
+const tap = pressWith("touch");
+
+const open = (id: ItemId, col: EditCol): HTMLInputElement => {
+  press(opener(id, col));
+  expect(at()).toBe(`${id}.${col}`);
+  return editor();
+};
+
+const type = (value: string): void => {
+  fireEvent.change(editor(), { target: { value } });
+};
+
+const key = (name: string, more: object = {}): boolean => fireEvent.keyDown(document.activeElement ?? document.body, { key: name, ...more });
+
+const rowIds = (): (string | undefined)[] => all("tbody tr[data-lrow]").map((r) => r.dataset.lrow);
+
+const nameOf = (t: TestSession, id: ItemId): string | undefined => t.session.view().plan.items.get(id)?.name;
+
+const schedule = (t: TestSession, id: ItemId) => t.session.view().plan.items.get(id)?.schedule;
+
+const said = (): (string | null)[] => all('.list-body + div [role="status"]').map((e) => e.textContent);
+
+const refused = (): (string | null)[] => all('.list-body + div [role="alert"]').map((e) => e.textContent);
+
+const button = (name: string): HTMLElement => within(one(".list-body + div")).getByRole("button", { name });
+
+const uiNow = (): UiState => {
+  const results = vi.mocked(useUi).mock.results;
+  const r = results[results.length - 1];
+  if (r === undefined || r.type !== "return") throw new Error("useUi has not returned");
+  return r.value[0];
+};
+
+const setUiNow = (patch: Partial<UiState>): void => {
+  const results = vi.mocked(useUi).mock.results;
+  const r = results[results.length - 1];
+  if (r === undefined || r.type !== "return") throw new Error("useUi has not returned");
+  act(() => r.value[1](patch));
+};
+
+const filterBy = (filter: Partial<PlanFilter>): void => {
+  act(() => writeFilter(window.localStorage, TEST_PLAN, { ...BLANK_RECORD, filter: { ...BLANK_FILTER, ...filter } }));
+};
+
+const tall = (px: number): (() => void) => {
+  Object.defineProperty(HTMLElement.prototype, "clientHeight", {
+    configurable: true,
+    get(this: HTMLElement): number {
+      return this.classList.contains("list-wrap") ? px : 0;
+    },
+  });
+  return () => {
+    Reflect.deleteProperty(HTMLElement.prototype, "clientHeight");
+  };
+};
+
+const scrollTo = (top: number): void => {
+  const wrap = one(".list-wrap");
+  act(() => {
+    wrap.scrollTop = top;
+    fireEvent.scroll(wrap);
+  });
+};
+
+const badInput = (el: HTMLInputElement): void => {
+  Object.defineProperty(el, "validity", { configurable: true, value: { badInput: true } });
+};
+
+const peerOf = async (t: TestSession): Promise<{ session: PlanSession; sync(): void }> => {
+  const p = await t.peer("iphone");
+  sessions.push(p.session);
+  return p;
+};
+
+describe("a cell in the list", () => {
+  it("is a button that says its column, task and value, and no Tab stop", async () => {
+    await list();
+    expect(all('tr[data-lrow="a"] .cell-open').map((b) => [b.getAttribute("aria-label"), b.tabIndex])).toEqual([
+      ["Name of “Survey”: Survey", -1],
+      ["Start of “Survey”: 10 Nov", -1],
+      ["End of “Survey”: 11 Nov", -1],
+      ["Days of “Survey”: 2", -1],
+      ["Progress of “Survey”: 0%", -1],
+    ]);
+    expect([all('tr[data-lrow="m"] .cell-open').length, plain("a", "status").querySelector(".cell-open")]).toEqual([2, null]);
+  });
+
+  it("says that it is empty, and shows the dash", async () => {
+    await list({}, [{ id: "u", name: "Paint" }]);
+    expect([opener("u", "start").getAttribute("aria-label"), cell("u", "start").classList.contains("nil"), plain("u", "end").classList.contains("nil")]).toEqual(["Start of “Paint”: empty", true, true]);
+  });
+
+  it("opens on a plain click with its text selected, and selects its row alone", async () => {
+    const t = await list();
+    const before = t.session.nextUndo();
+    press(plain("d", "status"), { metaKey: true });
+    press(plain("b", "status"), { metaKey: true });
+    expect(uiNow().picked.size).toBe(2);
+    const field = open("a", "name");
+    expect([field.value, field.selectionStart, field.selectionEnd, document.activeElement === field, field.getAttribute("aria-label")]).toEqual(["Survey", 0, 6, true, "Name of “Survey”"]);
+    expect([uiNow().selected, uiNow().picked.size, t.session.nextUndo()]).toEqual(["a", 0, before]);
+  });
+
+  it("keeps today's markup on a read-only plan and in an open delete choice", async () => {
+    const { t, p } = await deleteClash();
+    sessions.push(p.session);
+    await show(t);
+    expect([all('tr[data-lrow="A"] .cell-open'), all('tr[data-lrow="B"] .cell-open').length]).toEqual([[], 5]);
+    act(() => t.session.setReadOnly(READ_ONLY));
+    expect([all(".cell-open"), all("td[data-cell]")]).toEqual([[], []]);
+    press(row("B"));
+    expect([at(), uiNow().selected]).toEqual([null, "B"]);
+  });
+
+  it("only picks with Cmd or Shift, and in select mode", async () => {
+    await list();
+    press(plain("a", "status"));
+    press(opener("b", "name"), { metaKey: true });
+    expect([at(), [...uiNow().picked]]).toEqual([null, ["a", "b"]]);
+    press(opener("d", "name"), { shiftKey: true });
+    expect([at(), [...uiNow().picked].sort()]).toEqual([null, ["a", "b", "d"]]);
+    setUiNow({ picked: new Set(), selecting: true });
+    press(opener("a", "name"));
+    tap(opener("b", "start"));
+    expect([at(), [...uiNow().picked]]).toEqual([null, ["a", "b"]]);
+    fireEvent.click(opener("d", "name"), { detail: 0 });
+    expect([at(), [...uiNow().picked]]).toEqual([null, ["a", "b", "d"]]);
+  });
+
+  it("does nothing on a Ctrl click on macOS, and picks with it on Linux", async () => {
+    await list();
+    press(opener("a", "name"), { ctrlKey: true });
+    expect([at(), uiNow().selected, uiNow().picked.size]).toEqual([null, null, 0]);
+    cleanup();
+    setPlatform(LINUX);
+    await list();
+    press(plain("a", "status"));
+    press(opener("b", "name"), { ctrlKey: true });
+    expect([at(), [...uiNow().picked]]).toEqual([null, ["a", "b"]]);
+  });
+
+  it("opens by touch in the same press, and for a click without a pointer", async () => {
+    setPlatform(IPAD);
+    await list();
+    tap(opener("a", "name"));
+    expect([at(), document.activeElement === editor()]).toEqual(["a.name", true]);
+    fireEvent.click(opener("b", "days"), { detail: 0 });
+    expect([at(), uiNow().selected]).toEqual(["b.days", "b"]);
+  });
+
+  it("does not open for a press that moved", async () => {
+    await list();
+    fireEvent.pointerDown(opener("a", "name"), MOUSE);
+    fireEvent.pointerUp(opener("a", "name"), { ...MOUSE, clientX: 90 });
+    expect(at()).toBeNull();
+  });
+});
+
+describe("the keys in a cell", () => {
+  it("Enter saves and goes down, Shift+Enter goes up, over the groups and past what cannot be edited", async () => {
+    const t = await list();
+    open("b", "days");
+    type("4");
+    expect(key("Enter")).toBe(false);
+    expect([schedule(t, "b")?.dur, at(), uiNow().selected]).toEqual([4, "d.days", "d"]);
+    type("2");
+    key("Enter", { shiftKey: true });
+    expect([schedule(t, "d")?.dur, at()]).toEqual([2, "b.days"]);
+  });
+
+  it("Tab saves and goes to the next cell and row, Shift+Tab back", async () => {
+    const t = await list();
+    open("a", "progress");
+    type("30");
+    expect(key("Tab")).toBe(false);
+    expect([schedule(t, "a")?.progress, at()]).toEqual([30, "b.name"]);
+    key("Tab");
+    expect(at()).toBe("b.start");
+    key("Tab", { shiftKey: true });
+    key("Tab", { shiftKey: true });
+    expect(at()).toBe("a.progress");
+  });
+
+  it("closes past the last row and puts the focus on the row", async () => {
+    const t = await list();
+    open("m", "name");
+    type("Dome closed");
+    key("Enter");
+    expect([nameOf(t, "m"), at(), document.activeElement === row("m")]).toEqual(["Dome closed", null, true]);
+    open("m", "start");
+    key("Tab");
+    expect([at(), document.activeElement === row("m")]).toEqual([null, true]);
+  });
+
+  it("Escape cancels, puts the focus on the row and leaves the selection to the next Escape", async () => {
+    const t = await list();
+    const before = t.session.nextUndo();
+    open("a", "name");
+    type("Land survey");
+    key("Escape");
+    expect([nameOf(t, "a"), t.session.nextUndo(), at(), document.activeElement === row("a"), uiNow().selected]).toEqual(["Survey", before, null, true, "a"]);
+    await settle();
+    key("Escape");
+    expect(uiNow().selected).toBeNull();
+  });
+
+  it("does not act while an input method composes", async () => {
+    const t = await list();
+    const before = t.session.nextUndo();
+    open("a", "name");
+    type("Kuppel");
+    key("Enter", { isComposing: true });
+    key("Enter", { keyCode: 229 });
+    key("Tab", { isComposing: true });
+    key("Escape", { isComposing: true });
+    expect([at(), editor().value, t.session.nextUndo()]).toEqual(["a.name", "Kuppel", before]);
+  });
+
+  it("keeps letters, arrows and Delete to the text", async () => {
+    const t = await list();
+    const before = t.session.nextUndo();
+    open("a", "name");
+    ["n", "j", "1", "Delete", "ArrowDown", "ArrowRight", " "].forEach((k) => key(k));
+    expect([t.session.nextUndo(), at(), uiNow().selected, uiNow().view]).toEqual([before, "a.name", "a", "list"]);
+  });
+
+  it("writes nothing and says nothing for an unchanged value", async () => {
+    const t = await list();
+    const before = t.session.nextUndo();
+    open("a", "name");
+    key("Enter");
+    key("Tab");
+    expect([at(), t.session.nextUndo(), said(), refused()]).toEqual(["b.start", before, [""], [""]]);
+  });
+
+  it("goes on past an End cell that lost its start to this edit", async () => {
+    const t = await list();
+    open("a", "start");
+    type("");
+    key("Tab");
+    expect([schedule(t, "a")?.start, at()]).toEqual([null, "a.days"]);
+  });
+
+  it("opens the next cell with the value this save gave it", async () => {
+    const t = await list({ cols: [{ id: "name", w: null }, { id: "days", w: null }, { id: "end", w: null }] });
+    open("a", "days");
+    type("4");
+    key("Tab");
+    expect([at(), editor().value, t.session.view().plan.items.get("a")?.schedule?.dur]).toEqual(["a.end", "2026-11-13", 4]);
+  });
+});
+
+describe("Enter on a row", () => {
+  it("opens the name in place", async () => {
+    await list();
+    act(() => row("b").focus());
+    expect(key("Enter")).toBe(false);
+    expect([at(), uiNow().selected, uiNow().naming]).toEqual(["b.name", "b", null]);
+  });
+
+  it("still selects a row of a read-only plan", async () => {
+    const t = await list();
+    act(() => t.session.setReadOnly(READ_ONLY));
+    act(() => row("b").focus());
+    key("Enter");
+    expect([at(), uiNow().selected]).toEqual([null, "b"]);
+  });
+});
+
+describe("leaving a cell", () => {
+  it("saves once when another cell is pressed, also by touch and without a pointer", async () => {
+    const t = await list();
+    open("a", "name");
+    type("Land survey");
+    press(opener("b", "name"));
+    expect([nameOf(t, "a"), at()]).toEqual(["Land survey", "b.name"]);
+    type("Track");
+    tap(opener("d", "name"));
+    expect([nameOf(t, "b"), at()]).toEqual(["Track", "d.name"]);
+    const last = t.session.nextUndo();
+    type("Hull");
+    fireEvent.click(opener("a", "days"), { detail: 0 });
+    expect([nameOf(t, "d"), at()]).toEqual(["Hull", "a.days"]);
+    act(() => {
+      t.session.undo();
+    });
+    expect(t.session.nextUndo()).toBe(last);
+  });
+
+  it("saves when the focus goes elsewhere in the app, also by a touch that moves no focus", async () => {
+    const t = await list();
+    open("a", "name");
+    type("Land survey");
+    press(screen.getByRole("button", { name: "Columns" }));
+    expect([nameOf(t, "a"), at()]).toEqual(["Land survey", null]);
+    open("b", "name");
+    type("Track");
+    tap(screen.getByRole("tab", { name: "Board" }));
+    expect(nameOf(t, "b")).toBe("Track");
+  });
+
+  it("stays open and saves nothing when the window loses the focus", async () => {
+    const t = await list();
+    const before = t.session.nextUndo();
+    const field = open("a", "name");
+    type("Land survey");
+    fireEvent.blur(field);
+    expect([at(), editor().value, t.session.nextUndo()]).toEqual(["a.name", "Land survey", before]);
+  });
+
+  it("does not take a press in the open cell for a press on the row", async () => {
+    await list();
+    const field = open("a", "name");
+    type("Land survey");
+    press(field);
+    press(field);
+    expect([at(), editor().value, uiNow().dialog]).toEqual(["a.name", "Land survey", null]);
+  });
+});
+
+describe("a refused value", () => {
+  it("keeps the cell open on Enter and Tab, marks it and says why, until something is typed", async () => {
+    const t = await list();
+    const before = t.session.nextUndo();
+    const field = open("a", "days");
+    type("two");
+    key("Enter");
+    const id = field.getAttribute("aria-describedby");
+    expect([at(), editor().value, refused(), field.getAttribute("aria-invalid"), id === null ? null : document.getElementById(id)?.textContent]).toEqual(["a.days", "two", [DUR_NOT_WHOLE], "true", DUR_NOT_WHOLE]);
+    type("0");
+    expect(editor().hasAttribute("aria-invalid")).toBe(false);
+    key("Tab");
+    expect([at(), refused(), t.session.nextUndo(), document.activeElement === field]).toEqual(["a.days", [refusal.taskDur], before, true]);
+  });
+
+  it("keeps the old value when the cell is left, and says so", async () => {
+    const t = await list();
+    open("a", "end");
+    type("2026-11-14");
+    press(opener("b", "name"));
+    expect([at(), refused(), schedule(t, "a")?.dur]).toEqual(["b.name", ["14 Nov is not a working day. Pick a working day for the end. The old value stays."], 2]);
+  });
+
+  it("does not take a half-typed date for an empty one", async () => {
+    const t = await list();
+    const field = open("a", "start");
+    type("");
+    badInput(field);
+    key("Enter");
+    expect([at(), refused(), schedule(t, "a")?.start]).toEqual(["a.start", [DATE_UNREADABLE], "2026-11-10"]);
+    press(plain("b", "status"));
+    expect([at(), refused(), schedule(t, "a")?.start]).toEqual([null, [`${DATE_UNREADABLE} The old value stays.`], "2026-11-10"]);
+  });
+
+  it("goes on when a day off is moved to the date the task already has", async () => {
+    const t = await list({}, [{ id: "a", name: "Survey", start: "2026-11-16" }, { id: "b", name: "Road" }]);
+    const before = t.session.nextUndo();
+    open("a", "start");
+    type("2026-11-14");
+    key("Enter");
+    expect([refused(), at(), t.session.nextUndo()]).toEqual([[refusal.nothing], "b.start", before]);
+  });
+
+  it("closes without a second message when a choice has to be made first", async () => {
+    const t = await testSession([{ id: "a", name: "Survey", start: "2026-11-10" }]);
+    const p = await peerOf(t);
+    t.session.apply({ t: "schedule", item: "a", set: { start: "2026-11-12" } });
+    p.session.apply({ t: "schedule", item: "a", set: { start: "2026-11-17" } });
+    p.sync();
+    const [choice] = t.session.view().choices;
+    vi.spyOn(t.session, "apply").mockImplementation(() => {
+      throw new HeldRefused("held", choice.id);
+    });
+    await show(t);
+    open("a", "days");
+    type("4");
+    key("Enter");
+    expect([uiNow().dialog?.t, at(), refused(), all(".toast")]).toEqual(["choice", null, [""], []]);
+  });
+});
+
+describe("the notice of an edit", () => {
+  it("says what was changed and undoes it, while the next cell stays open", async () => {
+    const t = await list();
+    open("a", "name");
+    type("Land survey");
+    key("Enter");
+    expect([said(), all(".toast")]).toEqual([["Renamed “Survey” to “Land survey”."], []]);
+    const undo = button("Undo");
+    expect(fireEvent.mouseDown(undo)).toBe(false);
+    fireEvent.click(undo, { detail: 1 });
+    expect([nameOf(t, "a"), at(), document.activeElement === editor()]).toEqual(["Survey", "b.name", true]);
+  });
+});
+
+describe("the order while a cell is open", () => {
+  const SORTED: Partial<ListPrefs> = { sort: [{ id: "name", dir: "asc" }], group: "none" };
+
+  it("stays, so that the pressed cell is the one that opens; then the row takes its place", async () => {
+    const t = await list(SORTED);
+    expect(rowIds()).toEqual(["m", "b", "d", "a"]);
+    open("a", "name");
+    type("Arch");
+    const target = opener("b", "name");
+    fireEvent.pointerDown(target, MOUSE);
+    act(() => target.focus());
+    expect([nameOf(t, "a"), rowIds()]).toEqual(["Arch", ["m", "b", "d", "a"]]);
+    await settle();
+    expect(rowIds()).toEqual(["m", "b", "d", "a"]);
+    fireEvent.pointerUp(target, MOUSE);
+    expect([at(), rowIds()]).toEqual(["b.name", ["m", "b", "d", "a"]]);
+    await settle();
+    key("Escape");
+    await settle();
+    expect([rowIds(), all('tr[data-flash="land"]').map((r) => r.dataset.lrow), document.activeElement === row("b")]).toEqual([["a", "m", "b", "d"], ["a"], true]);
+  });
+
+  it("goes down in the order on screen after a save that sorts elsewhere", async () => {
+    const t = await list(SORTED);
+    open("m", "name");
+    type("Zenith");
+    key("Enter");
+    expect([nameOf(t, "m"), at(), rowIds()]).toEqual(["Zenith", "b.name", ["m", "b", "d", "a"]]);
+  });
+
+  it("scrolls to the edited row in its new place, unless another row was selected since", async () => {
+    const restore = tall(340);
+    try {
+      await list({ sort: [{ id: "name", dir: "asc" }] }, HUNDRED);
+      open("s0", "name");
+      type("Zenith");
+      press(plain("s0", "status"));
+      await settle();
+      expect([one(".list-wrap").scrollTop > 80 * 34, row("s0").isConnected]).toEqual([true, true]);
+      scrollTo(0);
+      open("s1", "name");
+      type("Zinc");
+      press(plain("s10", "status"));
+      await settle();
+      expect([one(".list-wrap").scrollTop, rowIds().includes("s1")]).toEqual([0, false]);
+    } finally {
+      restore();
+    }
+  });
+
+  it("says when an edited task no longer fits the view, with its Undo", async () => {
+    const t = await list({}, [...SEED, { id: "x", name: "Paint", start: "2026-11-02", dur: 1 }]);
+    filterBy({ when: "late" });
+    expect(rowIds()).toEqual(["x"]);
+    open("x", "start");
+    type("2027-01-12");
+    key("Enter");
+    expect(rowIds()).toEqual(["x"]);
+    await settle();
+    expect([rowIds(), said()]).toEqual([[], ["“Paint” is saved. This view does not show it."]]);
+    fireEvent.click(button("Undo"));
+    expect(schedule(t, "x")?.start).toBe("2026-11-02");
+  });
+
+  it("works while a search is typed", async () => {
+    const t = await list();
+    setUiNow({ query: "Road" });
+    expect(rowIds()).toEqual(["b"]);
+    open("b", "name");
+    type("Track");
+    key("Enter");
+    expect([nameOf(t, "b"), at()]).toEqual(["Track", null]);
+  });
+
+  it("saves and closes when select mode starts", async () => {
+    const t = await list();
+    open("a", "name");
+    type("Land survey");
+    setUiNow({ selecting: true });
+    expect([nameOf(t, "a"), at()]).toEqual(["Land survey", null]);
+  });
+
+  it("saves before a grip is pressed, and lets the order go at once", async () => {
+    const t = await list({ sort: [{ id: "name", dir: "asc" }] });
+    expect(rowIds()).toEqual(["b", "a", "m", "d"]);
+    open("a", "name");
+    type("Arch");
+    const grip = row("b").querySelector<HTMLElement>(".row-grip");
+    if (grip === null) throw new Error("no grip");
+    fireEvent.pointerDown(grip, MOUSE);
+    expect([nameOf(t, "a"), at(), rowIds()]).toEqual(["Arch", null, ["a", "b", "m", "d"]]);
+    fireEvent.pointerCancel(grip, MOUSE);
+  });
+
+  it("saves before a column edge is pressed", async () => {
+    const t = await list();
+    open("a", "name");
+    type("Arch");
+    const edge = one('th[data-col="name"] .th-edge');
+    fireEvent.pointerDown(edge, MOUSE);
+    expect([nameOf(t, "a"), at()]).toEqual(["Arch", null]);
+    fireEvent.pointerUp(edge, MOUSE);
+  });
+});
+
+describe("a cell whose row is out of the window", () => {
+  it("stays mounted with its text while the list scrolls, and the next one is brought into view", async () => {
+    const restore = tall(340);
+    try {
+      await list({}, HUNDRED);
+      const field = open("s3", "name");
+      type("Slab");
+      scrollTo(80 * 34);
+      expect([field.isConnected, editor().value, document.activeElement === field, rowIds().includes("s4")]).toEqual([true, "Slab", true, false]);
+      key("Tab");
+      expect([at(), one(".list-wrap").scrollTop < 6 * 34]).toEqual(["s3.start", true]);
+    } finally {
+      restore();
+    }
+  });
+});
+
+describe("a change from another device while a cell is open", () => {
+  it("wins when nothing was typed, and loses to the typed value", async () => {
+    const t = await testSession(SEED);
+    const p = await peerOf(t);
+    await show(t);
+    const renamed = (item: ItemId, name: string): void =>
+      act(() => {
+        p.session.apply({ t: "rename", item, name });
+        p.sync();
+      });
+    open("b", "name");
+    renamed("b", "Lane");
+    press(plain("a", "status"));
+    expect([nameOf(t, "b"), said(), refused()]).toEqual(["Lane", [""], [""]]);
+    open("b", "name");
+    type("Track");
+    renamed("b", "Path");
+    key("Enter");
+    expect(nameOf(t, "b")).toBe("Track");
+  });
+
+  it("closes the cell of a task that went to the Trash, and says so only when something was typed", async () => {
+    const t = await testSession(SEED);
+    const p = await peerOf(t);
+    await show(t);
+    const trash = (item: ItemId): void =>
+      act(() => {
+        p.session.apply({ t: "trash", items: [item] });
+        p.sync();
+      });
+    open("a", "name");
+    trash("a");
+    expect([at(), refused()]).toEqual([null, [""]]);
+    open("b", "name");
+    type("Track");
+    trash("b");
+    expect([at(), refused()]).toEqual([null, ["“Road” is no longer in the plan. Your change was not saved."]]);
+  });
+
+  it("closes a cell that can no longer be edited", async () => {
+    const t = await testSession(SEED);
+    const p = await peerOf(t);
+    await show(t);
+    open("a", "end");
+    type("2026-11-13");
+    act(() => {
+      p.session.apply({ t: "schedule", item: "a", set: { start: null } });
+      p.sync();
+    });
+    expect([at(), refused()]).toEqual([null, ["“Survey” changed on another device. Your change was not saved."]]);
+  });
+
+  it("closes when the plan becomes read-only, with the reason", async () => {
+    const t = await list();
+    open("a", "name");
+    type("Track");
+    act(() => t.session.setReadOnly(READ_ONLY));
+    expect([at(), refused(), nameOf(t, "a")]).toEqual([null, [READ_ONLY], "Survey"]);
+  });
+});
+
+describe("the inspector and a cell", () => {
+  it("does not open for an edit, and opens for a press on another cell of the same row", async () => {
+    await list();
+    press(plain("a", "status"));
+    press(one("#inspector .inspector-close"));
+    expect(document.querySelector("#inspector")).toBeNull();
+    open("b", "name");
+    expect([uiNow().selected, document.querySelector("#inspector")]).toEqual(["b", null]);
+    key("Escape");
+    press(plain("b", "status"));
+    expect(document.querySelector("#inspector")).not.toBeNull();
+  });
+
+  it("opens no sheet over the list in a narrow window, until the row itself is pressed", async () => {
+    setScreen(800, 900);
+    await list();
+    open("b", "name");
+    expect([screen.queryByRole("dialog"), document.activeElement === editor()]).toEqual([null, true]);
+    key("Escape");
+    press(plain("b", "status"));
+    expect(screen.getByRole("dialog", { name: "Road" })).toBeTruthy();
+  });
+
+  it("opens the task on Space after an edit in a narrow window", async () => {
+    setScreen(800, 900);
+    await list();
+    open("b", "name");
+    key("Escape");
+    key(" ");
+    expect(uiNow().dialog).toEqual({ t: "item" });
+    fireEvent.click(within(one("[data-item-modal]")).getByRole("button", { name: "Close" }));
+    expect(screen.getByRole("dialog", { name: "Road" })).toBeTruthy();
+  });
+});
+
+describe("Android back from a cell", () => {
+  it("saves it like a press elsewhere", async () => {
+    resetTauri({});
+    setPlatform(ANDROID_TABLET);
+    setScreen(1280, 800);
+    const t = await testSession(SEED);
+    sessions.push(t.session);
+    store({});
+    render(withSync(shellFor(t, { device: { deviceId: "robot", name: "Android", platform: "android" } }).ui));
+    followSystemBack(async () => undefined);
+    await settle();
+    fireEvent.click(screen.getByRole("tab", { name: "List" }));
+    tap(opener("a", "name"));
+    type("Land survey");
+    act(() => pressBack());
+    await settle();
+    expect([nameOf(t, "a"), at()]).toEqual(["Land survey", null]);
+  });
+});

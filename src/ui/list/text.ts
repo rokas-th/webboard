@@ -72,6 +72,16 @@ export const savedHiddenText = (name: string): string => `${q(name)} is saved. T
 
 export const savedHiddenManyText = (n: number): string => `${n.toLocaleString("en-GB")} tasks are saved. This view does not show them.`;
 
+export const cellLabel = (column: string, task: string, value: string): string => `${column} of ${q(task)}: ${value === "" ? "empty" : value}`;
+
+export const editorLabel = (column: string, task: string): string => `${column} of ${q(task)}`;
+
+export const oldStaysText = (message: string): string => `${message} The old value stays.`;
+
+export const goneUnsavedText = (name: string): string => `${q(name)} is no longer in the plan. Your change was not saved.`;
+
+export const changedUnsavedText = (name: string): string => `${q(name)} changed on another device. Your change was not saved.`;
+
 export const SORT_ASC = "↑";
 
 export const SORT_DESC = "↓";

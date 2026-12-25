@@ -427,7 +427,7 @@ describe("List", () => {
     expect(apply).not.toHaveBeenCalled();
   });
 
-  it("selects a row and renames it on Enter, and opens it as the item modal on Space", async () => {
+  it("selects a row and opens its name in place on Enter, and opens it as the item modal on Space", async () => {
     const t = await made([
       { id: "a", name: "A", start: "2026-11-20", dur: 2 },
       { id: "b", name: "B", start: "2026-11-23", dur: 1 },
@@ -437,8 +437,8 @@ describe("List", () => {
       row("a").focus();
       fireEvent.keyDown(row("a"), { key: "Enter" });
     });
-    const name = document.querySelector('#inspector [data-detail-field="name"]');
-    expect([uiNow().selected, uiNow().dialog, document.activeElement === name && name !== null]).toEqual(["a", null, true]);
+    const name = row("a").querySelector(".cell-edit input");
+    expect([uiNow().selected, uiNow().dialog, uiNow().naming, document.activeElement === name && name !== null]).toEqual(["a", null, null, true]);
     act(() => {
       row("b").focus();
       fireEvent.keyDown(row("b"), { key: " " });

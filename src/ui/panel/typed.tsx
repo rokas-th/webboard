@@ -1,15 +1,15 @@
 import { useMemo } from "react";
 import { workCalendar } from "../../domain/calendar";
-import { fmtNear, isCalendarDate, toDay, toIso } from "../../domain/dates";
+import { isCalendarDate, toIso } from "../../domain/dates";
 import { MAX_TASK_DUR, type Item } from "../../domain/model";
 import type { PlanView } from "../../store/doc";
 import { toast } from "../../design/ui/Toast";
 import { useDateStyle } from "../DeviceProvider";
-import { DATE_UNREADABLE, endBeforeStart, endOnDayOff } from "../copy";
+import { DATE_UNREADABLE } from "../copy";
 import type { Run } from "../run";
+import { endChange } from "./endChange";
 import { TextField } from "./TextField";
-
-const WHOLE = /^[-+]?\d+$/;
+import { WHOLE } from "./whole";
 
 export const dateUnreadable = (): void => toast(DATE_UNREADABLE, "bad");
 
@@ -37,16 +37,10 @@ export function EndField(p: { view: PlanView; item: Item; label: string; run: Ru
   if (start === undefined || end === undefined) throw new Error(`EndField: scheduled item ${it.id} has no derived start or end`);
   const commit = (next: string): boolean => {
     if (!isCalendarDate(next)) return false;
-    const day = toDay(next);
-    if (day < start) {
-      toast(endBeforeStart(fmtNear(toIso(start), p.view.today, style)), "bad");
-      return false;
-    }
-    if (!cal.isWork(day)) {
-      toast(endOnDayOff(fmtNear(next, p.view.today, style)), "bad");
-      return false;
-    }
-    return p.run.run({ t: "resize", item: it.id, dur: cal.workBetween(start, day) }) !== null;
+    const got = endChange(p.view, cal, it.id, next, style);
+    if (got.k === "write") return p.run.run(got.intent) !== null;
+    toast(got.message, "bad");
+    return false;
   };
   return (
     <TextField

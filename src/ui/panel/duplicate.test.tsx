@@ -97,7 +97,7 @@ describe("Duplicate in the item panel (product-7)", () => {
   it("is on the phone's item sheet too, which holds the same detail", async () => {
     const t = await made();
     const setUi = vi.fn<(p: Partial<UiState>) => void>();
-    const api: DetailApi = { press: vi.fn(), step: vi.fn(), promote: vi.fn(), rename: vi.fn(), order: ["a", "b"], pick: null };
+    const api: DetailApi = { press: vi.fn(), step: vi.fn(), promote: vi.fn(), rename: vi.fn(), edit: vi.fn(), order: ["a", "b"], pick: null };
     render(
       themed(
         <OpenChoice.Provider value={vi.fn()}>

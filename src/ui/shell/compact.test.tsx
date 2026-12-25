@@ -151,7 +151,8 @@ describe('compact shell, data-form="compact"', () => {
     const row = document.querySelector('[data-lrow="t3"]');
     if (!(row instanceof HTMLElement)) throw new Error("no t3 row");
     row.focus();
-    fireEvent.keyDown(row, { key: "Enter" });
+    fireEvent.pointerDown(row, { button: 0, pointerId: 1 });
+    fireEvent.pointerUp(row, { button: 0, pointerId: 1 });
     const sheet = screen.getByRole("dialog", { name: "Tracking: review results" });
     expect(sheet.getAttribute("aria-modal")).toBe("true");
     expect(sheet.querySelector(".panel .kind")?.textContent).toBe("TASK");
@@ -169,7 +170,8 @@ describe('compact shell, data-form="compact"', () => {
     const row = document.querySelector('[data-lrow="t3"]');
     if (!(row instanceof HTMLElement)) throw new Error("no t3 row");
     row.focus();
-    fireEvent.keyDown(row, { key: "Enter" });
+    fireEvent.pointerDown(row, { button: 0, pointerId: 1 });
+    fireEvent.pointerUp(row, { button: 0, pointerId: 1 });
     const count = t.session.view().plan.items.size;
     const duplicate = within(screen.getByRole("dialog")).getByRole("button", { name: "Duplicate" });
     duplicate.focus();

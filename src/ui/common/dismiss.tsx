@@ -355,7 +355,7 @@ export function useBackLayer(element: RefObject<HTMLElement | null>, open: boole
   });
 }
 
-export function useBackFromEdit(field: RefObject<HTMLInputElement | null>, cancel: () => void): void {
+export function useBackFromEdit(field: RefObject<HTMLElement | null>, cancel: () => void): void {
   useBackLayer(field, true, () => {
     if (document.activeElement === field.current) letGoOfFocus();
     else cancel();

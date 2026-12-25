@@ -11,6 +11,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
+import { flushSync } from "react-dom";
 import type { ItemId } from "../../domain/model";
 import { isTouchOs, readPlatform } from "../../platform";
 import { haptic } from "../../services/haptics";
@@ -24,9 +25,12 @@ import { EMPTY_PLAN } from "../copy";
 import { useDetail } from "../detail/DetailContext";
 import { useDateStyle, useLook, useMe } from "../DeviceProvider";
 import { keysOf, PickBox } from "../pick/PickBox";
+import { howOf, type PressKeys } from "../pick/picks";
 import { useUiValue } from "../state";
 import { isClick } from "../timeline/gesture";
 import { dropIndex, fitWidth, minWidthOn, moveColumn, resizeColumn, TOUCH_EDGE_OVERHANG } from "./columnOps";
+import type { CellAt } from "./cells";
+import { rowClick } from "./click";
 import { columnWidths } from "./columnLayout";
 import { columnById, rowContext, type ColumnSpec, type RowContext } from "./columns";
 import { ColumnsPopover } from "./ColumnsPopover";
@@ -34,11 +38,11 @@ import { headMenu, runHeadRow } from "./headMenu";
 import { ListBar } from "./ListBar";
 import { listModel, planOrder, sortClick, type ListSection } from "./model";
 import { MAX_WIDTH, useListPrefs, writeListPrefs, type ColumnId, type ListPrefs } from "./prefs";
-import { COLUMN_MENU, COLUMNS_TITLE, itemsText, notShownText, resizeLabel, SORT_DOWN, SORT_TITLE, SORT_UP, sortDirText, sortRankText } from "./text";
+import { cellLabel, COLUMN_MENU, COLUMNS_TITLE, itemsText, notShownText, resizeLabel, SORT_DOWN, SORT_TITLE, SORT_UP, sortDirText, sortRankText } from "./text";
 import type { RowSpot } from "./rowDrop";
 import { nearBox } from "./useRowDrag";
 import { useRowMoves } from "./useRowMoves";
-import { addKey, focusAdd, useEditState, useListEdit, type EditState } from "./useListEdit";
+import { addKey, focusAdd, useEditState, useListEdit, type EditState, type Landing } from "./useListEdit";
 import { useRowFlash } from "./useRowFlash";
 import { listSpans, listWindow, rowPx } from "./window";
 import { searchMatcher } from "../search/match";
@@ -154,7 +158,7 @@ const nameOf = (ctx: RowContext, id: ItemId): string => {
 };
 
 const leavesOf = (n: Node): Node[] => {
-  if (n instanceof Element && (n.classList.contains("row-grip") || n.classList.contains("pick-box"))) return [];
+  if (n instanceof Element && n.matches(".row-grip, .pick-box, .cell-edit, .cell-open:empty")) return [];
   if (n.nodeType === Node.TEXT_NODE) return n.textContent === "" ? [] : [n];
   if (n instanceof Element && n.textContent === "") return [n];
   return [...n.childNodes].flatMap(leavesOf);
@@ -191,6 +195,18 @@ const scrollToEntry = (el: HTMLElement, headH: number, at: number, rowH: number)
   else if (bottom > el.scrollTop + el.clientHeight) el.scrollTop = bottom - el.clientHeight;
   else return false;
   return true;
+};
+
+const scrollToCell = (el: HTMLElement): void => {
+  const td = el.querySelector(".cell-edit")?.closest("td");
+  if (td === null || td === undefined || td.classList.contains("item")) return;
+  const first = td.parentElement?.querySelector("td.item");
+  if (first === null || first === undefined) throw new Error("List: a row without its name cell");
+  const box = td.getBoundingClientRect();
+  const from = first.getBoundingClientRect().right;
+  const to = el.getBoundingClientRect().left + el.clientWidth;
+  if (box.right > to) el.scrollLeft += Math.min(box.right - to, box.left - from);
+  else if (box.left < from) el.scrollLeft -= from - box.left;
 };
 
 const clamp = (n: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, n));
@@ -345,9 +361,11 @@ function ListTable(p: ListTableProps) {
   }, [prefs, live, touchOs, style.format, port.width]);
   const width = cols.reduce((sum, c) => sum + c.w, 0);
   const flash = useRowFlash();
-  const edit = useListEdit({ session, state: p.state, ctx, prefs, filtered, query: q, model, selecting: ui.selecting, flash });
+  const cells = { cols: prefs.cols.map((c) => c.id), selected: ui.selected, select: detail.edit };
+  const edit = useListEdit({ session, state: p.state, ctx, prefs, filtered, query: q, model, selecting: ui.selecting, flash, cells });
   const entries = useMemo(() => entriesOf(edit.sections, ctx.ghosts, edit.adds), [edit.sections, ctx, edit.adds]);
-  const focusedAt = edit.focused === null ? -1 : entries.findIndex((e) => e.kind === "add" && e.section.key === edit.focused);
+  const openAt = edit.cell;
+  const pinnedAt = entries.findIndex((e) => (openAt === null ? e.kind === "add" && e.section.key === edit.focused : e.kind === "row" && e.id === openAt.item));
   const rowH = rowPx(useLook().density);
   const win = listWindow(port.top, port.height, entries.length, rowH);
   const lastPicked = ui.selected === null || ui.selected === ui.pickAnchor ? ui.pickAnchor : null;
@@ -402,10 +420,11 @@ function ListTable(p: ListTableProps) {
   useLayoutEffect(() => {
     if (brought.current === edit.bring) return;
     brought.current = edit.bring;
-    if (focusedAt < 0) return;
+    if (pinnedAt < 0) return;
     const el = scroller();
-    if (scrollToEntry(el, headHeight(), focusedAt, rowH)) setPort(portOf(el));
-  }, [edit.bring, focusedAt, rowH]);
+    if (scrollToEntry(el, headHeight(), pinnedAt, rowH)) setPort(portOf(el));
+    if (openAt !== null) scrollToCell(el);
+  }, [edit.bring, pinnedAt, openAt, rowH]);
 
   useLayoutEffect(() => {
     if (refocused.current === edit.refocus) return;
@@ -524,6 +543,18 @@ function ListTable(p: ListTableProps) {
     },
     hit: spotAt,
     settle,
+  });
+
+  const landing = useRef<(Landing & { scroll: boolean }) | null>(null);
+  const landed = useRef(edit.land);
+
+  useLayoutEffect(() => {
+    if (landed.current !== edit.land) {
+      landed.current = edit.land;
+      landing.current = edit.land === null ? null : { ...edit.land, scroll: true };
+    }
+    const now = landing.current;
+    if (now !== null) landing.current = settle(now.item, now.focus, now.scroll) ? null : { ...now, scroll: false };
   });
 
   const lineTop = (): number | null => {
@@ -767,6 +798,7 @@ function ListTable(p: ListTableProps) {
     },
     onEdgeDown: (e, col) => {
       if (notPrimary(e)) return;
+      edit.leave();
       e.preventDefault();
       e.stopPropagation();
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -815,6 +847,19 @@ function ListTable(p: ListTableProps) {
     onFit,
   };
 
+  const colOf = (target: EventTarget): ColumnId | null => {
+    const td = target instanceof Element ? target.closest<HTMLElement>("td[data-cell]") : null;
+    return cols.find(({ spec }) => spec.id === td?.dataset.cell)?.spec.id ?? null;
+  };
+
+  const openCell = (at: CellAt): void => flushSync(() => edit.open(at));
+
+  const pressRow = (id: ItemId, col: ColumnId | null, keys: PressKeys, at: Point): void => {
+    const click = rowClick(howOf(keys, ui.selecting, ui.pickAnchor !== null), col, (c) => edit.can(id, c));
+    if (click.k === "edit") openCell({ item: id, col: click.col });
+    else detail.press({ item: id, ...at, at: performance.now() }, keys);
+  };
+
   const onDown = (e: ReactPointerEvent<HTMLTableRowElement>, id: ItemId): void => {
     down.current = notPrimary(e) ? null : { id, x: e.clientX, y: e.clientY };
   };
@@ -823,7 +868,7 @@ function ListTable(p: ListTableProps) {
     const d = down.current;
     down.current = null;
     if (d === null || d.id !== id || !isClick(d, { x: e.clientX, y: e.clientY })) return;
-    detail.press({ item: id, x: e.clientX, y: e.clientY, at: performance.now() }, keysOf(e));
+    pressRow(id, colOf(e.target), keysOf(e), { x: e.clientX, y: e.clientY });
   };
 
   const onKey = (e: ReactKeyboardEvent<HTMLTableRowElement>, id: ItemId): void => {
@@ -835,8 +880,9 @@ function ListTable(p: ListTableProps) {
     if (moves.onKey(e, id)) return;
     if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || (e.key !== "Enter" && e.key !== " ")) return;
     e.preventDefault();
-    if (e.key === "Enter") detail.rename(id);
-    else detail.promote(id);
+    if (e.key === " ") detail.promote(id);
+    else if (edit.can(id, "name")) edit.open({ item: id, col: "name" });
+    else detail.rename(id);
   };
 
   const groupRow = (s: ListSection, count: number) => (
@@ -873,12 +919,29 @@ function ListTable(p: ListTableProps) {
         onKeyDown={(e) => onKey(e, id)}
       >
         {cols.map(({ spec }) => {
-          const empty = spec.value(ctx, id) === "";
+          const value = spec.value(ctx, id);
+          const shown = value === "" ? null : spec.render(ctx, id, q);
+          const can = edit.can(id, spec.id);
+          const editing = can && openAt !== null && openAt.item === id && openAt.col === spec.id;
           return (
-            <td key={spec.id} className={cellClass(spec, empty)}>
+            <td key={spec.id} className={cellClass(spec, value === "")} data-cell={can ? spec.id : undefined}>
               {spec.id === "name" && pick !== null && <PickBox id={id} name={nameOf(ctx, id)} pick={pick} />}
               {spec.id === "name" && moves.grip(id)}
-              {empty ? null : spec.render(ctx, id, q)}
+              {editing && edit.editor()}
+              {can && !editing && (
+                <button
+                  type="button"
+                  className="cell-open"
+                  tabIndex={-1}
+                  aria-label={cellLabel(spec.title, nameOf(ctx, id), value)}
+                  onClick={(e) => {
+                    if (e.detail === 0) pressRow(id, spec.id, keysOf(e), { x: e.clientX, y: e.clientY });
+                  }}
+                >
+                  {shown}
+                </button>
+              )}
+              {!can && shown}
             </td>
           );
         })}
@@ -909,7 +972,7 @@ function ListTable(p: ListTableProps) {
 
   const tableStyle: CSSProperties = { width };
   const line = lineTop();
-  const tableClass = ["list", moves.movable ? "rows-move" : "", picks === null ? "" : "rows-pick", picks?.active === true ? "picking" : ""].filter((c) => c !== "").join(" ");
+  const tableClass = ["list", moves.movable ? "rows-move" : "", picks === null ? "" : "rows-pick", picks?.active === true ? "picking" : "", ui.selecting ? "rows-tick" : ""].filter((c) => c !== "").join(" ");
 
   const empty = emptyListText(filtered, EMPTY_PLAN, listed, edit.rows, q);
   const count = filter !== null ? null : q === "" ? itemsText(model.fits) : countText(model.shown, model.fits);
@@ -928,7 +991,7 @@ function ListTable(p: ListTableProps) {
             </colgroup>
             <Head cols={cols} prefs={prefs} dragging={drop === null ? null : drop.id} lifted={lifted} headRef={head} on={handlers} />
             <tbody>
-              {listSpans(win, entries.length, rowH, focusedAt < 0 ? null : focusedAt).flatMap((s) => (s.k === "pad" ? [pad(s.key, s.height)] : entries.slice(s.first, s.last).map(entryRow)))}
+              {listSpans(win, entries.length, rowH, pinnedAt < 0 ? null : pinnedAt).flatMap((s) => (s.k === "pad" ? [pad(s.key, s.height)] : entries.slice(s.first, s.last).map(entryRow)))}
             </tbody>
           </table>
           {drop !== null && <div className="th-drop" style={{ left: drop.left, top: drop.top }} />}
@@ -1000,5 +1063,6 @@ function ListNoneFits(p: ListProps) {
 export function List(p: ListProps) {
   const { ui } = useUiValue();
   const state = useEditState(usePlanView(p.session).plan.id);
-  return p.filtered.empty && ui.kept === null && state.edit.hold === null ? <ListNoneFits {...p} /> : <ListTable {...p} state={state} />;
+  const { hold, notice } = state.edit;
+  return p.filtered.empty && ui.kept === null && hold === null && notice === null ? <ListNoneFits {...p} /> : <ListTable {...p} state={state} />;
 }

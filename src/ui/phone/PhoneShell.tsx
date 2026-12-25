@@ -234,6 +234,9 @@ function OpenPlan(p: { session: PlanSession; registry: Registry; clock: Clock; t
     rename: (item) => {
       throw new Error(`PhoneShell: the phone renames in the item sheet, not from a row, so ${item ?? "the selection"} has no rename here`);
     },
+    edit: (id) => {
+      throw new Error(`PhoneShell: the phone has no cells to edit ${id} in`);
+    },
     pick,
     step: (by) => {
       const patch = stepPatch(order, ui.selected ?? ui.pickAnchor, by, follows);

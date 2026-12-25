@@ -14,6 +14,7 @@ export function BareDetail(p: { children: ReactNode }) {
     rename: (item) => {
       throw new Error(`BareDetail: no rename for ${item ?? "the selection"}`);
     },
+    edit: (item) => setUi({ selected: item }),
     step: () => {
       throw new Error("BareDetail: no stepping");
     },

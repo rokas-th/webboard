@@ -258,7 +258,7 @@ describe("the Cyberdeck look", () => {
   });
 
   it("keeps magenta for danger", () => {
-    const allowed = (sel: string): boolean => /bad|conflict|danger|magenta|\.x:/.test(sel) || sel.includes(".legend .lc");
+    const allowed = (sel: string): boolean => /bad|conflict|danger|magenta|aria-invalid|\.x:/.test(sel) || sel.includes(".legend .lc");
     const users = sheet.rules.filter((r) => Object.entries(r.decls).some(([k, v]) => k !== "--s-magenta" && /var\(--magenta(-rgb)?\)/.test(v)));
     expect(users.length).toBeGreaterThan(3);
     expect(users.filter((r) => !allowed(r.selector)).map((r) => r.selector)).toEqual([]);
@@ -1113,6 +1113,7 @@ const BUTTON_HOVERS = [
   ".selbar-close:hover:not(:disabled)",
   ".view-btn:hover:not(:disabled)",
   '.view-btn[aria-pressed="true"]:hover:not(:disabled)',
+  ".cell-open:hover:not(:disabled)",
 ];
 
 describe("iOS presses", () => {

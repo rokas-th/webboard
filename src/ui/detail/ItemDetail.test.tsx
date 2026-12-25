@@ -67,7 +67,7 @@ const show = (
   const step = vi.fn<(by: 1 | -1) => void>();
   const press = vi.fn<DetailApi["press"]>();
   const onExpand = vi.fn<() => void>();
-  const api: DetailApi = { press, step, promote: vi.fn(), rename: vi.fn(), order: o.order ?? ["a", "b", "c"], pick: null };
+  const api: DetailApi = { press, step, promote: vi.fn(), rename: vi.fn(), edit: vi.fn(), order: o.order ?? ["a", "b", "c"], pick: null };
   const container = o.container ?? "column";
   const text = container === "modal" ? COLLAPSE_TEXT : promoteText(o.command ?? true);
   render(
@@ -215,7 +215,7 @@ describe("ItemDetail's header", () => {
         themed(
           <OpenChoice.Provider value={vi.fn()}>
             <UiContext.Provider value={{ ui: { ...UI, selected: "b" }, setUi: vi.fn() }}>
-              <DetailContext.Provider value={{ press: vi.fn(), step: vi.fn(), promote: vi.fn(), rename: vi.fn(), order: ["b"], pick: null }}>
+              <DetailContext.Provider value={{ press: vi.fn(), step: vi.fn(), promote: vi.fn(), rename: vi.fn(), edit: vi.fn(), order: ["b"], pick: null }}>
                 <ItemDetail
                   session={t.session}
                   item="b"
@@ -299,7 +299,7 @@ describe("ItemDetail's header", () => {
   it("ItemModal throws, naming the item, when it is not in the plan", async () => {
     const t = await made();
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const api: DetailApi = { press: vi.fn(), step: vi.fn(), promote: vi.fn(), rename: vi.fn(), order: [], pick: null };
+    const api: DetailApi = { press: vi.fn(), step: vi.fn(), promote: vi.fn(), rename: vi.fn(), edit: vi.fn(), order: [], pick: null };
     expect(() =>
       render(
         themed(
@@ -448,7 +448,7 @@ describe("ItemDetail's body, from the phone's item sheet", () => {
 
   const shown = (t: TestSession, item: ItemId) => {
     const apply = vi.spyOn(t.session, "apply");
-    const api: DetailApi = { press: vi.fn(), step: vi.fn(), promote: vi.fn(), rename: vi.fn(), order: [], pick: null };
+    const api: DetailApi = { press: vi.fn(), step: vi.fn(), promote: vi.fn(), rename: vi.fn(), edit: vi.fn(), order: [], pick: null };
     render(
       themed(
         <OpenChoice.Provider value={vi.fn()}>

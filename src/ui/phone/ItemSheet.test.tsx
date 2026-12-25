@@ -62,7 +62,7 @@ const REVIEW: SeedItem = { name: "Review", start: "2026-11-13", dur: 3 };
 
 const shown = (t: TestSession, item: ItemId) => {
   const onClose = vi.fn();
-  const api: DetailApi = { press: vi.fn(), step: vi.fn(), promote: vi.fn(), rename: vi.fn(), order: [item], pick: null };
+  const api: DetailApi = { press: vi.fn(), step: vi.fn(), promote: vi.fn(), rename: vi.fn(), edit: vi.fn(), order: [item], pick: null };
   render(
     themed(
       <OpenChoice.Provider value={vi.fn()}>

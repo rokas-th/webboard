@@ -80,8 +80,9 @@ const row = (): HTMLElement => {
 
 const pick = async (): Promise<void> => {
   const at = { button: 0, pointerType: "mouse", clientX: 40, clientY: 40 };
-  fireEvent.pointerDown(row(), at);
-  fireEvent.pointerUp(row(), at);
+  const el = row().closest("tr") ?? row();
+  fireEvent.pointerDown(el, at);
+  fireEvent.pointerUp(el, at);
   await settle();
 };
 

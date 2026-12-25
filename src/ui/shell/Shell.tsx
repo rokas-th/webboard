@@ -406,6 +406,7 @@ function WideShell(p: WideProps) {
   const inspectorOpen = layout.inspector.mode === "column" || inspectorDrawer;
 
   const uncovered = ui.settings === null && ui.dialog === null && ui.review === null && shownUpdate() === null && shownTable() === null;
+  const [quiet, setQuiet] = useState<ItemId | null>(null);
   const seenSelection = useRef<ItemId | null>(uncovered ? null : ui.selected);
   const inspectorMode = layout.inspector.mode;
   const seenSettings = useRef(ui.settings);
@@ -466,9 +467,10 @@ function WideShell(p: WideProps) {
   useEffect(() => {
     const was = seenSelection.current;
     seenSelection.current = ui.selected;
-    if (ui.selected === null || ui.selected === was || modalUp.current) return;
+    if (ui.selected === null || ui.selected === was || modalUp.current || quiet === ui.selected) return;
     revealForSelection.current();
-  }, [ui.selected]);
+  }, [ui.selected, quiet]);
+  if (quiet !== null && quiet !== ui.selected) setQuiet(null);
   useLayoutEffect(() => {
     const was = seenSettings.current;
     seenSettings.current = ui.settings;
@@ -631,6 +633,7 @@ function WideShell(p: WideProps) {
     if (detail !== null && !flushSync(() => commitFocus(detail, "The inspector"))) return;
     setFocusMemo(memo);
     pair.current.reset();
+    setQuiet(null);
     setDrawerAsked(null);
     setUi({ selected: id, dialog: { t: "item" } });
   };
@@ -649,6 +652,7 @@ function WideShell(p: WideProps) {
     if (session === null) throw new Error(`Shell: no open plan to rename ${target} in`);
     const it = session.view().plan.items.get(target);
     if (it === undefined) throw new Error(`Shell: no item ${target} to rename`);
+    setQuiet(null);
     setUi(readOnly || it.trashed ? { selected: target } : { selected: target, naming: target });
     if (!itemModal) revealDetail();
   };
@@ -658,7 +662,16 @@ function WideShell(p: WideProps) {
       return;
     }
     setUi(ui.view === "timeline" ? { selected: m.item, follow: m.item } : { selected: m.item });
+    if (quiet === m.item) {
+      setQuiet(null);
+      revealDetail();
+    }
     if (pair.current.press(m) === "double") promote(m.item);
+  };
+  const editRow = (item: ItemId): void => {
+    pair.current.reset();
+    if (item !== ui.selected) setQuiet(item);
+    setUi({ selected: item });
   };
   const scrimPress = (x: number, y: number, at: number): boolean => {
     const item = ui.selected;
@@ -978,7 +991,7 @@ function WideShell(p: WideProps) {
         </Sheet>
       )}
       {session !== null && selectedItemShown !== null && (
-        <Sheet open={sheet === null && ui.settings === null} title={itemName(session, selectedItemShown)} onClose={() => setUi({ selected: null })}>
+        <Sheet open={sheet === null && ui.settings === null && quiet !== selectedItemShown} title={itemName(session, selectedItemShown)} onClose={() => setUi({ selected: null })}>
           {itemDetail(selectedItemShown, session, "drawer")}
         </Sheet>
       )}
@@ -1050,6 +1063,7 @@ function WideShell(p: WideProps) {
     press,
     promote,
     rename,
+    edit: editRow,
     pick: picking.api,
     step: (by) => {
       const patch = stepPatch(order, ui.selected ?? ui.pickAnchor, by, follows);

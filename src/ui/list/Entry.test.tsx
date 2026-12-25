@@ -247,7 +247,7 @@ describe("the field at the end of a group", () => {
       expect([field.isConnected, document.activeElement === field, all("tr.list-pad").length]).toEqual([true, true, 2]);
       expect(all("tr.list-pad").reduce((sum, r) => sum + parseFloat(r.style.height), all("tbody tr:not(.list-pad)").length * 34)).toBe(105 * 34);
       add(field, "Coat");
-      expect([one(".list-wrap").scrollTop > 90 * 34, inGroup(t, "S").at(-1), field.isConnected]).toEqual([true, "Coat", true]);
+      expect([one(".list-wrap").scrollTop > 90 * 34, inGroup(t, "S").slice(-1), field.isConnected]).toEqual([true, ["Coat"], true]);
     } finally {
       restore();
     }

@@ -277,7 +277,7 @@ const VIEWS = [
   ["timeline-m", { view: "timeline", zoom: "M" }, ".tl-row .name"],
   ["timeline-q", { view: "timeline", zoom: "Q" }, ".tl-row .name"],
   ["board", { view: "board", zoom: "W" }, ".card .card-name"],
-  ["list", { view: "list", zoom: "W" }, ".list .list-name"],
+  ["list", { view: "list", zoom: "W" }, null],
 ];
 
 const DEVICE_DEFAULTS = { v: 1, tab: "timeline", week: 1, dates: "system", density: "comfortable", text: "default", glow: "full", me: {} };
@@ -360,7 +360,7 @@ function states() {
     });
     add(`mesa/${slug}/item`, "mesa", {
       place,
-      actions: [viewExpect(place.view), tap(names, PICKED), expect(".slot-panel .panel .kind", "TASK")],
+      actions: [viewExpect(place.view), names === null ? clickWith('[data-lrow="t3"] td > .st', 0) : tap(names, PICKED), expect(".slot-panel .panel .kind", "TASK")],
     });
   });
   add("fit/labels", "mesa", { place: { view: "timeline", zoom: "F" }, actions: [viewExpect("timeline"), fitLabels(), monthCut()] });
@@ -1063,6 +1063,69 @@ function states() {
       inWindow(ADD_IN("outline:g1")),
     ],
   });
+  const ROW_NAME = (id) => `${ROW(id)} .list-name`;
+  const ROW_STATUS = (id) => `${ROW(id)} td > .st`;
+  const CELL = (id, col) => `${ROW(id)} td[data-cell="${col}"]`;
+  const EDITOR = ".cell-edit input";
+  const editing = (id, col, px) => [count(".cell-edit", 1), count(`${CELL(id, col)} > .cell-edit`, 1), height(ROW(id), px, px), height(EDITOR, px - 1, px - 1), inWindow(EDITOR), uncovered(EDITOR)];
+  const nameOpened = [
+    viewExpect("list"),
+    height(ROW("t2"), 34, 34),
+    clickWith(ROW_NAME("t2"), 0),
+    ...editing("t2", "name", 34),
+    within_(EDITOR, "td", 1),
+    meets(EDITOR, "right", `${ROW("t2")} td.item`, "right"),
+    count("table.list tr.selected", 1),
+  ];
+  add("list/edit/name", "mesa-people", { place: listPlace, sizes: "widest", list: byHand, actions: [...nameOpened, valued(EDITOR, "Dome shell delivery, crane and bolts")] });
+  add("list/edit/name/ipad", "mesa-people-ios-pad", { place: listPlace, sizes: "ipad-11-portrait", list: byHand, actions: [...nameOpened, count(".inspector-overlay-layer", 0), fontMin(EDITOR, 16)] });
+  add("list/edit/name/compact", "mesa-people", { place: listPlace, sizes: "standard", device: compact, list: byHand, actions: [viewExpect("list"), clickWith(ROW_NAME("t2"), 0), ...editing("t2", "name", 28), within_(EDITOR, "td", 1)] });
+  const dateOpened = [viewExpect("list"), clickWith(CELL("t2", "start"), 0), ...editing("t2", "start", 34), widths(EDITOR, 140, 240)];
+  add("list/edit/date", "mesa-people", { place: listPlace, sizes: "widest", list: byHand, actions: [...dateOpened, count(`${EDITOR}[type="date"]`, 1)] });
+  add("list/edit/date/ipad", "mesa-people-ios-pad", { place: listPlace, sizes: "ipad-11-portrait", list: byHand, actions: [...dateOpened, fontMin(EDITOR, 16)] });
+  add("list/edit/refused", "mesa-people", {
+    place: listPlace,
+    sizes: "standard-and-smallest",
+    list: byHand,
+    actions: [
+      viewExpect("list"),
+      clickWith(ROW_NAME("t2"), 0),
+      fill(EDITOR, ""),
+      key("Enter", "Enter"),
+      expect(`${NOTICE} [role="alert"]`),
+      count(`${NOTICE} button[aria-label="Close"]`, 1),
+      count(`${NOTICE} .list-notice-undo`, 0),
+      inWindow(NOTICE),
+      uncovered(`${NOTICE} button`),
+      count(`${EDITOR}[aria-invalid="true"]`, 1),
+      ...editing("t2", "name", 34),
+    ],
+  });
+  const lastRows = reveal("table.list tbody tr:last-child");
+  add("list/edit/pinned", "scale", {
+    place: listPlace,
+    sizes: "standard",
+    actions: [
+      viewExpect("list"),
+      count("table.list tbody tr.list-pad", 1),
+      clickWith("table.list tbody tr[data-lrow] .list-name", 0),
+      valued(EDITOR, "WS01 task 01"),
+      lastRows,
+      still(),
+      lastRows,
+      still(),
+      lastRows,
+      still(),
+      scrolledTo(".list-wrap", "down"),
+      count("table.list tbody tr.list-pad", 3),
+      atMost("table.list tbody tr[data-lrow]", 61),
+      valued(EDITOR, "WS01 task 01"),
+    ],
+  });
+  const quietEdit = [viewExpect("list"), clickWith(ROW_NAME("t2"), 0), count(EDITOR, 1), count("table.list tr.selected", 1), count(".inspector-overlay-layer", 0), count(".sheet", 0), inWindow(EDITOR), uncovered(EDITOR)];
+  add("list/edit/narrow", "mesa-people", { place: listPlace, sizes: "smallest", list: byHand, actions: quietEdit });
+  add("list/edit/narrow/sheet", "mesa-people", { place: listPlace, sizes: "narrow", list: byHand, actions: quietEdit });
+  add("list/edit/read-only", "share-viewer", { place: listPlace, sizes: "smallest", net: { ws: "silent" }, actions: [viewExpect("list"), atMost("table.list tbody tr[data-lrow]", 60), expect("table.list tr[data-lrow] .list-name"), count(".cell-open", 0), count("td[data-cell]", 0), count(".add-row", 0)] });
   const PADD_IN = '.padd[data-add="outline:g1"] input';
   const PHONE_NOTICE = ".phone-list > .list-notice";
   [
@@ -1123,7 +1186,6 @@ function states() {
     actions: [rowDrag("m1", ROW("t2"), "touch"), release(), count("[data-insert]", 0), expect(".toast-offer .button-small", "Undo"), inWindow(".toast-offer"), { hit44: [".toast-offer button"] }],
   });
   add("phone-list/sorted-refusal", "mesa-ios-phone", { place: listPlace, sizes: "phone", list: byStart, actions: [...refused("touch").slice(1), NOTE_BUTTONS] });
-  const ROW_NAME = (id) => `${ROW(id)} .list-name`;
   const BOX = (id) => `${ROW(id)} .pick-box`;
   const BULK = (name) => `.selbar [data-bulk="${name}"]`;
   const BULK_ROW = '.context-menu.headed [role="menu"] [role^="menuitem"]';
@@ -1147,7 +1209,7 @@ function states() {
     sizes: "standard-and-smallest",
     actions: [
       viewExpect("list"),
-      tap(ROW_NAME("t2"), "Dome shell delivery, crane and bolts"),
+      clickWith(ROW_STATUS("t2"), 0),
       count("table.list tr.selected", 1),
       count(".selbar", 0),
       clickWith(ROW_NAME("t3"), 4),
@@ -1160,7 +1222,7 @@ function states() {
       ...selbarPlaced,
     ],
   });
-  add("select/list/range", "mesa", { place: listPlace, sizes: "standard", actions: [viewExpect("list"), clickWith(ROW_NAME("t3"), 0), clickWith(ROW_NAME("t7"), 8), ...pickedAre(4), ...selbarPlaced] });
+  add("select/list/range", "mesa", { place: listPlace, sizes: "standard", actions: [viewExpect("list"), clickWith(ROW_STATUS("t3"), 0), clickWith(ROW_NAME("t7"), 8), ...pickedAre(4), ...selbarPlaced] });
   add("select/list/three/ipad", "mesa-ios-pad", { place: listPlace, sizes: "ipad-11-portrait", actions: [...threePicked, count(".inspector-overlay-layer", 0), ...boxesOnTouch, SELECT_HITS] });
   add("select/list/three/android", "mesa-android-pad", { place: listPlace, sizes: "android-tablet-portrait", actions: [...threePicked, count(".inspector-overlay-layer", 0), ...boxesOnTouch, SELECT_HITS] });
   add("select/list/all", "mesa", {
@@ -1173,7 +1235,7 @@ function states() {
     sizes: "standard-and-smallest",
     actions: [
       viewExpect("list"),
-      clickWith(ROW_NAME("t3"), 0),
+      clickWith(ROW_STATUS("t3"), 0),
       ...Array.from({ length: 12 }, () => key("ArrowDown", "ArrowDown", 8)),
       ...pickedAre(13),
       endsAbove("table.list tbody tr:nth-last-child(1 of .selected)", ".selbar"),

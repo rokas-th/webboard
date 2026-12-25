@@ -8,6 +8,7 @@ export interface DetailApi {
   press(m: ClickMark, keys?: PressKeys): void;
   promote(id: ItemId): void;
   rename(item?: ItemId): void;
+  edit(item: ItemId): void;
   step(by: 1 | -1): void;
   order: readonly ItemId[];
   pick: PickApi | null;
