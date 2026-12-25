@@ -83,6 +83,8 @@ const STOPPED: Saved = { k: "stopped" };
 
 const LET_GO = "";
 
+const IN_CELL = ".cell-edit";
+
 const NOT_A_LEAVE = ".cell-edit, .filter-pop-host, .list-notice, td[data-cell]";
 
 const NO_DRAFTS: ReadonlyMap<string, Draft> = new Map();
@@ -120,7 +122,7 @@ export function focusAdd(root: HTMLElement, key: string): void {
 export interface CellHost {
   cols: readonly ColumnId[];
   selected: ItemId | null;
-  select(item: ItemId): void;
+  select(item: ItemId): boolean;
 }
 
 export interface ListEditInput {
@@ -361,6 +363,21 @@ export function useListEdit(p: ListEditInput): ListEdit {
 
   const leave = (): boolean => cell === null || leaveWith(cell);
 
+  const saveHidden = (): void => {
+    if (cell === null || left.current === cell.n || !typed(cell)) return;
+    const got = save(cell);
+    if (got.k === "refused") return;
+    if (got.k === "stopped") {
+      left.current = cell.n;
+      patch((e) => ({ cell: e.cell?.n === cell.n ? null : e.cell }));
+      return;
+    }
+    const { item, col } = cell.at;
+    const stored = col === "assignees" ? "" : cellText(fresh(), { item, col });
+    const text = cell.text.trim() === stored ? cell.text : stored;
+    patch((e) => ({ cell: e.cell?.n === cell.n ? { ...cell, base: stored, text, ticks: NO_TICKS } : e.cell }));
+  };
+
   const shut = (c: OpenCell): void => {
     leaveWith(c);
     patch(() => ({ land: { item: c.at.item, focus: true } }));
@@ -381,22 +398,20 @@ export function useListEdit(p: ListEditInput): ListEdit {
   };
 
   const show = (now: RowContext, at: CellAt): void => {
-    if (cells === null) throw new Error("List: this list has no cells to open");
     serial.current += 1;
     const n = serial.current;
     const { item, col } = at;
     const base = col === "assignees" ? "" : cellText(now, { item, col });
     const name = cellText(now, { item, col: "name" });
     patch((e) => ({ cell: { n, at, name, base, text: base, ticks: NO_TICKS }, land: null, hold: holdRows(e.hold), notice: calm(e.notice), bring: e.bring + 1 }));
-    cells.select(at.item);
   };
 
   const openCell = (at: CellAt): void => {
+    if (cells === null) throw new Error("List: this list has no cells to open");
     if (cell !== null && left.current !== cell.n && cell.at.item === at.item && cell.at.col === at.col) return;
-    if (!leave()) return;
+    if (!leave() || !cells.select(at.item)) return;
     const now = fresh();
     if (canEdit(now, at.item, at.col)) show(now, at);
-    else cells?.select(at.item);
   };
 
   const close = (c: OpenCell): void => {
@@ -420,7 +435,7 @@ export function useListEdit(p: ListEditInput): ListEdit {
     left.current = c.n;
     const now = fresh();
     const to = nextCell(rows, cells.cols, c.at, by, (id, col): col is EditCol => canEdit(now, id, col));
-    if (to === null) close(c);
+    if (to === null || !cells.select(to.item)) close(c);
     else show(now, to);
   };
 
@@ -442,23 +457,40 @@ export function useListEdit(p: ListEditInput): ListEdit {
     else if (p.selecting || stale || cells?.cols.includes(cell.at.col) !== true) leave();
   });
 
-  const leaveNow = useRef(leave);
+  const cellNow = useRef({ leave, saveHidden });
 
   useEffect(() => {
-    leaveNow.current = leave;
+    cellNow.current = { leave, saveHidden };
   });
 
   const inCell = cell !== null;
 
   useEffect(() => {
     if (!inCell) return;
-    const onClick = (e: MouseEvent): void => {
-      if (!(e.target instanceof Element)) return;
-      if (e.target.closest(".pick-box") === null && e.target.closest(NOT_A_LEAVE) !== null) return;
-      flushSync(() => void leaveNow.current());
+    const onHide = (): void => {
+      if (document.visibilityState === "hidden") cellNow.current.saveHidden();
     };
+    document.addEventListener("visibilitychange", onHide);
+    return () => document.removeEventListener("visibilitychange", onHide);
+  }, [inCell]);
+
+  useEffect(() => {
+    if (!inCell) return;
+    let within = false;
+    const onDown = (e: PointerEvent): void => {
+      within = e.target instanceof Element && e.target.closest(IN_CELL) !== null;
+    };
+    const onClick = (e: MouseEvent): void => {
+      if (!(e.target instanceof Element) || (within && e.detail !== 0)) return;
+      if (e.target.closest(".pick-box") === null && e.target.closest(NOT_A_LEAVE) !== null) return;
+      flushSync(() => void cellNow.current.leave());
+    };
+    document.addEventListener("pointerdown", onDown, true);
     document.addEventListener("click", onClick, true);
-    return () => document.removeEventListener("click", onClick, true);
+    return () => {
+      document.removeEventListener("pointerdown", onDown, true);
+      document.removeEventListener("click", onClick, true);
+    };
   }, [inCell]);
 
   useEffect(() => {

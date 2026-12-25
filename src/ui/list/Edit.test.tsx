@@ -6,7 +6,7 @@ import type { ItemId } from "../../domain/model";
 import { stepsOf } from "../../domain/steps";
 import { READ_ONLY, type PlanSession } from "../../store/session";
 import { deleteClash } from "../../test/fixtures/deleteClash";
-import { ANDROID_TABLET, IPAD, LINUX, MAC, setPlatform } from "../../test/platform";
+import { ANDROID_TABLET, coverWindow, IPAD, LINUX, MAC, setPlatform, stubVisualViewport } from "../../test/platform";
 import { TEST_PLAN, testSession, type SeedItem, type TestSession } from "../../test/session";
 import { setScreen } from "../../test/setup";
 import { shellFor } from "../../test/shell";
@@ -45,13 +45,17 @@ const COLS: readonly ColumnId[] = ["name", "status", "start", "end", "days", "pr
 
 const sessions: PlanSession[] = [];
 
+let unstub = (): void => undefined;
+
 beforeEach(() => {
+  unstub = stubVisualViewport();
   window.localStorage.clear();
   setPlatform(MAC);
 });
 
 afterEach(async () => {
   cleanup();
+  unstub();
   clearToasts();
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -179,11 +183,12 @@ const filterBy = (filter: Partial<PlanFilter>): void => {
   act(() => writeFilter(window.localStorage, TEST_PLAN, { ...BLANK_RECORD, filter: { ...BLANK_FILTER, ...filter } }));
 };
 
-const tall = (px: number): (() => void) => {
+const tall = (px: number | (() => number)): (() => void) => {
   Object.defineProperty(HTMLElement.prototype, "clientHeight", {
     configurable: true,
     get(this: HTMLElement): number {
-      return this.classList.contains("list-wrap") ? px : 0;
+      if (!this.classList.contains("list-wrap")) return 0;
+      return typeof px === "number" ? px : px();
     },
   });
   return () => {
@@ -201,6 +206,19 @@ const scrollTo = (top: number): void => {
 
 const badInput = (el: HTMLInputElement): void => {
   Object.defineProperty(el, "validity", { configurable: true, value: { badInput: true } });
+};
+
+const turn = (state: DocumentVisibilityState): void => {
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue(state);
+  act(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+};
+
+const nameTyped = (value: string): void => {
+  const field = one('#inspector [data-detail-field="name"]');
+  act(() => field.focus());
+  fireEvent.change(field, { target: { value } });
 };
 
 const peerOf = async (t: TestSession): Promise<{ session: PlanSession; sync(): void }> => {
@@ -262,6 +280,23 @@ describe("a cell in the list", () => {
     expect([at(), [...uiNow().picked]]).toEqual([null, ["a", "b"]]);
     fireEvent.click(opener("d", "name"), { detail: 0 });
     expect([at(), [...uiNow().picked]]).toEqual([null, ["a", "b", "d"]]);
+  });
+
+  it("leaves the focus on the row after a press that picks, so that Enter and Space keep the set", async () => {
+    setPlatform(LINUX);
+    await list();
+    press(opener("a", "name"), { ctrlKey: true });
+    expect(document.activeElement === row("a")).toBe(true);
+    press(opener("b", "name"), { ctrlKey: true });
+    expect(document.activeElement === row("b")).toBe(true);
+    [" ", "Enter"].forEach((name) => {
+      const goes = key(name);
+      if (goes && document.activeElement instanceof HTMLButtonElement) fireEvent.click(document.activeElement, { detail: 0 });
+      expect([goes, at(), [...uiNow().picked], uiNow().dialog]).toEqual([false, null, ["a", "b"], null]);
+    });
+    setUiNow({ picked: new Set(), selecting: true });
+    press(opener("d", "name"));
+    expect([document.activeElement === row("d"), [...uiNow().picked]]).toEqual([true, ["d"]]);
   });
 
   it("does nothing on a Ctrl click on macOS, and picks with it on Linux", async () => {
@@ -395,6 +430,16 @@ describe("Enter on a row", () => {
     expect([at(), uiNow().selected, uiNow().naming]).toEqual(["b.name", "b", null]);
   });
 
+  it("does nothing in select mode with nothing ticked, like Space, and keeps the focus", async () => {
+    await list();
+    setUiNow({ selecting: true });
+    act(() => row("b").focus());
+    ["Enter", " "].forEach((name) => {
+      expect(key(name)).toBe(false);
+      expect([at(), document.activeElement === row("b"), uiNow().selected, uiNow().picked.size, uiNow().dialog]).toEqual([null, true, null, 0, null]);
+    });
+  });
+
   it("still selects a row of a read-only plan", async () => {
     const t = await list();
     act(() => t.session.setReadOnly(READ_ONLY));
@@ -443,6 +488,58 @@ describe("leaving a cell", () => {
     type("Land survey");
     fireEvent.blur(field);
     expect([at(), editor().value, t.session.nextUndo()]).toEqual(["a.name", "Land survey", before]);
+  });
+
+  it("saves the typed value once when the app goes to the background, and stays open", async () => {
+    const t = await list();
+    const before = t.session.nextUndo();
+    open("a", "name");
+    turn("hidden");
+    expect([t.session.nextUndo(), said()]).toEqual([before, [""]]);
+    turn("visible");
+    type("Land survey ");
+    turn("hidden");
+    const saved = t.session.nextUndo();
+    expect([nameOf(t, "a"), at(), editor().value, document.activeElement === editor(), saved === before]).toEqual(["Land survey", "a.name", "Land survey ", true, false]);
+    turn("visible");
+    turn("hidden");
+    turn("visible");
+    key("Enter");
+    expect([t.session.nextUndo(), at()]).toEqual([saved, "b.name"]);
+  });
+
+  it("saves a date for the background too, and keeps a refused value open without a word", async () => {
+    const t = await list();
+    open("b", "start");
+    type("2026-11-21");
+    turn("hidden");
+    expect([schedule(t, "b")?.start, editor().value, at()]).toEqual(["2026-11-23", "2026-11-23", "b.start"]);
+    key("Tab");
+    key("Tab");
+    expect(at()).toBe("b.days");
+    const before = t.session.nextUndo();
+    type("x");
+    turn("hidden");
+    expect([t.session.nextUndo(), at(), editor().value, refused()]).toEqual([before, "b.days", "x", [""]]);
+    key("Enter");
+    expect(refused()).toEqual([DUR_NOT_WHOLE]);
+  });
+
+  it("does not take text selected past the edge of the cell for a press elsewhere", async () => {
+    const t = await list();
+    const field = open("a", "name");
+    type("Surv");
+    fireEvent.pointerDown(field, MOUSE);
+    fireEvent.pointerUp(plain("a", "status"), { ...MOUSE, clientX: 300 });
+    fireEvent.click(row("a"), { ...MOUSE, clientX: 300, detail: 1 });
+    expect([at(), document.activeElement === field, nameOf(t, "a")]).toEqual(["a.name", true, "Survey"]);
+    fireEvent.pointerDown(field, MOUSE);
+    fireEvent.click(one("tbody"), { detail: 0 });
+    expect([at(), nameOf(t, "a")]).toEqual([null, "Surv"]);
+    open("b", "name");
+    type("Track");
+    tap(one("tr.grp"));
+    expect([at(), nameOf(t, "b")]).toEqual([null, "Track"]);
   });
 
   it("does not take a press in the open cell for a press on the row", async () => {
@@ -652,6 +749,29 @@ describe("a cell whose row is out of the window", () => {
   });
 });
 
+describe("a cell and the keyboard of an iPad", () => {
+  it("ends the list above the keyboard while a cell is open, so that the next cell and the notice stay in sight", async () => {
+    const slot = (): HTMLElement => one('.slot[data-slot="list"]');
+    const room = (): number => Number.parseFloat(slot().style.marginBottom || "0");
+    const restore = tall(() => 700 - room());
+    try {
+      setPlatform(IPAD);
+      await list({}, HUNDRED);
+      vi.spyOn(slot(), "getBoundingClientRect").mockImplementation(() => new DOMRect(0, 200, 1000, 700 - room()));
+      tap(opener("s10", "name"));
+      expect([slot().style.marginBottom, one(".list-wrap").scrollTop]).toEqual(["", 0]);
+      act(() => coverWindow(400));
+      expect([slot().style.marginBottom, one(".list-wrap").scrollTop]).toEqual(["400px", 12 * 34 - 300]);
+      key("Enter");
+      expect([at(), one(".list-wrap").scrollTop]).toEqual(["s11.name", 13 * 34 - 300]);
+      key("Escape");
+      expect(slot().style.marginBottom).toBe("");
+    } finally {
+      restore();
+    }
+  });
+});
+
 describe("a change from another device while a cell is open", () => {
   it("wins when nothing was typed, and loses to the typed value", async () => {
     const t = await testSession(SEED);
@@ -734,6 +854,31 @@ describe("the inspector and a cell", () => {
     key("Escape");
     press(plain("b", "status"));
     expect(screen.getByRole("dialog", { name: "Road" })).toBeTruthy();
+  });
+
+  it("saves what is typed in the inspector before a tap turns it to another row", async () => {
+    setPlatform(IPAD);
+    const t = await list();
+    tap(plain("a", "status"));
+    nameTyped("Land survey");
+    tap(opener("b", "name"));
+    expect([nameOf(t, "a"), at(), document.activeElement === editor(), uiNow().selected]).toEqual(["Land survey", "b.name", true, "b"]);
+    key("Escape");
+    nameTyped("Track");
+    tap(plain("d", "status"));
+    expect([nameOf(t, "b"), uiNow().selected]).toEqual(["Track", "d"]);
+    nameTyped("Hull");
+    tap(opener("d", "name"));
+    expect([nameOf(t, "d"), at(), editor().value]).toEqual(["Hull", "d.name", "Hull"]);
+  });
+
+  it("saves what is typed in the inspector before a press that picks takes it away", async () => {
+    setPlatform(IPAD);
+    const t = await list();
+    tap(plain("a", "status"));
+    nameTyped("Land survey");
+    tap(plain("b", "status"), { metaKey: true });
+    expect([nameOf(t, "a"), [...uiNow().picked]]).toEqual(["Land survey", ["a", "b"]]);
   });
 
   it("opens the task on Space after an edit in a narrow window", async () => {

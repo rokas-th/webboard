@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { attachedGlass, isTouchOs, keyboardShrinks, parsePlatform, readGlass, readPlatform, shortcutsUseCommand, stampGlass, stampPlatform, type Platform } from "./platform";
+import { attachedGlass, isTouchOs, keyboardCovers, keyboardShrinks, parsePlatform, readGlass, readPlatform, shortcutsUseCommand, stampGlass, stampPlatform, type Platform } from "./platform";
 import { ANDROID_PHONE, ANDROID_TABLET, IPAD, IPHONE, setPlatform } from "./test/platform";
 import { setScreen } from "./test/setup";
 
@@ -149,6 +149,18 @@ describe("keyboardShrinks", () => {
     ["windows", false],
   ] as const)("on %s is %s", (os, want) => {
     expect(keyboardShrinks(os)).toBe(want);
+  });
+});
+
+describe("keyboardCovers", () => {
+  it.each([
+    ["ios", true],
+    ["android", false],
+    ["macos", false],
+    ["linux", false],
+    ["windows", false],
+  ] as const)("on %s is %s", (os, want) => {
+    expect(keyboardCovers(os)).toBe(want);
   });
 });
 

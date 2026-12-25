@@ -625,6 +625,10 @@ function WideShell(p: WideProps) {
     }
     setUi({ settings: lastSection(window.localStorage, session !== null), settingsRoot: true });
   };
+  const commitDetail = (): boolean => {
+    const detail = liveDetail();
+    return detail === null || !detail.contains(document.activeElement) || flushSync(() => commitFocus(detail, "The inspector"));
+  };
   const promote = (id: ItemId): void => {
     if (session === null || !session.view().plan.items.has(id)) throw new Error(`Shell: no item ${id} to open as a modal`);
     if (!closeSettingsFirst()) return;
@@ -657,6 +661,7 @@ function WideShell(p: WideProps) {
     if (!itemModal) revealDetail();
   };
   const press = (m: ClickMark, keys: PressKeys = NO_KEYS): void => {
+    if (!commitDetail()) return;
     if (picking.press(m.item, keys) || picking.state.selecting) {
       pair.current.reset();
       return;
@@ -668,10 +673,12 @@ function WideShell(p: WideProps) {
     }
     if (pair.current.press(m) === "double") promote(m.item);
   };
-  const editRow = (item: ItemId): void => {
+  const editRow = (item: ItemId): boolean => {
+    if (!commitDetail()) return false;
     pair.current.reset();
     if (item !== ui.selected) setQuiet(item);
     setUi({ selected: item });
+    return true;
   };
   const scrimPress = (x: number, y: number, at: number): boolean => {
     const item = ui.selected;

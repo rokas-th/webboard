@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useMemo, useRef, type ButtonHTMLAttributes, typ
 import type { ItemId } from "../../domain/model";
 import { useNotes, usePlanView, type PlanSession } from "../../store/session";
 import type { PickSection } from "../common/ContextMenu";
+import { useRoomAboveKeyboard } from "../common/keyboard";
 import { pointBelow, usePickMenu } from "../common/pickMenu";
 import { columnById, rowContext, type RowContext } from "../list/columns";
 import { statusLabel, type StatusLabel } from "../list/groups";
@@ -148,14 +149,20 @@ export function PhoneList(p: PhoneListProps) {
     };
   }, [notice]);
 
-  useLayoutEffect(() => {
-    if (brought.current === edit.bring) return;
-    brought.current = edit.bring;
+  const bringField = (): void => {
     if (edit.focused === null) return;
     const li = [...rootEl().querySelectorAll<HTMLElement>("[data-add]")].find((n) => n.dataset.add === edit.focused);
     if (li === undefined) throw new Error(`PhoneList: no field ${edit.focused} to bring into view`);
     li.scrollIntoView({ block: "nearest" });
+  };
+
+  useLayoutEffect(() => {
+    if (brought.current === edit.bring) return;
+    brought.current = edit.bring;
+    bringField();
   }, [edit.bring, edit.focused]);
+
+  useRoomAboveKeyboard(edit.focused !== null, scroller, bringField);
 
   useLayoutEffect(() => {
     if (refocused.current === edit.refocus) return;

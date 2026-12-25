@@ -17,10 +17,18 @@ export const ANDROID_PHONE: Platform = { os: "android", idiom: "phone", updates:
 export const ANDROID_TABLET: Platform = { os: "android", idiom: "pad", updates: "website", glass: "none", sync: "absent" };
 
 export function stubVisualViewport(): () => void {
-  Object.defineProperty(window, "visualViewport", { configurable: true, writable: true, value: { offsetLeft: 0, offsetTop: 0, scale: 1 } });
+  const view = Object.assign(new EventTarget(), { offsetLeft: 0, offsetTop: 0, scale: 1, width: window.innerWidth, height: window.innerHeight });
+  Object.defineProperty(window, "visualViewport", { configurable: true, writable: true, value: view });
   return () => {
     Reflect.deleteProperty(window, "visualViewport");
   };
+}
+
+export function coverWindow(keyboard: number, offsetTop = 0): void {
+  const view = window.visualViewport ?? null;
+  if (view === null) throw new Error("coverWindow: stub the visual viewport first");
+  Object.assign(view, { height: window.innerHeight - keyboard, offsetTop });
+  view.dispatchEvent(new Event("resize"));
 }
 
 export function setPlatform(p: Platform): void {

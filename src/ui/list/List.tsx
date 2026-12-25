@@ -20,12 +20,13 @@ import { HoldGesture, type HoldEvent } from "../board/hold";
 import type { Point } from "../common/ContextMenu";
 import { useBackLayer } from "../common/dismiss";
 import { pointBelow, usePickMenu } from "../common/pickMenu";
+import { useRoomAboveKeyboard } from "../common/keyboard";
 import { clearBelow } from "../common/scrollClear";
 import { EMPTY_PLAN } from "../copy";
 import { useDetail } from "../detail/DetailContext";
 import { useDateStyle, useLook, useMe } from "../DeviceProvider";
 import { keysOf, PickBox } from "../pick/PickBox";
-import { howOf, type PressKeys } from "../pick/picks";
+import { howOf, type PickHow, type PressKeys } from "../pick/picks";
 import { useUiValue } from "../state";
 import { isClick } from "../timeline/gesture";
 import { dropIndex, fitWidth, minWidthOn, moveColumn, resizeColumn, TOUCH_EDGE_OVERHANG } from "./columnOps";
@@ -417,14 +418,26 @@ function ListTable(p: ListTableProps) {
   const brought = useRef(edit.bring);
   const refocused = useRef(edit.refocus);
 
-  useLayoutEffect(() => {
-    if (brought.current === edit.bring) return;
-    brought.current = edit.bring;
+  const bringPinned = (): void => {
     if (pinnedAt < 0) return;
     const el = scroller();
     if (scrollToEntry(el, headHeight(), pinnedAt, rowH)) setPort(portOf(el));
     if (openAt !== null) scrollToCell(el);
+  };
+
+  useLayoutEffect(() => {
+    if (brought.current === edit.bring) return;
+    brought.current = edit.bring;
+    bringPinned();
   }, [edit.bring, pinnedAt, openAt, rowH]);
+
+  const slot = (): HTMLElement => {
+    const el = scroller().closest<HTMLElement>(".slot");
+    if (el === null) throw new Error("List: rendered outside the shell's slot");
+    return el;
+  };
+
+  useRoomAboveKeyboard(openAt !== null || edit.focused !== null, slot, bringPinned);
 
   useLayoutEffect(() => {
     if (refocused.current === edit.refocus) return;
@@ -717,7 +730,7 @@ function ListTable(p: ListTableProps) {
 
   const byTouch = (e: ReactPointerEvent<HTMLElement>): boolean => touchOs && e.pointerType !== "mouse";
 
-  const notPrimary = (e: ReactPointerEvent<HTMLElement>): boolean => e.button !== 0 || (os === "macos" && e.ctrlKey);
+  const notPrimary = (e: ReactMouseEvent<HTMLElement>): boolean => e.button !== 0 || (os === "macos" && e.ctrlKey);
 
   const handlers: HeadHandlers = {
     onSort,
@@ -854,8 +867,10 @@ function ListTable(p: ListTableProps) {
 
   const openCell = (at: CellAt): void => flushSync(() => edit.open(at));
 
+  const howRow = (keys: PressKeys): PickHow => howOf(keys, ui.selecting, ui.pickAnchor !== null);
+
   const pressRow = (id: ItemId, col: ColumnId | null, keys: PressKeys, at: Point): void => {
-    const click = rowClick(howOf(keys, ui.selecting, ui.pickAnchor !== null), col, (c) => edit.can(id, c));
+    const click = rowClick(howRow(keys), col, (c) => edit.can(id, c));
     if (click.k === "edit") openCell({ item: id, col: click.col });
     else detail.press({ item: id, ...at, at: performance.now() }, keys);
   };
@@ -880,6 +895,7 @@ function ListTable(p: ListTableProps) {
     if (moves.onKey(e, id)) return;
     if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || (e.key !== "Enter" && e.key !== " ")) return;
     e.preventDefault();
+    if (ui.selecting) return;
     if (e.key === " ") detail.promote(id);
     else if (edit.can(id, "name")) edit.open({ item: id, col: "name" });
     else detail.rename(id);
@@ -908,7 +924,7 @@ function ListTable(p: ListTableProps) {
         tabIndex={0}
         onPointerDown={(e) => onDown(e, id)}
         onMouseDown={(e) => {
-          if (pick === null || !e.shiftKey) return;
+          if (pick === null || notPrimary(e) || (!e.shiftKey && howRow(keysOf(e)) === "only")) return;
           e.preventDefault();
           e.currentTarget.focus({ preventScroll: true });
         }}

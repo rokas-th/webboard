@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { peopleOf } from "../../domain/people";
 import { stepsOf } from "../../domain/steps";
 import type { PlanSession } from "../../store/session";
-import { IPHONE, MAC, setPlatform } from "../../test/platform";
+import { coverWindow, IPHONE, MAC, setPlatform, stubVisualViewport } from "../../test/platform";
 import { TEST_PLAN, testSession, fs, type SeedItem, type TestSession } from "../../test/session";
 import { OpenChoice } from "../run";
 import { UiContext, useUi } from "../state";
@@ -643,9 +643,16 @@ describe("adding tasks on the phone", () => {
     { id: "d", name: "Shell", parent: "D", start: "2026-11-13" },
   ];
 
-  beforeEach(() => setPlatform(IPHONE));
+  let unstub = (): void => undefined;
+
+  beforeEach(() => {
+    setPlatform(IPHONE);
+    unstub = stubVisualViewport();
+  });
 
   afterEach(() => {
+    cleanup();
+    unstub();
     clearToasts();
     vi.restoreAllMocks();
     setPlatform(MAC);
@@ -724,6 +731,19 @@ describe("adding tasks on the phone", () => {
     expect(seen).toEqual(["60px"]);
     fireEvent.click(within(one(".list-notice")).getByRole("button", { name: "Close" }));
     expect(one(".phone-main").style.scrollPaddingBottom).toBe("");
+  });
+
+  it("ends the list above the keyboard while the field has the focus, and brings the field there", async () => {
+    await show();
+    const main = one(".phone-main");
+    vi.spyOn(main, "getBoundingClientRect").mockImplementation(() => new DOMRect(0, 100, 390, window.innerHeight - 100 - Number.parseFloat(main.style.marginBottom || "0")));
+    const el = field("outline:D");
+    act(() => el.focus());
+    vi.mocked(Element.prototype.scrollIntoView).mockClear();
+    act(() => coverWindow(300));
+    expect([main.style.marginBottom, vi.mocked(Element.prototype.scrollIntoView).mock.contexts]).toEqual(["300px", [el.closest("li")]]);
+    act(() => el.blur());
+    expect(main.style.marginBottom).toBe("");
   });
 
   it("adds pasted lines as one step, says so in the notice and undoes it there", async () => {

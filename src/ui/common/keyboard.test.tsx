@@ -1,9 +1,9 @@
 import { act, cleanup, render, renderHook, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ANDROID_PHONE, IPHONE, LINUX, setPlatform } from "../../test/platform";
+import { ANDROID_PHONE, coverWindow, IPHONE, LINUX, setPlatform, stubVisualViewport } from "../../test/platform";
 import { setScreen } from "../../test/setup";
-import { useFieldAboveKeyboard, useKeyboardHeight } from "./keyboard";
+import { useFieldAboveKeyboard, useKeyboardHeight, useRoomAboveKeyboard } from "./keyboard";
 
 const height = (h: number): void => {
   act(() => {
@@ -55,6 +55,67 @@ describe("useFieldAboveKeyboard", () => {
     act(() => screen.getByRole("textbox", { name: "Notes" }).focus());
     height(300);
     expect(scrolled()).toEqual([]);
+  });
+});
+
+describe("useRoomAboveKeyboard", () => {
+  let unstub = (): void => undefined;
+
+  afterEach(() => {
+    unstub();
+    unstub = () => undefined;
+  });
+
+  const boxed = (top: number, height: number): HTMLElement => {
+    const el = document.createElement("div");
+    const room = (): number => Math.min(height, Number.parseFloat(el.style.marginBottom || "0"));
+    el.getBoundingClientRect = () => new DOMRect(0, top, 390, height - room());
+    return el;
+  };
+
+  const cover = (keyboard: number, offsetTop = 0): void => act(() => coverWindow(keyboard, offsetTop));
+
+  it("ends the box where iOS lays its keyboard, brings the field back each time that takes room, and lets go", () => {
+    setPlatform(IPHONE);
+    setScreen(390, 800);
+    unstub = stubVisualViewport();
+    const el = boxed(100, 650);
+    const bring = vi.fn();
+    const { rerender } = renderHook((on: boolean) => useRoomAboveKeyboard(on, () => el, bring), { initialProps: true });
+    expect([el.style.marginBottom, bring.mock.calls.length]).toEqual(["", 0]);
+    cover(300);
+    cover(300);
+    expect([el.style.marginBottom, bring.mock.calls.length]).toEqual(["250px", 1]);
+    cover(300, 100);
+    expect([el.style.marginBottom, bring.mock.calls.length]).toEqual(["150px", 1]);
+    cover(340);
+    expect([el.style.marginBottom, bring.mock.calls.length]).toEqual(["290px", 2]);
+    rerender(false);
+    expect(el.style.marginBottom).toBe("");
+    cover(300);
+    expect(el.style.marginBottom).toBe("");
+  });
+
+  it("takes no more room than the box has", () => {
+    setPlatform(IPHONE);
+    setScreen(800, 390);
+    unstub = stubVisualViewport();
+    const el = boxed(200, 100);
+    renderHook(() => useRoomAboveKeyboard(true, () => el, vi.fn()));
+    cover(250);
+    cover(251);
+    cover(252);
+    expect(el.style.marginBottom).toBe("100px");
+  });
+
+  it.each([ANDROID_PHONE, LINUX])("does nothing on $os", (platform) => {
+    setPlatform(platform);
+    setScreen(390, 800);
+    unstub = stubVisualViewport();
+    const el = boxed(100, 650);
+    renderHook(() => useRoomAboveKeyboard(true, () => el, vi.fn()));
+    cover(300);
+    expect(el.style.marginBottom).toBe("");
   });
 });
 

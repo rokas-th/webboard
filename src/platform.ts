@@ -168,6 +168,8 @@ export function shortcutsUseCommand(os: Os): boolean {
 // Android's on-screen keyboard makes the window shorter, the others lay theirs over it.
 export const keyboardShrinks = (os: Os): boolean => os === "android";
 
+export const keyboardCovers = (os: Os): boolean => os === "ios";
+
 export const screenShort = (w: Window): number => Math.min(w.screen.width, w.screen.height);
 
 // A foldable changes between the two while the app runs, so Android's stamped idiom is checked but not used.
