@@ -73,7 +73,6 @@
   "settings.updateFailed.restart(\"0.2.0\", \"Disk full.\")": "WebBoard 0.2.0 is installed and everything is saved, but WebBoard could not restart: Disk full. Quit WebBoard and start it again.",
   "settings.updateFailed.downloadedNotSaved(\"0.2.0\", \"Disk full.\")": "WebBoard 0.2.0 is not installed, because WebBoard could not save everything first: Disk full. Close the window again to quit, then start WebBoard.",
   "settings.updateFailed.installer(\"0.2.0\", \"Disk full.\")": "Everything is saved, but WebBoard could not start the installer of 0.2.0: Disk full. Quit WebBoard and start it again.",
-  "settings.general.languages.system": "System",
   "settings.general.languages.en": "English",
   "settings.general.languages.de": "Deutsch",
   "settings.general.languageHint": "WebBoard reloads to change the language. Undo starts empty. Names in your plans stay as they are. The Theme page and a few buttons are in English.",

@@ -1833,7 +1833,7 @@ function states() {
   const DEVICE_HINT = "Shown in History and on your other devices. The sync server keeps the name this device joined with.";
   const LANGUAGE_HINT = "WebBoard reloads to change the language. Undo starts empty. Names in your plans stay as they are. The Theme page and a few buttons are in English.";
   const GENERAL_PULLS = [
-    ["language", ["System", "English ✓", "Deutsch"]],
+    ["language", ["English ✓", "Deutsch"]],
     ["tab", ["Timeline ✓", "Board", "List"]],
     ["week", ["Monday ✓", "Sunday"]],
     ["dates", ["System ✓", "ISO", "D.M.YYYY"]],
@@ -1860,7 +1860,7 @@ function states() {
       ...generalOpened,
       ...generalRows(SETTINGS_SHOWN, "Mac", 6),
       count(`${SETTINGS_SHOWN} [role="radiogroup"]`, 4),
-      count(`${SETTINGS_SHOWN} [data-general="language"] [role="radio"]`, 3),
+      count(`${SETTINGS_SHOWN} [data-general="language"] [role="radio"]`, 2),
       inWindow(`${SETTINGS_SHOWN} [data-general="language"]`),
       reveal(ME_PICK),
       inWindow(ME_PICK),
@@ -5986,7 +5986,7 @@ function states() {
       ...deLanguage(dePage("general")),
       height(`${dePage("general")} button.settings-pick[data-pick="language"]`, 44, 60),
       click(`${dePage("general")} button.settings-pick[data-pick="language"]`),
-      askedExactly([[0, ["System", "English", "Deutsch ✓"]]]),
+      askedExactly([[0, ["English", "Deutsch ✓"]]]),
     ],
   });
   addDe("settings/defaults/gone", "mesa-defaults", { sizes: "smallest", dialog: true, actions: [...deSettings("defaults"), expect(`${SETTINGS_SHOWN} p.defaults-line`), ...german(SETTINGS_MODAL)] });

@@ -315,7 +315,7 @@ describe("the language", () => {
     setUiNow({ settings: "general" });
     pick("language", "Deutsch");
     await settle();
-    expect([window.localStorage.getItem(LANGUAGE_KEY), vi.mocked(reloadPage).mock.calls.length, radios("language").map((r) => r[1])]).toEqual([null, 0, ["true", "false", "false"]]);
+    expect([window.localStorage.getItem(LANGUAGE_KEY), vi.mocked(reloadPage).mock.calls.length, radios("language").map((r) => r[1])]).toEqual([null, 0, ["true", "false"]]);
     expect(toastTexts()).toContain("The language was not changed, because WebBoard could not save everything: The disk is full.");
   });
 });

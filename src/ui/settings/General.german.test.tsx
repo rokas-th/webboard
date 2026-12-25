@@ -64,11 +64,10 @@ const words = (seg: HTMLElement): (string | null)[][] =>
     .map((r) => [r.textContent, r.getAttribute("aria-checked")]);
 
 describe("the Language row in German", () => {
-  it("offers the same three choices, and goes back to English", async () => {
+  it("offers the same two choices, and goes back to English", async () => {
     const reload = vi.fn<() => void>();
     const seg = general(async () => undefined, reload);
     expect(words(seg)).toEqual([
-      ["System", "false"],
       ["English", "false"],
       ["Deutsch", "true"],
     ]);
@@ -80,11 +79,11 @@ describe("the Language row in German", () => {
   it("says in German why the language stayed, with the original words of the error", async () => {
     const reload = vi.fn<() => void>();
     const seg = general(async () => Promise.reject(new AppError("store.unknown", "disk full")), reload);
-    fireEvent.click(within(seg).getByRole("radio", { name: "System" }));
+    fireEvent.click(within(seg).getByRole("radio", { name: "English" }));
     await settle();
     const said = document.querySelector(".toasts .toast")?.textContent;
     expect(said).toMatch(/^Die Sprache wurde nicht geändert, weil WebBoard nicht alles speichern konnte: .*[^.]\.$/);
-    expect([window.localStorage.getItem(LANGUAGE_KEY), reload.mock.calls.length, words(seg)[2]]).toEqual([GERMAN, 0, ["Deutsch", "true"]]);
+    expect([window.localStorage.getItem(LANGUAGE_KEY), reload.mock.calls.length, words(seg)[1]]).toEqual([GERMAN, 0, ["Deutsch", "true"]]);
   });
 });
 

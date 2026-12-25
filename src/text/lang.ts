@@ -1,15 +1,13 @@
 export type Lang = "en" | "de";
 
-export type LangChoice = "system" | Lang;
-
 export const LANGUAGE_KEY = "webboard.language";
 
-const CHOICES: readonly LangChoice[] = ["system", "en", "de"];
+const LANGS: readonly Lang[] = ["en", "de"];
 
-const FOLLOWS_SYSTEM: boolean = false;
+/** WebBoard 1.1.0 could save "system", which meant English. */
+const ENGLISH_OF_1_1_0 = "system";
 
 export interface Boot {
-  choice: LangChoice;
   lang: Lang;
   unreadable: boolean;
   failure: { cause: unknown } | null;
@@ -17,10 +15,9 @@ export interface Boot {
 
 export interface LanguageSource {
   storage(): Pick<Storage, "getItem">;
-  languages: readonly string[];
 }
 
-export function parseLanguage(raw: string): LangChoice | null {
+export function parseLanguage(raw: string): Lang | null {
   let v: unknown;
   try {
     v = JSON.parse(raw);
@@ -32,25 +29,19 @@ export function parseLanguage(raw: string): LangChoice | null {
   if (Object.keys(v).sort().join(",") !== "at,v") return null;
   if (!("v" in v) || v.v !== 1 || !("at" in v)) return null;
   const { at } = v;
-  return CHOICES.find((c) => c === at) ?? null;
-}
-
-export const systemLang = (languages: readonly string[]): Lang => (languages.length > 0 && /^de(-|$)/i.test(languages[0]) ? "de" : "en");
-
-export function langOf(choice: LangChoice, languages: readonly string[]): Lang {
-  if (choice !== "system") return choice;
-  return FOLLOWS_SYSTEM ? systemLang(languages) : "en";
+  if (at === ENGLISH_OF_1_1_0) return "en";
+  return LANGS.find((l) => l === at) ?? null;
 }
 
 export function bootLanguage(source: LanguageSource | null): Boot {
-  if (source === null) return { choice: "system", lang: "en", unreadable: false, failure: null };
-  const system: Boot = { choice: "system", lang: langOf("system", source.languages), unreadable: false, failure: null };
+  const english: Boot = { lang: "en", unreadable: false, failure: null };
+  if (source === null) return english;
   try {
     const raw = source.storage().getItem(LANGUAGE_KEY);
-    if (raw === null) return system;
-    const choice = parseLanguage(raw);
-    return choice === null ? { ...system, unreadable: true } : { choice, lang: langOf(choice, source.languages), unreadable: false, failure: null };
+    if (raw === null) return english;
+    const lang = parseLanguage(raw);
+    return lang === null ? { ...english, unreadable: true } : { ...english, lang };
   } catch (cause) {
-    return { ...system, failure: { cause } };
+    return { ...english, failure: { cause } };
   }
 }

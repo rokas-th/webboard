@@ -10,7 +10,7 @@ import type { UpdateState, Updates } from "../../store/updates";
 import { IPHONE, MAC, setPlatform, stubVisualViewport } from "../../test/platform";
 import { emitFromRust, resetTauri, tauri } from "../../test/tauriMock";
 import { deviced } from "../../test/theme";
-import { LANGUAGE_KEY, type LangChoice } from "../../text/lang";
+import { LANGUAGE_KEY, type Lang } from "../../text/lang";
 import { DISCARD, KEEP_EDITING } from "../common/dismiss";
 import { changeLanguage, type LanguageWorld } from "../language";
 import type { SettingsSection } from "../state";
@@ -152,7 +152,7 @@ const choose = async (name: string): Promise<void> => {
 
 const stored = (): string | null => window.localStorage.getItem(LANGUAGE_KEY);
 
-const kept = (at: LangChoice): string => JSON.stringify({ v: 1, at });
+const kept = (at: Lang): string => JSON.stringify({ v: 1, at });
 
 const toasted = (): (string | null)[] => [...document.querySelectorAll(".toasts .toast")].map((e) => e.textContent);
 
@@ -165,7 +165,7 @@ const draftTheme = (view: { show(s: SettingsSection): void }): void => {
 };
 
 describe("the Language row", () => {
-  it("is the first General row, with the same three choices in every language", () => {
+  it("is the first General row, with the same two choices in every language", () => {
     mount();
     const rows = [...document.querySelectorAll<HTMLElement>('section[data-section="general"] [data-settings-row]')].map((r) => r.dataset["settingsRow"]);
     expect(rows[0]).toBe("general.language");
@@ -173,8 +173,8 @@ describe("the Language row", () => {
       within(seg())
         .getAllByRole("radio")
         .map((r) => r.textContent),
-    ).toEqual(["System", "English", "Deutsch"]);
-    expect([chosen(), document.getElementById(seg().getAttribute("aria-describedby") ?? "")?.textContent]).toEqual([["System"], HINT]);
+    ).toEqual(["English", "Deutsch"]);
+    expect([chosen(), document.getElementById(seg().getAttribute("aria-describedby") ?? "")?.textContent]).toEqual([["English"], HINT]);
   });
 
   it("saves everything, then the choice, then reloads", async () => {
@@ -183,11 +183,14 @@ describe("the Language row", () => {
     expect([steps, stored(), toasted(), onClose.mock.calls]).toEqual([["flush", `reload with ${kept("de")}`], kept("de"), [], []]);
   });
 
-  it("keeps a choice of the same language without a reload, and shows it when Settings opens again", async () => {
+  it("does nothing when the language in use is chosen again", async () => {
     mount();
     await choose("English");
-    expect([steps, stored(), chosen()]).toEqual([[], kept("en"), ["English"]]);
-    cleanup();
+    expect([steps, stored(), chosen()]).toEqual([[], null, ["English"]]);
+  });
+
+  it("shows English for the System choice of WebBoard 1.1.0", () => {
+    window.localStorage.setItem(LANGUAGE_KEY, '{"v":1,"at":"system"}');
     mount();
     expect(chosen()).toEqual(["English"]);
   });
@@ -221,7 +224,7 @@ describe("the Language row", () => {
     } finally {
       window.removeEventListener("error", onError);
     }
-    expect([seen.length > 0, steps, stored(), chosen()]).toEqual([true, [], null, ["System"]]);
+    expect([seen.length > 0, steps, stored(), chosen()]).toEqual([true, [], null, ["English"]]);
   });
 
   it.each([
@@ -231,21 +234,21 @@ describe("the Language row", () => {
     failing = failure;
     mount();
     await choose("Deutsch");
-    expect([steps, stored(), chosen(), toasted()]).toEqual([["flush"], null, ["System"], ["The language was not changed, because WebBoard could not save everything: The disk is full."]]);
+    expect([steps, stored(), chosen(), toasted()]).toEqual([["flush"], null, ["English"], ["The language was not changed, because WebBoard could not save everything: The disk is full."]]);
     expect(radio("Deutsch").hasAttribute("disabled")).toBe(false);
     expect(document.querySelector('[role="dialog"]')?.contains(document.activeElement)).toBe(true);
   });
 
-  it.each(["English", "Deutsch"])("keeps the page and the choice when %s could not be stored", async (name) => {
+  it("keeps the page and the choice when the new one could not be stored", async () => {
     mount();
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new Error("The quota is used up.");
     });
-    await choose(name);
+    await choose("Deutsch");
     expect([steps.filter((s) => s.startsWith("reload")), stored(), chosen(), toasted()]).toEqual([
       [],
       null,
-      ["System"],
+      ["English"],
       ["The language was not changed, because WebBoard could not save everything: The quota is used up."],
     ]);
   });
@@ -265,7 +268,7 @@ describe("the Language row", () => {
     const ask = screen.getByRole("alertdialog", { name: THEME_DRAFT.title });
     fireEvent.click(within(ask).getByRole("button", { name: KEEP_EDITING }));
     await settle();
-    expect([steps, stored(), chosen(), onClose.mock.calls]).toEqual([[], null, ["System"], []]);
+    expect([steps, stored(), chosen(), onClose.mock.calls]).toEqual([[], null, ["English"], []]);
     view.show("theme");
     expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Background hex" }).value).toBe("#222222");
   });
@@ -304,7 +307,7 @@ describe("the Language row", () => {
       within(seg())
         .getAllByRole("radio")
         .map((r) => r.hasAttribute("disabled")),
-    ).toEqual([disabled, disabled, disabled]);
+    ).toEqual([disabled, disabled]);
   });
 
   it("is a native pull-down in the phone sheet, and asks UIKit about the draft once", async () => {
@@ -312,13 +315,12 @@ describe("the Language row", () => {
     resetTauri({ alert_ask: () => "confirm" });
     const view = mount({ frame: "sheet" });
     draftTheme(view);
-    expect([pull().textContent, pull().getAttribute("aria-label")]).toEqual(["System", "Language: System"]);
+    expect([pull().textContent, pull().getAttribute("aria-label")]).toEqual(["English", "Language: English"]);
     fireEvent.click(pull());
     await settle();
     const sent = tauri.calls.filter((c) => c.cmd === "menu_show").map((c) => (c.args as { menu: SentMenu }).menu);
     expect(sent.flatMap((m) => m.sections.flatMap((s) => s.rows.map((r) => [r.id, r.title, r.checked])))).toEqual([
-      ["system", "System", true],
-      ["en", "English", false],
+      ["en", "English", true],
       ["de", "Deutsch", false],
     ]);
     act(() => {

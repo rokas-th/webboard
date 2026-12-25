@@ -81,7 +81,7 @@ export const settings = {
     installer: (version: string, why: string): string => `Everything is saved, but WebBoard could not start the installer of ${version}: ${why} Quit WebBoard and start it again.`,
   },
   general: {
-    languages: { system: "System", en: "English", de: "Deutsch" },
+    languages: { en: "English", de: "Deutsch" },
     languageHint: "WebBoard reloads to change the language. Undo starts empty. Names in your plans stay as they are. The Theme page and a few buttons are in English.",
     tabs: { timeline: "Timeline", board: "Board", list: "List" },
     weeks: { monday: "Monday", sunday: "Sunday" },

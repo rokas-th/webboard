@@ -85,7 +85,7 @@ export const settings: SettingsText = {
     installer: (version, why) => `Alles ist gespeichert, aber WebBoard konnte das Installationsprogramm für ${version} nicht starten: ${ended(why)} ${quitAndStart}`,
   },
   general: {
-    languages: { system: "System", en: "English", de: "Deutsch" },
+    languages: { en: "English", de: "Deutsch" },
     languageHint: "WebBoard lädt neu, um die Sprache zu wechseln. «Rückgängig» beginnt danach leer. Namen in Ihren Plänen bleiben, wie sie sind. Die Seite «Farbschema» und einige Schaltflächen sind auf Englisch.",
     tabs: { timeline: "Timeline", board: "Board", list: "Liste" },
     weeks: { monday: "Montag", sunday: "Sonntag" },

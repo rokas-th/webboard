@@ -25,7 +25,7 @@ afterEach(() => {
   document.documentElement.removeAttribute("lang");
 });
 
-const BOOT: Boot = { choice: "system", lang: "en", unreadable: false, failure: null };
+const BOOT: Boot = { lang: "en", unreadable: false, failure: null };
 
 const start = (boot: Partial<Boot>, storage: () => Storage = () => window.localStorage): HTMLElement => {
   const root = document.createElement("div");
@@ -35,7 +35,7 @@ const start = (boot: Partial<Boot>, storage: () => Storage = () => window.localS
 
 describe("startLanguage", () => {
   it("names the language of the page", () => {
-    expect([start({ choice: "de", lang: "de" }).textContent, document.documentElement.lang]).toEqual(["", "de"]);
+    expect([start({ lang: "de" }).textContent, document.documentElement.lang]).toEqual(["", "de"]);
     start({});
     expect([document.documentElement.lang, toasted]).toEqual(["en", []]);
   });
@@ -45,7 +45,7 @@ describe("startLanguage", () => {
     window.localStorage.setItem("webboard.place", "kept");
     start({ unreadable: true });
     expect([window.localStorage.getItem(LANGUAGE_KEY), window.localStorage.getItem("webboard.place")]).toEqual([null, "kept"]);
-    expect(toasted).toEqual([["The saved language could not be read; WebBoard follows the system.", "bad"]]);
+    expect(toasted).toEqual([["The saved language could not be read; WebBoard starts in English.", "bad"]]);
   });
 
   it("shows a failure to read the choice in place of the app, and throws it", () => {

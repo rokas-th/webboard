@@ -57,7 +57,7 @@ describe("the English texts", () => {
 
   it("say what went wrong with the saved language", () => {
     expect(spoken({ language: en.language })).toEqual({
-      "language.unreadable": "The saved language could not be read; WebBoard follows the system.",
+      "language.unreadable": "The saved language could not be read; WebBoard starts in English.",
       'language.failed("storage is closed")': "WebBoard could not start: its language setting could not be loaded (storage is closed).",
       'language.kept("Disk full.")': "The language was not changed, because WebBoard could not save everything: Disk full.",
       'language.nativeKept("Disk full.")': "The menu bar and the file dialogs kept their language: Disk full.",

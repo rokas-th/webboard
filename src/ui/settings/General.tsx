@@ -10,8 +10,8 @@ import type { Clock } from "../../services/clock";
 import { usePlanView, type PlanSession } from "../../store/session";
 import { holdsThePage, type Updates } from "../../store/updates";
 import { syncOffered } from "../../sync/offered";
-import { BOOT, T } from "../../text";
-import { langOf, type LangChoice } from "../../text/lang";
+import { T } from "../../text";
+import type { Lang } from "../../text/lang";
 import { AboutText } from "../common/About";
 import { useAskFirst, type DraftGuard } from "../common/dismiss";
 import { STALE_CONFIRM } from "../common/NativeConfirm";
@@ -24,7 +24,7 @@ import { useDateStyle, useDevice } from "../DeviceProvider";
 import { TextField } from "../panel/TextField";
 import { ADD_PEOPLE_IN_SETTINGS, meGoneText } from "../people/text";
 import { UpdateLine, useUpdateState } from "../shell/UpdateLine";
-import { changeLanguage, saveLanguage, storedLanguage, type LanguageWorld } from "../language";
+import { changeLanguage, storedLanguage, type LanguageWorld } from "../language";
 import type { ViewKind } from "../state";
 import { checkRow, idOfRow } from "./defaultsPick";
 import { Row } from "../../design/ui/Row";
@@ -51,8 +51,7 @@ const NONE_ROW = "none";
 const PERSON_ROW = "person:";
 const PEOPLE_SETTINGS_ROW = "people-settings";
 
-const LANGUAGE_OPTIONS: readonly (readonly [LangChoice, string])[] = [
-  ["system", TEXT.languages.system],
+const LANGUAGE_OPTIONS: readonly (readonly [Lang, string])[] = [
   ["en", TEXT.languages.en],
   ["de", TEXT.languages.de],
 ];
@@ -280,7 +279,7 @@ function LanguageRow(p: { updates: Updates | null; draft: DraftGuard | null; wor
   const [choice, setChoice] = useState(() => storedLanguage(window.localStorage));
   const [busy, setBusy] = useState(false);
   const kept = (e: unknown): void => toastError(wordedAround("language.kept", T.language.kept, e));
-  const change = async (next: LangChoice): Promise<void> => {
+  const change = async (next: Lang): Promise<void> => {
     setBusy(true);
     try {
       await changeLanguage(p.world, window.localStorage, next);
@@ -290,19 +289,9 @@ function LanguageRow(p: { updates: Updates | null; draft: DraftGuard | null; wor
       setBusy(false);
     }
   };
-  const choose = (next: LangChoice): void => {
+  const choose = (next: Lang): void => {
     if (next === choice) return;
-    if (langOf(next, window.navigator.languages) !== BOOT.lang) {
-      askFirst(p.draft === null ? [] : [p.draft], () => void change(next));
-      return;
-    }
-    try {
-      saveLanguage(window.localStorage, next);
-    } catch (e) {
-      kept(e);
-      return;
-    }
-    setChoice(next);
+    askFirst(p.draft === null ? [] : [p.draft], () => void change(next));
   };
   return (
     <Row section={SECTION} row="language" label={GENERAL_LABELS.language} rowClassName={ROW_CLASS} hint={{ id: hint, text: TEXT.languageHint }}>
