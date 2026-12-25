@@ -227,6 +227,73 @@ describe("notes", () => {
   });
 });
 
+describe("placeOf", () => {
+  const ids = ["x1", "x2", "x3"];
+  const three = (): PlanDoc => {
+    const doc = fresh();
+    doc.append(base("x1", [{ u: "e:i1", v: "task", c: "own" }]), ["i1"]);
+    doc.note("i1").insert(0, "typed between two changes");
+    doc.append(base("x2"), []);
+    doc.append(base("x3"), []);
+    return doc;
+  };
+  const places = (doc: PlanDoc, of: readonly string[] = ids) => of.map((id) => doc.placeOf(id));
+
+  it("is the client and the clock the change was written with", () => {
+    const doc = fresh();
+    const starts: number[] = [];
+    doc.ydoc.on("afterTransaction", (t: Y.Transaction) => starts.push(t.beforeState.get(doc.ydoc.clientID) ?? 0));
+    doc.append(base("x1", [{ u: "e:i1", v: "task", c: "own" }]), ["i1"]);
+    doc.note("i1").insert(0, "note");
+    doc.append(base("x2"), []);
+    expect(places(doc, ["x1", "x2"])).toEqual([
+      { client: doc.ydoc.clientID, clock: starts[0] },
+      { client: doc.ydoc.clientID, clock: starts[2] },
+    ]);
+    expect(starts).toEqual([0, 2, 6]);
+  });
+
+  it("stays the same after saving, merging updates and loading into a new document", () => {
+    const doc = fresh();
+    const updates: Uint8Array[] = [];
+    doc.ydoc.on("update", (u: Uint8Array) => updates.push(u));
+    ids.forEach((id) => doc.append(base(id), []));
+    const loaded = [Y.encodeStateAsUpdate(doc.ydoc), Y.mergeUpdates(updates), Y.mergeUpdates([...updates].reverse())].map((u) => {
+      const next = fresh();
+      Y.applyUpdate(next.ydoc, u);
+      return next;
+    });
+    expect(loaded.map((d) => places(d))).toEqual(loaded.map(() => places(doc)));
+    loaded.forEach((d) => d.append(base("x4"), []));
+    expect(loaded.map((d) => places(d))).toEqual(loaded.map(() => places(doc)));
+  });
+
+  it("is the same in two documents that exchanged their updates", () => {
+    const a = three();
+    const b = fresh();
+    send(a, b);
+    a.append(base("a1"), []);
+    b.append(base("b1"), []);
+    b.append(base("b2"), []);
+    send(a, b);
+    send(b, a);
+    const all = [...ids, "a1", "b1", "b2"];
+    expect(places(b, all)).toEqual(places(a, all));
+    expect(places(a, all).map((p) => p.client)).toEqual([...ids, "a1"].map(() => a.ydoc.clientID).concat([b.ydoc.clientID, b.ydoc.clientID]));
+    expect(new Set(places(a, all).map((p) => `${p.client}:${p.clock}`)).size).toBe(all.length);
+  });
+
+  it("throws for a change the document does not hold", () => {
+    expect(() => three().placeOf("x9")).toThrow(new Error("Action x9 has no place: the document does not hold it"));
+  });
+
+  it("throws for a change that was deleted", () => {
+    const doc = three();
+    doc.ydoc.getMap("actions").delete("x2");
+    expect(() => doc.placeOf("x2")).toThrow(new Error("Action x2 has no place: the document does not hold it"));
+  });
+});
+
 describe("onActions", () => {
   it("reports local appends as local and received ones as remote", () => {
     const a = fresh();

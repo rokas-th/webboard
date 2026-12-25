@@ -1,3 +1,4 @@
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { regionKey, workCalendar, type Calendar, type Closure, type ListedDay, type Tuning } from "./calendar";
 import { toDay, toIso, type Day, type IsoDate, type Weekday } from "./dates";
@@ -53,6 +54,41 @@ describe("CH_ZH", () => {
     expect(of({ src: "govuk", division: "england-and-wales" }, "govuk:england-and-wales")).toBe("GOV.UK");
     expect(of({ src: "opm" }, "opm")).toBe("OPM");
     expect(of({ src: "ics", url: "https://example.com/h.ics", name: "Team days" }, "ics:https://example.com/h.ics")).toBe("Team days");
+  });
+});
+
+describe("workBetween", () => {
+  const dayByDay = (isWork: (x: Day) => boolean, a: Day, b: Day): number => Array.from({ length: Math.max(0, b - a + 1) }, (_, i) => a + i).filter(isWork).length;
+  const FROM = d("2026-12-01");
+  const near = fc.integer({ min: FROM, max: FROM + 800 });
+  const calendars = fc.record({
+    base: fc.constantFrom<Calendar>(CH_ZH, { ...CH_ZH, region: null }),
+    workdays: fc.uniqueArray(fc.constantFrom<Weekday>(1, 2, 3, 4, 5, 6, 7), { minLength: 1, maxLength: 7 }),
+    closures: fc.array(fc.tuple(near, fc.integer({ min: 0, max: 40 })), { maxLength: 4 }),
+    tuning: fc.array(fc.tuple(near, fc.constantFrom<Tuning>({ kind: "off" }, { kind: "work" }, { kind: "add", name: "Fair" })), { maxLength: 6 }),
+  });
+  const built = fc.tuple(calendars).map(([c]) => {
+    const closed = withClosures(c.base, c.closures.map(([from, len], i) => ({ id: `k${i}`, from: toIso(from), to: toIso(from + len), name: "Closed" })));
+    return workCalendar(withTuning({ ...closed, workdays: c.workdays }, c.tuning.map(([day, t]) => [toIso(day), t] as const)));
+  });
+
+  it("counts what a count day by day gives, on any calendar and in both orders", () => {
+    fc.assert(
+      fc.property(built, near, fc.integer({ min: -30, max: 900 }), (wc, a, len) => {
+        expect(wc.workBetween(a, a + len)).toBe(dayByDay(wc.isWork, a, a + len));
+      }),
+      { numRuns: 1000 },
+    );
+  });
+
+  it("counts the same to the last day of the plan window and from the first", () => {
+    fc.assert(
+      fc.property(built, near, (wc, a) => {
+        expect(wc.workBetween(a, d("2199-12-31"))).toBe(dayByDay(wc.isWork, a, d("2199-12-31")));
+        expect(wc.workBetween(d("1900-01-01"), a)).toBe(dayByDay(wc.isWork, d("1900-01-01"), a));
+      }),
+      { numRuns: 40 },
+    );
   });
 });
 

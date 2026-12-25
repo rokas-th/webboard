@@ -3,12 +3,12 @@ import { closureTooLong, regionKey, workCalendar, type Calendar, type Closure, t
 import { FIRST_PLAN_DATE, fmtNear, inPlanWindow, LAST_PLAN_DATE, isCalendarDate, LOG_STYLE, toDay, toIso, type Day, type IsoDate } from "../domain/dates";
 import { derive, goneSet, lockOf, schedView, type Derived } from "../domain/derive";
 import { stepModeOf } from "../domain/steps";
-import { linkKey, MAX_LAG, MAX_TASK_DUR, type Item, type ItemId, type Link, type Place, type PlanState, type Schedule } from "../domain/model";
+import { linkKey, MAX_LAG, MAX_TASK_DUR, type Item, type ItemId, type ItemKind, type Link, type PersonId, type Place, type PlanState, type Schedule, type StepId } from "../domain/model";
 import { lagThatHolds, push, recalendar, type Conflict, type PushResult, type RecalResult, type Sched, type SchedView, type Stop } from "../domain/schedule";
 import { newId } from "../log/ids";
 import type { Action, DeviceId, SessionId, UnitKey, Write } from "../log/types";
 import { choiceHolding } from "../plan/choices";
-import { applySchedules, applyWrites, childrenOf, liveLinks } from "../plan/project";
+import { applySchedules, applyWrites, childrenOf, liveLinks, outlineOf } from "../plan/project";
 import { planRules } from "../plan/rules";
 import * as codec from "../plan/units";
 import { key, validateWrite } from "../plan/units";
@@ -18,7 +18,7 @@ import { hasPredecessor, itemOf, live, notInsideTrash } from "./lookup";
 import { endsRefusal, loopRefusal } from "./linkRules";
 import { normalizeName } from "./names";
 import { isCalendarWrite, settleText, unique } from "./settle";
-import { slotAfter } from "./slot";
+import { slotsAfter } from "./slot";
 import { createPeopleWrites, duplicatePeopleWrites, personDraft } from "./people";
 import { defaultsDraft } from "./defaults";
 import { defaultsOf } from "../domain/defaults";
@@ -86,7 +86,10 @@ const untrashedDescendants = (plan: PlanState, group: ItemId): Item[] =>
     .filter((c) => !c.trashed)
     .flatMap((c) => [c, ...(c.kind === "group" ? untrashedDescendants(plan, c.id) : [])]);
 
-const isInside = (plan: PlanState, at: ItemId | null, ancestor: ItemId): boolean =>
+export const datedIn = (plan: PlanState, it: Item): readonly ItemId[] =>
+  (it.kind === "group" ? untrashedDescendants(plan, it.id) : [it]).filter((i) => i.kind !== "group" && scheduleOf(i).start !== null).map((i) => i.id);
+
+export const isInside = (plan: PlanState, at: ItemId | null, ancestor: ItemId): boolean =>
   at !== null && (at === ancestor || isInside(plan, itemOf(plan, at).place.parent, ancestor));
 
 interface Ordered {
@@ -94,14 +97,54 @@ interface Ordered {
   rekeyed: readonly Write[];
 }
 
-const orderAfter = (plan: PlanState, parent: ItemId | null, after: ItemId | null, self: ItemId | null): Ordered => {
+interface OrderedAll {
+  orders: readonly string[];
+  rekeyed: readonly Write[];
+}
+
+const ordersAfter = (plan: PlanState, parent: ItemId | null, after: ItemId | null, self: ItemId | null, n: number): OrderedAll => {
   const sibs = childrenOf(plan, parent)
     .filter((s) => s.id !== self)
     .map((s) => ({ id: s.id, order: s.place.order }));
-  const slot = slotAfter(sibs, after, () => new Error(`Item ${after} is not a child of ${parent ?? "the top level"}`));
+  const slots = slotsAfter(sibs, after, n, () => new Error(`Item ${after} is not a child of ${parent ?? "the top level"}`));
   return {
-    order: slot.order,
-    rekeyed: slot.rekeyed.map((r) => own(key.p(r.id), codec.place.enc({ parent, order: r.order }))),
+    orders: slots.orders,
+    rekeyed: slots.rekeyed.map((r) => own(key.p(r.id), codec.place.enc({ parent, order: r.order }))),
+  };
+};
+
+const orderAfter = (plan: PlanState, parent: ItemId | null, after: ItemId | null, self: ItemId | null): Ordered => {
+  const { orders, rekeyed } = ordersAfter(plan, parent, after, self, 1);
+  return { order: orders[0], rekeyed };
+};
+
+const checkParent = (plan: PlanState, parent: ItemId | null, placed: readonly Item[]): void => {
+  if (parent === null) return;
+  const p = itemOf(plan, parent);
+  if (p.kind !== "group") throw new Error(`Item ${p.id} is not a group`);
+  if (placed.some((it) => isInside(plan, p.id, it.id))) throw new Refused(refusal.selfParent);
+  live(plan, p.id);
+};
+
+const placedLabel = (plan: PlanState, what: string, parent: ItemId | null): string => (parent === null ? label.top(what) : label.into(what, itemOf(plan, parent).name));
+
+const lastIdOf = (xs: readonly Item[]): ItemId | null => (xs.length === 0 ? null : xs[xs.length - 1].id);
+
+const placeAllDraft = (ctx: Ctx, ids: readonly ItemId[], parent: ItemId | null): Draft => {
+  const plan = ctx.view.plan;
+  const given = unique(ids).map((id) => live(plan, id));
+  checkParent(plan, parent, given);
+  const joining = new Set(given.filter((it) => it.place.parent !== parent).map((it) => it.id));
+  if (joining.size === 0) throw new Refused(refusal.nothing);
+  const moved = outlineOf(plan).flatMap(({ item }) => (joining.has(item.id) ? [item] : []));
+  const sibs = childrenOf(plan, parent);
+  const after = lastIdOf(sibs.filter((s) => s.kind !== "group" && !s.trashed)) ?? lastIdOf(sibs);
+  const { orders, rekeyed } = ordersAfter(plan, parent, after, null, moved.length);
+  return {
+    own: [...moved.map((it, n) => own(key.p(it.id), codec.place.enc({ parent, order: orders[n] }))), ...rekeyed],
+    roots: [],
+    newNotes: [],
+    ...plain(placedLabel(plan, moved.length === 1 ? q(moved[0].name) : items(moved.length), parent)),
   };
 };
 
@@ -295,6 +338,64 @@ const duplicateDraft = (ctx: Ctx, id: ItemId): Draft => {
   };
 };
 
+interface NewItem {
+  id: ItemId;
+  base: readonly Write[];
+}
+
+interface NewWork {
+  kind: Exclude<ItemKind, "group">;
+  start: IsoDate | null;
+  dur: number;
+  step: StepId | undefined;
+  who: PersonId | undefined;
+}
+
+const baseWrites = (id: ItemId, kind: ItemKind, name: string, place: Place): readonly Write[] => [
+  own(key.e(id), codec.existence.enc({ k: kind, t: false })),
+  own(key.n(id), codec.name.enc(name)),
+  own(key.p(id), codec.place.enc(place)),
+];
+
+const createdDraft = (ctx: Ctx, made: readonly NewItem[], work: NewWork, text: string): Draft => {
+  const plan = ctx.view.plan;
+  if (work.kind === "milestone" && work.dur !== 0) throw new Refused(refusal.milestoneDur);
+  if (work.kind === "task" && !validTaskDur(work.dur)) throw new Refused(refusal.taskDur);
+  checkStart(work.start);
+  const start = work.start === null ? null : toIso(workCalendar(plan.calendar).snapF(toDay(work.start)));
+  const writes = made.flatMap(({ id, base }) => {
+    const stepped = createStepWrites(ctx, id, work.kind, work.step);
+    const schedule: Schedule = { start, dur: work.dur, status: stepped.done ? "done" : "todo", progress: stepped.done ? 100 : 0, horizon: "later" };
+    return [...base, schedWrite(id, schedule), ...stepped.own, ...createPeopleWrites(plan, id, work.kind, work.who)];
+  });
+  const written = { own: writes, label: text, sentences: [] };
+  const d = work.step === undefined ? written : switched(ctx, written);
+  return {
+    own: d.own,
+    roots: [],
+    newNotes: made.map(({ id }) => id),
+    ownStarts: start === null ? [] : made.map(({ id }) => key.s(id)),
+    ...plain(d.label, d.sentences),
+  };
+};
+
+const createManyDraft = (ctx: Ctx, intent: Extract<Intent, { t: "createMany" }>): Draft => {
+  const plan = ctx.view.plan;
+  const { parent } = intent;
+  if (intent.names.length === 0) throw new Refused(refusal.nothing);
+  const names = intent.names.map(normalizeName);
+  checkParent(plan, parent, []);
+  const after = lastIdOf(childrenOf(plan, parent).filter((s) => !s.trashed));
+  const { orders, rekeyed } = ordersAfter(plan, parent, after, null, names.length);
+  const made = names.map((name, n): NewItem => {
+    const id = newId();
+    return { id, base: baseWrites(id, "task", name, { parent, order: orders[n] }) };
+  });
+  const text = names.length === 1 ? label.added("task", names[0]) : label.addedMany(names.length, parent === null ? null : itemOf(plan, parent).name);
+  const d = createdDraft(ctx, made, { kind: "task", start: intent.start, dur: intent.dur, step: intent.step, who: intent.who ?? undefined }, text);
+  return { ...d, own: [...d.own, ...rekeyed] };
+};
+
 const SCHEDULE_FIELDS: readonly (keyof Schedule)[] = ["start", "dur", "status", "progress", "horizon"];
 
 const scheduleDraft = (ctx: Ctx, id: ItemId, set: Partial<Schedule>): Draft => {
@@ -359,35 +460,18 @@ const draftOf = (ctx: Ctx, intent: Intent): Draft => {
       if (intent.parent !== null && live(plan, intent.parent).kind !== "group") throw new Error(`Item ${intent.parent} is not a group`);
       const id = newId();
       const ordered = orderAfter(plan, intent.parent, intent.after, null);
-      const placed = own(key.p(id), codec.place.enc({ parent: intent.parent, order: ordered.order }));
-      const base = [own(key.e(id), codec.existence.enc({ k: intent.kind, t: false })), own(key.n(id), codec.name.enc(name)), placed, ...ordered.rekeyed];
+      const base = [...baseWrites(id, intent.kind, name, { parent: intent.parent, order: ordered.order }), ...ordered.rekeyed];
       const text = label.added(intent.kind, name);
-      const stepped = createStepWrites(ctx, id, intent.kind, intent.step);
-      const assigned = createPeopleWrites(plan, id, intent.kind, intent.who);
       if (intent.kind === "group") {
+        const extra = [...createStepWrites(ctx, id, intent.kind, intent.step).own, ...createPeopleWrites(plan, id, intent.kind, intent.who)];
         if (intent.start !== null || intent.dur !== undefined) throw new Error("A group has no start or duration");
-        return { own: base, roots: [], newNotes: [id], ...plain(text) };
+        return { own: [...base, ...extra], roots: [], newNotes: [id], ...plain(text) };
       }
-      const dur = intent.kind === "milestone" ? (intent.dur ?? 0) : (intent.dur ?? defaultsOf(plan).dur);
-      if (intent.kind === "milestone" && dur !== 0) throw new Refused(refusal.milestoneDur);
-      if (intent.kind === "task" && !validTaskDur(dur)) throw new Refused(refusal.taskDur);
-      checkStart(intent.start);
-      const cal = workCalendar(plan.calendar);
-      const start = intent.start === null ? null : toIso(cal.snapF(toDay(intent.start)));
-      const made = {
-        own: [...base, schedWrite(id, { start, dur, status: stepped.done ? "done" : "todo", progress: stepped.done ? 100 : 0, horizon: "later" }), ...stepped.own, ...assigned],
-        label: text,
-        sentences: [],
-      };
-      const d = intent.step === undefined ? made : switched(ctx, made);
-      return {
-        own: d.own,
-        roots: [],
-        newNotes: [id],
-        ownStarts: start === null ? [] : [key.s(id)],
-        ...plain(d.label, d.sentences),
-      };
+      const dur = intent.dur ?? (intent.kind === "milestone" ? 0 : defaultsOf(plan).dur);
+      return createdDraft(ctx, [{ id, base }], { kind: intent.kind, start: intent.start, dur, step: intent.step, who: intent.who }, text);
     }
+    case "createMany":
+      return createManyDraft(ctx, intent);
     case "rename": {
       const it = live(plan, intent.item);
       const name = normalizeName(intent.name);
@@ -404,13 +488,8 @@ const draftOf = (ctx: Ctx, intent: Intent): Draft => {
       const moved = unique(
         intent.items.flatMap((id) => {
           const it = live(plan, id);
-          if (it.kind === "group") {
-            return untrashedDescendants(plan, it.id)
-              .filter((d) => d.kind !== "group" && scheduleOf(d).start !== null)
-              .map((d) => d.id);
-          }
-          datedStart(it);
-          return [it.id];
+          if (it.kind !== "group") datedStart(it);
+          return datedIn(plan, it);
         }),
       );
       const cal = workCalendar(plan.calendar);
@@ -438,25 +517,17 @@ const draftOf = (ctx: Ctx, intent: Intent): Draft => {
     }
     case "place": {
       const it = live(plan, intent.item);
-      if (intent.parent !== null) {
-        const p = itemOf(plan, intent.parent);
-        if (p.kind !== "group") throw new Error(`Item ${p.id} is not a group`);
-        if (isInside(plan, p.id, it.id)) throw new Refused(refusal.selfParent);
-        live(plan, p.id);
-      }
+      checkParent(plan, intent.parent, [it]);
       const sibs = childrenOf(plan, it.place.parent);
       const at = sibs.findIndex((s) => s.id === it.id);
       const prev = at > 0 ? sibs[at - 1].id : null;
       const stays = intent.parent === it.place.parent && prev === intent.after;
       const ordered: Ordered = stays ? { order: it.place.order, rekeyed: [] } : orderAfter(plan, intent.parent, intent.after, it.id);
-      const text =
-        intent.parent === it.place.parent
-          ? label.reordered(it.name)
-          : intent.parent === null
-            ? label.top(it.name)
-            : label.into(it.name, itemOf(plan, intent.parent).name);
+      const text = intent.parent === it.place.parent ? label.reordered(it.name) : placedLabel(plan, q(it.name), intent.parent);
       return { own: [own(key.p(it.id), codec.place.enc({ parent: intent.parent, order: ordered.order })), ...ordered.rekeyed], ...none, ...plain(text) };
     }
+    case "placeAll":
+      return placeAllDraft(ctx, intent.items, intent.parent);
     case "trash":
     case "restore": {
       const ids = unique(intent.items);
@@ -527,7 +598,8 @@ const draftOf = (ctx: Ctx, intent: Intent): Draft => {
     case "person":
     case "assign":
     case "unassign":
-    case "assignees": {
+    case "assignees":
+    case "assigneesAll": {
       const d = personDraft(ctx, intent);
       return { own: d.own, ...none, ...plain(d.label, d.sentences) };
     }

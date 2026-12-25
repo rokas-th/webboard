@@ -2,9 +2,11 @@ import type * as Y from "yjs";
 import { initialAction, normalizeName } from "../actions/build";
 import { buildExample, EXAMPLE_LABEL, exampleYears } from "../actions/example";
 import { Refused } from "../actions/intents";
+import { newPlanView, placeRows, tablePlanAction, type Placed } from "../actions/table";
 import { regionKey, type Calendar, type HolidayYear, type RegionRef } from "../domain/calendar";
 import { toDay, yearOf } from "../domain/dates";
 import type { ItemId, PlanId, PlanState } from "../domain/model";
+import type { ReadTable } from "../import/table/read";
 import { newId } from "../log/ids";
 import { LogState } from "../log/state";
 import type { Action, ActionId, DeviceId } from "../log/types";
@@ -26,6 +28,7 @@ import { movePlan } from "../sync/move";
 import { shareOffered, syncOffered } from "../sync/offered";
 import { SHARE_TEXT } from "../ui/share/text";
 import { PlanSession, READ_ONLY, type SessionDeps } from "./session";
+import { TemplateStore } from "./templates";
 
 export interface NoteEdits {
   at: number;
@@ -263,6 +266,7 @@ interface Tracker {
 
 export class Registry {
   readonly holidays: HolidayService;
+  readonly templates = new TemplateStore();
   private readonly clock: Clock;
   private readonly deviceId: DeviceId;
   private readonly platform: DeviceInfo["platform"];
@@ -344,6 +348,7 @@ export class Registry {
       });
       throw e;
     }
+    void r.templates.load();
     return r;
   }
 
@@ -970,6 +975,35 @@ export class Registry {
     return this.writePlan(r.planId, { ...r.action, at: this.clock.now() }, r.newNotes, texts, () => this.addTarget());
   }
 
+  async tableCalendar(years: readonly number[]): Promise<{ calendar: Calendar; missing: readonly number[] }> {
+    this.usable();
+    const y = yearOf(toDay(this.clock.today()));
+    const near = years.filter((year) => year >= y - 1 && year <= y + 5);
+    const asked = [...new Set([y, y + 1, ...near])].sort((a, b) => a - b);
+    const calendar = await this.newCalendar(asked);
+    return { calendar, missing: calendar.region === null ? [] : asked.filter((year) => !calendar.holidays.has(year)) };
+  }
+
+  placeNewTable(calendar: Calendar, read: ReadTable): Placed {
+    this.usable();
+    return this.newTable("Preview", calendar, read).placed;
+  }
+
+  async createPlanFromTable(name: string, calendar: Calendar, read: ReadTable): Promise<PlanId> {
+    this.usable();
+    const { planId, first, placed } = this.newTable(name, calendar, read);
+    const texts = new Map(placed.notes);
+    const notes = new Map(placed.newNotes.map((item): [ItemId, string] => [item, texts.get(item) ?? ""]));
+    return this.createPlanFrom({ planId, action: tablePlanAction(first, placed), newNotes: placed.newNotes, notes, idMap: new Map() });
+  }
+
+  private newTable(name: string, calendar: Calendar, read: ReadTable): { planId: PlanId; first: Action; placed: Placed } {
+    const planId = newPlanId();
+    const first = initialAction({ dev: this.deviceId, ses: newId(), now: this.clock.now(), name, calendar });
+    const view = newPlanView(first, planId, this.clock.today());
+    return { planId, first, placed: placeRows({ view, into: "new", cachedHolidays: () => null }, read) };
+  }
+
   async createExample(): Promise<PlanId> {
     this.usable();
     const today = this.clock.today();
@@ -1501,6 +1535,7 @@ export class Registry {
   async flush(): Promise<void> {
     const docs = await Promise.allSettled([...this.loaded.values()].map((d) => d.flush()));
     await this.settingsQueue;
+    await this.templates.settled();
     const thrown = [...new Set(docs.flatMap((r) => (r.status === "rejected" ? [r.reason] : [])))];
     if (thrown.length > 0) throw collected(thrown, "documents failed to save");
   }
@@ -1526,6 +1561,7 @@ export class Registry {
     this.memo.clear();
     const planDocs = await Promise.allSettled(docs.map(async ([, d]) => d.close()));
     await this.settingsQueue;
+    await this.templates.settled();
     const thrown = [...new Set([...sweeps, ...sessions, ...indexDocs, ...planDocs].flatMap((r) => (r.status === "rejected" ? [r.reason] : [])))];
     if (thrown.length > 0) throw collected(thrown, "documents failed to close");
   }

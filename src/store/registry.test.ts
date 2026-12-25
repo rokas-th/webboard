@@ -1079,6 +1079,34 @@ describe("Registry: listing and loading", () => {
     expect(appErrorOf(b).message).toBe("local: a record is damaged");
   });
 
+  it("open does not wait for the templates, and a list that cannot be read does not stop it", async () => {
+    env();
+    const read = hold("templates_read");
+    const r = await open();
+    expect(callsOf(0, "templates_read")).toHaveLength(1);
+    expect(r.templates.state()).toEqual({ k: "loading" });
+    read.reject({ code: "templates.corrupt", message: "templates.json is not valid JSON: EOF" });
+    await r.templates.settled();
+    expect(r.templates.state()).toEqual({ k: "failed", message: "Templates could not be read: templates.json is not valid JSON: EOF", canReset: true });
+    const id = await r.createPlan("Alpha");
+    expect(r.plans().map((p) => p.id)).toContain(id);
+  });
+
+  it.each(["flush", "close"] as const)("%s waits for a template being written", async (ending) => {
+    env();
+    const r = await open();
+    const held = hold("templates_write");
+    const saving = r.templates.add({ id: "t1", name: "Night run", savedAt: 1000, writes: [], notes: {} });
+    const done = vi.fn();
+    const ended = r[ending]().then(done);
+    await flush();
+    expect(callsOf(0, "templates_write")).toHaveLength(1);
+    expect(done).not.toHaveBeenCalled();
+    held.resolve(null);
+    await Promise.all([saving, ended]);
+    expect(done).toHaveBeenCalledTimes(1);
+  });
+
   it("retryPlan", async () => {
     const e = env();
     seedIndex(e.mem, "local", listing("P"));

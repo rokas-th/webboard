@@ -339,6 +339,12 @@ export async function licenceManage(): Promise<void> {
   await callNull("licence_manage");
 }
 
+export const templatesRead = (): Promise<unknown> => call<unknown>("templates_read");
+
+export const templatesWrite = (templates: unknown): Promise<void> => callNull("templates_write", { templates });
+
+export const templatesReset = (): Promise<void> => callNull("templates_reset");
+
 export async function storeDelete(doc: string): Promise<void> {
   await call<null>("store_delete", { doc });
 }

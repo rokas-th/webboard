@@ -189,7 +189,7 @@ function readPlan(
   return { plan, notes, ownTrashed };
 }
 
-function remap(plan: PlanState, planId: PlanId): { plan: PlanState; idMap: ReadonlyMap<string, string> } {
+export function remap(plan: PlanState, planId: PlanId): { plan: PlanState; idMap: ReadonlyMap<string, string> } {
   const idMap = new Map<string, string>();
   const mapped = (make: (old: string) => string) => (old: string): string => {
     const known = idMap.get(old);
@@ -349,20 +349,25 @@ export async function exportBackup(sessions: readonly PlanSession[], today: IsoD
   return written === null ? null : { name: written, plans: sessions.length, unreadable: snaps.filter((s) => s.unreadable > 0).length };
 }
 
-export function unframe(b: Uint8Array): { name: string; bytes: Uint8Array } {
-  const short = (): AppError => new AppError("ipc.shape", `plan_import answered ${b.length} bytes, which do not hold a file name and its file`);
+export function unframe(b: Uint8Array, cmd = "plan_import"): { name: string; bytes: Uint8Array } {
+  const short = (): AppError => new AppError("ipc.shape", `${cmd} answered ${b.length} bytes, which do not hold a file name and its file`);
   if (b.length < NAME_LENGTH) throw short();
   const end = NAME_LENGTH + new DataView(b.buffer, b.byteOffset, b.byteLength).getUint32(0, true);
   if (end > b.length) throw short();
-  if (end === NAME_LENGTH) throw new AppError("ipc.shape", "plan_import sent an empty file name");
+  if (end === NAME_LENGTH) throw new AppError("ipc.shape", `${cmd} sent an empty file name`);
   let name: string;
   try {
     name = new TextDecoder("utf-8", { fatal: true }).decode(b.subarray(NAME_LENGTH, end));
   } catch (e) {
     if (!(e instanceof TypeError)) throw e;
-    throw new AppError("ipc.shape", "plan_import sent a file name that is not UTF-8", e);
+    throw new AppError("ipc.shape", `${cmd} sent a file name that is not UTF-8`, e);
   }
   return { name, bytes: b.slice(end) };
+}
+
+export async function pickTable(): Promise<{ name: string; bytes: Uint8Array } | null> {
+  const answer = await callBytes("table_import");
+  return answer.length === 0 ? null : unframe(answer, "table_import");
 }
 
 export interface Imported {

@@ -8,11 +8,13 @@ import type { PlanView } from "../store/doc";
 
 export type Intent =
   | { t: "create"; kind: ItemKind; name: string; parent: ItemId | null; after: ItemId | null; start: IsoDate | null; dur?: number; step?: StepId; who?: PersonId }
+  | { t: "createMany"; names: readonly string[]; parent: ItemId | null; start: IsoDate | null; dur: number; step?: StepId; who: PersonId | null }
   | { t: "rename"; item: ItemId; name: string }
   | { t: "schedule"; item: ItemId; set: Partial<Schedule> }
   | { t: "move"; items: readonly ItemId[]; days: number }
   | { t: "resize"; item: ItemId; dur: number }
   | { t: "place"; item: ItemId; parent: ItemId | null; after: ItemId | null }
+  | { t: "placeAll"; items: readonly ItemId[]; parent: ItemId | null }
   | { t: "trash"; items: readonly ItemId[] }
   | { t: "restore"; items: readonly ItemId[] }
   | { t: "link"; from: ItemId; to: ItemId; type: LinkType; lag: number }
@@ -44,7 +46,13 @@ export type PersonIntent =
 
 export type AssignIntent =
   | { t: "assign" | "unassign"; items: readonly ItemId[]; person: PersonId }
-  | { t: "assignees"; item: ItemId; people: readonly PersonId[] };
+  | { t: "assignees"; item: ItemId; people: readonly PersonId[] }
+  | { t: "assigneesAll"; sets: readonly AssigneeSet[] };
+
+export interface AssigneeSet {
+  item: ItemId;
+  people: readonly PersonId[];
+}
 
 export type StepIntent =
   | { t: "step"; op: "add"; name: string; colour: StepColour; after: StepId | null }

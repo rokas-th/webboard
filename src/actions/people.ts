@@ -7,10 +7,11 @@ import { planRules } from "../plan/rules";
 import * as codec from "../plan/units";
 import { key } from "../plan/units";
 import { items, label, q, refusal } from "./copy";
-import { Refused, type AssignIntent, type Ctx, type PersonIntent } from "./intents";
+import { Refused, type AssigneeSet, type AssignIntent, type Ctx, type PersonIntent } from "./intents";
 import { live } from "./lookup";
 import { normalizeName } from "./names";
 import { slotAfter, type Keyed } from "./slot";
+import { changedTo, changeOf, refusedFor, UNCHANGED, type Verdict } from "./verdict";
 
 export interface PersonDraft {
   own: readonly Write[];
@@ -74,10 +75,14 @@ const distinct = <T extends string>(xs: readonly T[], what: string): readonly T[
   return xs;
 };
 
-const assignable = (plan: PlanState, id: ItemId): Item => {
+interface ListChange {
+  item: Item;
+  write: Write;
+}
+
+const ifAssignable = (plan: PlanState, id: ItemId, of: (it: Item) => Verdict<ListChange>): Verdict<ListChange> => {
   const it = live(plan, id);
-  if (it.kind === "group") throw new Error(`Group ${it.id} has no assignees`);
-  return it;
+  return it.kind === "group" ? refusedFor("group", new Error(`Group ${it.id} has no assignees`)) : of(it);
 };
 
 const sameList = (a: readonly PersonId[], b: readonly PersonId[]): boolean => a.length === b.length && a.every((x, n) => x === b[n]);
@@ -146,31 +151,62 @@ const editDraft = (ctx: Ctx, intent: PersonIntent): PersonDraft => {
 
 const whatOf = (changedItems: readonly Item[]): string => (changedItems.length === 1 ? q(changedItems[0].name) : items(changedItems.length));
 
+export const listVerdict = (plan: PlanState, item: ItemId, people: readonly PersonId[]): Verdict<ListChange> =>
+  ifAssignable(plan, item, (it) => {
+    const stored = storedAssigneesOf(plan, it.id);
+    const ids = distinct(people, "Person").map((id) => (stored.includes(id) ? id : livePerson(plan, id).id));
+    if (ids.length > MAX_ASSIGNEES) return refusedFor("assigneesFull", new Refused(refusal.assigneesMax));
+    return sameList(stored, [...ids].sort(cmp)) ? UNCHANGED : changedTo({ item: it, write: listWrite(it.id, ids) });
+  });
+
+export const assignVerdicts = (plan: PlanState, person: PersonId, adding: boolean): ((id: ItemId) => Verdict<ListChange>) => {
+  const p = livePerson(plan, person);
+  return (id) =>
+    ifAssignable(plan, id, (it) => {
+      const stored = storedAssigneesOf(plan, it.id);
+      if (stored.includes(p.id) === adding) return UNCHANGED;
+      if (adding && stored.length >= MAX_ASSIGNEES) return refusedFor("assigneesFull", new Refused(refusal.assigneesFull(it.name)));
+      return changedTo({ item: it, write: listWrite(it.id, adding ? [...stored, p.id] : stored.filter((x) => x !== p.id)) });
+    });
+};
+
+const listsDraft = (changes: readonly ListChange[], text: (what: string) => string): PersonDraft => {
+  if (changes.length === 0) throw new Refused(refusal.nothing);
+  return plain(
+    changes.map((c) => c.write),
+    text(whatOf(changes.map((c) => c.item))),
+  );
+};
+
+const setsDraft = (plan: PlanState, sets: readonly AssigneeSet[]): PersonDraft => {
+  distinct(
+    sets.map((s) => s.item),
+    "Item",
+  );
+  return listsDraft(
+    sets.flatMap((s) => changeOf(listVerdict(plan, s.item, s.people))),
+    label.assigneesSet,
+  );
+};
+
 const assignDraft = (ctx: Ctx, intent: AssignIntent): PersonDraft => {
   const plan = ctx.view.plan;
-  if (intent.t === "assignees") {
-    const it = assignable(plan, intent.item);
-    const stored = storedAssigneesOf(plan, it.id);
-    const ids = distinct(intent.people, "Person").map((id) => (stored.includes(id) ? id : livePerson(plan, id).id));
-    if (ids.length > MAX_ASSIGNEES) throw new Refused(refusal.assigneesMax);
-    if (sameList(stored, [...ids].sort(cmp))) throw new Refused(refusal.nothing);
-    return plain([listWrite(it.id, ids)], label.assigneesSet(it.name));
+  switch (intent.t) {
+    case "assignees":
+      return setsDraft(plan, [{ item: intent.item, people: intent.people }]);
+    case "assigneesAll":
+      return setsDraft(plan, intent.sets);
+    case "assign":
+    case "unassign": {
+      const p = livePerson(plan, intent.person);
+      const adding = intent.t === "assign";
+      const verdictOf = assignVerdicts(plan, p.id, adding);
+      return listsDraft(
+        distinct(intent.items, "Item").flatMap((id) => changeOf(verdictOf(id))),
+        (what) => (adding ? label.assigned(p.name, what) : label.unassigned(p.name, what)),
+      );
+    }
   }
-  const p = livePerson(plan, intent.person);
-  const adding = intent.t === "assign";
-  const moved = distinct(intent.items, "Item").flatMap((id): { item: Item; write: Write }[] => {
-    const it = assignable(plan, id);
-    const stored = storedAssigneesOf(plan, it.id);
-    if (stored.includes(p.id) === adding) return [];
-    if (adding && stored.length >= MAX_ASSIGNEES) throw new Refused(refusal.assigneesFull(it.name));
-    return [{ item: it, write: listWrite(it.id, adding ? [...stored, p.id] : stored.filter((x) => x !== p.id)) }];
-  });
-  if (moved.length === 0) throw new Refused(refusal.nothing);
-  const what = whatOf(moved.map((m) => m.item));
-  return plain(
-    moved.map((m) => m.write),
-    adding ? label.assigned(p.name, what) : label.unassigned(p.name, what),
-  );
 };
 
 export function personDraft(ctx: Ctx, intent: PersonIntent | AssignIntent): PersonDraft {

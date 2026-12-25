@@ -11,6 +11,11 @@ export const LOCAL: unique symbol = Symbol("LOCAL");
 
 export interface PlanView { plan: PlanState; derived: Derived; people: PeopleProjection; former: ReadonlyMap<PersonId, PersonValue>; defaults: DefaultsProjection; choices: readonly Choice[]; held: ReadonlySet<ItemId>; pending: number; today: IsoDate; unreadable: readonly { id: ActionId; message: string }[]; newer: boolean }
 
+export interface Place {
+  client: number;
+  clock: number;
+}
+
 const LETTER: Readonly<Record<Cause, string>> = {
   own: "o",
   push: "p",
@@ -99,6 +104,12 @@ export class PlanDoc {
 
   actions(): Iterable<Action> {
     return [...this.actionMap.entries()].map(([id, raw]) => decodeAction(id, raw));
+  }
+
+  placeOf(id: ActionId): Place {
+    const item = this.actionMap._map.get(id);
+    if (item === undefined || item.deleted) throw new Error(`Action ${id} has no place: the document does not hold it`);
+    return { client: item.id.client, clock: item.id.clock };
   }
 
   onActions(cb: (added: readonly Action[], local: boolean) => void): () => void {

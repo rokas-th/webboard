@@ -1,7 +1,7 @@
 import * as Y from "yjs";
 import { buildAction, initialAction } from "../actions/build";
 import { Refused, type Intent } from "../actions/intents";
-import { newItemIntent } from "../actions/newItem";
+import { newItemIntent, newItemsIntent, type AddAt } from "../actions/newItem";
 import { buildResolve, canPick, type Pick, type ResolveOptions } from "../actions/resolve";
 import { buildRevert, buildUndo, undoOffer } from "../actions/undo";
 import type { Calendar, Closure, Tuning } from "../domain/calendar";
@@ -125,11 +125,16 @@ const DEFAULTS_INTENTS = [["defaults", 8]] as const;
 const DEFAULT_FIELDS = ["dur", "dated", "who", "group", "step"] as const;
 const DEFAULT_DURS = [1, 2, 3, 5, 8];
 
+const MANY_INTENTS = [["createMany", 24]] as const;
+
+const ADD_SECTIONS = ["group", "step", "person", "unassigned", "all"] as const;
+
 export interface SimOptions {
   steps: boolean;
   people?: boolean;
   defaults?: boolean;
   ranks?: boolean;
+  many?: boolean;
 }
 
 const weighted = <K extends string>(table: readonly (readonly [K, number])[], roll: number): K => {
@@ -174,7 +179,7 @@ const actionIds = (doc: PlanDoc): Set<ActionId> => new Set(doc.ydoc.getMap("acti
 
 export function simulate(seed: number, opts: SimOptions = { steps: false }): SimResult {
   const r = rngOf(seed);
-  const intents: readonly (readonly [Intent["t"], number])[] = [...INTENTS, ...(opts.steps ? STEP_INTENTS : []), ...(opts.people === true ? PEOPLE_INTENTS : []), ...(opts.defaults === true ? DEFAULTS_INTENTS : []), ...(opts.ranks === true ? RANK_INTENTS : [])];
+  const intents: readonly (readonly [Intent["t"], number])[] = [...INTENTS, ...(opts.steps ? STEP_INTENTS : []), ...(opts.people === true ? PEOPLE_INTENTS : []), ...(opts.defaults === true ? DEFAULTS_INTENTS : []), ...(opts.ranks === true ? RANK_INTENTS : []), ...(opts.many === true ? MANY_INTENTS : [])];
   const int = (lo: number, hi: number): number => lo + Math.floor(r() * (hi - lo + 1));
   const pick = <T>(xs: readonly T[]): T => {
     if (xs.length === 0) throw new Error("pick from an empty list");
@@ -286,6 +291,10 @@ export function simulate(seed: number, opts: SimOptions = { steps: false }): Sim
         if (live.length > 0 && chance(0.3)) return { t: "create", kind, name: pick(NAMES), parent, after, start, dur, step: pick(live).id };
         return { t: "create", kind, name: pick(NAMES), parent, after, start, dur };
       }
+      case "createMany": {
+        const names = Array.from({ length: int(1, 4) }, () => pick(NAMES));
+        return newItemsIntent(view, SIM_TODAY, names, addAtFor(view, parentPick()));
+      }
       case "rename":
         return { t: "rename", item: pick(items).id, name: pick(NAMES) };
       case "schedule": {
@@ -376,6 +385,16 @@ export function simulate(seed: number, opts: SimOptions = { steps: false }): Sim
     const name = pick(NAMES);
     if (kind === "task" && stepModeOf(view.plan) === "steps" && chance(0.5)) return newItemIntent(view, SIM_TODAY, kind, name, { column: pick(stepsOf(view.plan)).id });
     return newItemIntent(view, SIM_TODAY, kind, name, { parent, after });
+  };
+
+  const addAtFor = (view: PlanView, group: ItemId | null): AddAt => {
+    const k = pick(ADD_SECTIONS);
+    const people = peopleOf(view.plan);
+    const live = stepsOf(view.plan);
+    if (k === "group") return { k, group };
+    if (k === "step" && live.length > 0) return { k, step: pick(live).id };
+    if (k === "person" && people.length > 0) return { k, person: pick(people).id };
+    return { k: k === "unassigned" ? k : "all" };
   };
 
   const defaultsIntentFor = (view: PlanView): Intent => {

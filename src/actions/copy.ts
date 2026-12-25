@@ -50,6 +50,9 @@ export function calendarSuffix(endsChanged: number, movedLater: number): string 
 export const toastOf = (label: string, sentences: readonly string[]): string =>
   label + "." + sentences.map((s) => " " + s).join("");
 
+export const importedToast = (n: number, conflicts: number): string =>
+  `Imported ${count(n, "task", "tasks")}${conflicts === 0 ? "." : ` — ${count(conflicts, "conflict", "conflicts")} to fix`}`;
+
 const STATUS: Readonly<Record<Status, string>> = { done: "done", doing: "in progress", todo: "to do" };
 
 const HORIZON: Readonly<Record<Horizon, string>> = { now: "Now", next: "Next", later: "Later" };
@@ -61,6 +64,7 @@ export const label = {
     `Moved ${what} ${days < 0 ? "earlier" : "later"} by ${workingDays(Math.abs(days))}`,
   resized: (name: string, dur: number): string => `Resized ${q(name)} to ${workingDays(dur)}`,
   added: (kind: ItemKind, name: string): string => `Added ${kind} ${q(name)}`,
+  addedMany: (n: number, group: string | null): string => `Added ${count(n, "task", "tasks")}${group === null ? "" : ` to ${q(group)}`}`,
   renamed: (from: string, to: string): string => `Renamed ${q(from)} to ${q(to)}`,
   scheduled: (name: string, shown: string): string => `Scheduled ${q(name)} from ${shown}`,
   unscheduled: (name: string): string => `Unscheduled ${q(name)}`,
@@ -68,8 +72,8 @@ export const label = {
   progress: (name: string, progress: number): string => `Set ${q(name)} to ${progress} %`,
   horizon: (name: string, horizon: Horizon): string => `Moved ${q(name)} to ${HORIZON[horizon]}`,
   changed: (name: string): string => `Changed ${q(name)}`,
-  into: (name: string, group: string): string => `Moved ${q(name)} into ${q(group)}`,
-  top: (name: string): string => `Moved ${q(name)} to the top level`,
+  into: (what: string, group: string): string => `Moved ${what} into ${q(group)}`,
+  top: (what: string): string => `Moved ${what} to the top level`,
   reordered: (name: string): string => `Reordered ${q(name)}`,
   trashed: (what: string): string => `Moved ${what} to the Trash`,
   restored: (what: string): string => `Restored ${what} from the Trash`,
@@ -85,6 +89,9 @@ export const label = {
   baselineRemoved: (name: string): string => `Removed baseline ${q(name)}`,
   planRenamed: (name: string): string => `Renamed the plan to ${q(name)}`,
   created: (name: string): string => `Created the plan ${q(name)}`,
+  copied: (name: string): string => `Copied from ${q(name)}`,
+  fromTemplate: (name: string): string => `Created from the template ${q(name)}`,
+  importedTable: (n: number): string => `Imported ${count(n, "task", "tasks")} from a CSV table`,
   duplicated: (kind: ItemKind, from: string, to: string, n: number, links: number): string => {
     const parts = [...(n === 0 ? [] : [items(n)]), ...(links === 0 ? [] : [count(links, "link", "links")])];
     return `Duplicated ${kind} ${q(from)} as ${q(to)}${parts.length === 0 ? "" : " with " + parts.join(" and ")}`;
@@ -108,7 +115,7 @@ export const label = {
     n === 0 ? `Removed ${q(name)} from people` : to === null ? `Removed ${q(name)} from people and from ${items(n)}` : `Removed ${q(name)} and gave ${items(n)} to ${q(to)}`,
   assigned: (name: string, what: string): string => `Assigned ${q(name)} to ${what}`,
   unassigned: (name: string, what: string): string => `Unassigned ${q(name)} from ${what}`,
-  assigneesSet: (name: string): string => `Changed the assignees of ${q(name)}`,
+  assigneesSet: (what: string): string => `Changed the assignees of ${what}`,
   defaultDur: (dur: number): string => `New tasks now last ${workingDays(dur)}`,
   defaultDated: (dated: boolean): string => `New items are now ${dated ? "dated" : "undated"}`,
   defaultWho: (name: string | null): string => (name === null ? "New items are now unassigned" : `New items are now assigned to ${q(name)}`),
@@ -170,4 +177,6 @@ export const refusal = {
   assigneesMax: "An item has at most 8 assignees.",
   defaultDur: "A new task lasts 1 to 3650 working days.",
   defaultStepByDates: "This plan follows dates, so new undated items go to “Later”. Use steps first.",
+  copyUnreadable: "This plan holds changes this version of WebBoard cannot read, so a copy would miss them. Update WebBoard, then try again.",
+  copyPending: "This plan is still waiting for changes from another device, so a copy would miss them. Try again when it has synced.",
 };

@@ -337,6 +337,41 @@ describe("assignees", () => {
   });
 });
 
+describe("assigneesAll", () => {
+  const set = (item: string, ...ids: string[]) => ({ item, people: ids });
+
+  it("sets each item's own list in one action, skipping the unchanged ones, and one undo restores all", () => {
+    const ctx = people();
+    const b = buildAction(ctx, { t: "assigneesAll", sets: [set("T1", "ole"), set("T3"), set("T2", "zed", "ana"), set("M1", "zed")] });
+    expect(b.action.w).toEqual([w("pa:T1", ["ole"]), w("pa:T2", ["ana", "zed"])]);
+    expect(b.action.lbl).toBe("Changed the assignees of 2 items");
+    const after = applied(ctx, b);
+    expect(applied(after, buildUndo(after, b.action.id)).view.plan.people.assignees).toEqual(ctx.view.plan.people.assignees);
+  });
+
+  it("names the one item that changed and clears with null", () => {
+    const b = buildAction(people(), { t: "assigneesAll", sets: [set("T1"), set("T3")] });
+    expect(b.action.w).toEqual([w("pa:T1", null)]);
+    expect(b.action.lbl).toBe("Changed the assignees of “Mirror test”");
+  });
+
+  it("replaces one of eight people, and refuses nine", () => {
+    const eight = [...NINE.slice(1, 8), "p9"];
+    expect(buildAction(crowded(), { t: "assigneesAll", sets: [set("T3", ...eight)] }).action.w).toEqual([w("pa:T3", eight)]);
+    refusedWith(crowded(), { t: "assigneesAll", sets: [set("T1", "ole"), set("T3", ...NINE)] }, "An item has at most 8 assignees.");
+  });
+
+  it("refuses a set that changes nothing and a trashed item, and throws for a group, a repeat and a removed person", () => {
+    refusedWith(people(), { t: "assigneesAll", sets: [] }, NOTHING);
+    refusedWith(people(), { t: "assigneesAll", sets: [set("T3"), set("T1", "mira")] }, NOTHING);
+    refusedWith(people(), { t: "assigneesAll", sets: [set("X")] }, "“Old” is in the Trash. Restore it first.");
+    errorWith(people(), { t: "assigneesAll", sets: [set("G")] }, "Group G has no assignees");
+    errorWith(people(), { t: "assigneesAll", sets: [set("T1"), set("T1")] }, "Item T1 is repeated");
+    errorWith(people(), { t: "assigneesAll", sets: [set("T1", "ole", "ole")] }, "Person ole is repeated");
+    errorWith(people(), { t: "assigneesAll", sets: [set("T1", "zed")] }, "Person zed is not in this plan");
+  });
+});
+
 describe("create and duplicate", () => {
   it("duplicate copies live assignees only", () => {
     const b = buildAction(people(), { t: "duplicate", item: "T2" });

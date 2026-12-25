@@ -923,6 +923,92 @@ describe("buildAction: tied order keys (schedule-2)", () => {
   });
 });
 
+describe("buildAction: placing several items", () => {
+  const LIVE: Write[] = [
+    ...ROOT,
+    ...item("A", "task", "Align the mount", null, "a0", sched("2026-11-16", 1)),
+    ...item("B", "task", "Balance the arm", null, "a1", sched("2026-11-16", 1)),
+    ...item("C", "milestone", "First light", null, "a2", sched("2026-11-20", 0)),
+    ...item("G", "group", "Commission", null, "a3"),
+    ...item("G1", "task", "Dry run", "G", "a0", sched("2026-11-17", 1)),
+    ...item("G2", "group", "Night two", "G", "a1"),
+    ...item("G3", "task", "Guide star", "G2", "a0", sched("2026-11-18", 1)),
+    ...item("E", "group", "Archive", null, "a4"),
+    ...item("H", "group", "Hardware", null, "a5"),
+    ...item("H1", "group", "Dome", "H", "a0"),
+    ...item("X", "task", "Old", null, "a6", sched("2026-11-17", 1)),
+  ];
+  const TREE = replaced(LIVE, [w("e:X", { k: "task", t: true })]);
+  const names = (ctx: Ctx, parent: string | null): string[] => childrenOf(ctx.view.plan, parent).map((i) => i.name);
+  const places = (ctx: Ctx): (readonly [string, unknown])[] => [...ctx.view.plan.items.values()].map((i) => [i.id, i.place] as const);
+
+  it("appends in plan order after the last task of the group, with one p write each, and one undo puts all back", () => {
+    const ctx = ctxFrom(TREE);
+    const b = buildAction(ctx, { t: "placeAll", items: ["C", "B", "A"], parent: "G" });
+    expect(units(b)).toEqual(["p:A", "p:B", "p:C"]);
+    expect(b.action.lbl).toBe("Moved 3 items into “Commission”");
+    const after = applied(ctx, b);
+    expect(names(after, "G")).toEqual(["Dry run", "Align the mount", "Balance the arm", "First light", "Night two"]);
+    expect(places(applied(after, buildUndo(after, b.action.id)))).toEqual(places(ctx));
+  });
+
+  it("lands after the last child when the target holds only groups, and first in an empty one", () => {
+    const ctx = ctxFrom(TREE);
+    expect(names(applied(ctx, buildAction(ctx, { t: "placeAll", items: ["A", "B"], parent: "H" })), "H")).toEqual(["Dome", "Align the mount", "Balance the arm"]);
+    const other = ctxFrom(TREE);
+    expect(names(applied(other, buildAction(other, { t: "placeAll", items: ["A", "B"], parent: "E" })), "E")).toEqual(["Align the mount", "Balance the arm"]);
+  });
+
+  it("moves to the top level after the last live task there", () => {
+    const ctx = ctxFrom(TREE);
+    const b = buildAction(ctx, { t: "placeAll", items: ["G3", "G1"], parent: null });
+    expect(b.action.lbl).toBe("Moved 2 items to the top level");
+    expect(names(applied(ctx, b), null)).toEqual(["Align the mount", "Balance the arm", "First light", "Dry run", "Guide star", "Commission", "Archive", "Hardware", "Old"]);
+  });
+
+  it("leaves the items already there alone, repeats included, and names the one that moved", () => {
+    const ctx = ctxFrom(TREE);
+    const b = buildAction(ctx, { t: "placeAll", items: ["G1", "A", "A"], parent: "G" });
+    expect(units(b)).toEqual(["p:A"]);
+    expect(b.action.lbl).toBe("Moved “Align the mount” into “Commission”");
+    expect(buildAction(ctx, { t: "placeAll", items: ["G1"], parent: null }).action.lbl).toBe("Moved “Dry run” to the top level");
+    refusedWith(ctx, { t: "placeAll", items: ["G1", "G2"], parent: "G" }, "Nothing to change.");
+    refusedWith(ctx, { t: "placeAll", items: [], parent: "G" }, "Nothing to change.");
+  });
+
+  it("carries a group with what is inside it", () => {
+    const ctx = ctxFrom(TREE);
+    const after = applied(ctx, buildAction(ctx, { t: "placeAll", items: ["G2", "A"], parent: "H" }));
+    expect(names(after, "H")).toEqual(["Dome", "Align the mount", "Night two"]);
+    expect(names(after, "G2")).toEqual(["Guide star"]);
+  });
+
+  it("rekeys siblings with equal keys, and undo restores them", () => {
+    const ctx = ctxFrom([...TREE, ...item("G4", "task", "Focus", "G", "a1", sched("2026-11-17", 1)), ...item("G0", "group", "Zenith", "G", "a1")]);
+    const b = buildAction(ctx, { t: "placeAll", items: ["A", "B"], parent: "G" });
+    const after = applied(ctx, b);
+    expect(names(ctx, "G")).toEqual(["Dry run", "Zenith", "Night two", "Focus"]);
+    expect(names(after, "G")).toEqual(["Dry run", "Zenith", "Night two", "Focus", "Align the mount", "Balance the arm"]);
+    const tied = ctxFrom([...TREE, ...item("F9", "task", "Focus", "G", "a1", sched("2026-11-17", 1))]);
+    expect(names(tied, "G")).toEqual(["Dry run", "Focus", "Night two"]);
+    const c = buildAction(tied, { t: "placeAll", items: ["A", "B"], parent: "G" });
+    expect(units(c)).toEqual(["p:A", "p:B", "p:F9", "p:G2"]);
+    const opened = applied(tied, c);
+    expect(names(opened, "G")).toEqual(["Dry run", "Focus", "Align the mount", "Balance the arm", "Night two"]);
+    expect(places(applied(opened, buildUndo(opened, c.action.id)))).toEqual(places(tied));
+  });
+
+  it("refuses a group into itself or its own child, a trashed item and a trashed target, and throws for a target that is no group", () => {
+    const ctx = ctxFrom(TREE);
+    refusedWith(ctx, { t: "placeAll", items: ["A", "G"], parent: "G2" }, "A group cannot go inside itself.");
+    refusedWith(ctx, { t: "placeAll", items: ["G"], parent: "G" }, "A group cannot go inside itself.");
+    refusedWith(ctx, { t: "placeAll", items: ["A", "X"], parent: "G" }, "“Old” is in the Trash. Restore it first.");
+    const gone = ctxFrom(TREE, act("a1", ["a0"], [w("e:E", { k: "group", t: true })]));
+    refusedWith(gone, { t: "placeAll", items: ["A"], parent: "E" }, "“Archive” is in the Trash. Restore it first.");
+    expect(() => buildAction(ctx, { t: "placeAll", items: ["A"], parent: "B" })).toThrow("Item B is not a group");
+  });
+});
+
 describe("buildAction: the plan's limits (schedule-1)", () => {
   const RANGE = "Dates run from 1 Jan 1900 to 31 Dec 2199.";
   const DUR = "A task lasts 1 to 3650 working days.";
@@ -1140,5 +1226,151 @@ describe("buildAction: create with the plan defaults", () => {
     expect(deleted.view.defaults.step).toBeNull();
     const d = buildAction(deleted, { t: "create", kind: "task", name: "Coat", parent: null, after: null, start: null });
     expect(writeOf(d, `wi:${d.newNotes[0]}`).v).toBe("now");
+  });
+});
+
+describe("buildAction: creating several tasks", () => {
+  const SWITCHED = "Cards now keep their steps. Undo goes back to dates.";
+  const LIVE: Write[] = [
+    ...ROOT,
+    ...item("G", "group", "Commission", null, "a0"),
+    ...item("G1", "task", "Dry run", "G", "a0", sched("2026-11-17", 1)),
+    ...item("G2", "group", "Night two", "G", "a1"),
+    ...item("X", "task", "Old", "G", "a2", sched("2026-11-17", 1)),
+    ...item("E", "group", "Archive", null, "a1"),
+    w("pp:mira", { n: "Mira Okafor", i: "MO", c: "cyan", o: "a0" }),
+  ];
+  const TREE = replaced(LIVE, [w("e:X", { k: "task", t: true })]);
+  const BY_STEPS: Write[] = [...TREE, w("ws:review", { n: "Review", c: "amber", o: "a15" }), w("wi:G1", "review")];
+  const many = (o: Partial<Extract<Intent, { t: "createMany" }>> = {}): Intent => ({ t: "createMany", names: ["Coat", "Balance", "Align"], parent: "G", start: null, dur: 4, who: null, ...o });
+  const names = (ctx: Ctx, parent: string | null): string[] => childrenOf(ctx.view.plan, parent).map((i) => i.name);
+  const itemsOf = (ctx: Ctx) => [...ctx.view.plan.items.values()];
+
+  it("adds them in order after the last child that is not in the Trash, in one action that one undo and one redo take whole", () => {
+    const ctx = ctxFrom(TREE);
+    const b = buildAction(ctx, many());
+    expect(b.newNotes).toHaveLength(3);
+    expect(units(b)).toEqual(b.newNotes.flatMap((id) => [`e:${id}`, `n:${id}`, `p:${id}`, `s:${id}`]));
+    expect(b.newNotes.map((id) => writeOf(b, `s:${id}`).v)).toEqual([sched(null, 4), sched(null, 4), sched(null, 4)]);
+    expect(b.action.lbl).toBe("Added 3 tasks to “Commission”");
+    expect(b.toast).toBe("Added 3 tasks to “Commission”.");
+    const after = applied(ctx, b);
+    expect(names(after, "G")).toEqual(["Dry run", "Night two", "Coat", "Balance", "Align", "Old"]);
+    const undo = buildUndo(after, b.action.id);
+    const undone = applied(after, undo);
+    expect(itemsOf(undone)).toEqual(itemsOf(ctx));
+    const redone = applied(undone, buildUndo(undone, undo.action.id));
+    expect(itemsOf(redone)).toEqual(itemsOf(after));
+  });
+
+  it("names a single task like + New does, and counts several at the top level", () => {
+    const ctx = ctxFrom(TREE);
+    expect(buildAction(ctx, many({ names: ["Coat"] })).action.lbl).toBe("Added task “Coat”");
+    const top = buildAction(ctx, many({ parent: null }));
+    expect(top.action.lbl).toBe("Added 3 tasks");
+    expect(names(applied(ctx, top), null)).toEqual(["Commission", "Archive", "Coat", "Balance", "Align"]);
+  });
+
+  it("fills an empty group and an empty plan", () => {
+    const ctx = ctxFrom(TREE);
+    expect(names(applied(ctx, buildAction(ctx, many({ parent: "E" }))), "E")).toEqual(["Coat", "Balance", "Align"]);
+    const blank = ctxFrom(ROOT);
+    expect(names(applied(blank, buildAction(blank, many({ parent: null }))), null)).toEqual(["Coat", "Balance", "Align"]);
+  });
+
+  it("rekeys a child in the Trash that shares the last key, and undo restores it", () => {
+    const ctx = ctxFrom(replaced(TREE, [w("p:X", ["G", "a1"])]));
+    expect(names(ctx, "G")).toEqual(["Dry run", "Night two", "Old"]);
+    const b = buildAction(ctx, many());
+    expect(units(b).filter((u) => u.startsWith("p:"))).toEqual([...b.newNotes.map((id) => `p:${id}`), "p:G2", "p:X"]);
+    const after = applied(ctx, b);
+    expect(names(after, "G")).toEqual(["Dry run", "Night two", "Coat", "Balance", "Align", "Old"]);
+    expect(itemsOf(applied(after, buildUndo(after, b.action.id)))).toEqual(itemsOf(ctx));
+  });
+
+  it("undo after the iPhone renamed one leaves only that one, in the Trash", () => {
+    const ctx = ctxFrom(TREE);
+    const b = buildAction(ctx, many());
+    const after = applied(ctx, b);
+    expect(after.log.add([act("r", [b.action.id], [w(`n:${b.newNotes[1]}`, "Weigh")], { dev: "d2" })]).refused).toEqual([]);
+    const renamed = ctxOf(after.log, "d1", TODAY);
+    const undo = buildUndo(renamed, b.action.id);
+    expect(undo.preview.kept).toEqual(["“Weigh” was changed since on the iPhone — moved to the Trash"]);
+    const undone = applied(renamed, undo).view.plan.items;
+    expect(b.newNotes.map((id) => undone.get(id)?.trashed ?? null)).toEqual([null, true, null]);
+  });
+
+  it("moves a start on a day off to the next working day and assigns the person", () => {
+    const b = buildAction(ctxFrom(TREE), many({ start: "2026-11-21", who: "mira" }));
+    expect(b.newNotes.map((id) => startOf(b, `s:${id}`))).toEqual(["2026-11-23", "2026-11-23", "2026-11-23"]);
+    expect(b.newNotes.map((id) => writeOf(b, `pa:${id}`).v)).toEqual([["mira"], ["mira"], ["mira"]]);
+  });
+
+  it("moves every start off a holiday of a year that the same action brings in", () => {
+    const newYear: HolidayYear = {
+      region: "oh:CH:CH-ZH",
+      year: 2027,
+      days: [{ date: "2027-01-01", name: "New Year", kind: "public", sourceId: "n", scope: null }],
+      fetchedAt: "2026-11-01",
+    };
+    const known: HolidayYear = { ...newYear, year: 2026, days: [] };
+    const log = logOf(act("a0", [], replaced(TREE, [w("cr", { src: "openholidays", country: "CH", subdivision: "CH-ZH" }), w("ch:2026", known)])));
+    const ctx = ctxOf(log, "d1", TODAY, FIXTURE_DEVICES, { cachedHolidays: (r, y) => (r === newYear.region && y === 2027 ? newYear : null) });
+    expect(ctx.view.derived.missingYears).toEqual([]);
+    const b = buildAction(ctx, many({ start: "2027-01-01" }));
+    expect(writeOf(b, "ch:2027").v).toEqual(newYear);
+    expect(b.newNotes.map((id) => startOf(b, `s:${id}`))).toEqual(["2027-01-04", "2027-01-04", "2027-01-04"]);
+    expect(applied(ctx, b, { cachedHolidays: ctx.cachedHolidays }).view.derived.conflicts).toEqual([]);
+  });
+
+  it("assigns the person it names over the plan's default person, and nobody for null", () => {
+    const ole = w("pp:ole", { n: "Ole Berg", i: "OB", c: "lime", o: "a1" });
+    const ctx = ctxFrom([...TREE, ole], act("a1", ["a0"], [w("pd", { dur: 3, dated: true, who: "mira", group: null, step: null })]));
+    const b = buildAction(ctx, many({ who: "ole" }));
+    expect(b.newNotes.map((id) => writeOf(b, `pa:${id}`).v)).toEqual([["ole"], ["ole"], ["ole"]]);
+    expect(units(buildAction(ctx, many())).filter((u) => u.startsWith("pa:"))).toEqual([]);
+  });
+
+  it("puts them into the named step, and into the plan's step without one", () => {
+    const ctx = ctxFrom(BY_STEPS, act("a1", ["a0"], [w("pd", { dur: 3, dated: true, who: null, group: null, step: "next" })]));
+    const steps = (b: Built): unknown[] => b.newNotes.map((id) => writeOf(b, `wi:${id}`).v);
+    const named = buildAction(ctx, many({ step: "review", who: "mira" }));
+    expect(steps(named)).toEqual(["review", "review", "review"]);
+    expect(named.sentences).toEqual([]);
+    expect(new Set(units(named).map((u) => u.slice(0, u.indexOf(":"))))).toEqual(new Set(["e", "n", "p", "s", "wi", "pa"]));
+    expect(steps(buildAction(ctx, many()))).toEqual(["next", "next", "next"]);
+  });
+
+  it("creates them done in the completing step", () => {
+    const b = buildAction(ctxFrom(BY_STEPS), many({ step: "done" }));
+    expect(b.newNotes.map((id) => writeOf(b, `s:${id}`).v)).toEqual(Array.from({ length: 3 }, () => sched(null, 4, "done", 100)));
+  });
+
+  it("switches a plan by dates to its own steps once", () => {
+    const ctx = ctxFrom(TREE);
+    const b = buildAction(ctx, many({ step: "next" }));
+    expect(units(b).filter((u) => u.startsWith("wi:")).sort()).toEqual(["wi:G1", ...b.newNotes.map((id) => `wi:${id}`)].sort());
+    expect(new Set(units(b)).size).toBe(units(b).length);
+    expect(b.sentences).toEqual([SWITCHED]);
+    expect(units(buildAction(ctx, many())).filter((u) => u.startsWith("wi:"))).toEqual([]);
+  });
+
+  it("cleans the names, and one empty name or no name at all refuses everything", () => {
+    const ctx = ctxFrom(TREE);
+    const b = buildAction(ctx, many({ names: [" Coat\tthe mirror ", "Balance"] }));
+    expect(b.newNotes.map((id) => writeOf(b, `n:${id}`).v)).toEqual(["Coat the mirror", "Balance"]);
+    refusedWith(ctx, many({ names: ["Coat", " \t", "Align"] }), "The name is empty. Type at least one character.");
+    refusedWith(ctx, many({ names: [] }), "Nothing to change.");
+    refusedWith(ctx, many({ names: [], step: "next" }), "Nothing to change.");
+  });
+
+  it("refuses a group in the Trash, a length and a start outside the limits, and throws for a parent that is no group and an unknown person", () => {
+    const ctx = ctxFrom(TREE);
+    const gone = ctxFrom(TREE, act("a1", ["a0"], [w("e:E", { k: "group", t: true })]));
+    refusedWith(gone, many({ parent: "E" }), "“Archive” is in the Trash. Restore it first.");
+    refusedWith(ctx, many({ dur: 0 }), "A task lasts 1 to 3650 working days.");
+    refusedWith(ctx, many({ start: "2200-01-01" }), "Dates run from 1 Jan 1900 to 31 Dec 2199.");
+    expect(() => buildAction(ctx, many({ parent: "G1" }))).toThrow("Item G1 is not a group");
+    expect(() => buildAction(ctx, many({ who: "zed" }))).toThrow("Person zed is not in this plan");
   });
 });

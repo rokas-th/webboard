@@ -7,7 +7,7 @@ import { act } from "../test/act";
 import { ctxOf } from "../test/planCtx";
 import { buildAction } from "./build";
 import type { Ctx } from "./intents";
-import { newItemIntent } from "./newItem";
+import { newItemIntent, newItemsIntent } from "./newItem";
 
 const TODAY = "2026-11-13";
 const NEXT = "2026-11-16";
@@ -104,5 +104,46 @@ describe("newItemIntent", () => {
     const view = ctxFrom(STEPS).view;
     expect(() => newItemIntent(view, TODAY, "milestone", "Gate", { column: "review" })).toThrow("Board + adds tasks only, not a milestone");
     expect(() => newItemIntent(view, TODAY, "group", "Phase", { column: "review" })).toThrow("Board + adds tasks only, not a group");
+  });
+});
+
+describe("newItemsIntent", () => {
+  const NAMES = ["Coat", "Balance"];
+  const FULL = pd({ dur: 5, who: "mira", group: "G" });
+  const made = { t: "createMany", names: NAMES, dur: 5 };
+
+  it("puts a group section's tasks into that group and those of “Not in a group” at the top level, whatever the default group is", () => {
+    const view = ctxFrom([...DATES, ...item("H", "group", "Hardware", null, "a2")], FULL).view;
+    expect(newItemsIntent(view, TODAY, NAMES, { k: "group", group: "H" })).toEqual({ ...made, parent: "H", start: NEXT, who: "mira" });
+    expect(newItemsIntent(view, TODAY, NAMES, { k: "group", group: null })).toEqual({ ...made, parent: null, start: NEXT, who: "mira" });
+  });
+
+  it("puts a step section's tasks into that step without a date, in the default group", () => {
+    const view = ctxFrom(STEPS, FULL).view;
+    expect(newItemsIntent(view, TODAY, NAMES, { k: "step", step: "review" })).toEqual({ ...made, parent: "G", start: null, step: "review", who: "mira" });
+  });
+
+  it("gives a person section's tasks to that person only and those of “Unassigned” to nobody, in the default group", () => {
+    const view = ctxFrom([...DATES, w("pp:ole", { n: "Ole Berg", i: "OB", c: "lime", o: "a1" })], FULL).view;
+    expect(newItemsIntent(view, TODAY, NAMES, { k: "person", person: "ole" })).toEqual({ ...made, parent: "G", start: NEXT, who: "ole" });
+    expect(newItemsIntent(view, TODAY, NAMES, { k: "unassigned" })).toEqual({ ...made, parent: "G", start: NEXT, who: null });
+  });
+
+  it("follows the plan's defaults in the one section of an ungrouped list", () => {
+    expect(newItemsIntent(ctxFrom(DATES, FULL).view, TODAY, NAMES, { k: "all" })).toEqual({ ...made, parent: "G", start: NEXT, who: "mira" });
+    expect(newItemsIntent(ctxFrom(DATES).view, TODAY, NAMES, { k: "all" })).toEqual({ ...made, dur: 3, parent: null, start: NEXT, who: null });
+    expect(newItemsIntent(ctxFrom(DATES, pd({ dated: false })).view, TODAY, NAMES, { k: "all" })).toMatchObject({ start: null });
+    const trashed = ctxFrom(DATES, FULL, act("a2", ["a1"], [w("e:G", { k: "group", t: true })])).view;
+    expect(newItemsIntent(trashed, TODAY, NAMES, { k: "all" })).toMatchObject({ parent: null });
+  });
+
+  it("makes the same task as + New does, apart from its place", () => {
+    const units = (ctx: Ctx, intent: Parameters<typeof buildAction>[1]): unknown[] => {
+      const b = buildAction(ctx, intent);
+      return b.action.w.filter((x) => !x.u.startsWith("p:")).map((x) => [x.u.replace(b.newNotes[0], "new"), x.v]);
+    };
+    [ctxFrom(DATES, FULL), ctxFrom(STEPS, FULL), ctxFrom(STEPS, pd({ dated: false, step: "review" }))].forEach((ctx) =>
+      expect(units(ctx, newItemsIntent(ctx.view, TODAY, ["Coat"], { k: "all" }))).toEqual(units(ctx, newItemIntent(ctx.view, TODAY, "task", "Coat", TOP))),
+    );
   });
 });

@@ -276,6 +276,7 @@ pub fn run() {
             commands::device::device_info,
             commands::file::plan_export,
             commands::file::plan_import,
+            commands::file::table_import,
             #[cfg(target_os = "macos")]
             commands::print::print_window,
             #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -283,6 +284,9 @@ pub fn run() {
             commands::settings::settings_read,
             commands::settings::settings_write,
             commands::settings::settings_reset,
+            commands::settings::templates_read,
+            commands::settings::templates_write,
+            commands::settings::templates_reset,
             #[cfg(any(feature = "store-sync", not(any(mobile, feature = "store"))))]
             commands::sync::sync_setup,
             #[cfg(any(feature = "store-sync", not(any(mobile, feature = "store"))))]
@@ -1618,13 +1622,14 @@ mod tests {
     }
 
     #[test]
-    fn an_android_backup_holds_the_plans_and_settings_and_not_the_device_id() {
+    fn an_android_backup_holds_the_plans_settings_and_templates_and_not_the_device_id() {
         const LEGACY: &str = include_str!("../gen/android/app/src/main/res/xml/backup_rules.xml");
         const RULES: &str =
             include_str!("../gen/android/app/src/main/res/xml/data_extraction_rules.xml");
-        const KEPT: [&str; 2] = [
+        const KEPT: [&str; 3] = [
             "<include domain=\"root\" path=\"docs\" />",
             "<include domain=\"root\" path=\"settings.json\" />",
+            "<include domain=\"root\" path=\"templates.json\" />",
         ];
         let rules = |text: &str| -> Vec<String> {
             text.lines()
@@ -1963,13 +1968,15 @@ mod tests {
                     "run() still registers {cmd}, which takes a path from the window"
                 )
             });
-        ["plan_export", "plan_import"].into_iter().for_each(|cmd| {
-            assert_eq!(
-                body.matches(&format!("commands::file::{cmd}")).count(),
-                1,
-                "run() does not register {cmd} exactly once"
-            )
-        });
+        ["plan_export", "plan_import", "table_import"]
+            .into_iter()
+            .for_each(|cmd| {
+                assert_eq!(
+                    body.matches(&format!("commands::file::{cmd}")).count(),
+                    1,
+                    "run() does not register {cmd} exactly once"
+                )
+            });
         let file = include_str!("commands/file.rs");
         assert!(
             !file.contains("x-path"),

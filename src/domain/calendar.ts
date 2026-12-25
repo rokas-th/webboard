@@ -167,6 +167,16 @@ export function workCalendar(cal: Calendar): WorkCalendar {
 
   const off = (d: Day): OffDay | null => (workdays.has(weekday(d)) ? (offDays.get(d) ?? null) : null);
   const isWork = (d: Day): boolean => workdays.has(weekday(d)) && !offDays.has(d);
+  const sortedOff = [...offDays.keys()].sort((a, b) => a - b);
+  const offBefore = (d: Day): number => {
+    let lo = 0, hi = sortedOff.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (sortedOff[mid] < d) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  };
 
   const listedOf = (e: Entry): ListedDay => {
     const counted = named.get(e.date)?.entry === e;
@@ -209,9 +219,10 @@ export function workCalendar(cal: Calendar): WorkCalendar {
     return d;
   }
   const workBetween = (a: Day, b: Day): number => {
-    let n = 0;
-    for (let d = a; d <= b; d++) if (isWork(d)) n++;
-    return n;
+    if (b < a) return 0;
+    const days = b - a + 1;
+    const rest = Array.from({ length: days % 7 }, (_, i) => weekday(a + i)).filter((w) => workdays.has(w)).length;
+    return Math.floor(days / 7) * workdays.size + rest - (offBefore(b + 1) - offBefore(a));
   };
 
   return { isWork, off, listed, missingYears, snapF, snapB, after, addWork, subWork, workBetween };

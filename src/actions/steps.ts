@@ -14,6 +14,7 @@ import { Refused, type Ctx, type PlaceCardIntent, type StepIntent, type ToStepIn
 import { hasPredecessor, live } from "./lookup";
 import { normalizeName } from "./names";
 import { slotAfter, type Keyed } from "./slot";
+import { changedTo, changeOf, refusedFor, UNCHANGED, type Verdict } from "./verdict";
 
 export interface StepDraft {
   own: readonly Write[];
@@ -79,8 +80,6 @@ const statusIn = (view: PlanView, id: ItemId) => {
   return s;
 };
 
-const statusOf = (ctx: Ctx, id: ItemId) => statusIn(ctx.view, id);
-
 export function switchWritesOf(view: PlanView): readonly Write[] {
   const plan = view.plan;
   if (stepModeOf(plan) === "steps") return [];
@@ -132,14 +131,15 @@ export function stepHolding(view: PlanView, step: StepId): StepHolding {
   return { held: held.length, hidden: held.length - openOf(view, base, held).length };
 }
 
-const statusMayChange = (plan: PlanState, it: Item): void => {
-  if (it.kind === "milestone" && hasPredecessor(plan, it.id)) throw new Refused(refusal.milestoneStatus(it.name));
-};
+const doneWrite = (it: Item): Write => schedWrite(it.id, { ...scheduleOf(it), status: "done", progress: 100 });
 
-const doneWrite = (plan: PlanState, it: Item): Write => {
-  statusMayChange(plan, it);
-  return schedWrite(it.id, { ...scheduleOf(it), status: "done", progress: 100 });
-};
+interface StepChange {
+  item: Item;
+  writes: readonly Write[];
+}
+
+const statusChange = (plan: PlanState, it: Item, writes: readonly Write[]): Verdict<StepChange> =>
+  it.kind === "milestone" && hasPredecessor(plan, it.id) ? refusedFor("milestoneStatus", new Refused(refusal.milestoneStatus(it.name))) : changedTo({ item: it, writes });
 
 const completingOf = (plan: PlanState): Step | null => stepsOf(plan).find((s) => s.completes) ?? null;
 
@@ -215,33 +215,37 @@ const editDraft = (ctx: Ctx, intent: StepIntent): StepDraft => {
       const open = openIn(ctx, base, held);
       if (to === null && held.length > 0) throw new Refused(refusal.stepNotEmpty(s.name, held.length, held.length - open.length));
       const intoCompleting = to !== null && to.completes;
-      const finished = intoCompleting ? open.map((i) => doneWrite(plan, i)) : [];
+      const finished = intoCompleting ? open.flatMap((i) => changeOf(statusChange(plan, i, [doneWrite(i)]))).flatMap((c) => c.writes) : [];
       const moves = to === null ? [] : held.map((i) => refWrite(i.id, to.id));
       return plain([own(key.ws(s.id), codec.step.enc(null)), ...moves, ...finished], label.stepDeleted(s.name, moves.length, to === null ? null : to.name));
     }
   }
 };
 
-const toStepDraft = (ctx: Ctx, intent: ToStepIntent): StepDraft => {
-  const plan = ctx.view.plan;
-  const target = liveStep(plan, intent.step);
+export const stepVerdicts = (view: PlanView, step: StepId): ((id: ItemId) => Verdict<StepChange>) => {
+  const plan = view.plan;
+  const target = liveStep(plan, step);
   const completing = completingOf(plan);
   const into = completing !== null && completing.id === target.id;
-  const base = switchedPlan(ctx);
-  const moved = [...new Set(intent.items)].map((id): { item: Item; writes: Write[] } => {
+  const base = switchedPlanOf(view);
+  return (id) => {
     const it = live(plan, id);
+    if (it.kind === "group") return refusedFor("group", new Error(`Group ${it.id} has no step`));
     const sc = scheduleOf(it);
-    const done = statusOf(ctx, it.id) === "done";
-    if (into) return { item: it, writes: done ? [] : [doneWrite(plan, it)] };
-    if (done) {
-      statusMayChange(plan, it);
-      return { item: it, writes: [schedWrite(it.id, { ...sc, status: "todo", progress: sc.progress === 100 ? 0 : sc.progress }), refWrite(it.id, target.id)] };
-    }
-    return { item: it, writes: storedStepOf(base, it) === target.id ? [] : [refWrite(it.id, target.id)] };
-  });
-  const changedItems = moved.filter((m) => m.writes.length > 0).map((m) => m.item);
-  if (changedItems.length === 0) throw new Refused(refusal.nothing);
-  const what = changedItems.length === 1 ? q(changedItems[0].name) : items(changedItems.length);
+    const done = statusIn(view, it.id) === "done";
+    if (into) return done ? UNCHANGED : statusChange(plan, it, [doneWrite(it)]);
+    const ref = refWrite(it.id, target.id);
+    if (done) return statusChange(plan, it, [schedWrite(it.id, { ...sc, status: "todo", progress: sc.progress === 100 ? 0 : sc.progress }), ref]);
+    return storedStepOf(base, it) === target.id ? UNCHANGED : changedTo({ item: it, writes: [ref] });
+  };
+};
+
+const toStepDraft = (ctx: Ctx, intent: ToStepIntent): StepDraft => {
+  const target = liveStep(ctx.view.plan, intent.step);
+  const verdictOf = stepVerdicts(ctx.view, target.id);
+  const moved = [...new Set(intent.items)].flatMap((id) => changeOf(verdictOf(id)));
+  if (moved.length === 0) throw new Refused(refusal.nothing);
+  const what = moved.length === 1 ? q(moved[0].item.name) : items(moved.length);
   return plain(moved.flatMap((m) => m.writes), label.toStep(what, target.name));
 };
 

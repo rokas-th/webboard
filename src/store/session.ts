@@ -4,6 +4,7 @@ import { buildAction } from "../actions/build";
 import { deviceName } from "../actions/copy";
 import { Refused, type Built, type Ctx, type Intent, type Preview } from "../actions/intents";
 import { buildResolve, previewResolve, type Pick, type ResolveOptions, type ResolvePreview } from "../actions/resolve";
+import { buildTableImport, placeRows, type Placed } from "../actions/table";
 import { buildUpdate, changeCount, changeSetOf, type ChangeSet, type UpdateFile } from "../actions/update";
 import { buildRevert, buildUndo, OfferRefused, undoChanges, undoOffer, type Offer } from "../actions/undo";
 import { yearOf, toDay, type IsoDate } from "../domain/dates";
@@ -11,6 +12,7 @@ import { derive } from "../domain/derive";
 import { projectDefaults } from "../domain/defaults";
 import { projectPeople } from "../domain/people";
 import type { ItemId, PlanId } from "../domain/model";
+import type { ReadTable } from "../import/table/read";
 import { newId } from "../log/ids";
 import { LogState } from "../log/state";
 import type { ActionId, DeviceId, SessionId, UnitKey } from "../log/types";
@@ -22,7 +24,7 @@ import { key, validateWrite } from "../plan/units";
 import { notifyEach, type Clock } from "../services/clock";
 import type { HolidayHost, HolidayService } from "../services/holidays";
 import type { AppError } from "../services/ipc";
-import { LOCAL, PlanDoc, type PlanView } from "./doc";
+import { LOCAL, PlanDoc, type Place, type PlanView } from "./doc";
 import type { PersistedDoc } from "./persist";
 import { readActions } from "./read-actions";
 
@@ -50,6 +52,11 @@ export interface HistoryEntry {
   at: number;
   active: boolean;
   root: boolean;
+}
+
+export interface PlacedEntry extends HistoryEntry {
+  dev: DeviceId;
+  place: Place;
 }
 
 export const READ_ONLY = "This device was removed from the space; its plans are read-only.";
@@ -368,6 +375,16 @@ export class PlanSession implements HolidayHost {
     return { kind: "applied", built: this.pushed(buildUpdate(this.ctx(), shown.set, (item) => this.planDoc.hasNote(item))) };
   }
 
+  placeTable(read: ReadTable): Placed {
+    this.usable();
+    return placeRows({ view: this.current, into: "this", cachedHolidays: this.ctx().cachedHolidays }, read);
+  }
+
+  importTable(read: ReadTable): Built {
+    this.writable();
+    return this.pushed(buildTableImport(this.ctx(), this.placeTable(read)));
+  }
+
   private noteText(item: ItemId): string {
     return this.planDoc.hasNote(item) ? this.planDoc.note(item).toString() : "";
   }
@@ -478,6 +495,14 @@ export class PlanSession implements HolidayHost {
       const a = this.log.get(id);
       if (a === undefined) throw new Error(`Action ${id} is in the replay order but not ready`);
       return { id, label: a.lbl, device: deviceName(this.devices, a.dev), at: a.at, active: this.log.active(id), root: a.par.length === 0 };
+    });
+  }
+
+  placedHistory(): readonly PlacedEntry[] {
+    return this.history().map((e) => {
+      const a = this.log.get(e.id);
+      if (a === undefined) throw new Error(`Action ${e.id} is in the history but not ready`);
+      return { ...e, dev: a.dev, place: this.planDoc.placeOf(e.id) };
     });
   }
 

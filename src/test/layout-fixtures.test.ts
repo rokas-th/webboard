@@ -34,6 +34,11 @@ type Fixture = ReturnType<typeof buildFixtures>[string];
 
 const FIXTURES = buildFixtures();
 
+it("answers what the app asks for at every start", () => {
+  const silent = Object.entries(FIXTURES).filter(([, f]) => !("settings_read" in f.ipc && "templates_read" in f.ipc));
+  expect(silent.map(([name]) => name)).toEqual([]);
+});
+
 const TOUCH = {
   appearance_set: { __byArg: "scheme", map: { light: null, dark: null, system: null } },
   haptic: { __byArg: "kind", map: { selection: null, light: null, medium: null, success: null, warning: null, error: null } },

@@ -600,6 +600,23 @@ describe("PlanSession", () => {
     expect(undone.toast.endsWith(` ${line}.`)).toBe(true);
   });
 
+  it("placed history knows the device id and the place of every change", async () => {
+    const e = env();
+    const s = await open(e);
+    const own = s.apply({ t: "rename", item: itemId(s, "A"), name: "X" }).action.id;
+    const r = remoteOf(s);
+    const remote = remoteBuild(r, { t: "rename", item: itemId(s, "B"), name: "Z" }, "dev-Zed").action.id;
+    deliver(r, e);
+    const placed = s.placedHistory();
+    expect(placed.map(({ dev: _dev, place: _place, ...rest }) => rest)).toEqual(s.history());
+    const doc = new PlanDoc(lastDoc(e).ydoc);
+    expect(placed.map((x) => x.place)).toEqual(placed.map((x) => doc.placeOf(x.id)));
+    const at = (id: ActionId) => placed.find((x) => x.id === id);
+    expect(at(own)).toMatchObject({ dev: "dev-A", place: { client: lastDoc(e).ydoc.clientID } });
+    expect(at(remote)).toMatchObject({ dev: "dev-Zed", place: { client: r.clientID } });
+    await s.close();
+  });
+
   it("history", async () => {
     const e = env();
     const seed = seedDoc();

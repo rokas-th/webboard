@@ -22,7 +22,7 @@ import { VALID_WEBBOARD } from "../test/fixtures/webboard";
 import { setPlatform } from "../test/platform";
 import { hold, offeredSettings, resetTauri, tauri, type Answer, type Call } from "../test/tauriMock";
 import { decodeAction, encodeAction, PlanDoc } from "./doc";
-import { backupFileNames, buildImport, decodeWbx, encodeWbx, exportBackup, exportIcs, exportListCsv, exportPlan, importPlan, unframe, type ImportResult } from "./file";
+import { backupFileNames, buildImport, decodeWbx, encodeWbx, exportBackup, exportIcs, exportListCsv, exportPlan, importPlan, pickTable, unframe, type ImportResult } from "./file";
 import { Registry } from "./registry";
 
 vi.mock("@tauri-apps/api/core", () => import("../test/tauriMock"));
@@ -963,6 +963,43 @@ describe("unframe", () => {
   it("refuses a name that is not UTF-8", () => {
     const b = Uint8Array.from([2, 0, 0, 0, 0xc3, 0x28, 9]);
     expect(caught(b)).toMatchObject({ code: "ipc.shape", message: "plan_import sent a file name that is not UTF-8" });
+  });
+});
+
+describe("pickTable", () => {
+  it("answers the name and the bytes of the file that table_import gives", async () => {
+    env({ table_import: () => framed("Night run ü.csv", Uint8Array.from([0xef, 0xbb, 0xbf, 65])) });
+    const from = tauri.calls.length;
+    const picked = await pickTable();
+    expect([picked?.name, [...(picked?.bytes ?? [])]]).toEqual(["Night run ü.csv", [0xef, 0xbb, 0xbf, 65]]);
+    expect(tauri.calls.slice(from).map((c) => c.cmd)).toEqual(["table_import"]);
+  });
+
+  it("answers null when the dialog is cancelled", async () => {
+    env();
+    const from = tauri.calls.length;
+    expect(await pickTable()).toBeNull();
+    expect(tauri.calls.slice(from).map((c) => c.cmd)).toEqual(["table_import"]);
+  });
+
+  it("names table_import in the errors of a broken answer", async () => {
+    const answered = async (bytes: Uint8Array): Promise<unknown> => {
+      env({ table_import: () => bytes.slice().buffer });
+      return pickTable().catch((e: unknown) => e);
+    };
+    expect(await answered(Uint8Array.from([3, 0]))).toMatchObject({ code: "ipc.shape", message: "table_import answered 2 bytes, which do not hold a file name and its file" });
+    expect(await answered(Uint8Array.from([0, 0, 0, 0, 1]))).toMatchObject({ code: "ipc.shape", message: "table_import sent an empty file name" });
+    expect(await answered(Uint8Array.from([2, 0, 0, 0, 0xc3, 0x28]))).toMatchObject({ code: "ipc.shape", message: "table_import sent a file name that is not UTF-8" });
+  });
+
+  it("passes the refusal of a file that is too large on", async () => {
+    const refusal = { code: "file.io", message: "Could not read /plans/Night run.csv: it is larger than 2 MB." };
+    env({
+      table_import: () => {
+        throw refusal;
+      },
+    });
+    await expect(pickTable()).rejects.toMatchObject(refusal);
   });
 });
 
