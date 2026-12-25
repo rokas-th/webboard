@@ -253,6 +253,16 @@ function useTouch(p: ChartProps): {
   useBackLayer(root, p.dragging !== null || p.ghost !== null || p.temp !== null, () => reset.current(live()));
 
   useEffect(() => {
+    const onEscape = (e: KeyboardEvent): void => {
+      if (e.key !== "Escape" || picked.current === null) return;
+      e.preventDefault();
+      reset.current(live());
+    };
+    window.addEventListener("keydown", onEscape, true);
+    return () => window.removeEventListener("keydown", onEscape, true);
+  }, []);
+
+  useEffect(() => {
     const el = root.current;
     if (el === null) throw new Error("Timeline: no chart");
     const onTouchMove = (e: TouchEvent): void => {

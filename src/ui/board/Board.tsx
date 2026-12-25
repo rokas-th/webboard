@@ -205,6 +205,7 @@ export function Board(p: { session: PlanSession; readOnly: boolean; filtered: Fi
   const down = useRef<{ id: ItemId; x: number; y: number } | null>(null);
   const dragged = useRef<ItemId | null>(null);
   const draggedStep = useRef<StepId | null>(null);
+  const dragSource = useRef<HTMLElement | null>(null);
   const holding = useRef<Holding | null>(null);
   const gesture = useRef<HoldGesture | null>(null);
   const onHoldRef = useRef<(events: readonly HoldEvent[]) => void>(() => undefined);
@@ -604,6 +605,7 @@ export function Board(p: { session: PlanSession; readOnly: boolean; filtered: Fi
   const onDragStart = (e: ReactDragEvent<HTMLDivElement>, id: ItemId): void => {
     down.current = null;
     dragged.current = id;
+    dragSource.current = e.currentTarget;
     e.dataTransfer.setData("text/plain", id);
     e.dataTransfer.effectAllowed = "move";
     const set = carriedBy(id);
@@ -614,6 +616,7 @@ export function Board(p: { session: PlanSession; readOnly: boolean; filtered: Fi
 
   const onHeadDragStart = (e: ReactDragEvent<HTMLElement>, id: StepId): void => {
     draggedStep.current = id;
+    dragSource.current = e.currentTarget;
     e.dataTransfer.setData(STEP_DRAG, id);
     e.dataTransfer.effectAllowed = "move";
   };
@@ -622,8 +625,16 @@ export function Board(p: { session: PlanSession; readOnly: boolean; filtered: Fi
     setCarrying(null);
     dragged.current = null;
     draggedStep.current = null;
+    dragSource.current = null;
     clearAim();
   };
+
+  useLayoutEffect(() => {
+    if (dragSource.current === null || dragSource.current.isConnected) return;
+    const id = dragged.current;
+    onDragEnd();
+    if (id !== null && !view.plan.items.has(id)) dragged.current = id;
+  });
 
   const onDragOver = (e: ReactDragEvent<HTMLElement>, to: StepId): void => {
     if (dragged.current === null && draggedStep.current === null) return;
@@ -640,10 +651,7 @@ export function Board(p: { session: PlanSession; readOnly: boolean; filtered: Fi
     e.preventDefault();
     const id = dragged.current;
     const step = draggedStep.current;
-    dragged.current = null;
-    draggedStep.current = null;
-    setCarrying(null);
-    clearAim();
+    onDragEnd();
     if (step !== null) reorderTo(step, to);
     else if (id !== null) dropCard(id, to, e.clientY);
   };

@@ -320,6 +320,24 @@ html:is([data-os="ios"], [data-os="android"]) .selbar-close svg {
   height: var(--tap);
 }
 
+@media (min-width: 560px) {
+  .phone .selbar-count {
+    flex: 1 1 auto;
+  }
+
+  .phone .selbar .tool-btn {
+    flex: none;
+    order: 0;
+  }
+}
+
+@media (max-height: 480px) {
+  html[data-selbar] .phone-filter,
+  html[data-selbar] .phone-views {
+    display: none;
+  }
+}
+
 html[data-selbar] .list-wrap,
 html[data-selbar] .col-body,
 html[data-selbar] .view .tl-scroll {
@@ -340,6 +358,10 @@ html[data-tabbar][data-selbar] .toasts {
 }
 
 @media (max-height: 280px) {
+  html[data-selbar] .phone-head:not(:has(.overlay)) {
+    display: none;
+  }
+
   html[data-selbar] .toasts,
   html[data-form="phone"][data-selbar] .toasts,
   html[data-tabbar][data-selbar] .toasts {

@@ -47,6 +47,9 @@ const IPAD_OWNER = [touch(970, 1389, "compact"), { size: [1389, 970], screen: [9
 const ANDROID_PHONES = [touch(412, 915, "phone"), touch(360, 800, "phone")];
 // What a phone held sideways keeps under its status bar while the keyboard is open.
 const ANDROID_KEYBOARD = [{ size: [914, 126], screen: [914, 411], touch: true, form: "phone" }, { size: [812, 83], screen: [812, 375], touch: true, form: "phone" }];
+const ANDROID_SMALL = [touch(320, 640, "phone")];
+const ANDROID_LANDSCAPE = [{ size: [800, 360], screen: [360, 800], touch: true, form: "phone" }];
+const ANDROID_SPLIT = [{ size: [412, 220], screen: [412, 915], touch: true, form: "phone" }];
 const ANDROID_TABLETS = [touch(800, 1280, "compact"), { ...touch(1280, 800, "full"), name: "1280x800-tablet" }];
 const MAC_834 = [{ ...cdesk(834, 1194), name: "834x1194-desk" }];
 const SHEET_DESK = [cdesk(820, 760), ...MAC_834];
@@ -95,7 +98,7 @@ const zoomOn = (device, platform) => {
 };
 const padWindow = (w, h) => ({ size: [w, h], screen: [834, 1194], touch: true, form: "compact" });
 const IPAD_TIERS = [padWindow(560, 1000), padWindow(MEDIUM_MIN - 1, 1000), padWindow(MEDIUM_MIN, 1000), padWindow(ROOMY_MIN - 1, 820), padWindow(ROOMY_MIN, 820)];
-const VIEWPORTS = [...DESKTOP, ...BREAK_EDGE, ...ABOVE_BREAK, ...COMPACT_DESK, ...PHONE, ...PORTRAIT, ...LANDSCAPE, ...NARROW, ...IPAD_11, ...PHONE_LANDSCAPE, ...IPAD_WINDOWS, ...IPAD_TIERS, ...IPAD_OWNER, ...ANDROID_PHONES, ...ANDROID_KEYBOARD, ...ANDROID_TABLETS, ...SHEET_DESK];
+const VIEWPORTS = [...DESKTOP, ...BREAK_EDGE, ...ABOVE_BREAK, ...COMPACT_DESK, ...PHONE, ...PORTRAIT, ...LANDSCAPE, ...NARROW, ...IPAD_11, ...PHONE_LANDSCAPE, ...IPAD_WINDOWS, ...IPAD_TIERS, ...IPAD_OWNER, ...ANDROID_PHONES, ...ANDROID_KEYBOARD, ...ANDROID_SMALL, ...ANDROID_LANDSCAPE, ...ANDROID_SPLIT, ...ANDROID_TABLETS, ...SHEET_DESK];
 const TOOLBAR = [...DESKTOP, ...BREAK_EDGE, ...ABOVE_BREAK, ...COMPACT_DESK, ...PORTRAIT, ...LANDSCAPE, ...NARROW, ...IPAD_11, ...IPAD_WINDOWS, ...IPAD_TIERS, ...IPAD_OWNER, ...ANDROID_TABLETS, ...SHEET_DESK];
 const LOAD_MS = 2000;
 const PHONE_TABS = [
@@ -3744,47 +3747,55 @@ function states() {
   const PHONE_CARD = (id) => `.board-page [data-card="${id}"]`;
   const PHONE_SELECT = ".phone-filter [data-select-mode]";
   const selectOn = [count(".pick-mark", 0), click(PHONE_SELECT, "Select"), expect(PHONE_SELECT, "Done selecting"), count(".selbar", 0), oneLine(".phone-filter")];
-  const phoneBar = (n, below) => [
+  const UPRIGHT = { below: null, room: null };
+  const ABOVE_TABS = { below: ".phone-views", room: null };
+  const SIDEWAYS = { below: null, room: 150, wide: true };
+  const SPLIT = { below: null, room: 90 };
+  const phoneBar = (n, at) => [
     expect(".phone .selbar .selbar-count", `${n} selected`),
     count('[role="dialog"]', 0),
     endsAbove(".phone-main", ".selbar"),
-    ...(below === null ? [] : [endsAbove(".selbar", below)]),
+    ...(at.below === null ? [] : [endsAbove(".selbar", at.below)]),
+    ...(at.wide === true ? [oneLine(".phone .selbar")] : []),
+    ...(at.room === null ? [] : [shown(".phone-filter", 0), shown(".phone-views", 0), height(".phone-main", at.room, 400)]),
     inWindow(".selbar"),
     inWindow(".selbar button"),
     uncovered(".selbar button"),
-    { hit44: [".selbar button", ".phone-filter button"] },
+    { hit44: at.room === null ? [".selbar button", ".phone-filter button"] : [".selbar button"] },
   ];
-  const phoneRows = (below) => [...selectOn, click(PROW("t2")), click(PROW("t3")), count('.prow[role="checkbox"][aria-checked="true"]', 2), count(".prow.selected", 2), widths(".prow .pick-mark", 18, 18), meets(`${PROW("t2")} > .pick-box`, "right", `${ROW("t2")} > .row-grip`, "left"), ...phoneBar(2, below)];
-  const phoneCards = (below) => [paged("now"), ...selectOn, clickWith(PHONE_CARD("t2"), 0), clickWith(PHONE_CARD("t3"), 0), count('.card[role="checkbox"][aria-checked="true"]', 2), count(".card.selected", 2), ...phoneBar(2, below)];
-  const phoneLines = (below) => [...selectOn, click('.tl-row[data-row="t2"]'), click('.tl-row[data-row="t3"]'), count(".tl-row > .pick-box.on", 2), widths(".tl-row > .pick-box", 26, 26), count("[data-bar].selected.picked", 2), ...phoneBar(2, below)];
-  const phoneToast = (below) => [...phoneRows(below), click(BULK("trash")), count(".selbar", 0), expect(PHONE_SELECT, "Done selecting"), click(PROW("t4")), click(PROW("m1")), count(".toasts .toast", 1), endsAbove(".toasts", ".selbar"), inWindow(".toasts"), ...phoneBar(2, below)];
+  const phoneRows = (at) => [...selectOn, click(PROW("t2")), click(PROW("t3")), count('.prow[role="checkbox"][aria-checked="true"]', 2), count(".prow.selected", 2), widths(".prow .pick-mark", 18, 18), meets(`${PROW("t2")} > .pick-box`, "right", `${ROW("t2")} > .row-grip`, "left"), ...phoneBar(2, at)];
+  const phoneCards = (at) => [paged("now"), ...selectOn, clickWith(PHONE_CARD("t2"), 0), clickWith(PHONE_CARD("t3"), 0), count('.card[role="checkbox"][aria-checked="true"]', 2), count(".card.selected", 2), ...phoneBar(2, at)];
+  const phoneLines = (at) => [...selectOn, click('.tl-row[data-row="t2"]'), click('.tl-row[data-row="t3"]'), count(".tl-row > .pick-box.on", 2), widths(".tl-row > .pick-box", 26, 26), count("[data-bar].selected.picked", 2), ...phoneBar(2, at)];
+  const phoneToast = (at) => [...phoneRows(at), click(BULK("trash")), count(".selbar", 0), expect(PHONE_SELECT, "Done selecting"), click(PROW("t4")), click(PROW("m1")), count(".toasts .toast", 1), endsAbove(".toasts", ".selbar"), inWindow(".toasts"), ...phoneBar(2, at)];
   [
-    ["", "mesa-ios-phone", "phone", null],
-    ["/tabbar", "mesa-ios-phone", "phone-tabbar", null],
-    ["/android", "mesa-android-phone", "android-phones", ".phone-views"],
-  ].forEach(([suffix, fixture, sizes, below]) => {
-    add(`select/phone/list${suffix}`, fixture, { place: listPlace, sizes, list: byHand, actions: phoneRows(below) });
-    add(`select/phone/board${suffix}`, fixture, { place: phoneBoardPlace, sizes, actions: phoneCards(below) });
-    add(`select/phone/timeline${suffix}`, fixture, { place: timelinePlace, sizes, actions: phoneLines(below) });
-    add(`select/phone/toast${suffix}`, fixture, { place: listPlace, sizes, list: byHand, actions: phoneToast(below) });
+    ["", "mesa-ios-phone", "phone", UPRIGHT],
+    ["/landscape", "mesa-ios-phone", "phone-landscape", SIDEWAYS],
+    ["/android", "mesa-android-phone", "android-phones", ABOVE_TABS],
+    ["/android-landscape", "mesa-android-phone", "android-landscape", SIDEWAYS],
+  ].forEach(([suffix, fixture, sizes, at]) => {
+    add(`select/phone/list${suffix}`, fixture, { place: listPlace, sizes, list: byHand, actions: phoneRows(at) });
+    add(`select/phone/board${suffix}`, fixture, { place: phoneBoardPlace, sizes, actions: phoneCards(at) });
+    add(`select/phone/timeline${suffix}`, fixture, { place: timelinePlace, sizes, actions: phoneLines(at) });
+    add(`select/phone/toast${suffix}`, fixture, { place: listPlace, sizes, list: byHand, actions: phoneToast(at) });
   });
+  add("select/phone/list/android-split", "mesa-android-phone", { place: listPlace, sizes: "android-split", list: byHand, actions: [...phoneRows(SPLIT), shown(".phone-head", 0)] });
   add("select/phone/board-drag", "mesa-android-phone", {
     place: phoneBoardPlace,
     sizes: "android-phones",
-    actions: [...phoneCards(".phone-views"), cardHold(T2, PHONE_CARD("t3")), count(".card.lifted", 2), count("[data-insert]", 0), count(".page-head.lit", 0), cardsStill(), count(".card.lifted", 2)],
+    actions: [...phoneCards(ABOVE_TABS), cardHold(T2, PHONE_CARD("t3")), count(".card.lifted", 2), count("[data-insert]", 0), count(".page-head.lit", 0), cardsStill(), count(".card.lifted", 2)],
   });
   add("select/phone/step-menu", "mesa-android-phone", {
     place: listPlace,
     sizes: "android-phones",
     list: byHand,
-    actions: [...phoneRows(".phone-views"), click(BULK("step")), ...bulkMenu("Set the step", BULK_STEPS), uncovered(BULK_ROW)],
+    actions: [...phoneRows(ABOVE_TABS), click(BULK("step")), ...bulkMenu("Set the step", BULK_STEPS), uncovered(BULK_ROW)],
   });
   add("select/phone/filter-line", "mesa-people-android-phone", {
     place: listPlace,
-    sizes: "android-phones",
+    sizes: "android-phones-and-small",
     views: viewsOf([savedView("view0", LONG_VIEWS[0], "list", { only: "open" })]),
     filter: shownView("view0", { only: "open", values: [{ f: "kind", v: "task" }] }),
-    actions: [click(PHONE_SELECT, "Select"), ellipsed(".phone-filter .view-name"), oneLine(".phone-filter"), inWindow(".phone-filter button"), inWindow(".phone-filter .filter-count"), { hit44: [".phone-filter button"] }],
+    actions: [click(PHONE_SELECT, "Select"), ellipsed(".phone-filter .view-name"), oneLine(".phone-filter"), inWindow(".phone-filter button"), unclipped(".phone-filter .filter-count"), inWindow(".phone-filter .filter-count"), { hit44: [".phone-filter button"] }],
   });
   add("phone-board/step-bar-scrolled", "mesa-steps-ios-phone", {
     place: phoneBoardPlace,
@@ -5638,6 +5649,9 @@ const SIZES = {
   "ipad-narrow": namesOf([IPAD_TIERS[0], IPAD_WINDOWS[1], IPAD_WINDOWS[0], IPAD_TIERS[1], IPAD_11[0]]),
   "android-phones": namesOf(ANDROID_PHONES),
   "android-keyboard": namesOf(ANDROID_KEYBOARD),
+  "android-phones-and-small": namesOf([...ANDROID_PHONES, ...ANDROID_SMALL]),
+  "android-landscape": namesOf(ANDROID_LANDSCAPE),
+  "android-split": namesOf(ANDROID_SPLIT),
   "android-tablet-portrait": namesOf([ANDROID_TABLETS[0]]),
   "android-tablet-landscape": namesOf([ANDROID_TABLETS[1]]),
   "android-tablets": namesOf(ANDROID_TABLETS),

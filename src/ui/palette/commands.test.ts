@@ -1154,21 +1154,20 @@ describe("commands for several items", () => {
     expect(extend.mock.calls).toEqual([[1], [-1]]);
   });
 
-  it("sets the step of the set, with the keys of the first nine steps", async () => {
+  it("sets the step of the set, with the keys of the first nine steps, and leaves out the step they all have", async () => {
     const t = await made(SMALL);
     const { ctx } = harness(t);
     const set = { ...ctx, pick: picking(["a", "one"]).pick };
     expect(ids(ctx).filter((x) => x.startsWith("set-step:"))).toEqual([]);
     const steps = commands(set).filter((c) => c.id.startsWith("set-step:"));
     expect(steps.map((c) => [c.group, c.label, c.keys])).toEqual([
-      ["Edit", "Move 2 tasks to Now", "⌥⌘1"],
       ["Edit", "Move 2 tasks to Next", "⌥⌘2"],
       ["Edit", "Move 2 tasks to Later", "⌥⌘3"],
       ["Edit", "Move 2 tasks to Done", "⌥⌘4"],
     ]);
-    expect(commands({ ...set, command: false }).find((c) => c.id === steps[0].id)?.keys).toBe("Ctrl Alt 1");
+    expect(commands({ ...set, command: false }).find((c) => c.id === steps[0].id)?.keys).toBe("Ctrl Alt 2");
     const apply = vi.spyOn(t.session, "apply");
-    steps[2].run();
+    steps[1].run();
     expect(created(apply)).toEqual([{ t: "toStep", items: ["a", "one"], step: "later" }]);
   });
 
@@ -1193,6 +1192,22 @@ describe("commands for several items", () => {
       { t: "unassign", items: ["a", "one"], person: idOf("Ada") },
       { t: "assign", items: ["one"], person: idOf("Ben") },
     ]);
+  });
+
+  it("offers no edit that can change nothing in the set", async () => {
+    const t = await made(SMALL);
+    t.session.apply({ t: "person", op: "add", name: "Ada", initials: "AD", colour: "sky", after: null });
+    ["Sort bolts", "Choose paint"].forEach((name) => t.session.apply({ t: "create", kind: "task", name, parent: null, after: null, start: null }));
+    const undated = [...t.session.view().plan.items.values()].filter((i) => ["Sort bolts", "Choose paint"].includes(i.name)).map((i) => i.id);
+    const { ctx } = harness(t);
+    const offered = (picked: readonly string[]): string[] => {
+      const set = commands({ ...ctx, pick: picking(picked).pick }).filter((x) => /^(nudge|set-step:|assign-set:)/.test(x.id));
+      return [...new Set(set.map((x) => x.id.replace(/([+-]\d|:).*$/, "")))];
+    };
+    expect(undated).toHaveLength(2);
+    expect(offered(undated)).toEqual(["set-step", "assign-set"]);
+    expect(offered([...undated, "a"])).toEqual(["nudge", "set-step", "assign-set"]);
+    expect(offered(["g1"])).toEqual(["nudge"]);
   });
 
   it("puts the edits of the set in place of those of one item, each one action", async () => {

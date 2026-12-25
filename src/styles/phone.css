@@ -702,7 +702,7 @@ html:is([data-os="ios"], [data-os="android"]) .plans-new {
   font-size: var(--fs-small);
 }
 
-/* The bars would cover the search field here. The head holds the Plan sheet, so it stays while that is open. Android's lowest split window has 220 px and keeps them. */
+/* The bars would cover the search field here. The head holds the Plan sheet, so it stays while that is open. Android's lowest split window has 220 px and keeps them until the selection bar needs their place. */
 @media (max-height: 219px) {
   .phone-head:not(:has(.overlay)),
   .phone-filter,

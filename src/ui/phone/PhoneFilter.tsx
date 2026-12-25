@@ -3,7 +3,7 @@ import { Sheet } from "../common/Sheet";
 import { FilterNotes } from "../filter/FilterNotes";
 import { MoreParts, OthersRadios, ValueTicks, WhenRadios } from "../filter/FilterParts";
 import { NoneFits } from "../filter/NoneFits";
-import { ALL_TASKS, CLEAR, DATES, FILTER, filterButton, OTHER_TASKS, PERSON, SAVE_AS_VIEW, STEP, tasksText } from "../filter/text";
+import { ALL_TASKS, CLEAR, DATES, FILTER, filterButton, OTHER_TASKS, PERSON, SAVE_AS_VIEW, shortTasksText, STEP, tasksText } from "../filter/text";
 import { useFilterEdit, type Filtered } from "../filter/useFiltered";
 import { partsInUse } from "../filter/values";
 import { ViewName } from "../filter/ViewName";
@@ -44,7 +44,7 @@ export function PhoneFilter({ filtered, select }: { filtered: Filtered; select: 
         {select !== null && <SelectButton {...select} />}
         {match !== null && (
           <span className="filter-count" role="status">
-            {tasksText(count.shown, count.total)}
+            {(select?.on === true ? shortTasksText : tasksText)(count.shown, count.total)}
           </span>
         )}
       </div>

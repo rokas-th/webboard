@@ -1,3 +1,4 @@
+import { bulkAssign, bulkMove, bulkStep } from "../../actions/bulk";
 import type { Built, Intent } from "../../actions/intents";
 import { newItemIntent } from "../../actions/newItem";
 import type { WeekStart } from "../../domain/dates";
@@ -177,7 +178,7 @@ function bulkCommands(ctx: CommandCtx, session: PlanSession, run: Run["run"], pi
   const view = session.view();
   const what = PICK_TEXT.what(picks.length, hasGroup(view, picks));
   const held = heldByAll(view, picks);
-  const nudges = STEPS.map(
+  const nudges = STEPS.filter((n) => bulkMove(view, picks, n).intent !== null).map(
     (n): Command => ({
       id: `nudge${signed(n)}`,
       group: "Edit",
@@ -187,23 +188,30 @@ function bulkCommands(ctx: CommandCtx, session: PlanSession, run: Run["run"], pi
     }),
   );
   const trash: Command = { id: "trash", group: "Edit", label: PICK_TEXT.trashCommand(what), keys: "Delete", run: () => void runBulk(session, run, picks, { t: "trash" }) };
-  const steps = stepsOf(view.plan).map(
-    (s, n): Command => ({
-      id: `set-step:${s.id}`,
-      group: "Edit",
-      label: PICK_TEXT.stepCommand(what, s.name),
-      ...(n < 9 ? { keys: `${ctx.command ? "⌥⌘" : "Ctrl Alt "}${n + 1}` } : {}),
-      run: () => void runBulk(session, run, picks, { t: "step", step: s.id }),
-    }),
+  const steps = stepsOf(view.plan).flatMap((s, n): Command[] =>
+    bulkStep(view, picks, s.id).intent === null
+      ? []
+      : [
+          {
+            id: `set-step:${s.id}`,
+            group: "Edit",
+            label: PICK_TEXT.stepCommand(what, s.name),
+            ...(n < 9 ? { keys: `${ctx.command ? "⌥⌘" : "Ctrl Alt "}${n + 1}` } : {}),
+            run: () => void runBulk(session, run, picks, { t: "step", step: s.id }),
+          },
+        ],
   );
-  const people = view.people.people.map((p): Command => {
+  const people = view.people.people.flatMap((p): Command[] => {
     const adding = !held.has(p.id);
-    return {
-      id: `assign-set:${p.id}`,
-      group: ASSIGN,
-      label: adding ? PICK_TEXT.assignCommand(what, p.name) : PICK_TEXT.unassignCommand(what, p.name),
-      run: () => void runBulk(session, run, picks, { t: "assign", person: p.id, adding }),
-    };
+    if (bulkAssign(view, picks, p.id, adding).intent === null) return [];
+    return [
+      {
+        id: `assign-set:${p.id}`,
+        group: ASSIGN,
+        label: adding ? PICK_TEXT.assignCommand(what, p.name) : PICK_TEXT.unassignCommand(what, p.name),
+        run: () => void runBulk(session, run, picks, { t: "assign", person: p.id, adding }),
+      },
+    ];
   });
   return [...nudges, trash, ...steps, ...people];
 }

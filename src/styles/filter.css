@@ -399,11 +399,18 @@ html:is([data-os="ios"], [data-os="android"]) .filter-others .seg button {
   flex: none;
 }
 
-.phone-filter .filter-count {
+.phone-filter-name .view-name {
+  flex-shrink: 1000;
+}
+
+.phone-filter-name .view-changed {
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.phone-filter .filter-count {
   white-space: nowrap;
 }
 

@@ -143,6 +143,15 @@ describe("the Select button on the phone", () => {
     expect(parts).toEqual(["phone-filter-name", "filter", "select", "filter-count"]);
   });
 
+  it("shortens the count while it reads Done selecting", async () => {
+    writeFilter(window.localStorage, TEST_PLAN, { ...BLANK_RECORD, filter: { ...BLANK_FILTER, only: "open" } });
+    await opened();
+    const count = (): string | null => one(".phone-filter .filter-count").textContent;
+    expect(count()).toBe("4 of 4 tasks");
+    select();
+    expect(count()).toBe("4 of 4");
+  });
+
   it("turns select mode on and off, and reads Done selecting while it is on", async () => {
     await opened();
     expect([button("Select").getAttribute("aria-pressed"), marks().length]).toEqual(["false", 0]);
@@ -185,6 +194,30 @@ describe("selecting tasks in the phone's List", () => {
     fireEvent.click(row("a"));
     expect([picked(), row("a").getAttribute("aria-checked")]).toEqual([["u"], "false"]);
     expect(row("u").querySelector('.pick-box.on[aria-hidden="true"]')).not.toBeNull();
+  });
+
+  it("ticks with a tap on the grip as on the row, and not after a scroll or a hold that starts on it", async () => {
+    await opened();
+    const grip = (id: ItemId): HTMLElement => one(`li[data-lrow="${id}"] .row-grip`);
+    const at = (y: number) => ({ button: 0, pointerId: 5, isPrimary: true, pointerType: "touch", clientX: 60, clientY: y });
+    tap(grip("a"));
+    expect([picked(), sheets().length]).toEqual([[], 0]);
+    select();
+    tap(grip("a"));
+    tap(grip("c"));
+    expect([picked(), said(), sheets().length]).toEqual([["a", "c"], "2 selected", 0]);
+    tap(grip("a"));
+    expect(picked()).toEqual(["c"]);
+    fireEvent.pointerDown(grip("b"), at(60));
+    fireEvent.pointerMove(window, at(100));
+    fireEvent.pointerUp(window, at(100));
+    expect(picked()).toEqual(["c"]);
+    fireEvent.pointerDown(grip("b"), at(60));
+    await act(async () => {
+      await new Promise<void>((r) => setTimeout(r, 520));
+    });
+    fireEvent.pointerUp(window, at(60));
+    expect(picked()).toEqual(["c"]);
   });
 
   it("names a row by its task and keeps its description", async () => {

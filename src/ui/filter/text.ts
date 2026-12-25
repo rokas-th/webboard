@@ -69,7 +69,9 @@ export const REMOVED_GROUP = "a removed group";
 
 export const REMOVED_VALUE = "This filter names a person, step or group that was removed. That part matches nothing.";
 
-export const tasksText = (shown: number, total: number): string => `${shown.toLocaleString("en-GB")} of ${total.toLocaleString("en-GB")} ${total === 1 ? "task" : "tasks"}`;
+export const shortTasksText = (shown: number, total: number): string => `${shown.toLocaleString("en-GB")} of ${total.toLocaleString("en-GB")}`;
+
+export const tasksText = (shown: number, total: number): string => `${shortTasksText(shown, total)} ${total === 1 ? "task" : "tasks"}`;
 
 export const NONE_FITS = "No task fits this filter. Press Clear to see all tasks.";
 

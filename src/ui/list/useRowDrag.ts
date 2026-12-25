@@ -5,6 +5,8 @@ import { haptic } from "../../services/haptics";
 import { HoldGesture, type HoldEvent } from "../board/hold";
 import { useBackLayer } from "../common/dismiss";
 import { scrollBy, scrollSpeed } from "../common/dragEdge";
+import { keysOf } from "../pick/PickBox";
+import type { PressKeys } from "../pick/picks";
 import { isClick } from "../timeline/gesture";
 import type { RowSpot } from "./rowDrop";
 
@@ -19,6 +21,7 @@ export interface RowDragHost {
   hit(x: number, y: number): RowSpot | null;
   can(item: ItemId): boolean;
   onDrop(item: ItemId, spot: RowSpot): void;
+  onTap(item: ItemId, keys: PressKeys): void;
 }
 
 interface Press {
@@ -145,11 +148,18 @@ class RowDragger {
     if (p.touch) {
       const events = this.hold.up(sampleOf(e));
       if (events.some((v) => v.k === "drop")) this.drop(p, e);
+      else if (events.some((v) => v.k === "tap")) this.tap(p, e);
       else this.stop();
       return;
     }
     if (p.mode === "drag") this.drop(p, e);
+    else if (p.mode === "press") this.tap(p, e);
     else this.stop();
+  }
+
+  private tap(p: Press, e: PointerEvent): void {
+    this.stop();
+    this.host.onTap(p.item, keysOf(e));
   }
 
   private held(events: readonly HoldEvent[]): void {

@@ -63,7 +63,7 @@ import { followPatch, revealPatch } from "../timeline/open";
 import { Timeline, type OutlineControl } from "../timeline/Timeline";
 import { runBulk } from "../pick/bulkRun";
 import { barShown, NO_KEYS, type PressKeys } from "../pick/picks";
-import { usePicks, usePicksLetGo } from "../pick/usePicks";
+import { usePicks, usePicksLetGo, type Picking } from "../pick/usePicks";
 import { SelectionBar } from "../pick/SelectionBar";
 import { toastRemoteTrash } from "../trashed";
 import { HolidayState } from "./HolidayState";
@@ -136,13 +136,20 @@ const SETTINGS_PASSES = "[data-item-modal], [data-settings-modal]";
 
 const INSPECTOR_DRAWER_PASS: ReadonlySet<string> = new Set(["select-all", "extend-next", "extend-prev", "select-next", "select-prev", "detail-modal", "detail-open", "rename"]);
 
-const GROWS_SET: ReadonlySet<string> = new Set(["select-all", "extend-next", "extend-prev"]);
-
 const TO_STEP = /^to-step-([1-9])$/;
+
+const NUDGE = /^nudge([+-][15])$/;
 
 const PICK_ROWS = 'tr[data-lrow], [data-card], [data-outline="open"] .tl-row[data-row]';
 
 const NO_SEARCH: TabSearch = { order: [], match: null, count: null, first: null, pickable: [] };
+
+function nudgeSetByKey(c: CommandCtx, days: number): boolean {
+  if (c.pick === null || c.pick.state.picked.size === 0) return false;
+  if (c.session === null || c.run === null) throw new Error("Shell: several items are selected without an open plan");
+  runBulk(c.session, c.run, [...c.pick.state.picked], { t: "move", days });
+  return true;
+}
 
 function toStepByKey(c: CommandCtx, n: number): void {
   if (c.session === null) throw new Error(`Shell: ⌥⌘${n} reached the shell without an open plan`);
@@ -416,7 +423,7 @@ function WideShell(p: WideProps) {
     if (layoutOf({ ...panes, inspector: next }, false).inspector.mode === "overlay") setDrawerAsked("inspector");
   };
   const revealsColumn = (): boolean => layoutOf({ ...panes, inspector: { ...panes.inspector, open: true } }, false).inspector.mode === "column";
-  const picking = usePicks({
+  const picks = usePicks({
     ui,
     setUi,
     pickable: session === null || session.readOnly ? null : found.pickable,
@@ -426,6 +433,21 @@ function WideShell(p: WideProps) {
       seenSelection.current = selected;
     },
   });
+  const picking: Picking = {
+    ...picks,
+    all: () => {
+      closeDrawer();
+      picks.all();
+    },
+    extend: (by) => {
+      closeDrawer();
+      picks.extend(by);
+    },
+    toggleMode: () => {
+      if (!picks.state.selecting) closeDrawer();
+      picks.toggleMode();
+    },
+  };
   const barLeft = useRef<{ anchor: ItemId | null } | null>(null);
   useLayoutEffect(() => {
     const left = barLeft.current;
@@ -754,10 +776,14 @@ function WideShell(p: WideProps) {
         toStepByKey(c, Number(stepKey[1]));
         return;
       }
+      const nudge = NUDGE.exec(id);
+      if (nudge !== null && nudgeSetByKey(c, Number(nudge[1]))) {
+        e.preventDefault();
+        return;
+      }
       const cmd = commands(c).find((x) => x.id === id);
       if (cmd === undefined) return;
       e.preventDefault();
-      if (GROWS_SET.has(id)) setDrawerAsked(null);
       cmd.run();
     };
     window.addEventListener("keydown", onKey);

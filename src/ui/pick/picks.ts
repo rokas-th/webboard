@@ -70,8 +70,10 @@ export const pickAll = (s: PickState, pickable: Ids, leaf: Leaf): PickState => w
 export function extendPick(s: PickState, by: 1 | -1, pickable: Ids, leaf: Leaf): PickState {
   const at = s.pickAnchor === null ? -1 : pickable.indexOf(s.pickAnchor);
   const ahead = by > 0 ? pickable.slice(at + 1) : pickable.slice(0, at < 0 ? pickable.length : at).reverse();
-  const next = ahead.find(leaf);
-  return next === undefined ? s : withPicks(s, [...tasksOf(s, pickable, leaf), next], next);
+  const held = tasksOf(s, pickable, leaf);
+  const taken = new Set(held);
+  const next = ahead.find((id) => leaf(id) && !taken.has(id));
+  return next === undefined ? s : withPicks(s, [...held, next], next);
 }
 
 export function prunePicks(s: PickState, pickable: ReadonlySet<ItemId>): PickState {

@@ -332,6 +332,35 @@ describe("select mode", () => {
   });
 });
 
+describe("a tap on the grip of a List row", () => {
+  const grip = (id: ItemId): HTMLElement => {
+    const el = row(id).querySelector<HTMLElement>(".row-grip");
+    if (el === null) throw new Error(`no grip on ${id}`);
+    return el;
+  };
+
+  it.each(["touch", "mouse"])("ticks its row in select mode only, with a %s", async (pointerType) => {
+    setPlatform(IPAD);
+    await shown({ ipad: true });
+    pressOn(grip("a"), { pointerType });
+    expect([picked(), uiNow().selected]).toEqual([[], null]);
+    fireEvent.click(screen.getByRole("button", { name: "Select" }));
+    pressOn(grip("a"), { pointerType });
+    pressOn(grip("c"), { pointerType });
+    expect(picked()).toEqual(["a", "c"]);
+    pressOn(grip("a"), { pointerType });
+    expect(picked()).toEqual(["c"]);
+  });
+
+  it("takes a range with Shift", async () => {
+    await shown();
+    fireEvent.click(screen.getByRole("button", { name: "Select" }));
+    pressOn(grip("a"));
+    pressOn(grip("c"), { shiftKey: true });
+    expect(picked()).toEqual(["a", "b", "c"]);
+  });
+});
+
 describe("keys with several tasks selected", () => {
   it("takes ⌘A for all shown, and Esc clears the set and select mode", async () => {
     await shown();
@@ -378,6 +407,22 @@ describe("keys with several tasks selected", () => {
     press("c");
     key("ArrowUp", { shiftKey: true });
     expect(picked()).toEqual(["b", "c"]);
+  });
+
+  it("adds the task after a range on Shift with an arrow, and does not scroll when all are picked", async () => {
+    await shown();
+    press("a");
+    press("c", { shiftKey: true });
+    key("ArrowDown", { shiftKey: true });
+    expect([picked(), uiNow().pickAnchor]).toEqual([["a", "b", "c", "u"], "u"]);
+    key("Escape");
+    press("a");
+    key("a", { metaKey: true, code: "KeyA" });
+    const wrap = document.querySelector<HTMLElement>(".list-wrap");
+    if (wrap === null) throw new Error("no List");
+    wrap.scrollTop = 900;
+    key("ArrowDown", { shiftKey: true });
+    expect([picked(), uiNow().pickAnchor, uiNow().follow, wrap.scrollTop]).toEqual([["a", "b", "c", "u"], "a", null, 900]);
   });
 
   it("stays as it is on Shift with an arrow at the end", async () => {
@@ -433,6 +478,13 @@ describe("keys with several tasks selected", () => {
     expect(["a", "c"].map((id) => t.session.view().plan.items.get(id)?.trashed)).toEqual([false, false]);
   });
 
+  it("says why an arrow moved nothing when no picked task has dates", async () => {
+    await shown({ seed: [...SEED, { id: "v", name: "Choose paint" }] });
+    pick("u", "v");
+    expect(key("ArrowRight")).toBe(false);
+    expect(toastTexts()).toEqual(["Nothing was changed: 2 have no dates."]);
+  });
+
   it("does nothing on a row for Space, Return and Alt with the arrows", async () => {
     const t = await shown();
     pick("a", "b");
@@ -445,6 +497,29 @@ describe("keys with several tasks selected", () => {
     key("d", { metaKey: true }, row("b"));
     expect([picked(), uiNow().dialog, uiNow().naming]).toEqual([["a", "b"], null, null]);
     expect(apply).not.toHaveBeenCalled();
+  });
+});
+
+describe("the palette over the inspector drawer", () => {
+  const expanded = (): string | null => screen.getByRole("button", { name: "Inspector" }).getAttribute("aria-expanded");
+
+  const command = (label: string): void => {
+    key("k", { metaKey: true, code: "KeyK" });
+    fireEvent.mouseDown(within(screen.getByRole("dialog", { name: "Command palette" })).getByRole("option", { name: new RegExp(`^Edit ${label}`) }));
+  };
+
+  it.each([
+    ["Select all shown", ["a", "b", "c", "u"]],
+    ["Add the next task to the selection", ["a", "b"]],
+    ["Select several", ["a"]],
+  ] as const)("closes it for %s", async (label, ids) => {
+    setPlatform(IPAD);
+    setScreen(834, 1194);
+    await shown({ ipad: true });
+    press("a");
+    expect(expanded()).toBe("true");
+    command(label);
+    expect([expanded(), picked(), uiNow().selecting]).toEqual(["false", [...ids], true]);
   });
 });
 
@@ -821,6 +896,28 @@ describe("dragging several cards on the Board", () => {
     expect(picked()).toEqual(["a", "b"]);
   });
 
+  it("ends when another device moves the dragged card to another column", async () => {
+    const t = await shown({ view: "board" });
+    const p = await t.peer("iphone");
+    sessions.push(p.session);
+    pick("a", "b");
+    const dataTransfer = cargo();
+    const source = card("a");
+    fireEvent.dragStart(source, { dataTransfer });
+    fireEvent.dragOver(column("next"), { dataTransfer });
+    expect([lifted(), lit()]).toEqual([["a", "b"], ["next"]]);
+    act(() => {
+      p.session.apply({ t: "toStep", items: ["a"], step: "next" });
+      p.sync();
+    });
+    expect([source.isConnected, card("a").closest<HTMLElement>("[data-drop]")?.dataset.drop]).toEqual([false, "next"]);
+    expect([lifted(), lit(), picked()]).toEqual([[], [], ["a", "b"]]);
+    const apply = vi.spyOn(t.session, "apply");
+    fireEvent.dragOver(column("later"), { dataTransfer });
+    fireEvent.drop(column("later"), { dataTransfer });
+    expect([apply.mock.calls, lit()]).toEqual([[], []]);
+  });
+
   describe("by touch", () => {
     const finger = (type: "pointerDown" | "pointerMove" | "pointerUp", x: number): void => {
       act(() => {
@@ -1093,6 +1190,31 @@ describe("picking rows and bars in the Timeline", () => {
     key("Escape");
     fireEvent.pointerUp(barOf("a"), dragAt(140));
     expect([apply.mock.calls, picked(), document.querySelector(".drop-ghost")]).toEqual([[], ["a", "c"], null]);
+  });
+
+  it("drops a touch drag on Escape and keeps the set", async () => {
+    setPlatform(IPAD);
+    const t = await timeline({ ipad: true });
+    pick("a", "c");
+    const apply = vi.spyOn(t.session, "apply");
+    const finger = (type: "pointerDown" | "pointerMove" | "pointerUp", clientX: number): void => {
+      act(() => {
+        fireEvent[type](barOf("a"), { button: 0, pointerId: 3, isPrimary: true, pointerType: "touch", clientX, clientY: 60 });
+      });
+    };
+    finger("pointerDown", 100);
+    await act(async () => {
+      await new Promise<void>((r) => setTimeout(r, 520));
+    });
+    finger("pointerMove", 140);
+    expect(document.querySelector(".drop-ghost")).not.toBeNull();
+    expect(key("Escape")).toBe(false);
+    expect([document.querySelector(".drop-ghost"), picked()]).toEqual([null, ["a", "c"]]);
+    finger("pointerMove", 180);
+    finger("pointerUp", 180);
+    expect([apply.mock.calls, picked(), document.querySelector(".drop-ghost")]).toEqual([[], ["a", "c"], null]);
+    key("Escape");
+    expect(picked()).toEqual([]);
   });
 
   it("moves what is still picked when a task left the set during the drag", async () => {

@@ -590,8 +590,8 @@ describe("the Cyberdeck look", () => {
     expect([low(".toasts")["left"], low(".toasts")["transform"]]).toEqual(["auto", "none"]);
   });
 
-  it("keeps every rule for a low window below an iPhone on its side, and hides the phone's bars only where the keyboard is open", () => {
-    const heights = [...new Set(sheet.rules.flatMap((r) => r.conditions.filter((c) => c.includes("height"))))];
+  it("keeps every rule for a low window below an iPhone on its side while nothing is selected, and hides the phone's bars only where the keyboard is open", () => {
+    const heights = [...new Set(sheet.rules.filter((r) => !r.selector.startsWith("html[data-selbar] ")).flatMap((r) => r.conditions.filter((c) => c.includes("height"))))];
     expect(heights.sort()).toEqual(["@media (max-height: 219px)", "@media (max-height: 280px)"]);
     expect(sheet.rules.filter((r) => r.conditions.includes("@media (max-height: 219px)")).map((r) => [r.selector, r.decls])).toEqual([
       [".phone-head:not(:has(.overlay))", { display: "none" }],
@@ -1244,6 +1244,20 @@ describe("selecting several tasks", () => {
     expect([buttons["order"], buttons["flex"], buttons["height"], buttons["justify-content"]]).toEqual(["1", "1 0 auto", "44px", "center"]);
   });
 
+  it("puts all of the phone's bar on one line where the window is wide enough for it", () => {
+    const wide = (sel: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.join(" | ") === "@media (min-width: 560px)").map((r) => r.decls));
+    expect([wide(".phone .selbar-count")["flex"], wide(".phone .selbar .tool-btn")["flex"], wide(".phone .selbar .tool-btn")["order"]]).toEqual(["1 1 auto", "none", "0"]);
+  });
+
+  it("gives the bar the place of the phone's filter line and tabs in a low window, and of its head in the lowest", () => {
+    const low = (px: number): [string, Decls][] => sheet.rules.filter((r) => r.conditions.join(" | ") === `@media (max-height: ${px}px)` && r.selector.startsWith("html[data-selbar] .phone-")).map((r) => [r.selector, r.decls]);
+    expect(low(480)).toEqual([
+      ["html[data-selbar] .phone-filter", { display: "none" }],
+      ["html[data-selbar] .phone-views", { display: "none" }],
+    ]);
+    expect(low(280)).toEqual([["html[data-selbar] .phone-head:not(:has(.overlay))", { display: "none" }]]);
+  });
+
   it("lifts the phone's toasts over the bar and what stands below it", () => {
     expect(of('html[data-form="phone"][data-selbar] .toasts')["bottom"]).toBe("calc(26px + env(safe-area-inset-bottom) + var(--views-h, 0px) + var(--selbar-h))");
     expect(of("html[data-tabbar][data-selbar] .toasts")["bottom"]).toBe("calc(10px + var(--tabbar-h) + var(--selbar-h))");
@@ -1260,10 +1274,13 @@ describe("selecting several tasks", () => {
     expect([".phone .tl-frame.rows-pick .tl-corner .days", ".phone .tl-frame.rows-pick .tl-row .days"].map((sel) => of(sel)["display"])).toEqual(["none", "none"]);
   });
 
-  it("cuts the name and the count of the phone's filter line, and never its buttons", () => {
+  it("cuts the name of the phone's filter line first, then its changed mark, and never its buttons or its count", () => {
     const count = of(".phone-filter .filter-count");
     expect([of(".phone-filter .tool-btn")["flex"], of(".phone-filter-name")["min-width"]]).toEqual(["none", "0"]);
-    expect([count["flex"], count["min-width"], count["overflow"], count["text-overflow"], count["white-space"]]).toEqual(["0 1 auto", "0", "hidden", "ellipsis", "nowrap"]);
+    expect([of(".filter-count")["flex"], count]).toEqual(["none", { "white-space": "nowrap" }]);
+    expect(of(".phone-filter-name .view-name")["flex-shrink"]).toBe("1000");
+    const mark = of(".phone-filter-name .view-changed");
+    expect([mark["flex"], mark["min-width"], mark["overflow"], mark["text-overflow"]]).toEqual(["0 1 auto", "0", "hidden", "ellipsis"]);
   });
 
   it("has a close button of 28 px, 44 px on touch", () => {

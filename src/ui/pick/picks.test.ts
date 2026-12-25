@@ -107,6 +107,21 @@ describe("extendPick", () => {
     expect(shown(extendPick(state({ selected: "g", pickAnchor: "g" }), 1, ORDER, leaf))).toMatchObject({ picked: [], anchor: "a", selected: "a" });
   });
 
+  it("goes past the rows of a range, down and up, and keeps the anchor of the added row", () => {
+    const down = press(state({ selected: "a", pickAnchor: "a" }), "c", "range");
+    expect(shown(extendPick(down, 1, ORDER, leaf))).toEqual({ picked: ["a", "b", "c", "d"], anchor: "d", selecting: false, selected: null });
+    const up = press(state({ selected: "d", pickAnchor: "d" }), "b", "range");
+    expect(shown(extendPick(up, -1, ORDER, leaf))).toEqual({ picked: ["a", "b", "c", "d"], anchor: "a", selecting: false, selected: null });
+  });
+
+  it("changes nothing when every row that way is picked", () => {
+    const all = pickAll(state({ selected: "a", pickAnchor: "a" }), ORDER, leaf);
+    expect([extendPick(all, 1, ORDER, leaf), extendPick(all, -1, ORDER, leaf)]).toEqual([all, all]);
+    expect(extendPick(all, 1, ORDER, leaf)).toBe(all);
+    const one = state({ selected: "a", pickAnchor: "b" });
+    expect(extendPick(one, -1, ORDER, leaf)).toBe(one);
+  });
+
   it("stops at the end, and starts at an end without an anchor", () => {
     const last = state({ picked: of("c", "d"), pickAnchor: "d" });
     expect(extendPick(last, 1, ORDER, leaf)).toBe(last);

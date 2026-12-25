@@ -118,6 +118,9 @@ export function useRowMoves(p: RowMovesInput): RowMoves {
     hit: p.hit,
     can: canMove,
     onDrop: drop,
+    onTap: (item, keys) => {
+      if (ui.selecting && p.pick?.can(item) === true) p.pick.box(item, keys);
+    },
   });
 
   useLayoutEffect(() => {
