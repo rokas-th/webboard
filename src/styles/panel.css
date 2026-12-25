@@ -717,7 +717,7 @@ html:is([data-os="ios"], [data-os="android"]) .link-wait .step {
 }
 
 .history-named li {
-  padding: 9px 0;
+  padding: 8px 0;
   border-top: 1px solid var(--line);
 }
 

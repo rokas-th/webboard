@@ -664,7 +664,7 @@ describe("the Cyberdeck look", () => {
   it("parts the two-line changes of a shared plan's History with a hairline, and leaves the plain list as it was", () => {
     const decls = (sel: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 0).map((r) => r.decls));
     expect(decls(".history-named").gap).toBe("0");
-    expect(decls(".history-named li")).toEqual({ padding: "9px 0", "border-top": "1px solid var(--line)" });
+    expect(decls(".history-named li")).toEqual({ padding: "8px 0", "border-top": "1px solid var(--line)" });
     expect([decls(".history").gap, decls(".history li")["border-top"], decls(".history li").padding]).toEqual(["6px", undefined, undefined]);
   });
 

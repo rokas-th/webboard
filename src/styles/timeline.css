@@ -157,7 +157,7 @@ html:is([data-os="ios"], [data-os="android"]) .tl-frame {
   top: 46px;
   left: var(--grid-w);
   right: 0;
-  z-index: 5;
+  z-index: 4;
   pointer-events: none;
 }
 

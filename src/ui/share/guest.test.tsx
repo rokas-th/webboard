@@ -511,6 +511,7 @@ describe("a viewer", () => {
     /^(Previous item|Next item|Open as modal|Close)$/,
     /^((Now|Next|Later) options|Collapse (Now|Next|Later)|Done, 0 items\. Expand)$/,
     /^((Open|Due soon|Late|Blocked|Unscheduled|Unassigned|Milestones|Done|All), \d+ items?|Filter|Group: Plan outline ▾|Columns)$/,
+    /^(All tasks|Person: all ▾|Step: all ▾|Any dates ▾|More ▾)$/,
   ];
   const HEADS = /^(Name|Step|Assignees|Start|End|Status)$/;
 

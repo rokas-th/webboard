@@ -2835,7 +2835,7 @@ function states() {
         click(".filter-sheet .views-trouble button", "Start over…"),
         ...(suffix === ""
           ? [alerted([[VIEWS_ASK, VIEWS_LOST]])]
-          : [still(), expect(".reload-sheet p", VIEWS_LOST), inWindow(".reload-sheet"), click(".reload-sheet .button-danger", "Delete"), count(".reload-sheet", 0), count(".views-trouble", 0), focusOn('.filter-sheet [data-view-id=""]')]),
+          : [still(), expect(".reload-sheet p", VIEWS_LOST), inWindow(".reload-sheet"), click(".reload-sheet .button-danger", "Delete"), count(".reload-sheet", 0), focusOn('.filter-sheet [data-view-id=""]'), count(".views-trouble", 0)]),
       ],
     });
     add(`phone-filter/none-fits${suffix}`, fixture, {
