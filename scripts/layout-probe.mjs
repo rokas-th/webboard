@@ -4778,6 +4778,28 @@ function states() {
     ],
   });
 
+  const COPY_SHEET = '.sheet[role="dialog"]';
+  add("plan-copy/phone", "mesa-ios-phone", {
+    sizes: "phone",
+    dialog: true,
+    actions: [
+      click('.phone-head button[aria-label="Plan"]'),
+      click(".plan-sheet .actions button", "Duplicate plan…"),
+      expect(`${COPY_SHEET} .sheet-title`, "Duplicate plan"),
+      count(".sheet", 1),
+      count(`${COPY_SHEET} .sheet-close`, 1),
+      count(`${COPY_SHEET} .copy-take input[type="checkbox"]`, 3),
+      count(`${COPY_SHEET} .copy-range`, 1),
+      fontMin(`${COPY_SHEET} .sync-field input`, 16),
+      height(`${COPY_SHEET} .copy-take label`, 44, 60),
+      scrollsX(COPY_SHEET, false),
+      hitChrome("sheetHead"),
+      reveal(`${COPY_SHEET} .modal-actions button.button-primary`, "Duplicate"),
+      hitChrome("dialogActions"),
+      expect(`${COPY_SHEET} .modal-actions button.button-primary`, "Duplicate"),
+    ],
+  });
+
   const androidToo = (sizes, names, o = {}) =>
     names.forEach((name) => {
       const ios = out.find((s) => s.name === name);
@@ -4791,6 +4813,7 @@ function states() {
     "ios44/phone/board",
     "ios44/phone/settings",
     "ios44/phone/plan-sheet",
+    "plan-copy/phone",
     "ios-fields/phone-item",
     "phone/detent-medium",
     "phone/detent-large",

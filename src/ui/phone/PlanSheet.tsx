@@ -1,6 +1,7 @@
 import { useEffect, useReducer } from "react";
 import { Refused } from "../../actions/intents";
 import type { Clock } from "../../services/clock";
+import { liveItems } from "../../store/copyPlan";
 import type { Registry } from "../../store/registry";
 import { usePlanView, type PlanSession } from "../../store/session";
 import { chipText } from "../../sync/manager";
@@ -17,6 +18,7 @@ import { commitPlanName } from "../panel/planName";
 import { TextField } from "../panel/TextField";
 import { Trash } from "../panel/Trash";
 import { useRun } from "../run";
+import { COPY_TEXT } from "../shell/copyText";
 import { canMoveToSpace } from "../shell/moving";
 import { exportFlow } from "../shell/fileFlows";
 import type { PlanFiles } from "../shell/selection";
@@ -77,7 +79,7 @@ function SyncSection(p: { session: PlanSession; onClose(): void }) {
   );
 }
 
-export function PlanSheet(p: { session: PlanSession; files: PlanFiles; onClose(): void }) {
+export function PlanSheet(p: { session: PlanSession; files: PlanFiles; onDuplicate(): void; onClose(): void }) {
   const view = usePlanView(p.session);
   const readOnly = useReadOnly(p.session);
   const run = useRun(p.session);
@@ -109,6 +111,18 @@ export function PlanSheet(p: { session: PlanSession; files: PlanFiles; onClose()
         {syncOffered() && <SyncSection session={p.session} onClose={p.onClose} />}
         <h2>File</h2>
         <div className="actions">
+          {liveItems(plan).length > 0 && (
+            <button
+              type="button"
+              className="button-small"
+              onClick={() => {
+                p.onClose();
+                p.onDuplicate();
+              }}
+            >
+              {COPY_TEXT.menu}
+            </button>
+          )}
           <button type="button" className="button-small" onClick={() => void exportFlow(p.session)}>
             Export plan…
           </button>

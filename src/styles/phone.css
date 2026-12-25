@@ -372,7 +372,8 @@ html[data-form="phone"] .tl-row .days {
   text-align: left;
 }
 
-.reload-sheet {
+.reload-sheet,
+.copy-sheet {
   padding: 20px 20px 24px;
 }
 

@@ -18,6 +18,7 @@ import { usePlanView, type PlanSession } from "../../store/session";
 import { inFlight } from "../../design/ui/inFlight";
 import { toast } from "../../design/ui/Toast";
 import { Dialog } from "../common/Dialog";
+import { Sheet } from "../common/Sheet";
 import { DATE_UNREADABLE } from "../copy";
 import { useDateStyle } from "../DeviceProvider";
 import { COPY_TEXT } from "./copyText";
@@ -211,7 +212,7 @@ function CopyPlanBody(p: BodyProps) {
           ))}
       </div>
       {dates.k === "failed" && (
-        <div className="copy-failed">
+        <div className="sync-buttons">
           <p className="sync-error bad" role="alert">
             {dates.message}
           </p>
@@ -247,7 +248,7 @@ function CopyPlanBody(p: BodyProps) {
   );
 }
 
-export function CopyPlanDialog(p: Omit<BodyProps, "session"> & { session: PlanSession | null }) {
+export function CopyPlanDialog(p: Omit<BodyProps, "session"> & { session: PlanSession | null; frame?: "dialog" | "sheet" }) {
   const { ask, files, onClose } = p;
   const session = p.session !== null && p.session.view().plan.id === ask.id ? p.session : null;
   const gone = session === null;
@@ -257,9 +258,17 @@ export function CopyPlanDialog(p: Omit<BodyProps, "session"> & { session: PlanSe
     onClose();
   }, [gone]);
   if (session === null) return null;
+  const body = <CopyPlanBody ask={ask} session={session} registry={p.registry} clock={p.clock} files={files} onMade={p.onMade} onClose={onClose} />;
+  if (p.frame === "sheet") {
+    return (
+      <Sheet open title={COPY_TEXT.title} onClose={onClose}>
+        <div className="copy-sheet">{body}</div>
+      </Sheet>
+    );
+  }
   return (
     <Dialog label={COPY_TEXT.title} onClose={onClose}>
-      <CopyPlanBody ask={ask} session={session} registry={p.registry} clock={p.clock} files={files} onMade={p.onMade} onClose={onClose} />
+      {body}
     </Dialog>
   );
 }

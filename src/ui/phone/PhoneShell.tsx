@@ -24,6 +24,8 @@ import type { NoteText } from "../list/columns";
 import { useListPrefs } from "../list/prefs";
 import { OpenChoice } from "../run";
 import { ConvertedReport } from "../shell/ConvertedReport";
+import { askCopy, CopyPlanDialog, type CopyAsk } from "../shell/CopyPlanDialog";
+import { useMadeToast } from "../shell/madeToast";
 import { moveAllToSpace } from "../shell/moving";
 import { FailedPlanView } from "../shell/PlanFailed";
 import { PurgeConfirm } from "../shell/PurgeConfirm";
@@ -335,6 +337,7 @@ export function PhoneShell(p: { registry: Registry; clock: Clock; selection: Pla
   const [emptyError, setEmptyError] = useState<string | null>(null);
   const [sheetError, setSheetError] = useState<string | null>(null);
   const [purging, setPurging] = useState<PlanId | null>(null);
+  const [copying, setCopying] = useState<CopyAsk | null>(null);
   const sheetShown = useRef(0);
   const live = useRef(true);
   useEffect(() => {
@@ -385,6 +388,11 @@ export function PhoneShell(p: { registry: Registry; clock: Clock; selection: Pla
   const trash = (id: PlanId): void => void trashOwn(id);
   const moveAll = (ids: readonly PlanId[]): void => moveAllToSpace(p.registry, ids);
   const session = main.k === "open" ? main.session : null;
+  const announceMade = useMadeToast(p.registry, p.selection, ui.plan);
+  const copyPlan = (): void => {
+    if (session === null) throw new Error("PhoneShell: no open plan to duplicate");
+    setCopying(askCopy(session));
+  };
   const hover = useCanHover();
   const settingsCloser = useRef<SettingsCloser | null>(null);
   const openSync = (pane: SyncPane | null): void => {
@@ -426,6 +434,7 @@ export function PhoneShell(p: { registry: Registry; clock: Clock; selection: Pla
             const view = session.view();
             setUi({ ...showItem(view, ui.view, { me: meFor(device, view.plan.id), week: device.week }, id), naming: id });
           }}
+          onDuplicate={copyPlan}
         />
         <PhoneStatus
           session={session}
@@ -466,6 +475,18 @@ export function PhoneShell(p: { registry: Registry; clock: Clock; selection: Pla
           />
         )}
         {purging !== null && <PurgeConfirm registry={p.registry} id={purging} frame="sheet" onClose={() => setPurging((cur) => (cur === purging ? null : cur))} />}
+        {copying !== null && (
+          <CopyPlanDialog
+            ask={copying}
+            session={session}
+            registry={p.registry}
+            clock={p.clock}
+            files={files}
+            frame="sheet"
+            onMade={announceMade}
+            onClose={() => setCopying((cur) => (cur === copying ? null : cur))}
+          />
+        )}
         {ui.settings !== null && (
           <Settings
             frame="sheet"

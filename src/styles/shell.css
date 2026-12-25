@@ -1014,13 +1014,6 @@ html:is([data-os="ios"], [data-os="android"])[data-idiom="pad"] .toolbar {
   display: none;
 }
 
-.copy-failed {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-}
-
 .sync-form.copy-plan p.sync-error {
   margin: 0;
 }
