@@ -1,8 +1,8 @@
 use std::fs;
-use std::io::Write;
+use std::io::{self, Write};
 use std::path::Path;
 
-pub fn replace_file(dir: &Path, name: &str, bytes: &[u8]) -> std::io::Result<()> {
+pub fn swap_file(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<Option<io::Error>> {
     fs::create_dir_all(dir)?;
     let tmp = dir.join(format!("{name}.tmp"));
     let mut file = fs::File::create(&tmp)?;
@@ -10,7 +10,11 @@ pub fn replace_file(dir: &Path, name: &str, bytes: &[u8]) -> std::io::Result<()>
     file.sync_all()?;
     drop(file);
     fs::rename(&tmp, dir.join(name))?;
-    sync_dir(dir)
+    Ok(sync_dir(dir).err())
+}
+
+pub fn replace_file(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
+    swap_file(dir, name, bytes)?.map_or(Ok(()), Err)
 }
 
 #[cfg(unix)]
@@ -58,6 +62,34 @@ mod tests {
         let mut held = Vec::new();
         open.read_to_end(&mut held).expect("read the old file");
         assert_eq!(held, b"first");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn swap_file_tells_a_failed_folder_sync_from_a_file_that_was_not_replaced() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = TempDir::new().expect("temp dir");
+        let dir = tmp.path();
+        let mode = |m: u32| fs::set_permissions(dir, fs::Permissions::from_mode(m)).expect("chmod");
+        assert!(swap_file(dir, "state.json", b"first")
+            .expect("a swap")
+            .is_none());
+        mode(0o333);
+        let synced = sync_dir(dir);
+        let swapped = swap_file(dir, "state.json", b"second");
+        let after_swap = fs::read(dir.join("state.json"));
+        let replaced = replace_file(dir, "state.json", b"third");
+        let after_replace = fs::read(dir.join("state.json"));
+        mode(0o555);
+        let refused = swap_file(dir, "state.json", b"fourth");
+        mode(0o755);
+        synced.expect_err("a folder that cannot be opened");
+        assert!(swapped.expect("the file was replaced").is_some());
+        assert_eq!(after_swap.expect("read"), b"second");
+        replaced.expect_err("the folder sync failed");
+        assert_eq!(after_replace.expect("read"), b"third");
+        refused.expect_err("a read-only folder");
+        assert_eq!(fs::read(dir.join("state.json")).expect("read"), b"third");
     }
 
     #[test]

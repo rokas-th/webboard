@@ -10,7 +10,7 @@ use reqwest::{Method, RequestBuilder, Response, StatusCode, Url};
 use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Deserialize, Serialize};
 
-use crate::fsutil::replace_file;
+use crate::fsutil::{replace_file, swap_file};
 use crate::sync::{
     endpoint, forbidden_text, rate_limited, retry_after, server_url, transport, unexpected, Member,
     SyncClient, SyncError, Ticket, TokenStore, SYNC_OFF, TIMEOUT,
@@ -250,6 +250,16 @@ fn save_failed(e: impl std::fmt::Display) -> SyncError {
     SyncError::new("share.io", format!("Could not save the shared plans: {e}"))
 }
 
+fn unsynced(holder: &Holder, e: impl std::fmt::Display) -> SyncError {
+    SyncError::new(
+        "share.unsynced",
+        match holder {
+            Holder::Guest { .. } => format!("The shared plan was added, but WebBoard could not make sure the disk keeps that: {e}. Restart WebBoard to open it. If it is not listed then, ask the owner for a new code."),
+            Holder::Owner { .. } => format!("The plan is shared, but WebBoard could not make sure the disk keeps the key: {e}. Try again."),
+        },
+    )
+}
+
 fn read_failed(detail: impl std::fmt::Display) -> SyncError {
     SyncError::new(
         "share.io",
@@ -347,6 +357,11 @@ impl Local {
         replace_file(&self.dir, FILE, &json).map_err(save_failed)
     }
 
+    fn swap(&self, shares: Vec<Membership>) -> Result<Option<std::io::Error>, SyncError> {
+        let json = serde_json::to_vec(&Stored { v: VERSION, shares }).map_err(save_failed)?;
+        swap_file(&self.dir, FILE, &json).map_err(save_failed)
+    }
+
     fn held(&self, share_id: &str) -> Result<Held, SyncError> {
         let membership = self
             .read()?
@@ -425,8 +440,10 @@ impl Local {
         }
         let before = self.tokens.get(&membership.share_id)?;
         self.tokens.put(&membership.share_id, token)?;
-        let Err(e) = self.write(shares) else {
-            return Ok(membership);
+        let e = match self.swap(shares) {
+            Ok(None) => return Ok(membership),
+            Ok(Some(e)) => return Err(unsynced(&membership.holder, e)),
+            Err(e) => e,
         };
         let restored = match before {
             Some(old) => self.tokens.put(&membership.share_id, &old),
@@ -861,6 +878,7 @@ impl ShareClient {
                     ),
                 })
             }
+            Err(e) if e.code == "share.unsynced" => Err(e),
             Err(e) => Err(SyncError::new(
                 "share.claim_lost",
                 format!(
@@ -1240,6 +1258,71 @@ mod tests {
             e.message
         );
         assert_eq!(f.token(), None);
+    }
+
+    #[cfg(unix)]
+    async fn unsynced<T>(f: &Fixture, work: impl std::future::Future<Output = T>) -> (T, String) {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |m: u32| {
+            fs::set_permissions(f.dir.path(), fs::Permissions::from_mode(m)).expect("chmod")
+        };
+        mode(0o333);
+        let synced = crate::fsutil::sync_dir(f.dir.path());
+        let done = work.await;
+        mode(0o755);
+        let cause = synced.expect_err("a folder that cannot be opened");
+        (done, cause.to_string())
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_claim_keeps_the_key_when_only_the_folder_sync_failed() {
+        let mut f = Fixture::new().await;
+        f.server
+            .mock("POST", "/v1/shares/claim")
+            .with_body(joined("editor").to_string())
+            .create_async()
+            .await;
+        let client = f.client();
+        let url = f.url();
+        let (claimed, cause) = unsynced(&f, client.claim(&url, "ABCD-EFGH-JKLM", "Mac")).await;
+        assert_eq!(
+            claimed,
+            Err(SyncError::new(
+                "share.unsynced",
+                format!("The shared plan was added, but WebBoard could not make sure the disk keeps that: {cause}. Restart WebBoard to open it. If it is not listed then, ask the owner for a new code.")
+            ))
+        );
+        assert_eq!(f.token().as_deref(), Some(TOKEN));
+        assert_eq!(
+            f.stored(),
+            json!({ "v": 1, "shares": [f.guest("editor", "live")] })
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_owner_keeps_the_new_key_when_only_the_folder_sync_failed() {
+        let mut f = Fixture::new().await;
+        f.join_space();
+        f.hold(f.owner("shared"));
+        f.answer("POST", "/v1/shares", SPACE_TOKEN, 200, opened(FRESH))
+            .await;
+        let (client, own) = (f.client(), f.own());
+        let (started, cause) = unsynced(&f, client.start(&own, PLAN, "Mira", "Mac")).await;
+        assert_eq!(
+            started,
+            Err(SyncError::new(
+                "share.unsynced",
+                format!("The plan is shared, but WebBoard could not make sure the disk keeps the key: {cause}. Try again.")
+            ))
+        );
+        assert_eq!(f.token().as_deref(), Some(FRESH));
+        assert_eq!(
+            f.stored(),
+            json!({ "v": 1, "shares": [f.owner("filling")] })
+        );
+        f.space_is_untouched();
     }
 
     #[tokio::test]

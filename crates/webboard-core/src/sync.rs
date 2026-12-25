@@ -11,7 +11,7 @@ use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Deserialize, Serialize};
 
 use crate::error::CommandError;
-use crate::fsutil::replace_file;
+use crate::fsutil::{replace_file, swap_file};
 use crate::net::{innermost, token_client_builder};
 
 const HOST: &str = "webboard.rokass.org";
@@ -416,6 +416,13 @@ fn save_failed(e: impl std::fmt::Display) -> SyncError {
     SyncError::new("sync.io", format!("Could not save the sync state: {e}"))
 }
 
+fn unsynced(e: impl std::fmt::Display) -> SyncError {
+    SyncError::new(
+        "sync.unsynced",
+        format!("This device has joined the sync space, but WebBoard could not make sure the disk keeps that: {e}. If sync is off after the next start of WebBoard, set it up again."),
+    )
+}
+
 fn read_failed(detail: impl std::fmt::Display) -> SyncError {
     SyncError::new(
         "sync.io",
@@ -584,6 +591,11 @@ impl Local {
         replace_file(&self.dir, FILE, &json).map_err(save_failed)
     }
 
+    fn swap(&self, stored: &Stored) -> Result<Option<std::io::Error>, SyncError> {
+        let json = serde_json::to_vec(stored).map_err(save_failed)?;
+        swap_file(&self.dir, FILE, &json).map_err(save_failed)
+    }
+
     fn status(&self) -> Result<SyncStatus, SyncError> {
         Ok(match self.read()? {
             Some(stored) => SyncStatus {
@@ -697,21 +709,25 @@ impl Local {
         let _guard = self.guard()?;
         let previous = self.read()?.map(|s| s.space.space_id);
         self.tokens.put(&space.space_id, token)?;
-        let saved = self.write(&Stored {
+        let saved = self.swap(&Stored {
             space: space.clone(),
             revoked: false,
         });
-        if let Err(e) = saved {
-            return Err(match self.tokens.delete(&space.space_id) {
-                Ok(()) => e,
-                Err(d) => SyncError::new(
-                    e.code,
-                    format!(
-                        "{} The device token could not be removed: {}",
-                        e.message, d.message
+        match saved {
+            Ok(None) => {}
+            Ok(Some(e)) => return Err(unsynced(e)),
+            Err(e) => {
+                return Err(match self.tokens.delete(&space.space_id) {
+                    Ok(()) => e,
+                    Err(d) => SyncError::new(
+                        e.code,
+                        format!(
+                            "{} The device token could not be removed: {}",
+                            e.message, d.message
+                        ),
                     ),
-                ),
-            });
+                })
+            }
         }
         if let Some(old) = previous.filter(|old| *old != space.space_id) {
             self.tokens.delete(&old).map_err(|d| {
@@ -1843,6 +1859,44 @@ mod tests {
             );
         });
         assert_eq!(f.sync_json(), None);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn joining_keeps_the_tokens_when_only_the_folder_sync_failed() {
+        use std::os::unix::fs::PermissionsExt;
+        let mut f = Fixture::new().await;
+        f.join_with_token();
+        f.answer(
+            "POST",
+            "/space",
+            200,
+            json!({ "spaceId": OTHER, "deviceId": DEVICE, "token": "tok_NEW_456" }),
+        )
+        .await;
+        let mode = |m: u32| {
+            fs::set_permissions(f.dir.path(), fs::Permissions::from_mode(m)).expect("chmod")
+        };
+        mode(0o333);
+        let synced = crate::fsutil::sync_dir(f.dir.path());
+        let joined = f.client().setup(&f.url(), "s3cr3t", DEVICE, "Mac").await;
+        mode(0o755);
+        let cause = synced.expect_err("a folder that cannot be opened");
+        assert_eq!(
+            joined,
+            Err(err(
+                "sync.unsynced",
+                &format!("This device has joined the sync space, but WebBoard could not make sure the disk keeps that: {cause}. If sync is off after the next start of WebBoard, set it up again.")
+            ))
+        );
+        assert_eq!(
+            f.tokens.get(OTHER).expect("get").as_deref(),
+            Some("tok_NEW_456")
+        );
+        assert_eq!(f.token().as_deref(), Some(TOKEN));
+        let status = f.client().status().await.expect("status");
+        assert_eq!(status.space.expect("a space").space_id, OTHER);
+        assert!(!status.revoked);
     }
 
     #[tokio::test]
