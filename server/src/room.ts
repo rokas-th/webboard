@@ -14,7 +14,8 @@ import {
   ROLE_HEADER,
 } from './limits';
 import { shareOfRoom } from './places';
-import { blob, int } from './sql';
+import { foldSpans, spansIn, spansWithout, type Span } from './spans';
+import { blob, int, text } from './sql';
 
 const MESSAGE_SYNC = 0;
 const MESSAGE_AWARENESS = 1;
@@ -27,6 +28,10 @@ const VIEWER_TAG = 'r:viewer';
 const ROLE_CHANGE = /^[0-9]{1,15}$/;
 const MAX_SPAN_BYTES = 65_536;
 const MAX_AUTHOR_ROWS = 20_000;
+const MAX_AUTHOR_BYTES = 16 * 1024 * 1024;
+const FILL_ROW = 1;
+const PAGE_ROWS = 2_000;
+const PAGE_BYTES = 524_288;
 const AWARENESS_IDS = '__ypsAwarenessIds';
 const VIEWER_CLIENT = 'viewerClient';
 
@@ -75,11 +80,34 @@ interface ShareSocket {
   change: number;
 }
 
-type Span = [client: number, clock: number, length: number];
-
 interface Authored {
   inserts: Span[];
   deletes: Span[];
+}
+
+type Sent = ReturnType<typeof Y.decodeUpdate>;
+
+interface Applied {
+  authored: Authored;
+  known: boolean;
+}
+
+interface StoredAuthored {
+  inserts: string;
+  deletes: string;
+}
+
+export interface AuthorsPage {
+  authors: { member: string; spans: Span[] }[];
+  from: number;
+  next: number;
+  more: boolean;
+}
+
+interface AuthorRow {
+  id: number;
+  member: string;
+  spans: Span[];
 }
 
 function shareSocket(request: Request, room: string): ShareSocket | null {
@@ -132,13 +160,48 @@ function userTags(conn: Connection): string[] {
   return conn.tags.filter((tag) => tag !== conn.id);
 }
 
+function deletesIn(deleted: Sent['ds']): Span[] {
+  return [...deleted.clients].flatMap(([client, items]) => items.map((item): Span => [client, item.clock, item.len]));
+}
+
+function insertsIn(structs: Sent['structs']): Span[] {
+  return structs.filter((struct) => !(struct instanceof Y.Skip)).map((struct): Span => [struct.id.client, struct.id.clock, struct.length]);
+}
+
+function heldBy({ store }: Y.Doc): Span[] {
+  return [...store.clients.keys()].map((client): Span => [client, 0, Y.getState(store, client)]);
+}
+
+function waitingIn({ store }: Y.Doc): Authored {
+  return {
+    inserts: store.pendingStructs === null ? [] : insertsIn(Y.decodeUpdateV2(store.pendingStructs.update).structs),
+    deletes: store.pendingDs === null ? [] : deletesIn(Y.decodeUpdateV2(store.pendingDs).ds),
+  };
+}
+
+function holds(document: Y.Doc, waiting: Authored, own: Authored): boolean {
+  const held = heldBy(document);
+  return (
+    spansWithout(own.inserts, [...held, ...waiting.inserts]).length === 0 && spansWithout(own.deletes, [...held, ...waiting.deletes]).length === 0
+  );
+}
+
 function authoredBy(transaction: Y.Transaction): Authored {
   const inserts = [...transaction.afterState].flatMap(([client, end]): Span[] => {
     const start = transaction.beforeState.get(client) ?? 0;
     return end > start ? [[client, start, end - start]] : [];
   });
-  const deletes = [...transaction.deleteSet.clients].flatMap(([client, items]) => items.map((item): Span => [client, item.clock, item.len]));
-  return { inserts, deletes };
+  return { inserts, deletes: deletesIn(transaction.deleteSet) };
+}
+
+function stored({ inserts, deletes }: Authored): StoredAuthored | null {
+  const row = { inserts: JSON.stringify(inserts), deletes: JSON.stringify(deletes) };
+  return row.inserts.length + row.deletes.length > MAX_SPAN_BYTES ? null : row;
+}
+
+function joined(earlier: Authored, later: Authored): StoredAuthored | null {
+  const inserts = foldSpans([...earlier.inserts, ...later.inserts]);
+  return inserts.length > earlier.inserts.length ? null : stored({ inserts, deletes: foldSpans([...earlier.deletes, ...later.deletes]) });
 }
 
 function closedSocket(code: number, reason: string): Response {
@@ -358,7 +421,8 @@ export class Room extends YServer {
       });
   }
 
-  private applyAuthored(conn: Connection, update: Uint8Array): Authored {
+  private applyAuthored(conn: Connection, update: Uint8Array, sent: Sent): Applied {
+    const waiting = waitingIn(this.document);
     const authored: Authored[] = [];
     const note = (transaction: Y.Transaction): void => {
       if (transaction.origin === conn) {
@@ -371,7 +435,16 @@ export class Room extends YServer {
     } finally {
       this.document.off('afterTransaction', note);
     }
-    return { inserts: authored.flatMap(({ inserts }) => inserts), deletes: authored.flatMap(({ deletes }) => deletes) };
+    const inserts = authored.flatMap((each) => each.inserts);
+    const deletes = authored.flatMap((each) => each.deletes);
+    const own = { inserts: insertsIn(sent.structs), deletes: deletesIn(sent.ds) };
+    return {
+      authored: {
+        inserts: spansWithout(inserts, [...spansWithout(inserts, own.inserts), ...waiting.inserts]),
+        deletes: spansWithout(deletes, waiting.deletes),
+      },
+      known: inserts.length === 0 && deletes.length === 0 && holds(this.document, waiting, own),
+    };
   }
 
   private memberOf(conn: Connection): string {
@@ -387,17 +460,39 @@ export class Room extends YServer {
     const row = sql
       .exec("INSERT INTO authors (member, at, inserts, deletes, truncated) VALUES (?, ?, '[]', '[]', 1) RETURNING id", member, Date.now())
       .one();
-    const id = int(row, 'id');
-    sql.exec('DELETE FROM authors WHERE id <= ?', id - MAX_AUTHOR_ROWS);
-    return id;
+    return int(row, 'id');
   }
 
-  private describe(author: number, authored: Authored): void {
-    const inserts = JSON.stringify(authored.inserts);
-    const deletes = JSON.stringify(authored.deletes);
-    if (inserts.length + deletes.length <= MAX_SPAN_BYTES) {
-      this.ctx.storage.sql.exec('UPDATE authors SET inserts = ?, deletes = ?, truncated = 0 WHERE id = ?', inserts, deletes, author);
+  private describe(author: number, member: string, { authored, known }: Applied): void {
+    const { sql } = this.ctx.storage;
+    if (known) {
+      sql.exec('DELETE FROM authors WHERE id = ?', author);
+      return;
     }
+    if (authored.inserts.length === 0 && authored.deletes.length === 0) {
+      return;
+    }
+    this.ctx.storage.transactionSync(() => {
+      const earlier = this.describedBefore(author, member);
+      const both = earlier === null ? null : joined(earlier.authored, authored);
+      if (earlier !== null && both !== null) {
+        sql.exec('DELETE FROM authors WHERE id = ?', earlier.id);
+      }
+      const row = both ?? stored(authored);
+      if (row !== null) {
+        sql.exec('UPDATE authors SET inserts = ?, deletes = ?, truncated = 0 WHERE id = ?', row.inserts, row.deletes, author);
+      }
+    });
+  }
+
+  private describedBefore(author: number, member: string): { id: number; authored: Authored } | null {
+    const [row] = this.ctx.storage.sql
+      .exec('SELECT id, member, inserts, deletes, truncated FROM authors WHERE id > ? AND id < ? ORDER BY id DESC LIMIT 1', FILL_ROW, author)
+      .toArray();
+    if (row === undefined || text(row, 'member') !== member || int(row, 'truncated') === 1) {
+      return null;
+    }
+    return { id: int(row, 'id'), authored: { inserts: spansIn(text(row, 'inserts')), deletes: spansIn(text(row, 'deletes')) } };
   }
 
   private answerStep1(conn: Connection, decoder: decoding.Decoder): void {
@@ -415,8 +510,9 @@ export class Room extends YServer {
 
   private async store(conn: Connection, frame: { kind: 'step2' | 'update'; update: Uint8Array }): Promise<void> {
     const update = frame.update;
+    let sent: Sent;
     try {
-      Y.decodeUpdate(update);
+      sent = Y.decodeUpdate(update);
     } catch (error) {
       console.error(`Room ${this.name} refused a malformed update:`, error);
       conn.close(1007, 'Malformed update');
@@ -435,12 +531,12 @@ export class Room extends YServer {
       conn.close(4500, 'Server could not store the update');
       return;
     }
-    let authored: Authored | null = null;
+    let applied: Applied | null = null;
     try {
       if (author === null) {
         Y.applyUpdate(this.document, update, conn);
       } else {
-        authored = this.applyAuthored(conn, update);
+        applied = this.applyAuthored(conn, update, sent);
       }
     } catch (error) {
       this.ctx.storage.transactionSync(() => {
@@ -454,8 +550,8 @@ export class Room extends YServer {
       return;
     }
     this.stateBytes += update.length;
-    if (author !== null && authored !== null) {
-      this.describe(author, authored);
+    if (author !== null && member !== null && applied !== null) {
+      this.describe(author, member, applied);
     }
     if ((await this.ctx.storage.getAlarm()) === null) {
       await this.ctx.storage.setAlarm(Date.now() + COMPACT_DELAY_MS);
@@ -530,9 +626,20 @@ export class Room extends YServer {
       sql.exec('DELETE FROM snapshot');
       chunks(encoded).forEach((data, part) => sql.exec('INSERT INTO snapshot (part, data) VALUES (?, ?)', part, data));
       sql.exec('DELETE FROM updates WHERE id <= ?', maxId);
+      if (shareOfRoom(this.name) !== null) {
+        this.trimAuthors();
+      }
       return encoded.length;
     });
     this.stateBytes = compacted;
+  }
+
+  private trimAuthors(): void {
+    this.ctx.storage.sql.exec(
+      'DELETE FROM authors WHERE id <= (SELECT MAX(id) FROM (SELECT id, SUM(length(inserts) + length(deletes)) OVER (ORDER BY id DESC) AS held, ROW_NUMBER() OVER (ORDER BY id DESC) AS place FROM authors) WHERE held > ? OR place > ?)',
+      MAX_AUTHOR_BYTES,
+      MAX_AUTHOR_ROWS,
+    );
   }
 
   async closeDevice(deviceId: string): Promise<number> {
@@ -567,6 +674,46 @@ export class Room extends YServer {
     const open = [...this.getConnections(MEMBER_TAG + member)];
     open.forEach((conn) => conn.close(4409, 'Role changed'));
     return open.length;
+  }
+
+  async authors(after: number): Promise<AuthorsPage> {
+    if (this.isGone()) {
+      return { authors: [], from: after, next: after, more: false };
+    }
+    if (shareOfRoom(this.name) === null) {
+      throw new Error(`Room ${this.name} is not a share room and has no authors`);
+    }
+    this.tables();
+    const newest = int(this.ctx.storage.sql.exec('SELECT COALESCE(MAX(id), 0) AS newest FROM authors').one(), 'newest');
+    const from = after > newest ? 0 : after;
+    const rows = this.authorRows(from);
+    const next = rows.at(-1)?.id ?? from;
+    const written = Map.groupBy(
+      rows.filter(({ spans }) => spans.length > 0),
+      ({ member }) => member,
+    );
+    const authors = [...written].map(([member, own]) => ({ member, spans: foldSpans(own.flatMap(({ spans }) => spans)) }));
+    return { authors, from, next, more: next < newest };
+  }
+
+  private authorRows(from: number): AuthorRow[] {
+    const rows: AuthorRow[] = [];
+    let bytes = 0;
+    for (const row of this.ctx.storage.sql.exec(
+      'SELECT id, member, inserts, truncated FROM authors WHERE id > ? ORDER BY id LIMIT ?',
+      from,
+      PAGE_ROWS,
+    )) {
+      const id = int(row, 'id');
+      const inserts = text(row, 'inserts');
+      const told = id !== FILL_ROW && int(row, 'truncated') === 0;
+      rows.push({ id, member: text(row, 'member'), spans: told ? spansIn(inserts) : [] });
+      bytes += inserts.length;
+      if (bytes > PAGE_BYTES) {
+        break;
+      }
+    }
+    return rows;
   }
 
   async lapse(): Promise<number> {

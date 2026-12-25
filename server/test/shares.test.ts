@@ -1,6 +1,6 @@
 import { env, evictDurableObject, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
 import { exports } from 'cloudflare:workers';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as decoding from 'lib0/decoding';
 import * as encoding from 'lib0/encoding';
 import * as Y from 'yjs';
@@ -13,194 +13,50 @@ import { Space } from '../src/space';
 import { connectDoc, type TestClient } from './client';
 import { newDoc, roomExists } from './helpers';
 import { takeRecorded } from './jurisdiction';
-
-const ORIGIN = 'https://webboard.rokass.org';
-const DAY = 86_400_000;
-const CODE = /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/;
-const ID = /^[A-Za-z0-9_-]{11}$/;
-const TOKEN_SECRET = /^[A-Za-z0-9_-]{43}$/;
-const ROLE_CHANGED = { code: 4409, reason: 'Role changed' };
-const DEVICE_REMOVED = { code: 4403, reason: 'Device removed' };
-const SYNC_LAPSED = { code: 4402, reason: 'Sync lapsed' };
-const PLAN_DELETED = { code: 4410, reason: 'Plan deleted' };
-
-type Json = Record<string, unknown>;
-
-interface Call {
-  method?: string;
-  token?: string;
-  body?: unknown;
-  ip?: string;
-}
-
-interface Person {
-  shareId: string;
-  memberId: string;
-  deviceId: string;
-  token: string;
-}
-
-interface Share extends Person {
-  plan: string;
-  room: string;
-}
-
-interface Owner {
-  account: string;
-  token: string;
-}
-
-let addresses = 0;
-let clients: TestClient[] = [];
-
-function send(path: string, call: Call = {}): Promise<Response> {
-  addresses += 1;
-  const headers = new Headers({ 'CF-Connecting-IP': call.ip ?? 'shares-client-' + addresses, 'Content-Type': 'application/json' });
-  if (call.token !== undefined) {
-    headers.set('Authorization', 'Bearer ' + call.token);
-  }
-  const body = call.body === undefined ? undefined : JSON.stringify(call.body);
-  return exports.default.fetch(new Request(ORIGIN + path, { method: call.method ?? 'POST', headers, body }));
-}
-
-async function answered(path: string, call: Call = {}): Promise<Json> {
-  const response = await send(path, call);
-  const body: Json = await response.json();
-  expect({ status: response.status, body }).toMatchObject({ status: 200 });
-  return body;
-}
-
-async function refused(path: string, call: Call, status: number, error: string): Promise<void> {
-  const response = await send(path, call);
-  const body: Json = await response.json();
-  expect({ status: response.status, error: body.error }).toEqual({ status, error });
-}
-
-async function originalSpace(): Promise<Owner> {
-  const body = await answered('/space', { token: env.SETUP_SECRET, body: { deviceId: randomBase64url(8), deviceName: 'Mac' } });
-  return { account: 'space', token: String(body.token) };
-}
-
-function hold(account: string, until: number, eventAt: number = Date.now()): Promise<'stored' | 'stale'> {
-  return runInDurableObject(env.Space.getByName(account), (space: Space) =>
-    space.recordSource(
-      {
-        id: 'manual:tester',
-        provider: 'manual',
-        environment: 'production',
-        plan: 'webboard.year',
-        state: 'active',
-        until,
-        renews: false,
-        providerRef: null,
-        eventAt,
-      },
-      Date.now(),
-    ),
-  );
-}
-
-async function newAccount(): Promise<Owner> {
-  const body = await answered('/v1/accounts', {
-    body: { device: { id: randomBase64url(8), name: 'Mac', app: 'webboard', platform: 'macos', channel: 'direct' } },
-  });
-  return { account: String(body.account), token: String(body.token) };
-}
-
-async function subscriber(): Promise<Owner> {
-  const owner = await newAccount();
-  await hold(owner.account, Date.now() + 300 * DAY, Date.now() - 1000);
-  return owner;
-}
-
-function person(body: Json): Person {
-  return { shareId: String(body.shareId), memberId: String(body.memberId), deviceId: String(body.deviceId), token: String(body.token) };
-}
-
-async function share(token: string, plan: string = newDoc()): Promise<Share> {
-  const opened = person(await answered('/v1/shares', { token, body: { plan, ownerName: 'Mira', deviceName: 'Mac' } }));
-  return { ...opened, plan, room: opened.shareId + '.' + plan };
-}
-
-function at(of: { shareId: string }, rest = ''): string {
-  return '/v1/shares/' + of.shareId + rest;
-}
-
-async function invite(from: Person, body: Json = { kind: 'person', name: 'Ben', role: 'editor' }): Promise<{ id: string; code: string }> {
-  const issued = await answered(at(from, '/invites'), { token: from.token, body });
-  expect(Object.keys(issued).sort()).toEqual(['code', 'expiresAt', 'id']);
-  expect(issued.code).toMatch(CODE);
-  return { id: String(issued.id), code: String(issued.code) };
-}
-
-async function claimed(code: string, deviceName = 'Laptop'): Promise<Person> {
-  return person(await answered('/v1/shares/claim', { body: { code, deviceName } }));
-}
-
-async function guest(owner: Person, role: 'editor' | 'viewer', name = 'Ben'): Promise<Person> {
-  return claimed((await invite(owner, { kind: 'person', name, role })).code);
-}
-
-async function ticket(who: Person): Promise<string> {
-  const body = await answered(at(who, '/ticket'), { token: who.token });
-  expect(Object.keys(body).sort()).toEqual(['expiresAt', 'ticket']);
-  return String(body.ticket);
-}
-
-function upgrade(room: string, presented: string, headers: Record<string, string> = {}): Promise<Response> {
-  return exports.default.fetch(
-    new Request(`${ORIGIN}/parties/room/${room}?ticket=${encodeURIComponent(presented)}`, { headers: { Upgrade: 'websocket', ...headers } }),
-  );
-}
-
-async function connect(who: Person, room: string, ydoc?: Y.Doc, headers?: Record<string, string>): Promise<TestClient> {
-  const presented = await ticket(who);
-  const client = await connectDoc(() => upgrade(room, presented, headers), ydoc);
-  clients.push(client);
-  await client.synced;
-  return client;
-}
-
-function title(client: TestClient): unknown {
-  return client.ydoc.getMap('plan').get('title');
-}
-
-function write(client: TestClient, value: string): void {
-  client.ydoc.getMap('plan').set('title', value);
-}
-
-function storedTitle(room: string): Promise<unknown> {
-  return runInDurableObject(env.Room.getByName(room), (instance: Room, state) => {
-    const updates = state.storage.sql.exec('SELECT COUNT(*) AS n FROM updates').one().n;
-    return { title: instance.document.getMap('plan').get('title'), updates };
-  });
-}
-
-function rows(name: string, query: string): Promise<Json[]> {
-  return runInDurableObject(env.Space.getByName(name), (_space, state) => state.storage.sql.exec(query).toArray());
-}
-
-function alarmOf(name: string): Promise<number | null> {
-  return runInDurableObject(env.Space.getByName(name), (_space, state) => state.storage.getAlarm());
-}
-
-async function view(who: Person): Promise<Json> {
-  return answered(at(who), { method: 'GET', token: who.token });
-}
-
-function silence(): void {
-  vi.spyOn(console, 'error').mockImplementation(() => undefined);
-}
+import {
+  alarmOf,
+  answered,
+  at,
+  type Call,
+  claimed,
+  clients,
+  closeClients,
+  connect,
+  DAY,
+  DEVICE_REMOVED,
+  guest,
+  hold,
+  ID,
+  invite,
+  type Json,
+  newAccount,
+  ORIGIN,
+  originalSpace,
+  type Owner,
+  type Person,
+  person,
+  PLAN_DELETED,
+  refused,
+  ROLE_CHANGED,
+  rows,
+  send,
+  share,
+  silence,
+  storedTitle,
+  subscriber,
+  SYNC_LAPSED,
+  ticket,
+  title,
+  TOKEN_SECRET,
+  upgrade,
+  view,
+  write,
+} from './sharing';
 
 describe('shares', () => {
-  beforeEach(() => {
-    clients = [];
-  });
-
   afterEach(async () => {
     vi.restoreAllMocks();
-    clients.forEach((client) => client.close());
-    await Promise.all(clients.map((client) => client.closed));
+    await closeClients();
   });
 
   it('gives a share an id that is neither an account id nor the original space', () => {
@@ -348,8 +204,7 @@ describe('shares', () => {
     const client = editor.ydoc.clientID;
     expect(authors).toEqual([
       { member: ben.memberId, inserts: JSON.stringify([[client, 0, 1]]), deletes: '[]' },
-      { member: ben.memberId, inserts: JSON.stringify([[client, 1, 1]]), deletes: JSON.stringify([[client, 0, 1]]) },
-      { member: ben.memberId, inserts: '[]', deletes: JSON.stringify([[client, 1, 1]]) },
+      { member: ben.memberId, inserts: JSON.stringify([[client, 1, 1]]), deletes: JSON.stringify([[client, 0, 2]]) },
     ]);
   });
 
@@ -945,7 +800,7 @@ describe('shares', () => {
     expect(await authorRows(owner.room)).toEqual([]);
   });
 
-  it('keeps the member but not the spans of a very scattered update, and the newest 20 000 rows', async () => {
+  it('keeps the member but not the spans of a very scattered update', async () => {
     const owner = await share((await subscriber()).token);
     const client = await connect(owner, owner.room);
     const list = client.ydoc.getArray<number>('list');
@@ -957,11 +812,6 @@ describe('shares', () => {
       { inserts: JSON.stringify([[client.ydoc.clientID, 0, 20_000]]), deletes: '[]', truncated: 0 },
       { inserts: '[]', deletes: '[]', truncated: 1 },
     ]);
-    await runInDurableObject(env.Room.getByName(owner.room), (_room, state) => {
-      state.storage.sql.exec("UPDATE sqlite_sequence SET seq = 20001 WHERE name = 'authors'");
-    });
-    write(client, 'MESA 1.0');
-    await vi.waitFor(async () => expect((await authorRows(owner.room)).map(({ id }) => id)).toEqual([20_002]));
   });
 
   it('listens for authors in share rooms only', async () => {

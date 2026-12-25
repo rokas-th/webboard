@@ -204,7 +204,7 @@ export function ok<T>(value: T): Result<T> {
   return { ok: true, value };
 }
 
-function limited(message: string, retryAfter: number): Failure {
+export function limited(message: string, retryAfter: number): Failure {
   return { ok: false, status: 429, error: 'rate_limited', message, retryAfter };
 }
 

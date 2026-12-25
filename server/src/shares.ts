@@ -23,6 +23,7 @@ import {
 } from './auth';
 import { shareRoom } from './places';
 import { holdsSync } from './purchases';
+import type { AuthorsPage } from './room';
 import { listShare, markPending, MAX_SHARES, pendingShares, sharesOf } from './share-list';
 import { hasTable, int, metaValue, text } from './sql';
 
@@ -89,6 +90,22 @@ export interface ShareView {
   role: ShareRole;
   members: ShareMember[];
   invites?: ShareInvite[];
+}
+
+export interface AuthorName {
+  id: string;
+  name: string;
+  removed: boolean;
+}
+
+export interface AuthorsAccess {
+  room: string;
+  device: string;
+  members: AuthorName[];
+}
+
+export interface ShareAuthors extends AuthorsPage {
+  members: AuthorName[];
 }
 
 export interface ShareAdmission {
@@ -586,6 +603,21 @@ export async function viewShare(storage: DurableObjectStorage, now: number, toke
     }
     const view = { plan: who.share.plan, role: who.role, members: membersOf(sql) };
     return ok(who.role === 'owner' ? { ...view, invites: invitesOf(sql, now) } : view);
+  });
+}
+
+export async function authorsAccess(storage: DurableObjectStorage, token: string): Promise<Result<AuthorsAccess>> {
+  const tokenHash = await sha256Hex(token);
+  return inTransaction(storage, (sql): Result<AuthorsAccess> => {
+    const who = shareCaller(sql, tokenHash);
+    if (!who.ok) {
+      return who;
+    }
+    return ok({
+      room: shareRoom(who.shareId, who.share.plan),
+      device: who.device,
+      members: membersOf(sql).map(({ id, name, removed }) => ({ id, name, removed })),
+    });
   });
 }
 

@@ -9,6 +9,7 @@ export interface TestClient {
   closed: Promise<{ code: number; reason: string }>;
   errors: string[];
   sent: Uint8Array[];
+  push(update: Uint8Array): void;
   close(): void;
 }
 
@@ -44,9 +45,10 @@ export async function connectDoc(open: () => Promise<Response>, ydoc: Y.Doc = ne
       resolve({ code: event.code, reason: event.reason });
     });
   });
+  const push = (update: Uint8Array): void => send(frame((encoder) => syncProtocol.writeUpdate(encoder, update)));
   const onUpdate = (update: Uint8Array, origin: unknown): void => {
     if (origin !== remote && ws.readyState === WebSocket.READY_STATE_OPEN) {
-      send(frame((encoder) => syncProtocol.writeUpdate(encoder, update)));
+      push(update);
     }
   };
   ydoc.on('update', onUpdate);
@@ -71,5 +73,5 @@ export async function connectDoc(open: () => Promise<Response>, ydoc: Y.Doc = ne
     }
   });
   send(frame((encoder) => syncProtocol.writeSyncStep1(encoder, ydoc)));
-  return { ydoc, synced, closed, errors, sent, close: () => ws.close(1000, 'done') };
+  return { ydoc, synced, closed, errors, sent, push, close: () => ws.close(1000, 'done') };
 }

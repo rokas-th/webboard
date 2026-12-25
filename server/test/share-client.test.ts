@@ -2,6 +2,7 @@ import { exports } from 'cloudflare:workers';
 import { env, runInDurableObject } from 'cloudflare:test';
 import { afterEach, expect, it } from 'vitest';
 import * as Y from 'yjs';
+import { AuthorBook, parseAuthors } from '../../src/sync/authors';
 import type { ProviderFactory, ProviderStatus } from '../../src/sync/provider';
 import { readBack, unsentIn } from '../../src/sync/readBack';
 import { fillShare, holds, stopShare, type Ended, type FlowClock, type ReadRoom } from '../../src/sync/shareFlow';
@@ -257,4 +258,28 @@ it('a share stopped before the read-back is adopted by a second start and finish
     shared: async () => void steps.push('shared'),
   });
   expect(steps).toEqual(['mark', 'shared']);
+});
+
+it('the client reads who made which change from the answer of the server', async () => {
+  const h = await home();
+  const { owner, room } = await startShare(h);
+  const ben = await invited(owner, 'Ben', 'editor');
+  const benDoc = new Y.Doc();
+  ['b1', 'b2'].forEach((id) => benDoc.getMap('actions').set(id, { id }));
+  await join(room, await shareTicket(ben), benDoc);
+  await expect.poll(() => h.local.getMap('actions').has('b2'), POLL).toBe(true);
+  h.local.getMap('actions').set('a2', { n: 2 });
+  await expect.poll(() => benDoc.getMap('actions').has('a2'), POLL).toBe(true);
+  await good('DELETE', `/v1/shares/${owner.shareId}/members/${ben.memberId}`, owner.token);
+  const answer = await good('GET', `/v1/shares/${owner.shareId}/authors?after=0`, owner.token);
+  const book = new AuthorBook(parseAuthors(answer, 'share_authors'));
+  const nameOf = (id: string): string | null => {
+    const place = h.local.getMap('actions')._map.get(id)?.id;
+    if (place === undefined) {
+      throw new Error(`The document has no action ${id}`);
+    }
+    const member = book.memberAt(place);
+    return member === null ? null : `${member.name}${member.removed ? ' (removed)' : ''}`;
+  };
+  expect(['a1', 'a2', 'b1', 'b2'].map(nameOf)).toEqual([null, 'Mira', 'Ben (removed)', 'Ben (removed)']);
 });

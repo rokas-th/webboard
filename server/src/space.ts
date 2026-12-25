@@ -16,6 +16,7 @@ import { directory, ORIGINAL_SPACE, roomOf, shareRoom, spaceOf } from './places'
 import * as purchases from './purchases';
 import type { AppleCheck, SourceInput } from './purchases';
 import { dropRemoval, markOpened, markPending, pendingShares, removalsOf, sharesOf, unlistShare, type SharedPlan, type ShareRemoval } from './share-list';
+import type { AuthorsPage } from './room';
 import * as shares from './shares';
 import type {
   InviteAsk,
@@ -25,16 +26,20 @@ import type {
   NewShare,
   RoleChange,
   ShareAdmission,
+  ShareAuthors,
   ShareEnd,
   ShareJoined,
   ShareOpened,
   ShareView,
   Standing,
 } from './shares';
+import { spansFrom } from './spans';
 import { metaValue } from './sql';
 
 const CLOSE_CHUNK = 50;
 const PURGE_RETRY_MS = 60_000;
+const AUTHOR_READS = 120;
+const AUTHOR_READS_MS = 600_000;
 
 function roomCloseFailed(untold: number): Failure {
   const plans = untold === 1 ? '1 plan was' : `${untold} plans were`;
@@ -77,6 +82,7 @@ export interface RoomCalls {
   purge(doc: string): Promise<number>;
   lapse(doc: string): Promise<number>;
   role(doc: string, change: RoleChange): Promise<number>;
+  authors(doc: string, after: number): Promise<AuthorsPage>;
 }
 
 export interface ShareCalls {
@@ -96,6 +102,10 @@ export class Space extends DurableObject<Env> {
     purge: (doc) => roomOf(this.env, doc).purge(),
     lapse: (doc) => roomOf(this.env, doc).lapse(),
     role: (doc, { member, change }) => roomOf(this.env, doc).changeRole(member, change),
+    authors: async (doc, after) => {
+      const { authors, from, next, more } = await roomOf(this.env, doc).authors(after);
+      return { authors: authors.map(({ member, spans }) => ({ member, spans: spansFrom(spans) })), from, next, more };
+    },
   };
 
   readonly shares: ShareCalls = {
@@ -115,6 +125,8 @@ export class Space extends DurableObject<Env> {
   appleKeys = (): Result<AppleSecrets> => appleSecrets(this.env);
 
   private readonly queues = new Map<string, Promise<void>>();
+
+  private readonly authorReads = new Map<string, number[]>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -432,6 +444,29 @@ export class Space extends DurableObject<Env> {
 
   async viewShare(token: string): Promise<Result<ShareView>> {
     return shares.viewShare(this.ctx.storage, Date.now(), token);
+  }
+
+  async shareAuthors(token: string, after: number): Promise<Result<ShareAuthors>> {
+    const access = await shares.authorsAccess(this.ctx.storage, token);
+    if (!access.ok) {
+      return access;
+    }
+    const tooOften = this.countAuthorRead(access.value.device, Date.now());
+    if (tooOften !== null) {
+      return tooOften;
+    }
+    const page = await this.rooms.authors(access.value.room, after);
+    const still = await shares.authorsAccess(this.ctx.storage, token);
+    return still.ok ? { ok: true, value: { members: still.value.members, ...page } } : still;
+  }
+
+  private countAuthorRead(device: string, now: number): Failure | null {
+    const recent = (this.authorReads.get(device) ?? []).filter((at) => at > now - AUTHOR_READS_MS);
+    if (recent.length >= AUTHOR_READS) {
+      return auth.limited('Names were read too often.', Math.ceil((recent[recent.length - AUTHOR_READS] + AUTHOR_READS_MS - now) / 1000));
+    }
+    this.authorReads.set(device, [...recent, now]);
+    return null;
   }
 
   async issueInvite(token: string, ask: InviteAsk): Promise<Result<InviteIssued>> {

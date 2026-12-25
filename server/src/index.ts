@@ -54,6 +54,7 @@ const CONNECTION_PARAM = '_pk';
 const UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false });
 const ACCOUNT_ID = /^[A-Za-z0-9_-]{11}$/;
 const TOKEN_SECRET = /^[A-Za-z0-9_-]{43}$/;
+const AFTER_ROW = /^\d{1,15}$/;
 const ACCOUNT_ROOM = /^([A-Za-z0-9_-]{11})\.(?:[A-Za-z0-9_-]{11}|ix-[A-Za-z0-9_-]{11})$/;
 const APPS = ['webboard', 'webhub', 'websync'];
 const PLATFORMS = ['ios', 'macos', 'linux', 'windows'];
@@ -870,6 +871,21 @@ const ROUTES: readonly Route[] = [
       }
       const ended = byMember ? await device.stub.endShare(device.secret) : await device.stub.endOwnShare(device.secret, match[1]);
       return ended.ok ? new Response(null, { status: 204 }) : answer(ended);
+    },
+  },
+  {
+    path: /^\/v1\/shares\/(s-[A-Za-z0-9_-]{11})\/authors$/,
+    method: 'GET',
+    run: async ({ env, req, match }) => {
+      const device = await shareDevice(env, req, match[1]);
+      if (device instanceof Response) {
+        return device;
+      }
+      const after = new URL(req.url).searchParams.get('after');
+      if (after === null || !AFTER_ROW.test(after)) {
+        return refuse(400, 'bad_request', MALFORMED);
+      }
+      return answer(await device.stub.shareAuthors(device.secret, Number(after)));
     },
   },
   {
