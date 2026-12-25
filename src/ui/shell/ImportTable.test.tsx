@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { refusal } from "../../actions/copy";
 import { newItemIntent } from "../../actions/newItem";
-import type { RegionRef } from "../../domain/calendar";
+import { regionKey, type HolidayYear, type RegionRef } from "../../domain/calendar";
 import type { PlanId } from "../../domain/model";
 import { clearToasts } from "../../design/ui/Toast";
 import type { Platform } from "../../platform";
@@ -10,6 +10,7 @@ import { fixedClock } from "../../services/clock";
 import { resetTabBar } from "../../services/tabBar";
 import { Registry } from "../../store/registry";
 import { READ_ONLY, type PlanSession } from "../../store/session";
+import { CH_ZH_2026, CH_ZH_2027, FETCHED_AT, holidayDay, holidayYear } from "../../test/fixtures/calendars";
 import { framed } from "../../test/fixtures/framed";
 import { ANDROID_PHONE, IPHONE, MAC, setPlatform, stubVisualViewport } from "../../test/platform";
 import { setScreen } from "../../test/setup";
@@ -272,6 +273,30 @@ describe("Import CSV… with an open plan", () => {
     expect(previewRows()[0][4]).toBe("2027-03-05");
   });
 
+  it("keeps the chosen order of dates while columns change, and guesses it again for other headings", async () => {
+    await opened(["Alpha"]);
+    openImport();
+    const order = (): string => select("Dates like 03/05/2027 mean").value;
+    paste("Task;Start;Crew / Pier\nPier;03/05/2027;Ada");
+    pickThis();
+    fireEvent.change(select("Dates like 03/05/2027 mean"), { target: { value: "mdy" } });
+    fireEvent.change(select("Person"), { target: { value: "2" } });
+    expect([order(), previewRows()[0][3], previewRows()[0][4]]).toEqual(["mdy", "Ada", "2027-03-05"]);
+    fireEvent.change(select("Person"), { target: { value: "" } });
+    expect([order(), previewRows()[0][4]]).toEqual(["mdy", "2027-03-05"]);
+    paste("Task;Start\nPier;13/05/2027");
+    expect([order(), previewRows()[0][4]]).toEqual(["dmy", "2027-05-13"]);
+  });
+
+  it("guesses the order again from another date column while nobody chose one", async () => {
+    await opened(["Alpha"]);
+    openImport();
+    paste("Task;Start;Ready\nPier;13/05/2027;05/14/2027");
+    expect(select("Dates like 03/05/2027 mean").value).toBe("dmy");
+    fireEvent.change(select("Start"), { target: { value: "2" } });
+    expect(select("Dates like 03/05/2027 mean").value).toBe("mdy");
+  });
+
   it("follows a change of the plan that arrives meanwhile", async () => {
     const session = sessionOf(await opened(["Alpha"]));
     openImport();
@@ -347,6 +372,16 @@ describe("where the import may go", () => {
     expect([textIn(".table-blocked"), choice("This plan, “Alpha”").disabled, field().value]).toEqual(["“Alpha” is no longer open.", true, SAMPLE]);
   });
 
+  it("lets go of a chosen plan that closes meanwhile", async () => {
+    const { registry, ids } = await opened(["Alpha", "Beta"]);
+    openImport();
+    paste(SAMPLE);
+    pickThis();
+    await act(async () => void (await registry.trashPlan(ids[0])));
+    await settle();
+    expect([textIn(".table-blocked"), choice("A new plan").checked, summary(), field().value]).toEqual(["“Alpha” is no longer open.", false, "Choose where the tasks go.", SAMPLE]);
+  });
+
   it("keeps the dialog and its text when the new plan is refused", async () => {
     const { registry } = await opened(["Alpha"]);
     openImport();
@@ -376,6 +411,70 @@ describe("where the import may go", () => {
   });
 });
 
+describe("the holidays of this plan", () => {
+  const ZH: RegionRef = { src: "openholidays", country: "CH", subdivision: "CH-ZH" };
+  const CH_ZH_2028 = holidayYear(regionKey(ZH), 2028, [holidayDay("2028-04-14", "Good Friday", "public"), holidayDay("2028-04-17", "Easter Monday", "public")]);
+  const EASTER = "Task;Start;End\nPolish;10.04.2028;21.04.2028";
+  const MISSING = "Holidays for 2028 could not be loaded. The days are counted without them.";
+  const inZurich = async (years: readonly HolidayYear[]): Promise<PlanSession> => {
+    const session = sessionOf(await opened(["Alpha"]));
+    const base = session.view().plan.calendar;
+    act(() => void session.apply({ t: "calendar", base, next: { ...base, region: ZH, holidays: new Map(years.map((y) => [y.year, y])) } }));
+    await settle();
+    return session;
+  };
+  const notes = (): (string | null)[] => [...dialog().querySelectorAll(".table-calendar")].map((e) => e.textContent);
+  const answer = { days: CH_ZH_2028.days, fetchedAt: FETCHED_AT, fromCache: false, coverage: [2020, 2030] };
+  const lengthOf = (s: PlanSession, name: string): number | undefined => [...s.view().plan.items.values()].find((i) => i.name === name)?.schedule?.dur;
+
+  it("are loaded for a year of the table before the days are counted, and come with the import", async () => {
+    const session = await inZurich([CH_ZH_2026, CH_ZH_2027]);
+    const held = hold("holidays_year");
+    openImport();
+    paste(EASTER);
+    pickThis();
+    expect([notes(), previewRows(), waits(importButton())]).toEqual([["Loading holidays…"], [], true]);
+    await act(async () => held.resolve(answer));
+    await waitFor(() => expect(previewRows().length).toBe(1));
+    expect([notes(), previewRows()[0][5]]).toEqual([[], "8"]);
+    fireEvent.click(importButton());
+    await settle();
+    expect([noDialog(), lengthOf(session, "Polish"), [...session.view().plan.calendar.holidays.keys()]]).toEqual([true, 8, [2026, 2027, 2028]]);
+  });
+
+  it("are named when a year could not be loaded, and the import stays possible", async () => {
+    await inZurich([CH_ZH_2026, CH_ZH_2027]);
+    const held = hold("holidays_year");
+    openImport();
+    paste(EASTER);
+    pickThis();
+    await act(async () => held.reject({ code: "holidays.http", message: "The holiday service did not answer." }));
+    await waitFor(() => expect(previewRows().length).toBe(1));
+    expect([notes(), previewRows()[0][5], waits(importButton())]).toEqual([[MISSING], "10", false]);
+  });
+
+  it("are named when the plan already lacked the year, which the import does not add", async () => {
+    const session = await inZurich([CH_ZH_2026, CH_ZH_2027]);
+    const held = hold("holidays_year");
+    act(() => void session.apply({ t: "create", kind: "task", name: "Paint the pier", parent: null, after: null, start: "2028-01-10", dur: 2 }));
+    await act(async () => held.resolve(answer));
+    await settle();
+    expect(session.view().derived.missingYears).toEqual([2028]);
+    openImport();
+    paste(EASTER);
+    pickThis();
+    expect([notes(), previewRows()[0][5]]).toEqual([["The plan has no holidays for 2028. The days are counted without them."], "10"]);
+  });
+
+  it("ask nothing for a plan without a region or a table of years it holds", async () => {
+    await inZurich([CH_ZH_2026, CH_ZH_2027]);
+    openImport();
+    paste(SAMPLE);
+    pickThis();
+    expect([notes(), previewRows().length]).toEqual([[], 5]);
+  });
+});
+
 describe("the table of the import dialog", () => {
   it("reads a file into the text field, names it, and takes the plan's name from it", async () => {
     await opened(["Alpha"]);
@@ -394,6 +493,28 @@ describe("the table of the import dialog", () => {
     picking("Dome.csv", Uint8Array.from([...utf8("Task\nK"), 0xfc, ...utf8("hlung")]));
     await chooseFile();
     expect([field().value, textIn(".table-note")]).toEqual(["Task\nKühlung", "“Dome.csv” is not Unicode text, so it was read as Windows-1252. Check the accented letters."]);
+  });
+
+  it("lets go of the file when other rows replace its text, and keeps it through a correction", async () => {
+    await opened(["Alpha"]);
+    openImport();
+    picking("Dome.csv", Uint8Array.from([...utf8("Task;Start\nK"), 0xfc, ...utf8("hlung;03.05.2027\nPier;04.05.2027")]));
+    await chooseFile();
+    pickNew();
+    await settle();
+    const shown = (): unknown[] => [textIn(".table-file"), textIn(".table-note") !== undefined, within(dialog()).getByLabelText<HTMLInputElement>("Plan name").value];
+    const kept = ["Dome.csv", true, "Dome"];
+    expect(shown()).toEqual(kept);
+    paste("Task;Start\nKuehlung;03.05.2027\nPier;04.05.2027");
+    expect(shown()).toEqual(kept);
+    paste("Work;Start\nKuehlung;03.05.2027\nPier;04.05.2027");
+    expect(shown()).toEqual(kept);
+    paste("Work;Start\nFence;10.05.2027\nGate;11.05.2027");
+    expect(shown()).toEqual([undefined, false, "Imported table"]);
+    await chooseFile();
+    expect(shown()).toEqual(kept);
+    paste("Job;Area\nFence;Site");
+    expect(shown()).toEqual([undefined, false, "Imported table"]);
   });
 
   it("names a file that is no text and keeps the text there was", async () => {

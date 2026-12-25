@@ -1,7 +1,7 @@
-import { useContext, useDeferredValue, useEffect, useId, useMemo, useState } from "react";
+import { useContext, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { normalizeName } from "../../actions/build";
 import { importedPlanToast } from "../../actions/copy";
-import type { Placed } from "../../actions/table";
+import { yearsOf, type Placed } from "../../actions/table";
 import type { Calendar } from "../../domain/calendar";
 import type { PlanId } from "../../domain/model";
 import { guessColumns, type Field, type Picks } from "../../import/table/columns";
@@ -24,7 +24,7 @@ import { useDateStyle } from "../DeviceProvider";
 import { offerBuilt, OpenChoice } from "../run";
 import type { Made } from "./madeToast";
 import { surfaced } from "./selection";
-import { closeTable, finishTable, isTableShown, patchTable, takeTablePlan, useTableAsk, useTablePlan, type Into, type TableAsk, type TableDraft } from "./tableDraft";
+import { closeTable, finishTable, isOtherTable, isTableShown, patchTable, takeTablePlan, useTableAsk, useTablePlan, type Into, type TableAsk, type TableDraft } from "./tableDraft";
 import { TABLE_FIELDS, TABLE_HEADS, TABLE_MORE_FIELDS, TABLE_TEXT } from "./tableText";
 
 const PREVIEW_ROWS = 8;
@@ -46,34 +46,36 @@ const presetName = (file: string | undefined): string => {
   return bare === "" ? TABLE_TEXT.presetName : bare;
 };
 
-const yearsIn = (read: ReadTable): number[] =>
-  [...new Set(read.rows.flatMap((r) => [r.start, r.end]).flatMap((d) => (d === null ? [] : [Number(d.slice(0, 4))])))].sort((a, b) => a - b);
-
 const signature = (placed: Placed): string => JSON.stringify([placed.rows.map((r) => [r.n, r.cells]), placed.problems.map((x) => x.text)]);
 
-interface NewCalendar {
-  calendar: Calendar;
-  missing: readonly number[];
+interface Question<T> {
+  key: string;
+  load(): Promise<T>;
 }
 
-function useNewCalendar(registry: Registry, years: readonly number[], wanted: boolean): Outcome<NewCalendar> | null {
-  const asked = years.join(",");
-  const [answer, setAnswer] = useState<{ asked: string; outcome: Outcome<NewCalendar> } | null>(null);
+function useAnswer<T>(question: Question<T> | null): Outcome<T> | null {
+  const asked = question === null ? null : question.key;
+  const latest = useRef(question);
+  const [answer, setAnswer] = useState<{ asked: string; outcome: Outcome<T> } | null>(null);
+  useLayoutEffect(() => {
+    latest.current = question;
+  });
   useEffect(() => {
-    if (!wanted) return;
+    const { current: open } = latest;
+    if (asked === null || open === null) return;
     const current = { yes: true };
-    const take = (outcome: Outcome<NewCalendar>): void => {
+    const take = (outcome: Outcome<T>): void => {
       if (current.yes) setAnswer({ asked, outcome });
     };
-    registry.tableCalendar(asked === "" ? [] : asked.split(",").map(Number)).then(
+    open.load().then(
       (value) => take({ ok: true, value }),
       (e: unknown) => take({ ok: false, message: surfaced(e) }),
     );
     return () => {
       current.yes = false;
     };
-  }, [registry, asked, wanted]);
-  return wanted && answer !== null && answer.asked === asked ? answer.outcome : null;
+  }, [asked]);
+  return answer !== null && answer.asked === asked ? answer.outcome : null;
 }
 
 interface TableColumns {
@@ -81,6 +83,7 @@ interface TableColumns {
   picks: Picks;
   guessed: Picks;
   order: DateOrder;
+  chosenOrder: DateOrder | null;
 }
 
 function useColumns(table: Table | null, draft: TableDraft): TableColumns | null {
@@ -92,7 +95,8 @@ function useColumns(table: Table | null, draft: TableDraft): TableColumns | null
     const guessed = guessColumns(table.head);
     const own = columns !== null && columns.head === head ? columns : null;
     const picks = own?.picks ?? guessed;
-    return { head, guessed, picks, order: own?.order ?? guessOrder(dateCells(table, picks), locale) };
+    const chosenOrder = own?.order ?? null;
+    return { head, guessed, picks, chosenOrder, order: chosenOrder ?? guessOrder(dateCells(table, picks), locale) };
   }, [table, columns, locale]);
 }
 
@@ -118,7 +122,7 @@ function Columns(p: { table: Table; columns: TableColumns; more: boolean; onChan
   const { table, columns } = p;
   const pick = (field: Field, at: number | null): void => {
     const kept = Object.fromEntries(Object.entries(columns.picks).filter(([f, was]) => f !== field && was !== at));
-    p.onChange({ columns: { head: columns.head, picks: at === null ? kept : { ...kept, [field]: at }, order: null } });
+    p.onChange({ columns: { head: columns.head, picks: at === null ? kept : { ...kept, [field]: at }, order: columns.chosenOrder } });
   };
   const setOrder = (value: string): void => {
     if (!isOrder(value)) throw new Error(`ImportTable: ${JSON.stringify(value)} is no order of dates`);
@@ -258,20 +262,29 @@ function ImportBody(p: Host & { ask: TableAsk }) {
   const named = columns !== null && columns.picks.name !== undefined;
   const read = useMemo(() => (table === null || columns === null || !named ? NOTHING_READ : readRows(table, columns.picks, columns.order)), [table, columns, named]);
 
-  const forNew = useNewCalendar(registry, useMemo(() => yearsIn(read), [read]), into === "new" && named);
+  const years = useMemo(() => yearsOf(read), [read]);
+  const forNew = useAnswer(into === "new" && named ? { key: years.join(","), load: () => registry.tableCalendar(years) } : null);
+  const holidays = into === "this" && named && session !== null ? session.tableHolidays(read) : null;
+  const unloaded = holidays === null ? [] : holidays.unloaded;
+  const forThis = useAnswer(unloaded.length === 0 ? null : holidays);
+  const settled = unloaded.length === 0 || (forThis !== null && forThis.ok);
   const calendar = forNew !== null && forNew.ok ? forNew.value.calendar : null;
   const placed = useMemo((): Outcome<Placed> | null => {
     if (!named) return null;
-    if (into === "this" && session !== null && view !== null) return attempt(() => session.placeTable(read));
+    if (into === "this" && settled && session !== null && view !== null) return attempt(() => session.placeTable(read));
     if (into === "new" && calendar !== null) return attempt(() => registry.placeNewTable(calendar, read));
     return null;
-  }, [named, into, session, view, calendar, read, registry]);
+  }, [named, into, settled, session, view, calendar, read, registry]);
   const ready = placed !== null && placed.ok ? placed.value : null;
-  const failed = [placed, forNew].flatMap((o) => (o !== null && !o.ok ? [o.message] : []));
+  const failed = [placed, forNew, forThis].flatMap((o) => (o !== null && !o.ok ? [o.message] : []));
+
+  const loading = (into === "new" && named && forNew === null) || (unloaded.length > 0 && forThis === null);
+  const missing = forNew !== null && forNew.ok ? forNew.value.missing : forThis !== null && forThis.ok ? unloaded : [];
+  const lacking = ready === null ? [] : ready.lacking.filter((y) => !missing.includes(y));
 
   useCloseGuard(draft.text.trim() !== "" && !draft.busy ? { title: TABLE_TEXT.discardTitle, message: TABLE_TEXT.discardMessage } : null);
 
-  const setText = (next: string): void => change({ text: next, fileError: null, ...(next === "" ? { file: null } : {}) });
+  const setText = (next: string): void => change({ text: next, fileError: null, ...(next === "" || (draft.file !== null && isOtherTable(draft.text, next)) ? { file: null } : {}) });
   const chooseFile = async (): Promise<void> => {
     patchTable(key, { picking: true });
     try {
@@ -367,8 +380,9 @@ function ImportBody(p: Host & { ask: TableAsk }) {
           </label>
         )}
         <div className="table-days" aria-live="polite">
-          {into === "new" && named && forNew === null && <p className="table-calendar">{TABLE_TEXT.loading}</p>}
-          {forNew !== null && forNew.ok && forNew.value.missing.length > 0 && <p className="table-calendar">{TABLE_TEXT.missing(forNew.value.missing)}</p>}
+          {loading && <p className="table-calendar">{TABLE_TEXT.loading}</p>}
+          {missing.length > 0 && <p className="table-calendar">{TABLE_TEXT.missing(missing)}</p>}
+          {lacking.length > 0 && <p className="table-calendar">{TABLE_TEXT.lacking(lacking)}</p>}
         </div>
         {ready !== null && <Preview placed={ready} />}
       </div>

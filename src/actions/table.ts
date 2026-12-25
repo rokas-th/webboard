@@ -1,6 +1,6 @@
 import { generateNKeysBetween } from "fractional-indexing";
 import { regionKey, workCalendar, type WorkCalendar } from "../domain/calendar";
-import { inPlanWindow, toDay, toIso, type IsoDate } from "../domain/dates";
+import { inPlanWindow, toDay, toIso, yearOf, type IsoDate } from "../domain/dates";
 import { NO_NAMES, projectDefaults } from "../domain/defaults";
 import { derive, type Derived } from "../domain/derive";
 import {
@@ -67,6 +67,7 @@ export interface Placed {
   newNotes: readonly ItemId[];
   rows: readonly PlacedRow[];
   problems: readonly Problem[];
+  lacking: readonly number[];
 }
 
 interface Entry {
@@ -81,7 +82,7 @@ interface Group {
 
 export const MAX_GROUP_LEVELS = 32;
 
-const NOTHING: Placed = { writes: [], notes: [], newNotes: [], rows: [], problems: [] };
+const NOTHING: Placed = { writes: [], notes: [], newNotes: [], rows: [], problems: [], lacking: [] };
 
 const own = (u: string, v: unknown): Write => ({ u, v, c: "own" });
 
@@ -404,6 +405,23 @@ const timingOf = (row: ReadRow, cal: WorkCalendar): Timing => {
   return { start, dur: span, bad: [], texts: moved };
 };
 
+export const yearsOf = (read: ReadTable): readonly number[] =>
+  [
+    ...new Set(
+      read.rows.flatMap(({ start, end }) => {
+        if (start === null) return [];
+        const first = yearOf(toDay(start));
+        const last = end === null ? first : yearOf(toDay(end));
+        return Array.from({ length: last - first + 1 }, (_, i) => first + i);
+      }),
+    ),
+  ].sort((a, b) => a - b);
+
+export const nearYears = (today: IsoDate, years: readonly number[]): readonly number[] => {
+  const now = yearOf(toDay(today));
+  return years.filter((y) => y >= now - 1 && y <= now + 5);
+};
+
 const newHolidayYears = (at: TableTarget, next: Derived): Write[] => {
   const { region } = at.view.plan.calendar;
   if (region === null) return [];
@@ -458,11 +476,11 @@ export function placeRows(at: TableTarget, read: ReadTable): Placed {
     });
     const writes = [...people.writes, ...groups.writes, ...fixed, ...schedules, ...links, ...years];
     const after = applyWrites(plan, writes);
-    return { timings, writes, after, next: derive(after, view.held, view.today) };
+    return { cal, timings, writes, after, next: derive(after, view.held, view.today) };
   };
   const first = placedWith([]);
   const years = newHolidayYears(at, first.next);
-  const { timings, writes, after, next } = years.length === 0 ? first : placedWith(years);
+  const { cal, timings, writes, after, next } = years.length === 0 ? first : placedWith(years);
   const board = projectBoard(after, next);
   const stepNames = new Map(board.steps.map((s): [StepId, string] => [s.id, s.name]));
   const shownStep = (item: Item): string => {
@@ -517,6 +535,7 @@ export function placeRows(at: TableTarget, read: ReadTable): Placed {
       ...groups.problems,
       ...people.problems,
     ],
+    lacking: yearsOf(read).filter((y) => cal.missingYears(toDay(`${y}-01-01`), toDay(`${y}-01-01`)).length > 0),
   };
 }
 

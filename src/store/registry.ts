@@ -2,7 +2,7 @@ import type * as Y from "yjs";
 import { initialAction, normalizeName } from "../actions/build";
 import { buildExample, EXAMPLE_LABEL, exampleYears } from "../actions/example";
 import { Refused } from "../actions/intents";
-import { newPlanView, placeRows, tablePlanAction, type Placed } from "../actions/table";
+import { nearYears, newPlanView, placeRows, tablePlanAction, type Placed } from "../actions/table";
 import { regionKey, type Calendar, type HolidayYear, type RegionRef } from "../domain/calendar";
 import { toDay, yearOf } from "../domain/dates";
 import type { ItemId, PlanId, PlanState } from "../domain/model";
@@ -978,8 +978,7 @@ export class Registry {
   async tableCalendar(years: readonly number[]): Promise<{ calendar: Calendar; missing: readonly number[] }> {
     this.usable();
     const y = yearOf(toDay(this.clock.today()));
-    const near = years.filter((year) => year >= y - 1 && year <= y + 5);
-    const asked = [...new Set([y, y + 1, ...near])].sort((a, b) => a - b);
+    const asked = [...new Set([y, y + 1, ...nearYears(this.clock.today(), years)])].sort((a, b) => a - b);
     const calendar = await this.newCalendar(asked);
     return { calendar, missing: calendar.region === null ? [] : asked.filter((year) => !calendar.holidays.has(year)) };
   }

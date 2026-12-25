@@ -18,11 +18,12 @@ import { detailsOf } from "../common/errorText";
 import { useFieldAboveKeyboard } from "../common/keyboard";
 import { inFlight } from "../../design/ui/inFlight";
 import { takeHapticFault } from "../../services/haptics";
-import { toast, Toasts, toastWithoutHaptic, withdrawToastActions } from "../../design/ui/Toast";
+import { toast, Toasts, toastWithoutHaptic } from "../../design/ui/Toast";
 import { commands, type CommandCtx } from "../palette/commands";
 import { isControl, isTyping, keyToCommand } from "../palette/keymap";
 import { Palette } from "../palette/Palette";
 import { PhoneShell } from "../phone/PhoneShell";
+import { withdrawPlanActions } from "../planOffers";
 import { OpenChoice, runWith } from "../run";
 import { meFor } from "../device";
 import { useDevice } from "../DeviceProvider";
@@ -506,7 +507,7 @@ function WideShell(p: WideProps) {
     void startPrint(platform, setPrinting);
   };
 
-  useEffect(() => withdrawToastActions, [session]);
+  useEffect(() => withdrawPlanActions, [session]);
   const announceMade = useMadeToast(registry, p.selection, ui.plan);
   const copyMade = (made: Made): void => {
     announceMade(made);

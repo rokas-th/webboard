@@ -427,6 +427,15 @@ describe("placeRows: dates", () => {
     expect(ends(o.plan)).toBe(ends(lacking.view().plan));
   });
 
+  it("names the years of the rows it counted without holidays, those between a start and an end too", async () => {
+    const s = await opened(SEED, { calendar: only2026 });
+    expect(outcome(s, EASTER, { cached }).placed.lacking).toEqual([]);
+    expect(outcome(s, EASTER).placed.lacking).toEqual([2027]);
+    expect(outcome(s, read("Task;Start;End", "a;01.12.2026;10.01.2029", "b;soon;")).placed.lacking).toEqual([2027, 2028, 2029]);
+    const free = await opened(SEED);
+    expect(outcome(free, EASTER).placed.lacking).toEqual([]);
+  });
+
   it("uses a holiday year of another region for nothing", async () => {
     const s = await opened(SEED, { calendar: only2026 });
     const asked: string[] = [];
@@ -553,6 +562,6 @@ describe("placeRows: the whole", () => {
 
   it("has nothing to write for an empty table", async () => {
     const s = await opened([...SEED, { id: "m", name: "Dome set", kind: "milestone", deps: [fs("road")] }]);
-    expect(outcome(s, { rows: [], problems: [] }).placed).toEqual({ writes: [], notes: [], newNotes: [], rows: [], problems: [] });
+    expect(outcome(s, { rows: [], problems: [] }).placed).toEqual({ writes: [], notes: [], newNotes: [], rows: [], problems: [], lacking: [] });
   });
 });

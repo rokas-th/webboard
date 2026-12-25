@@ -4,7 +4,8 @@ import { HeldRefused, Refused, type Built, type Intent } from "../actions/intent
 import { OfferRefused } from "../actions/undo";
 import type { PlanSession } from "../store/session";
 import { requestUndo } from "./choices/undo";
-import { toast, toastWithAction } from "../design/ui/Toast";
+import { toast } from "../design/ui/Toast";
+import { toastWithPlanAction } from "./planOffers";
 
 export type OpenChoiceFn = (choice: string, side?: string) => void;
 
@@ -64,7 +65,7 @@ export function useExec(session: PlanSession): Exec {
 
 const offerUndo = (session: PlanSession, built: Built, text: string, undo: () => void): void => {
   let stop: () => void = () => undefined;
-  const withdraw = toastWithAction(text, { label: UNDO, run: undo }, () => stop());
+  const withdraw = toastWithPlanAction(text, { label: UNDO, run: undo }, () => stop());
   stop = session.subscribe(() => {
     if (session.nextUndo() !== built.action.id) withdraw();
   });

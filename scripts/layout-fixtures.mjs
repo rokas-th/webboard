@@ -1094,6 +1094,7 @@ export function buildFixtures() {
     "mesa-templates": withTemplates(mesaOnMac),
     "mesa-templates-ios-phone": withTemplates(onIosPhone(mesaOnMac)),
     "mesa-templates-ios-pad": withTemplates(onIosPad(mesaOnMac)),
+    "mesa-templates-android-pad": withTemplates(onAndroidPad(mesaOnMac)),
     "mesa-templates-android-phone": withTemplates(onAndroidPhone(mesaOnMac)),
     "mesa-templates-failed": withBrokenTemplates(mesaOnMac),
     undated: fixtureOf([{ id: PLAN_IDS.undated, name: "Open evening", log: undatedLog() }]),

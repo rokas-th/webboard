@@ -179,6 +179,7 @@ const ANDROID_STATES = {
   "mesa-steps-android-pad": { of: "mesa-steps", idiom: "pad" },
   "mesa-steps-android-phone": { of: "mesa-steps", idiom: "phone" },
   "mesa-table-android-phone": { of: "mesa-table", idiom: "phone" },
+  "mesa-templates-android-pad": { of: "mesa-templates", idiom: "pad" },
   "mesa-templates-android-phone": { of: "mesa-templates", idiom: "phone" },
 } as const;
 
@@ -291,6 +292,7 @@ describe("layout fixtures", () => {
       "mesa-table-ios-pad",
       "mesa-table-ios-phone",
       "mesa-templates",
+      "mesa-templates-android-pad",
       "mesa-templates-android-phone",
       "mesa-templates-failed",
       "mesa-templates-ios-pad",
@@ -773,7 +775,7 @@ describe("layout fixtures", () => {
     expect([...new Set(read.rows.map((r) => r.who))].sort()).toEqual(["", "Ada", "Ilse", "Noor"]);
   });
 
-  it.each(["mesa-templates", "mesa-templates-ios-phone", "mesa-templates-ios-pad", "mesa-templates-android-phone"])("%s is mesa with three templates the app can read, one of them with a long name", async (name) => {
+  it.each(["mesa-templates", "mesa-templates-ios-phone", "mesa-templates-ios-pad", "mesa-templates-android-pad", "mesa-templates-android-phone"])("%s is mesa with three templates the app can read, one of them with a long name", async (name) => {
     const state = await templatesOf(name);
     if (state.k !== "ready") throw new Error(`the templates are ${state.k}`);
     expect(state.list.map((t) => t.name)).toEqual(TEMPLATE_NAMES);

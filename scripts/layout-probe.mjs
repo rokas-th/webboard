@@ -4874,25 +4874,23 @@ function states() {
   });
   const NEW_PLAN_ROWS = ["Empty plan", ...TEMPLATE_NAMES.map((name) => `From template: ${name}`), "From this plan: MESA 1.0"];
   const NEW_PLAN_POP = '.popover.filter-pop[role="dialog"][aria-label="New plan"]';
-  add("new-plan/menu", "mesa-templates", {
-    sizes: "both",
-    dialog: true,
-    clip: true,
-    actions: [
-      viewExpect("timeline"),
-      click(".sidebar-new .new-plan", "New plan…"),
-      count(NEW_PLAN_POP, 1),
-      count('.sidebar-new .new-plan[aria-expanded="true"]', 1),
-      expect(`${NEW_PLAN_POP} .filter-pop-title`, "New plan"),
-      count(`${NEW_PLAN_POP} .new-plan-row`, NEW_PLAN_ROWS.length),
-      ...NEW_PLAN_ROWS.map((title) => expect(`${NEW_PLAN_POP} .new-plan-row`, title)),
-      unclipped(`${NEW_PLAN_POP} .new-plan-row`),
-      count(`${NEW_PLAN_POP} .popover-close`, 1),
-      inWindow(NEW_PLAN_POP),
-      uncovered(`${NEW_PLAN_POP} .popover-close`),
-      uncovered(`${NEW_PLAN_POP} .new-plan-row`),
-    ],
-  });
+  const newPlanShown = [
+    click(".sidebar-new .new-plan", "New plan…"),
+    count(NEW_PLAN_POP, 1),
+    count('.sidebar-new .new-plan[aria-expanded="true"]', 1),
+    expect(`${NEW_PLAN_POP} .filter-pop-title`, "New plan"),
+    count(`${NEW_PLAN_POP} .new-plan-row`, NEW_PLAN_ROWS.length),
+    ...NEW_PLAN_ROWS.map((title) => expect(`${NEW_PLAN_POP} .new-plan-row`, title)),
+    unclipped(`${NEW_PLAN_POP} .new-plan-row`),
+    count(`${NEW_PLAN_POP} .popover-close`, 1),
+    inWindow(NEW_PLAN_POP),
+    uncovered(`${NEW_PLAN_POP} .popover-close`),
+    uncovered(`${NEW_PLAN_POP} .new-plan-row`),
+  ];
+  const newPlanInSheet = [viewExpect("timeline"), click(".toolbar button", "Plans"), expect('.sheet[role="dialog"] .sheet-title', "Plans"), ...newPlanShown];
+  add("new-plan/menu", "mesa-templates", { sizes: "both", dialog: true, clip: true, actions: [viewExpect("timeline"), ...newPlanShown] });
+  add("new-plan/menu/sheet", "mesa-templates", { sizes: "sheet-desk", dialog: true, clip: true, actions: newPlanInSheet });
+  add("new-plan/menu/sheet/android", "mesa-templates-android-pad", { sizes: "ipad-699", dialog: true, clip: true, actions: newPlanInSheet });
   add("new-plan/menu/overlay", "mesa-templates-ios-pad", {
     sizes: "ipad-overlay-open",
     dialog: true,

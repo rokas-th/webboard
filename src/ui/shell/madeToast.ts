@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { PlanId } from "../../domain/model";
 import type { Registry } from "../../store/registry";
-import { toastWithAction } from "../../design/ui/Toast";
+import { toastWithPlanAction } from "../planOffers";
 import { UNDO } from "../run";
 import type { PlanSelection } from "./selection";
 
@@ -32,7 +32,7 @@ export function useMadeToast(registry: Registry, selection: PlanSelection, selec
       return;
     }
     if (main.k === "empty" || main.id !== made.id || main.k === "opening") return;
-    if (main.k === "open") toastWithAction(made.text, { label: UNDO, run: () => void undo() }, () => undefined);
+    if (main.k === "open") toastWithPlanAction(made.text, { label: UNDO, run: () => void undo() }, () => undefined);
     setMade(null);
   }, [registry, main, selected, made]);
   return setMade;

@@ -29,6 +29,7 @@ export const TABLE_TEXT = {
   thisPlan: (name: string): string => `This plan, “${name}”`,
   guessedEncoding: (file: string): string => `“${file}” is not Unicode text, so it was read as Windows-1252. Check the accented letters.`,
   missing: (years: readonly number[]): string => `Holidays for ${yearsText(years)} could not be loaded. The days are counted without them.`,
+  lacking: (years: readonly number[]): string => `The plan has no holidays for ${yearsText(years)}. The days are counted without them.`,
   closed: (name: string): string => `“${name}” is no longer open.`,
   others: (n: number): string => `and ${n} more`,
   ready: (n: number, of: number): string => `${n} of ${of} rows can be imported.`,

@@ -359,6 +359,28 @@ describe("the menu of a template", () => {
     expect([rows(), namesOnDisk(disk), registry.plans().map((l) => l.name)]).toEqual([["Mirror run", "Dome run", "Night run"], ["Mirror run", "Dome run", "Night run"], ["Alpha"]]);
   });
 
+  it("keeps Undo of a deleted and of a saved template when another plan opens", async () => {
+    const { disk } = await opened([await later("t1", "Mirror run"), await later("t2", "Dome run")], { plans: ["Alpha", "Beta"] });
+    const openPlan = async (name: string): Promise<void> => {
+      fireEvent.click(within(nav()).getByRole("button", { name }));
+      await settle();
+      expect(currentName()).toBe(name);
+    };
+    choose("Mirror run", "Delete template");
+    await settle();
+    await openPlan("Beta");
+    expect([namesOnDisk(disk), toasts()]).toEqual([["Dome run"], ["Template “Mirror run” deleted. No plan was changed."]]);
+    await undo();
+    expect(namesOnDisk(disk)).toEqual(["Mirror run", "Dome run"]);
+    await openPlan("Alpha");
+    askSave();
+    await press(dialog(SAVE), "Save");
+    expect(namesOnDisk(disk)).toEqual(["Mirror run", "Dome run", "Alpha template"]);
+    await openPlan("Beta");
+    await undo();
+    expect(namesOnDisk(disk)).toEqual(["Mirror run", "Dome run"]);
+  });
+
   it("hands the focus to the next template, then to the one before, then to the new plan button", async () => {
     await opened([await later("t1", "Mirror run"), await later("t2", "Dome run"), await later("t3", "Night run")]);
     choose("Dome run", "Delete template");
@@ -486,6 +508,20 @@ describe("New plan…", () => {
     expect([button.getAttribute("aria-expanded"), nameField(dialog("Duplicate plan")).value]).toEqual(["false", "Alpha copy"]);
     await press(dialog("Duplicate plan"), "Cancel");
     expect(document.activeElement).toBe(button);
+  });
+
+  it("stands in the layer of the Plans sheet of a narrow window, over the sheet, and closes alone", async () => {
+    setScreen(760, 900);
+    await opened([await later("t1", "Mirror run")]);
+    fireEvent.click(screen.getByRole("button", { name: "Plans" }));
+    await settle();
+    openPop();
+    const layer = dialog("Plans").closest(".overlay");
+    if (layer === null) throw new Error("the Plans sheet has no overlay");
+    const pop = dialog("New plan");
+    expect([layer.contains(pop), dialog("Plans").contains(pop)]).toEqual([true, false]);
+    fireEvent.click(within(pop).getByRole("button", { name: "Close" }));
+    expect(screen.getAllByRole("dialog")).toEqual([dialog("Plans")]);
   });
 
   it("closes the Plans sheet of a narrow window once a row is picked", async () => {

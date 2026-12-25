@@ -33,6 +33,22 @@ export interface TablePlan {
   text: string;
 }
 
+const rowsIn = (text: string): string[] => text.split("\n").filter((line) => line.trim() !== "");
+
+const sharedAtStart = (a: readonly string[], b: readonly string[]): number => {
+  const at = a.findIndex((line, i) => line !== b[i]);
+  return at === -1 ? a.length : at;
+};
+
+export function isOtherTable(before: string, after: string): boolean {
+  const was = rowsIn(before);
+  const now = rowsIn(after);
+  const head = sharedAtStart(was, now);
+  const tail = sharedAtStart(was.slice(head).reverse(), now.slice(head).reverse());
+  const kept = new Set(now.slice(1));
+  return Math.max(was.length, now.length) - head - tail > 1 && !was.slice(1).some((line) => kept.has(line));
+}
+
 const EMPTY: TableDraft = {
   text: "",
   file: null,

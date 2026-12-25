@@ -1,7 +1,8 @@
 import { useEffect, useRef, type RefObject } from "react";
 import { Refused } from "../../actions/intents";
 import { newId } from "../../log/ids";
-import { toast, toastWithAction } from "../../design/ui/Toast";
+import { toast } from "../../design/ui/Toast";
+import { toastWithPlanAction } from "../planOffers";
 import { UNDO } from "../run";
 import { useUiValue, type UiState, type ViewKind } from "../state";
 import { BLANK_FILTER, isBlank, MAX_VIEW_NAME, MAX_VIEWS, sameFilter } from "./filter";
@@ -138,7 +139,7 @@ export function useViewEdit({ ctx, record }: Filtered, tabPatch: TabPatch): View
           return now.filter((_, i) => i !== gone.at);
         });
         show(null);
-        toastWithAction(
+        toastWithPlanAction(
           viewDeleted(view.name),
           { label: UNDO, run: () => orRefuse(() => updateViews(storage, plan, (now) => withRestored(now, view, gone.at))) },
           () => undefined,

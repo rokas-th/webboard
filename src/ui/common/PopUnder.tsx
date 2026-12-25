@@ -33,6 +33,7 @@ export function PopUnder(p: {
 }) {
   const { anchor } = p;
   const [place, setPlace] = useState<Place>(() => placeUnder(anchor));
+  const [layer] = useState(() => anchor.closest(".overlay") ?? document.body);
 
   useEffect(() => {
     const onResize = (): void => setPlace(placeUnder(anchor));
@@ -49,6 +50,6 @@ export function PopUnder(p: {
         </div>
       </Popover>
     </div>,
-    document.body,
+    layer,
   );
 }

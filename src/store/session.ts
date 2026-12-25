@@ -4,9 +4,10 @@ import { buildAction } from "../actions/build";
 import { deviceName } from "../actions/copy";
 import { Refused, type Built, type Ctx, type Intent, type Preview } from "../actions/intents";
 import { buildResolve, previewResolve, type Pick, type ResolveOptions, type ResolvePreview } from "../actions/resolve";
-import { buildTableImport, placeRows, type Placed } from "../actions/table";
+import { buildTableImport, nearYears, placeRows, yearsOf, type Placed } from "../actions/table";
 import { buildUpdate, changeCount, changeSetOf, type ChangeSet, type UpdateFile } from "../actions/update";
 import { buildRevert, buildUndo, OfferRefused, undoChanges, undoOffer, type Offer } from "../actions/undo";
+import { regionKey } from "../domain/calendar";
 import { yearOf, toDay, type IsoDate } from "../domain/dates";
 import { derive } from "../domain/derive";
 import { projectDefaults } from "../domain/defaults";
@@ -63,6 +64,12 @@ export const READ_ONLY = "This device was removed from the space; its plans are 
 export const NEWER_PLAN = "This plan has changes from a newer WebBoard. Update to edit.";
 const SETTLED = "This choice was settled meanwhile.";
 const REPAIRED = "The last change before WebBoard stopped was cut off while saving and was not kept.";
+
+export interface TableHolidays {
+  key: string;
+  unloaded: readonly number[];
+  load(): Promise<void>;
+}
 
 interface Bad {
   dev: DeviceId | null;
@@ -377,6 +384,18 @@ export class PlanSession implements HolidayHost {
     if (notesMoved || heads.length !== shown.basis.length || heads.some((h) => !shown.basis.includes(h))) return { kind: "stale", preview: this.previewUpdate(file) };
     if (changeCount(shown.set) === 0) throw new Error("applyUpdate: the preview holds nothing to apply");
     return { kind: "applied", built: this.pushed(buildUpdate(this.ctx(), shown.set, (item) => this.planDoc.hasNote(item))) };
+  }
+
+  tableHolidays(read: ReadTable): TableHolidays {
+    const { region, holidays } = this.current.plan.calendar;
+    if (region === null) return { key: "", unloaded: [], load: () => Promise.resolve() };
+    const rk = regionKey(region);
+    const lacked = nearYears(this.current.today, yearsOf(read)).filter((y) => holidays.get(y)?.region !== rk);
+    return {
+      key: `${rk} ${lacked.join(",")}`,
+      unloaded: lacked.filter((y) => this.deps.holidays.cached(rk, y) === null),
+      load: () => this.deps.holidays.warm(region, lacked),
+    };
   }
 
   placeTable(read: ReadTable): Placed {
