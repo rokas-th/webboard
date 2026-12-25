@@ -8,6 +8,7 @@ import { Registry } from "./store/registry";
 import { createUpdates, type Updates } from "./store/updates";
 import { stopSync, syncPending, SyncProvider } from "./sync/SyncProvider";
 import { followSystemBack } from "./ui/common/systemBack";
+import { dropPlanPrefs } from "./ui/shell/planPrefs";
 import { Shell } from "./ui/shell/Shell";
 import { UpdatesContext } from "./ui/shell/UpdateLine";
 import { errorSaid, saidFor, saidPlainly } from "./services/errorSaid";
@@ -78,7 +79,7 @@ export default function App() {
 
   const open = (): void => {
     setStart({ k: "opening" });
-    Registry.open({ clock: systemClock }).then(
+    Registry.open({ clock: systemClock, onErased: (id) => dropPlanPrefs(window.localStorage, id) }).then(
       (registry) => {
         syncPending(registry);
         live.current = registry;

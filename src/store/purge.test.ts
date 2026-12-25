@@ -29,14 +29,17 @@ const gone = (plan: string): Write => own("ip:" + plan, { gone: true });
 
 const opened: Registry[] = [];
 
+const erased: string[] = [];
+
 async function open(followWaitMs = 0, timer?: Timer): Promise<Registry> {
-  const r = await Registry.open({ clock: fixedClock(TODAY, NOW), followWaitMs, timer });
+  const r = await Registry.open({ clock: fixedClock(TODAY, NOW), followWaitMs, timer, onErased: (id) => erased.push(id) });
   opened.push(r);
   return r;
 }
 
 afterEach(async () => {
   await Promise.all(opened.splice(0).map((r) => r.close()));
+  erased.length = 0;
 });
 
 const flush = async (): Promise<void> => {
@@ -336,6 +339,7 @@ describe("Registry: delete forever", () => {
     expect(r.isGone("P")).toBe(true);
     expect(namesOf(w)).toEqual({ L: "Alpha" });
     expect(r.takeGoneNotices()).toEqual([]);
+    expect(erased).toEqual(["P"]);
   });
 
   it("a refused server purge changes nothing here and rethrows with the server's message", async () => {
@@ -539,6 +543,7 @@ describe("Registry: delete forever", () => {
     expect(r.plans().map((p) => p.id)).toEqual(["L"]);
     expect(r.takeGoneNotices()).toEqual([{ text: "“Launch” was deleted forever on iPhone. It is erased from this device too.", bad: false }]);
     expect(r.takeGoneNotices()).toEqual([]);
+    expect(erased).toEqual(["P"]);
   });
 
   it("says when the erased copy held changes that had not synced, and keeps that notice until dismissed", async () => {
@@ -633,6 +638,7 @@ describe("Registry: delete forever", () => {
     await remoteName(r, "r-n");
     expect(docsOf(from, "store_delete")).toEqual(["P"]);
     expect(r.takeGoneNotices()).toEqual([]);
+    expect(erased).toEqual([]);
   });
 
   it("files removed whose directory could not be synced count as erased and say so with the store's message", async () => {

@@ -309,6 +309,7 @@ export class Registry {
   private readonly followWaitMs: number;
   private readonly offered = syncOffered();
   private readonly timer: Timer;
+  private readonly onErased: (id: PlanId) => void;
   private closed = false;
   private closing: Promise<void> | null = null;
 
@@ -319,17 +320,19 @@ export class Registry {
     device: { deviceId: DeviceId; platform: DeviceInfo["platform"] },
     followWaitMs: number,
     timer: Timer,
+    onErased: (id: PlanId) => void,
   ) {
     this.clock = clock;
     this.followWaitMs = followWaitMs;
     this.timer = timer;
+    this.onErased = onErased;
     this.holidays = holidays;
     this.settings = settings;
     this.deviceId = device.deviceId;
     this.platform = device.platform;
   }
 
-  static async open(opts?: { clock?: Clock; holidays?: HolidayService; followWaitMs?: number; timer?: Timer }): Promise<Registry> {
+  static async open(opts?: { clock?: Clock; holidays?: HolidayService; followWaitMs?: number; timer?: Timer; onErased?: (id: PlanId) => void }): Promise<Registry> {
     const clock = opts?.clock ?? systemClock;
     const settings = parseSettings(await call<unknown>("settings_read"));
     const device = parseDevice(await call<unknown>("device_info"));
@@ -337,7 +340,7 @@ export class Registry {
     if (device.platform !== stamped) {
       throw new AppError("platform.mismatch", `device_info answered the platform "${device.platform}", but the page was stamped "${stamped}" before it started.`);
     }
-    const r = new Registry(clock, opts?.holidays ?? new HolidayService(() => clock.now()), settings, device, opts?.followWaitMs ?? FOLLOW_WAIT_MS, opts?.timer ?? systemTimer);
+    const r = new Registry(clock, opts?.holidays ?? new HolidayService(() => clock.now()), settings, device, opts?.followWaitMs ?? FOLLOW_WAIT_MS, opts?.timer ?? systemTimer, opts?.onErased ?? (() => undefined));
     try {
       await r.start();
       await r.offerExample();
@@ -1212,6 +1215,7 @@ export class Registry {
       if (!(e instanceof AppError)) throw e;
       this.settingsFailure = e;
     }
+    this.onErased(id);
     this.emit();
   }
 
