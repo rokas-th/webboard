@@ -52,8 +52,8 @@ targets:
           UIApplicationSupportsMultipleScenes: false
         ITSAppUsesNonExemptEncryption: false
         CFBundleLocalizations: [en, de]
-        CFBundleShortVersionString: 1.0.0
-        CFBundleVersion: "1.0.0"
+        CFBundleShortVersionString: 1.1.0
+        CFBundleVersion: "1.1.0"
     entitlements:
       path: webboard_iOS/webboard_iOS.entitlements
     scheme:
