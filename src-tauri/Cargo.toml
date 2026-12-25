@@ -43,7 +43,7 @@ tauri-plugin-process = "~2.4"
 tauri-plugin-updater = { version = "~2.10.1", default-features = false, features = ["native-tls"] }
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "objc2-core-foundation", "NSPrintInfo", "NSPrintOperation", "NSResponder", "NSView", "NSVisualEffectView", "NSWindow"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry", "objc2-core-foundation"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSDictionary", "NSError", "NSFileManager", "NSGeometry", "NSPathUtilities", "NSString", "NSURL", "objc2-core-foundation"] }
 objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "objc2-app-kit", "WKWebView"] }
 
 [target.'cfg(target_os = "ios")'.dependencies]

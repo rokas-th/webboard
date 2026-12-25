@@ -5,6 +5,13 @@ use std::path::PathBuf;
 #[cfg(any(target_os = "android", test))]
 use std::sync::{Mutex, TryLockError};
 
+#[cfg(feature = "store")]
+use objc2::rc::{autoreleasepool, Retained};
+#[cfg(feature = "store")]
+use objc2_foundation::{
+    ns_string, NSError, NSFileManager, NSFileManagerItemReplacementOptions, NSSearchPathDirectory,
+    NSSearchPathDomainMask, NSURL,
+};
 use percent_encoding::percent_decode_str;
 use tauri::ipc::Request;
 #[cfg(not(target_os = "android"))]
@@ -125,19 +132,145 @@ fn header(request: &Request<'_>, name: &str) -> Result<String> {
 #[cfg(feature = "store")]
 fn write_file(path: &Path, bytes: &[u8]) -> Result<()> {
     use std::io::Write;
-    let mut file = fs::File::create(path)
+    let fill = |file: &mut fs::File| file.write_all(bytes).and_then(|()| file.sync_all());
+    let taken = path
+        .try_exists()
         .map_err(|e| io(format!("Could not write {}: {e}.", path.display())))?;
-    filled(path, file.write_all(bytes).and_then(|()| file.sync_all()))
+    if taken {
+        replace_item(
+            path,
+            |staged| fill(&mut fs::File::create_new(staged)?),
+            swapped,
+        )
+    } else {
+        write_new(path, fill)
+    }
 }
 
 #[cfg(feature = "store")]
-fn filled(path: &Path, outcome: std::io::Result<()>) -> Result<()> {
-    outcome.map_err(|e| {
-        io(format!(
-            "Could not write {}: {e}. The file there may now be incomplete.",
-            path.display()
-        ))
+fn write_new(path: &Path, fill: impl FnOnce(&mut fs::File) -> std::io::Result<()>) -> Result<()> {
+    let failed = |e: std::io::Error| format!("Could not write {}: {e}.", path.display());
+    let mut file = fs::File::create_new(path).map_err(|e| io(failed(e)))?;
+    fill(&mut file).map_err(|e| {
+        let left = match fs::remove_file(path) {
+            Ok(()) => String::new(),
+            Err(e) => format!(" An incomplete file was left there: {e}."),
+        };
+        io(format!("{}{left}", failed(e)))
     })
+}
+
+#[cfg(feature = "store")]
+#[derive(Debug)]
+struct Refused {
+    said: String,
+    earlier: Option<PathBuf>,
+}
+
+#[cfg(feature = "store")]
+fn replace_item(
+    path: &Path,
+    stage: impl FnOnce(&Path) -> std::io::Result<()>,
+    swap: impl FnOnce(&Path, &Path) -> std::result::Result<(), Refused>,
+) -> Result<()> {
+    let failed = |said: &str| format!("Could not write {}: {said}.", path.display());
+    let unchanged = |said: &str| format!("{} The earlier file was not changed.", failed(said));
+    let earlier = fs::symlink_metadata(path).map_err(|e| io(unchanged(&e.to_string())))?;
+    if !earlier.is_file() {
+        return Err(io(failed("it is a folder or a link, not a file")));
+    }
+    let name = utf8_name(path)?;
+    let folder = replacement_folder(path).map_err(|said| io(unchanged(&said)))?;
+    let staged = folder.join(name);
+    let outcome = match stage(&staged) {
+        Err(e) => Err(unchanged(&e.to_string())),
+        Ok(()) => match swap(path, &staged) {
+            Ok(()) => Ok(()),
+            Err(refused) if is_still(path, &earlier) => Err(unchanged(&refused.said)),
+            Err(refused) => {
+                return Err(io(format!(
+                    "{} The earlier file may have moved: look for it at {}.",
+                    failed(&refused.said),
+                    refused.earlier.unwrap_or(folder).display()
+                )))
+            }
+        },
+    };
+    let removal = fs::remove_dir_all(&folder)
+        .map_err(|e| format!("Could not remove WebBoard's temporary copy: {e}."));
+    match (outcome, removal) {
+        (Ok(()), Ok(())) => Ok(()),
+        (Err(first), Ok(())) => Err(io(first)),
+        (Ok(()), Err(second)) => Err(io(format!("{} was written. {second}", path.display()))),
+        (Err(first), Err(second)) => Err(io(format!("{first} {second}"))),
+    }
+}
+
+#[cfg(feature = "store")]
+fn is_still(path: &Path, earlier: &fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    fs::symlink_metadata(path)
+        .is_ok_and(|now| now.dev() == earlier.dev() && now.ino() == earlier.ino())
+}
+
+#[cfg(feature = "store")]
+fn file_url(path: &Path) -> std::result::Result<Retained<NSURL>, String> {
+    NSURL::from_file_path(path).ok_or_else(|| "macOS cannot use this path".to_string())
+}
+
+#[cfg(feature = "store")]
+fn said(error: &NSError) -> String {
+    error.to_string().trim_end_matches('.').to_string()
+}
+
+#[cfg(feature = "store")]
+fn replacement_folder(path: &Path) -> std::result::Result<PathBuf, String> {
+    autoreleasepool(|_| {
+        NSFileManager::defaultManager()
+            .URLForDirectory_inDomain_appropriateForURL_create_error(
+                NSSearchPathDirectory::ItemReplacementDirectory,
+                NSSearchPathDomainMask::UserDomainMask,
+                Some(&*file_url(path)?),
+                true,
+            )
+            .map_err(|e| said(&e))?
+            .to_file_path()
+            .ok_or_else(|| "macOS named no folder for the temporary copy".to_string())
+    })
+}
+
+#[cfg(feature = "store")]
+fn swapped(path: &Path, staged: &Path) -> std::result::Result<(), Refused> {
+    let unnamed = |said| Refused {
+        said,
+        earlier: None,
+    };
+    autoreleasepool(|_| {
+        let target = file_url(path).map_err(unnamed)?;
+        let new = file_url(staged).map_err(unnamed)?;
+        NSFileManager::defaultManager()
+            .replaceItemAtURL_withItemAtURL_backupItemName_options_resultingItemURL_error(
+                &target,
+                &new,
+                None,
+                NSFileManagerItemReplacementOptions::empty(),
+                None,
+            )
+            .map_err(|e| Refused {
+                said: said(&e),
+                earlier: earlier_place(&e),
+            })
+    })
+}
+
+#[cfg(feature = "store")]
+fn earlier_place(error: &NSError) -> Option<PathBuf> {
+    error
+        .userInfo()
+        .objectForKey(ns_string!("NSFileOriginalItemLocationKey"))?
+        .downcast::<NSURL>()
+        .ok()?
+        .to_file_path()
 }
 
 #[cfg(not(any(feature = "store", target_os = "android")))]
@@ -1045,24 +1178,271 @@ mod tests {
 
     #[cfg(feature = "store")]
     #[test]
-    fn the_store_build_writes_the_picked_file_inside_a_read_only_folder() {
+    fn a_replaced_file_has_the_new_content_keeps_its_rights_and_leaves_nothing_behind() {
+        use std::os::unix::fs::PermissionsExt;
         let tmp = TempDir::new().unwrap();
         let path = tmp.path().join("Plan.webboard");
         fs::write(&path, b"a much longer old plan").unwrap();
-        read_only(tmp.path());
-        let probe = fs::File::create(tmp.path().join("probe"));
-        if probe.is_ok() {
-            writable(tmp.path());
-        }
-        assert!(
-            probe.is_err(),
-            "the 0o555 folder still lets a file be created, so this test proves nothing"
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        let mut folder = None;
+        let result = replace_item(
+            &path,
+            |staged| {
+                assert_eq!(fs::read(&path).unwrap(), b"a much longer old plan");
+                folder = staged.parent().map(Path::to_path_buf);
+                fs::write(staged, b"new plan")
+            },
+            swapped,
         );
-        let result = write_file(&path, b"new plan");
-        writable(tmp.path());
         assert_eq!(result, Ok(()));
         assert_eq!(fs::read(&path).unwrap(), b"new plan");
         assert_eq!(names(tmp.path()), ["Plan.webboard"]);
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        let folder = folder.unwrap();
+        assert_ne!(folder, tmp.path());
+        assert!(!folder.exists(), "{} is left", folder.display());
+    }
+
+    #[cfg(feature = "store")]
+    #[test]
+    fn a_failure_while_staging_keeps_the_earlier_file_and_says_so() {
+        let tmp = TempDir::new().unwrap();
+        let path = tmp.path().join("Plan.webboard");
+        fs::write(&path, b"old plan").unwrap();
+        let mut folder = None;
+        let e = replace_item(
+            &path,
+            |staged| {
+                folder = staged.parent().map(Path::to_path_buf);
+                fs::write(staged, b"new")?;
+                Err(std::io::Error::other("no space left"))
+            },
+            |_, _| panic!("swapped in an incomplete file"),
+        )
+        .unwrap_err();
+        assert_eq!(e.code, "file.io");
+        assert_eq!(
+            e.message,
+            format!(
+                "Could not write {}: no space left. The earlier file was not changed.",
+                path.display()
+            )
+        );
+        assert_eq!(fs::read(&path).unwrap(), b"old plan");
+        assert_eq!(names(tmp.path()), ["Plan.webboard"]);
+        assert!(!folder.unwrap().exists());
+    }
+
+    #[cfg(feature = "store")]
+    #[test]
+    fn a_replacement_the_system_refuses_keeps_the_earlier_file_and_says_so() {
+        let tmp = TempDir::new().unwrap();
+        let path = tmp.path().join("Plan.webboard");
+        fs::write(&path, b"old plan").unwrap();
+        read_only(tmp.path());
+        let result = write_file(&path, b"new plan");
+        writable(tmp.path());
+        let e = result.unwrap_err();
+        assert_eq!(e.code, "file.io");
+        let start = format!("Could not write {}: ", path.display());
+        let end = ". The earlier file was not changed.";
+        assert!(
+            e.message.starts_with(&start)
+                && e.message.ends_with(end)
+                && !e.message.contains("..")
+                && e.message.len() > start.len() + end.len(),
+            "{}",
+            e.message
+        );
+        assert_eq!(fs::read(&path).unwrap(), b"old plan");
+        assert_eq!(names(tmp.path()), ["Plan.webboard"]);
+    }
+
+    #[cfg(feature = "store")]
+    #[test]
+    fn a_refused_swap_tells_where_the_system_left_the_earlier_file() {
+        let tmp = TempDir::new().unwrap();
+        let path = tmp.path().join("Plan.webboard");
+        fs::write(&path, b"old plan").unwrap();
+        let refused = swapped(&path, &tmp.path().join("missing")).unwrap_err();
+        assert!(!refused.said.is_empty() && !refused.said.ends_with('.'));
+        assert_eq!(
+            refused.earlier.unwrap().canonicalize().unwrap(),
+            path.canonicalize().unwrap()
+        );
+        assert_eq!(fs::read(&path).unwrap(), b"old plan");
+    }
+
+    #[cfg(feature = "store")]
+    #[test]
+    fn an_earlier_file_that_a_failed_swap_moved_is_kept_and_its_place_is_told() {
+        [true, false].into_iter().for_each(|told| {
+            let tmp = TempDir::new().unwrap();
+            let path = tmp.path().join("Plan.webboard");
+            fs::write(&path, b"old plan").unwrap();
+            let mut moved = None;
+            let e = replace_item(
+                &path,
+                |staged| fs::write(staged, b"new plan"),
+                |path, staged| {
+                    let place = staged.with_file_name("earlier");
+                    fs::rename(path, &place).unwrap();
+                    moved = Some(place.clone());
+                    Err(Refused {
+                        said: "The disk went away".to_string(),
+                        earlier: told.then_some(place),
+                    })
+                },
+            )
+            .unwrap_err();
+            let moved = moved.unwrap();
+            let folder = moved.parent().unwrap();
+            assert_eq!(
+                e.message,
+                format!(
+                    "Could not write {}: The disk went away. The earlier file may have moved: look for it at {}.",
+                    path.display(),
+                    if told { &moved } else { folder }.display()
+                )
+            );
+            assert_eq!(fs::read(&moved).unwrap(), b"old plan");
+            fs::remove_dir_all(folder).unwrap();
+        });
+    }
+
+    #[cfg(feature = "store")]
+    #[test]
+    fn a_temporary_copy_that_cannot_be_removed_is_told_beside_the_outcome() {
+        [true, false].into_iter().for_each(|works| {
+            let tmp = TempDir::new().unwrap();
+            let path = tmp.path().join("Plan.webboard");
+            fs::write(&path, b"old plan").unwrap();
+            let mut folder = None;
+            let e = replace_item(
+                &path,
+                |staged| {
+                    folder = staged.parent().map(Path::to_path_buf);
+                    fs::write(staged, b"new plan")
+                },
+                |path, staged| {
+                    let kept = staged.with_file_name("kept");
+                    fs::create_dir(&kept).unwrap();
+                    fs::write(kept.join("file"), b"").unwrap();
+                    read_only(&kept);
+                    if works {
+                        return swapped(path, staged);
+                    }
+                    Err(Refused {
+                        said: "The disk is busy".to_string(),
+                        earlier: None,
+                    })
+                },
+            )
+            .unwrap_err();
+            let folder = folder.unwrap();
+            writable(&folder.join("kept"));
+            fs::remove_dir_all(&folder).unwrap();
+            let start = if works {
+                format!("{} was written.", path.display())
+            } else {
+                format!(
+                    "Could not write {}: The disk is busy. The earlier file was not changed.",
+                    path.display()
+                )
+            };
+            assert!(
+                e.message.starts_with(&format!(
+                    "{start} Could not remove WebBoard's temporary copy: "
+                )),
+                "{}",
+                e.message
+            );
+            let content: &[u8] = if works { b"new plan" } else { b"old plan" };
+            assert_eq!(fs::read(&path).unwrap(), content);
+        });
+    }
+
+    #[cfg(feature = "store")]
+    #[test]
+    fn a_folder_or_a_link_at_the_picked_path_is_refused_and_kept() {
+        let tmp = TempDir::new().unwrap();
+        let folder = tmp.path().join("Folder.webboard");
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join("Notes.txt"), b"notes").unwrap();
+        let other = tmp.path().join("Other.webboard");
+        fs::write(&other, b"other plan").unwrap();
+        let link = tmp.path().join("Link.webboard");
+        std::os::unix::fs::symlink(&other, &link).unwrap();
+        [&folder, &link].into_iter().for_each(|path| {
+            assert_eq!(
+                write_file(path, b"new plan"),
+                Err(io(format!(
+                    "Could not write {}: it is a folder or a link, not a file.",
+                    path.display()
+                )))
+            );
+        });
+        assert_eq!(fs::read(folder.join("Notes.txt")).unwrap(), b"notes");
+        assert_eq!(fs::read(&other).unwrap(), b"other plan");
+        assert_eq!(fs::read_link(&link).unwrap(), other);
+    }
+
+    #[cfg(feature = "store")]
+    #[test]
+    fn a_new_file_that_cannot_be_completed_is_removed() {
+        use std::io::Write;
+        let tmp = TempDir::new().unwrap();
+        let path = tmp.path().join("Plan.webboard");
+        let e = write_new(&path, |file| {
+            file.write_all(b"new")?;
+            Err(std::io::Error::other("no space left"))
+        })
+        .unwrap_err();
+        assert_eq!(e.code, "file.io");
+        assert_eq!(
+            e.message,
+            format!("Could not write {}: no space left.", path.display())
+        );
+        assert_eq!(names(tmp.path()), Vec::<String>::new());
+    }
+
+    #[cfg(feature = "store")]
+    #[test]
+    fn an_incomplete_new_file_that_cannot_be_removed_is_named() {
+        let tmp = TempDir::new().unwrap();
+        let path = tmp.path().join("Plan.webboard");
+        let result = write_new(&path, |_| {
+            read_only(tmp.path());
+            Err(std::io::Error::other("no space left"))
+        });
+        writable(tmp.path());
+        assert_eq!(
+            result.unwrap_err().message,
+            format!(
+                "Could not write {}: no space left. An incomplete file was left there: Permission denied (os error 13).",
+                path.display()
+            )
+        );
+    }
+
+    #[cfg(feature = "store")]
+    #[test]
+    fn a_new_file_never_empties_one_that_appeared_meanwhile() {
+        let tmp = TempDir::new().unwrap();
+        let path = tmp.path().join("Plan.webboard");
+        fs::write(&path, b"old plan").unwrap();
+        let e = write_new(&path, |_| panic!("opened the earlier file")).unwrap_err();
+        assert_eq!(
+            e.message,
+            format!(
+                "Could not write {}: File exists (os error 17).",
+                path.display()
+            )
+        );
+        assert_eq!(fs::read(&path).unwrap(), b"old plan");
     }
 
     #[cfg(any(feature = "store", all(feature = "packaged", target_os = "linux")))]
@@ -1143,19 +1523,6 @@ mod tests {
             e.message
         );
         assert_eq!(fs::read(&path).unwrap(), b"old plan");
-    }
-
-    #[cfg(feature = "store")]
-    #[test]
-    fn the_store_build_says_when_a_started_write_may_have_left_the_file_incomplete() {
-        let path = Path::new("/Users/someone/Plan.webboard");
-        let e = filled(path, Err(std::io::Error::other("no space left"))).unwrap_err();
-        assert_eq!(e.code, "file.io");
-        assert_eq!(
-            e.message,
-            "Could not write /Users/someone/Plan.webboard: no space left. The file there may now be incomplete."
-        );
-        assert_eq!(filled(path, Ok(())), Ok(()));
     }
 
     #[test]
