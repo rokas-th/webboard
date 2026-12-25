@@ -1,10 +1,11 @@
 import { FIRST_PLAN_DATE, LAST_PLAN_DATE } from "../../domain/dates";
 import { useEffect, useRef, useState } from "react";
+import { letGoOfFocus } from "../common/dismiss";
 
 const leave = (el: HTMLInputElement): void => {
   const modal = el.closest('[aria-modal="true"]');
   if (modal instanceof HTMLElement) modal.focus();
-  else el.blur();
+  else letGoOfFocus();
 };
 
 export function TextField(p: {

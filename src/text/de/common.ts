@@ -11,7 +11,7 @@ export const common: CommonText = {
   views: "Ansichten",
   key: { ctrl: "Strg", shift: "Umschalt", alt: "Alt", space: "Leertaste", enter: "Eingabe", delete: "Entf", deleteMac: "Löschtaste", escape: "Esc" },
   view: { timeline: "Timeline", board: "Board", list: "Liste" },
-  discard: { ask: "Nicht gespeicherte Änderungen verwerfen?", keep: "Weiter bearbeiten", discard: "Verwerfen" },
+  discard: { ask: "Nicht gespeicherte Änderungen verwerfen?", unsaved: "Es wurde noch nichts gespeichert.", keep: "Weiter bearbeiten", discard: "Verwerfen" },
   staleConfirm: "Nichts wurde geändert: Diese Bestätigung war nicht mehr aktuell.",
   hapticsOff: (why) => `${ended(why)} Die Vibration bleibt aus, bis WebBoard neu startet.`,
   back: {

@@ -750,13 +750,16 @@ html[lang="de"] .workflow-row {
 
 html:is([data-os="ios"], [data-os="android"]) .workflow-head,
 html:is([data-os="ios"], [data-os="android"]) .workflow-row {
-  grid-template-columns: var(--tap) var(--tap) minmax(0, 1fr) 60px 64px 76px 76px;
+  grid-template-columns: var(--tap) var(--tap) minmax(0, 1fr) 64px 76px 84px;
   gap: 6px;
 }
 
-html[lang="de"]:is([data-os="ios"], [data-os="android"]) .workflow-head,
-html[lang="de"]:is([data-os="ios"], [data-os="android"]) .workflow-row {
-  grid-template-columns: var(--tap) var(--tap) minmax(0, 1fr) 60px 64px 76px 84px;
+html:is([data-os="ios"], [data-os="android"]) :is(.workflow-head, .workflow-row) > :nth-child(3) {
+  grid-column: 3 / -1;
+}
+
+html:is([data-os="ios"], [data-os="android"]) :is(.workflow-head, .workflow-row) > :nth-child(4) {
+  grid-column: 1 / 4;
 }
 
 .workflow-row.dragging {

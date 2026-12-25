@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as Reac
 import { createPortal } from "react-dom";
 import type { ItemId, PlanState } from "../../domain/model";
 import { Dialog } from "../common/Dialog";
+import { isComposingKey } from "../common/keyboard";
 import { Sheet } from "../common/Sheet";
 import { isControl } from "../palette/keymap";
 import { Highlight } from "../search/Highlight";
@@ -43,7 +44,7 @@ export function LinkPicker(p: { plan: PlanState; side: Side; item: ItemId; frame
   };
 
   const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>): void => {
-    if (e.nativeEvent.isComposing || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+    if (isComposingKey(e) || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
     if (e.target !== input.current && isControl(e.target)) return;
     const by = MOVES.get(e.key);
     if (by !== undefined) {

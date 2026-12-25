@@ -29,7 +29,7 @@ import { keysOf, PickBox } from "../pick/PickBox";
 import { howOf, type PickHow, type PressKeys } from "../pick/picks";
 import { useUiValue } from "../state";
 import { isClick } from "../timeline/gesture";
-import { dropIndex, fitWidth, minWidthOn, moveColumn, resizeColumn, TOUCH_EDGE_OVERHANG } from "./columnOps";
+import { dropIndex, fitWidth, minWidthOn, moveColumn, resizeColumn, TOUCH_BOX, TOUCH_EDGE_OVERHANG } from "./columnOps";
 import type { CellAt } from "./cells";
 import { rowClick } from "./click";
 import { columnWidths } from "./columnLayout";
@@ -357,7 +357,10 @@ function ListTable(p: ListTableProps) {
       const min = minWidthOn(c.id, touchOs, style.format) + (touchOs && i === last ? TOUCH_EDGE_OVERHANG : 0);
       return { spec, min, weight: spec.defaultWidth, fixed: live !== null && live.id === c.id ? live.w : c.w };
     });
-    const ws = columnWidths(port.width, slots, MAX_WIDTH);
+    const [name] = slots;
+    const others = slots.reduce((sum, s) => (s === name ? sum : sum + Math.max(s.min, s.fixed ?? 0)), 0);
+    const boxed = touchOs && name.fixed === null ? { ...name, min: clamp(port.width - others, name.min, name.min + TOUCH_BOX) } : name;
+    const ws = columnWidths(port.width, [boxed, ...slots.slice(1)], MAX_WIDTH);
     return slots.map((s, i) => ({ spec: s.spec, w: ws[i], min: s.min }));
   }, [prefs, live, touchOs, style.format, port.width]);
   const width = cols.reduce((sum, c) => sum + c.w, 0);
@@ -1078,7 +1081,7 @@ function ListNoneFits(p: ListProps) {
 
 export function List(p: ListProps) {
   const { ui } = useUiValue();
-  const state = useEditState(usePlanView(p.session).plan.id);
+  const state = useEditState(p.session, usePlanView(p.session).plan.id);
   const { hold, notice } = state.edit;
   return p.filtered.empty && ui.kept === null && hold === null && notice === null ? <ListNoneFits {...p} /> : <ListTable {...p} state={state} />;
 }

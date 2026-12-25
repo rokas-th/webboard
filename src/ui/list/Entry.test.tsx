@@ -209,6 +209,15 @@ describe("the field at the end of a group", () => {
     expect([t.session.nextUndo(), field.value, document.activeElement === field]).toEqual([before, "Kuppel", true]);
   });
 
+  it("adds on Android while the keyboard still composes the last word", async () => {
+    setPlatform(ANDROID_TABLET);
+    const t = await list();
+    const field = fieldOf("outline:S");
+    type(field, "Kuppel");
+    enter(field, { isComposing: true });
+    expect([field.getAttribute("enterkeyhint"), inGroup(t, "S"), field.value, document.activeElement === field]).toEqual(["done", ["Survey", "Road", "Kuppel"], "", true]);
+  });
+
   it("empties itself and lets go of the focus on Escape", async () => {
     const t = await list();
     const before = t.session.nextUndo();

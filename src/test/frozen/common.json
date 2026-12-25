@@ -18,6 +18,7 @@
   "common.view.board": "Board",
   "common.view.list": "List",
   "common.discard.ask": "Discard unsaved changes?",
+  "common.discard.unsaved": "Nothing has been saved yet.",
   "common.discard.keep": "Keep editing",
   "common.discard.discard": "Discard",
   "common.staleConfirm": "Nothing was changed: that confirmation was no longer current.",

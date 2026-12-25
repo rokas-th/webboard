@@ -352,6 +352,24 @@ describe("Back on a tablet", () => {
     expect(left()).toBe(1);
   });
 
+  it("keeps a name being typed in the inspector when the tablet is turned, in both directions", async () => {
+    const t = await start("list");
+    const name = (): string | undefined => t.session.view().plan.items.get("t3")?.name;
+    const field = (): HTMLElement => within(one('[data-detail-item="t3"]')).getByRole("textbox", { name: "Name" });
+    const apply = vi.spyOn(t.session, "apply");
+    await pick();
+    type(field(), "Tracking: sign off");
+    act(() => setScreen(800, 1280));
+    await settle();
+    expect([name(), apply.mock.calls.length]).toEqual(["Tracking: sign off", 1]);
+    fireEvent.click(button("Inspector"));
+    await settle();
+    type(field(), "Tracking: signed");
+    act(() => setScreen(1280, 800));
+    await settle();
+    expect([name(), apply.mock.calls.length, document.activeElement === button("Inspector")]).toEqual(["Tracking: signed", 2, true]);
+  });
+
   it("closes the large item dialog before the item's column", async () => {
     await start("list");
     await pick();

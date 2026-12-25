@@ -4,7 +4,7 @@ import type { ItemId } from "../../domain/model";
 import type { PlanView } from "../../store/doc";
 import { usePlanView, type PlanSession } from "../../store/session";
 import type { PickRow, PickSection } from "../common/ContextMenu";
-import { CloseGlyph, useBackLayer } from "../common/dismiss";
+import { CloseGlyph, useShellLayer } from "../common/dismiss";
 import { useHeightVar } from "../common/heightVar";
 import { pointAbove, usePickMenu } from "../common/pickMenu";
 import { planGroupPath } from "../list/groups";
@@ -96,7 +96,7 @@ export function SelectionBar(p: SelectionBarProps) {
   useLayoutEffect(() => {
     latest.current = p;
   });
-  useBackLayer(bar, true, p.onClear);
+  useShellLayer(true, p.onClear);
 
   useHeightVar(bar, SELBAR_HEIGHT);
   useLayoutEffect(() => {

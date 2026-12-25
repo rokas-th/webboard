@@ -773,8 +773,12 @@ html:is([data-os="ios"], [data-os="android"]) .menu-close:focus-visible {
   color: var(--text);
 }
 
+:where(html[data-form="phone"]) .toasts {
+  bottom: calc(26px + env(safe-area-inset-bottom) + var(--views-h, 0px));
+}
+
 html[data-tabbar="bar"] .toasts {
-  bottom: calc(26px + var(--tabbar-h));
+  bottom: calc(26px + var(--tabbar-h) + var(--views-h, 0px));
 }
 
 .start-failed {

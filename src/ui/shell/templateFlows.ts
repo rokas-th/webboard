@@ -1,4 +1,4 @@
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback, useSyncExternalStore, type Dispatch, type SetStateAction } from "react";
 import { Refused } from "../../actions/intents";
 import type { ItemId, PlanId } from "../../domain/model";
 import { AppError } from "../../services/ipc";
@@ -35,6 +35,8 @@ export function useTemplates(registry: Registry): TemplatesState {
 }
 
 export const templateList = (state: TemplatesState): readonly Template[] => (state.k === "ready" ? state.list : []);
+
+export type AskState<T> = [T | null, Dispatch<SetStateAction<T | null>>];
 
 export function askTemplate(registry: Registry, id: TemplateId, before: PlanId | null): TemplateAsk | null {
   const template = templateList(registry.templates.state()).find((t) => t.id === id);

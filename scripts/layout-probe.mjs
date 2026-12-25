@@ -133,7 +133,6 @@ export const CHROME = Object.freeze({
   banners: [`.banner ${CONTROL}`],
   choiceBanners: [`.choice-banner ${CONTROL}`],
   boardHead: [".col-head .col-btn", ".col-strip"],
-  workflowRows: [".workflow-row button", ".workflow-add"],
   peopleRows: [".people-row button", ".people-add"],
   defaultsRows: [".defaults-row button", ".defaults-row input"],
   generalRows: [".general-row button", ".general-row input"],
@@ -1236,6 +1235,7 @@ function states() {
   const pickedAre = (n) => [expect(".selbar .selbar-count", `${n} selected`), count('.pick-box[aria-checked="true"]', n), count("table.list tr.selected", n), count("table.list.picking", 1)];
   const selbarPlaced = [inWindow(".selbar"), inWindow(".selbar button"), uncovered(".selbar button"), within_(".selbar", ".view", 1), centredAcross(".selbar", ".view")];
   const threePicked = [...picks("t2", "t3", "t4"), ...pickedAre(3), ...selbarPlaced];
+  const DATES_ROWS = ["1 week earlier", "1 day earlier", "1 day later", "1 week later", "2 weeks later"];
   const bulkMenu = (heading, rows) => [
     expect(".context-menu.headed .context-menu-heading", heading),
     ...(rows === null ? [] : [htmlMenu(rows)]),
@@ -1328,7 +1328,7 @@ function states() {
   add("select/dates-menu", "mesa", {
     place: listPlace,
     sizes: "smallest",
-    actions: [...threePicked, click(BULK("dates")), ...bulkMenu("Move by working days", ["1 week earlier", "1 day earlier", "1 day later", "1 week later", "2 weeks later"]), uncovered(BULK_ROW)],
+    actions: [...threePicked, click(BULK("dates")), ...bulkMenu("Move by working days", DATES_ROWS), uncovered(BULK_ROW)],
   });
   add("select/group-menu", "mesa", {
     place: listPlace,
@@ -1345,6 +1345,9 @@ function states() {
     sizes: "standard-and-smallest",
     actions: [...picks("t2", "m1", "m2"), ...pickedAre(3), click(BULK("step")), click(BULK_ROW, "Done"), ...pickedAre(3), count(".toasts .toast", 1), endsAbove(".toasts", ".selbar"), ...selbarPlaced, inWindow(".toasts")],
   });
+  const menuOverUndo = [click(BULK("step")), click(BULK_ROW, "Done"), expect(".toast-offer .toast-actions button", "Undo"), click(BULK("dates")), ...bulkMenu("Move by working days", DATES_ROWS), expect(".toast-offer .toast-actions button", "Undo"), uncovered(BULK_ROW)];
+  add("select/menu-over-undo", "mesa", { place: listPlace, sizes: "smallest", actions: [...threePicked, ...menuOverUndo] });
+  add("select/menu-over-undo/android", "mesa-android-pad", { place: listPlace, sizes: "android-tablet-portrait", actions: [...threePicked, ...menuOverUndo] });
   add("select/narrow", "mesa", { place: listPlace, sizes: "sheet-desk", actions: [...picks("t2"), ...pickedAre(1), click(BOX("t3")), ...pickedAre(2), count(".inspector-overlay-layer", 0), ...selbarPlaced] });
   const PAPER = { v: 1, mode: "fixed", active: "paper", dark: "cyberdeck", light: "daylight", mine: [] };
   const onPaper = count('html[data-scheme="light"]', 1);
@@ -1720,15 +1723,17 @@ function states() {
       expect(`${SETTINGS_SHOWN} li.workflow-row[data-step="${STEP_QA}"] input.workflow-name[aria-label="Name of QA"]`),
       expect(`${SETTINGS_SHOWN} li.workflow-row[data-step="next"] .workflow-count.over[title="Over the limit of 2"]`, "3 items"),
       expect(`${SETTINGS_SHOWN} [data-settings-row="workflow.new-items"] .workflow-new`, "New undated items go to “Now”, the first step that does not complete items."),
-      height(`${SETTINGS_SHOWN} li.workflow-row[data-step="next"]`, 52, 54),
+      height(`${SETTINGS_SHOWN} li.workflow-row[data-step="next"]`, 100, 106),
       width(`${SETTINGS_SHOWN} li.workflow-row[data-step="next"] button.workflow-grip`, 44, 44),
-      hitChrome("dialogHead", "workflowRows"),
+      { hit44: [...CHROME.dialogHead, ".workflow-row button"] },
       click(`${SETTINGS_SHOWN} li.workflow-row[data-step="next"] button.workflow-swatch`),
       expect('.colour-pop[role="dialog"] .step-pop-title', "Colour · Review"),
       uncovered('.colour-pop [role="radio"]'),
       click('.colour-pop [data-colour="amber"]'),
       count(".colour-pop", 0),
       count(`${SETTINGS_SHOWN} li.workflow-row[data-step="next"][style*="--s-amber"]`, 1),
+      reveal(`${SETTINGS_SHOWN} button.workflow-add`),
+      { hit44: [".workflow-add"] },
     ],
   });
   const PEOPLE_ROW = (id) => `${SETTINGS_SHOWN} li.people-row[data-person="${id}"]`;
@@ -3197,7 +3202,7 @@ function states() {
     expect(".phone-filter .phone-filter-name", "All tasks (changed)"),
     expect(".phone-filter .filter-count", "1 of 22 tasks"),
     expect(".phone-filter button", "Filter · 2"),
-    partsInLine(".phone-filter"),
+    partsInLine(".phone-filter-name"),
     inWindow(".sheet"),
     style(".filter-sheet", "padding-left", "20px"),
     trailsIn(".phone-filter > .filter-count", ".phone-filter", 0, ".phone-filter > button"),
@@ -3217,7 +3222,7 @@ function states() {
     sheetView("Open work"),
     expect(".phone-filter .phone-filter-name", "Open work"),
     expect('.filter-sheet [data-view-id="viewOpen"][aria-pressed="true"] .view-name', "Open work"),
-    partsInLine(".phone-filter"),
+    unclipped(".phone-filter .view-name"),
     { hit44: [".filter-sheet [data-view-id]", `.filter-sheet ${VIEW_MENU}`] },
     click(`.filter-sheet ${VIEW_MENU}`),
   ];
@@ -3239,7 +3244,7 @@ function states() {
     expect(".phone-filter .phone-filter-name", `${LONG_VIEWS[0]} (changed)`),
     ellipsed(".phone-filter .view-name"),
     unclipped(".phone-filter .view-changed"),
-    partsInLine(".phone-filter"),
+    partsInLine(".phone-filter-name"),
     inWindow(".phone-filter .filter-count"),
     trailsIn(".phone-filter > .filter-count", ".phone-filter", 0, ".phone-filter > button"),
     { hit44: [".phone-filter button"] },
@@ -3611,6 +3616,21 @@ function states() {
       count(".converted-trimmed", 0),
     ],
   });
+  add("converted-report/phone", "converted-android-phone", {
+    place: null,
+    sizes: "android-phones",
+    dialog: true,
+    actions: [
+      click(".empty-state button", "Import plan…"),
+      still(),
+      expect(".sheet .sheet-title", "From a .gantt file"),
+      unclipped(".sheet .sheet-title"),
+      expect('[role="dialog"] p', `Plan “Probe plan” from ${CONVERTED_FILE}`),
+      style(".converted-sheet", "padding-left", "20px"),
+      style(".converted-sheet", "padding-right", "20px"),
+      hitChrome("sheetHead"),
+    ],
+  });
   add("converted-report/trimmed", "converted-trimmed", {
     place: null,
     sizes: "desktop-and-compact",
@@ -3902,7 +3922,7 @@ function states() {
       board: { v: 1, hidden: [STEP_QA], doneOpen: false },
       actions: [
         expect(".phone-filter .filter-count", "4 of 22 tasks"),
-        partsInLine(".phone-filter"),
+        partsInLine(".phone-filter-name"),
         count(`${tabOf("next")} .step-tab-count.over`, 1),
         expect(`${tabOf("next")} .step-tab-count`, "2"),
         ...pageTo("next"),
@@ -3922,7 +3942,7 @@ function states() {
       filter: RUNNING,
       actions: [
         expect(".phone-filter .filter-count", "4 of 22 tasks"),
-        partsInLine(".phone-filter"),
+        partsInLine(".phone-filter-name"),
         count(".tl-row", 6),
         count(".filter-others", 0),
         { hit44: [".phone-filter button"] },
@@ -3997,6 +4017,13 @@ function states() {
     sizes: "android-phones",
     list: byHand,
     actions: [...phoneRows(ABOVE_TABS), click(BULK("step")), ...bulkMenu("Set the step", BULK_STEPS), uncovered(BULK_ROW)],
+  });
+  add("select/phone/menu-over-undo", "mesa-android-phone", { place: listPlace, sizes: "android-phones", list: byHand, actions: [...phoneRows(ABOVE_TABS), ...menuOverUndo] });
+  add("select/phone/undo-over-tabs", "mesa-android-phone", {
+    place: listPlace,
+    sizes: "android-phones",
+    list: byHand,
+    actions: [...phoneRows(ABOVE_TABS), click(BULK("trash")), click(PHONE_SELECT, "Done selecting"), count(".selbar", 0), expect(".toast-offer .toast-actions button", "Undo"), endsAbove(".toasts", ".phone-views"), inWindow(".toasts"), uncovered(".phone-views button")],
   });
   add("select/phone/filter-line", "mesa-people-android-phone", {
     place: listPlace,
@@ -5768,6 +5795,21 @@ function states() {
       inWindow(SETTINGS_MODAL),
       centredIn(SETTINGS_MODAL),
       ...navHit(),
+    ],
+  });
+  add("android/tablet/settings-workflow", "mesa-steps-android-pad", {
+    sizes: "android-tablet-portrait",
+    dialog: true,
+    actions: [
+      click(MORE),
+      click(MENU_ROW, "Settings"),
+      click(`${SETTINGS_MODAL} .settings-nav-item`, "Workflow"),
+      ...sectionOn("Workflow"),
+      count(`${SETTINGS_SHOWN} li.workflow-row`, 5),
+      ...["later", "next", "now", STEP_QA, "done"].map((id) => width(`${SETTINGS_SHOWN} li.workflow-row[data-step="${id}"] input.workflow-name`, 200, 600)),
+      unclipped(`${SETTINGS_SHOWN} .workflow-count`),
+      scrollsX(SETTINGS_SHOWN, false),
+      { hit44: [".workflow-row button"] },
     ],
   });
   add("android/tablet/more-search", "mesa-android-pad", {

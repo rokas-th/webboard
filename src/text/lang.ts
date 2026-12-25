@@ -4,7 +4,6 @@ export const LANGUAGE_KEY = "webboard.language";
 
 const LANGS: readonly Lang[] = ["en", "de"];
 
-/** WebBoard 1.1.0 could save "system", which meant English. */
 const ENGLISH_OF_1_1_0 = "system";
 
 export interface Boot {

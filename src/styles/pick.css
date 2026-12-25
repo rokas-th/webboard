@@ -354,7 +354,11 @@ html[data-form="phone"][data-selbar] .toasts {
 }
 
 html[data-tabbar][data-selbar] .toasts {
-  bottom: calc(10px + var(--tabbar-h) + var(--selbar-h));
+  bottom: calc(10px + var(--tabbar-h) + var(--views-h, 0px) + var(--selbar-h));
+}
+
+html[data-selbar]:has(.selbar-host > .context-menu) .toasts {
+  z-index: var(--z-float);
 }
 
 @media (max-height: 280px) {

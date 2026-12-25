@@ -1,14 +1,21 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { isTouchOs, readPlatform } from "../../platform";
+import { isComposingKey } from "./keyboard";
 import { CLOSE_CONTROLS, CloseButton, useOverlayEntry, useRequestClose, useScrimPress } from "./dismiss";
 
 const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])';
 
 export const focusables = (root: HTMLElement): HTMLElement[] => [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.closest("[hidden]") === null);
 
-const openers = new WeakMap<Element, readonly Element[]>();
+const openers = new WeakMap<Element, Element[]>();
 
-export const openersFrom = (el: Element | null): readonly Element[] => {
+export function returnLastTo(modal: Element, el: Element): void {
+  const back = openers.get(modal);
+  if (back === undefined) throw new Error("returnLastTo: the element is no open dialog");
+  back.push(el);
+}
+
+export const openersFrom = (el: Element | null): Element[] => {
   if (el === null) return [];
   const modal = el.closest('[aria-modal="true"]');
   const outer = modal === null ? undefined : openers.get(modal);
@@ -32,6 +39,10 @@ export function useModalFocus(ref: RefObject<HTMLElement | null>, what: string, 
 export const fromInnerModal = (e: KeyboardEvent<HTMLElement>): boolean => e.target instanceof Element && e.target.closest('[aria-modal="true"]') !== e.currentTarget;
 
 export function modalKeyDown(e: KeyboardEvent<HTMLElement>, onClose: () => void): void {
+  if (isComposingKey(e)) {
+    e.stopPropagation();
+    return;
+  }
   if (e.key === "Escape") {
     e.preventDefault();
     onClose();

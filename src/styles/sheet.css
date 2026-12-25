@@ -33,6 +33,10 @@
   width: 28px;
 }
 
+.converted-sheet {
+  padding: 16px 20px 24px;
+}
+
 .sheet-head-bar {
   display: grid;
   grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
@@ -184,7 +188,7 @@ html:is([data-os="ios"], [data-os="android"]) .modal:focus-visible {
   .toasts {
     left: auto;
     right: calc(12px + env(safe-area-inset-right));
-    bottom: calc(12px + env(safe-area-inset-bottom));
+    bottom: calc(12px + env(safe-area-inset-bottom) + var(--views-h, 0px));
     transform: none;
   }
 }

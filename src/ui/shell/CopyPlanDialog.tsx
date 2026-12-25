@@ -19,6 +19,9 @@ import { templatePlan, type Template } from "../../store/templates";
 import { inFlight } from "../../design/ui/inFlight";
 import { toast } from "../../design/ui/Toast";
 import { Dialog } from "../common/Dialog";
+import { AskIfTyped } from "../common/dismiss";
+import { isComposingKey } from "../common/keyboard";
+import { useKept } from "../common/kept";
 import { Sheet } from "../common/Sheet";
 import { DATE_UNREADABLE } from "../copy";
 import { useDateStyle } from "../DeviceProvider";
@@ -112,6 +115,7 @@ interface Common {
 type TakeAlong = Pick<CopyOptions, "people" | "notes" | "progress">;
 
 interface BodyProps extends Common {
+  ask: CopyAsk;
   plan: PlanState;
   today: IsoDate;
   preset: { name: string; take: TakeAlong };
@@ -125,23 +129,29 @@ interface BodyProps extends Common {
   made(name: string): string;
 }
 
+const CHOSEN = new WeakMap<object, { value: boolean }>();
+const NAMES = new WeakMap<object, { value: string }>();
+const STARTS = new WeakMap<object, { value: string }>();
+const TAKEN = new WeakMap<object, { value: TakeAlong }>();
+
 function CopyPlanBody(p: BodyProps) {
   const { plan, today } = p;
   const style = useDateStyle();
   const nameField = useRef<HTMLInputElement>(null);
   const shown = useRef(false);
-  const chosen = useRef(false);
-  const [name, setName] = useState(p.preset.name);
-  const [start, setStart] = useState<string>(() => workingFrom(plan.calendar, toDay(today) + START_IN_DAYS));
-  const [take, setTake] = useState(p.preset.take);
+  const [opened] = useState(p.preset);
+  const [chosen, setChosen] = useKept(CHOSEN, p.ask, () => false);
+  const [name, setName] = useKept(NAMES, p.ask, () => opened.name);
+  const [start, setStart] = useKept(STARTS, p.ask, () => workingFrom(plan.calendar, toDay(today) + START_IN_DAYS));
+  const [take, setTake] = useKept(TAKEN, p.ask, () => opened.take);
   const [error, setError] = useState<string | null>(null);
   const dated = hasDates(plan);
   const { dates, again } = useCopyDates(p.registry, plan, dated ? start : null, today);
   useLayoutEffect(() => {
-    if (chosen.current || !dated || dates.k !== "ready") return;
+    if (chosen || !dated || dates.k !== "ready") return;
     const { calendar } = dates.value;
     setStart((preset) => workingFrom(calendar, toDay(preset)));
-  }, [dates, dated]);
+  }, [dates, dated, chosen]);
   useEffect(() => {
     shown.current = true;
     return () => {
@@ -177,7 +187,7 @@ function CopyPlanBody(p: BodyProps) {
     );
   };
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>): void => {
-    if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+    if (e.key !== "Enter" || isComposingKey(e)) return;
     e.preventDefault();
     create();
   };
@@ -190,6 +200,7 @@ function CopyPlanBody(p: BodyProps) {
   const range = dates.k === "ready" ? dates.value.span.range : null;
   return (
     <div className="sync-form copy-plan">
+      <AskIfTyped when={!p.files.creating && (name !== opened.name || chosen || p.ticks.some(([key]) => take[key] !== opened.take[key]))} />
       <label className="sync-field">
         <span>{COPY_TEXT.name}</span>
         <input
@@ -213,7 +224,7 @@ function CopyPlanBody(p: BodyProps) {
             max={LAST_PLAN_DATE}
             value={start}
             onChange={(e) => {
-              chosen.current = true;
+              setChosen(true);
               setStart(e.target.value);
               setError(null);
             }}
@@ -290,6 +301,7 @@ function FromPlan(p: Common & { ask: PlanAsk; session: PlanSession }) {
   return (
     <CopyPlanBody
       {...common}
+      ask={ask}
       plan={view.plan}
       today={view.today}
       preset={{ name: COPY_TEXT.nameOf(view.plan.name), take: PLAN_PRESET }}
@@ -313,6 +325,7 @@ function FromTemplate(p: Common & { ask: TemplateAsk; template: Template }) {
   return (
     <CopyPlanBody
       {...common}
+      ask={ask}
       plan={content.plan}
       today={p.clock.today()}
       preset={{ name: template.name, take: TEMPLATE_PRESET }}

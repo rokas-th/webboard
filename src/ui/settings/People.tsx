@@ -7,6 +7,7 @@ import { usePlanView, type PlanSession } from "../../store/session";
 import { ColourPop } from "../board/StepPopovers";
 import type { Point } from "../common/ContextMenu";
 import { useBackFromEdit, useBackLayer } from "../common/dismiss";
+import { isComposingKey } from "../common/keyboard";
 import { STALE_CONFIRM } from "../common/NativeConfirm";
 import { pointBelow } from "../common/pickMenu";
 import { toast } from "../../design/ui/Toast";
@@ -98,7 +99,7 @@ function Draft(p: { list: boolean; onAdd(name: string, by: DraftEnd): boolean; o
         value={name}
         onChange={(e) => setName(e.target.value)}
         onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing) return;
+          if (isComposingKey(e)) return;
           if (e.key === "Escape") {
             e.preventDefault();
             e.stopPropagation();

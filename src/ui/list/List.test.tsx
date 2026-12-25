@@ -1088,6 +1088,23 @@ describe("List columns on iPad", () => {
     }
   });
 
+  it.each([
+    { room: 1000, set: null, w: "334px" },
+    { room: 726, set: null, w: "210px" },
+    { room: 706, set: null, w: "190px" },
+    { room: 246, set: null, w: "180px" },
+    { room: 726, set: 184, w: "184px" },
+  ])("widens Name for the box to tick a task only by what the other columns leave: $room px, set to $set", async ({ room, set, w }) => {
+    window.localStorage.setItem(listKey(TEST_PLAN), JSON.stringify({ ...DEFAULT_LIST_PREFS, cols: DEFAULT_LIST_PREFS.cols.map((c) => (c.id === "name" ? { id: "name", w: set } : c)) }));
+    scrollerWidth(room);
+    const unstub = await ipadList();
+    try {
+      expect(colWidths()[0]).toBe(w);
+    } finally {
+      unstub();
+    }
+  });
+
   it("draws every header at least 96 pt wide, so a 44 pt title fits between the two 44 pt edges, and resizes no narrower", async () => {
     scrollerWidth(920);
     const unstub = await ipadList();

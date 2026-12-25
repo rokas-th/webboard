@@ -99,7 +99,15 @@ export function commitFocus(root: HTMLElement, what: string): boolean {
 
 export function letGoOfFocus(): boolean {
   const active = document.activeElement;
-  return !(active instanceof HTMLElement) || !reportsError(() => active.blur());
+  if (!(active instanceof HTMLElement)) return true;
+  return !reportsError(() => {
+    active.blur();
+    const { body } = document;
+    if (document.activeElement !== active || active === body) return;
+    body.tabIndex = -1;
+    body.focus({ preventScroll: true });
+    body.removeAttribute("tabindex");
+  });
 }
 
 export const UNSAVED_TITLE = T.common.discard.ask;
@@ -140,6 +148,13 @@ export function useCloseGuard(guard: DraftGuard | null): void {
     if (held === undefined) throw new Error("useCloseGuard set a guard it does not hold");
     held.guard = guard;
   });
+}
+
+const UNSAVED: DraftGuard = { title: UNSAVED_TITLE, message: T.common.discard.unsaved };
+
+export function AskIfTyped(p: { when: boolean }): null {
+  useCloseGuard(p.when ? UNSAVED : null);
+  return null;
 }
 
 export type AfterClose = () => void;
@@ -382,6 +397,16 @@ export function useBackLayer(element: RefObject<HTMLElement | null>, open: boole
     close();
     return true;
   });
+}
+
+const PAGE: RefObject<HTMLElement | null> = {
+  get current() {
+    return document.body;
+  },
+};
+
+export function useShellLayer(open: boolean, close: () => void): void {
+  useBackLayer(PAGE, open, close);
 }
 
 export function useBackFromEdit(field: RefObject<HTMLElement | null>, cancel: () => void): void {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState, type RefObject } from "react";
 import { normalizeName } from "../../actions/build";
 import { Refused } from "../../actions/intents";
 import type { PlanId } from "../../domain/model";
@@ -204,10 +204,21 @@ export interface PlanFiles {
   importPlan(): void;
 }
 
-export function usePlanFiles(registry: Registry, open: (id: PlanId) => void): PlanFiles {
-  const [creating, setCreating] = useState(false);
+export interface Creating {
+  now: boolean;
+  set(now: boolean): void;
+  ref: RefObject<boolean>;
+}
+
+export function useCreating(): Creating {
+  const [now, set] = useState(false);
+  const ref = useRef(false);
+  return { now, set, ref };
+}
+
+export function usePlanFiles(registry: Registry, open: (id: PlanId) => void, held: Creating): PlanFiles {
+  const { now: creating, set: setCreating, ref: creatingRef } = held;
   const [importing, setImporting] = useState(false);
-  const creatingRef = useRef(false);
   const importingRef = useRef(false);
   const create = (make: () => Promise<PlanId>, fail: (message: string) => void, made?: (id: PlanId) => void): void => {
     creatingRef.current = true;

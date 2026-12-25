@@ -1261,7 +1261,18 @@ describe("selecting several tasks", () => {
 
   it("lifts the phone's toasts over the bar and what stands below it", () => {
     expect(of('html[data-form="phone"][data-selbar] .toasts')["bottom"]).toBe("calc(26px + env(safe-area-inset-bottom) + var(--views-h, 0px) + var(--selbar-h))");
-    expect(of("html[data-tabbar][data-selbar] .toasts")["bottom"]).toBe("calc(10px + var(--tabbar-h) + var(--selbar-h))");
+    expect(of("html[data-tabbar][data-selbar] .toasts")["bottom"]).toBe("calc(10px + var(--tabbar-h) + var(--views-h, 0px) + var(--selbar-h))");
+  });
+
+  it("keeps a toast clear of the phone's view tabs, with no more weight than the rules for the tab bar", () => {
+    const at = (sel: string): number => sheet.rules.findIndex((r) => r.selector === sel && r.decls["bottom"] !== undefined);
+    const phone = ':where(html[data-form="phone"]) .toasts';
+    expect(of(phone)["bottom"]).toBe("calc(26px + env(safe-area-inset-bottom) + var(--views-h, 0px))");
+    expect([at(".toasts") >= 0, at(".toasts") < at(phone), at(phone) < at('html[data-tabbar="bar"] .toasts')]).toEqual([true, true, true]);
+  });
+
+  it("puts an open menu of the bar over the toasts", () => {
+    expect([of("html[data-selbar]:has(.selbar-host > .context-menu) .toasts")["z-index"], of(".toasts")["z-index"]]).toEqual(["20", "300"]);
   });
 
   it("puts the mark of a phone row left of its grip and its name", () => {
@@ -1275,12 +1286,12 @@ describe("selecting several tasks", () => {
     expect([".phone .tl-frame.rows-pick .tl-corner .days", ".phone .tl-frame.rows-pick .tl-row .days"].map((sel) => of(sel)["display"])).toEqual(["none", "none"]);
   });
 
-  it("puts the name and the count of the phone's filter line above its buttons in German, with no more weight than the rules that hide the line", () => {
+  it("puts the name and the count of the phone's filter line above its buttons, with no more weight than the rules that hide the line", () => {
     const narrow = sheet.rules.filter((r) => r.conditions.includes("@media (max-width: 600px)") && r.selector.includes(".phone-filter"));
     expect(narrow.map((r) => [r.selector, r.decls["display"] ?? r.decls["grid-area"]])).toEqual([
-      [':where(html[lang="de"]) .phone-filter:where(:has(> .filter-count))', "grid"],
-      ['html[lang="de"] .phone-filter:has(> .filter-count) > .phone-filter-name', "1 / 1 / 2 / 4"],
-      ['html[lang="de"] .phone-filter:has(> .filter-count) > .filter-count', "1 / 4"],
+      [".phone-filter:where(:has(> .filter-count))", "grid"],
+      [".phone-filter:has(> .filter-count) > .phone-filter-name", "1 / 1 / 2 / 4"],
+      [".phone-filter:has(> .filter-count) > .filter-count", "1 / 4"],
     ]);
     const at = (display: string): number => sheet.rules.findIndex((r) => r.selector.endsWith(".phone-filter:where(:has(> .filter-count))") === (display === "grid") && r.selector.includes(".phone-filter") && r.decls["display"] === display);
     expect([at("flex") < at("grid"), at("grid") < at("none")]).toEqual([true, true]);

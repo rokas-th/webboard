@@ -9,6 +9,7 @@ import type { PlanSession } from "../../store/session";
 import { templateFrom, type Template } from "../../store/templates";
 import { toast } from "../../design/ui/Toast";
 import { Dialog } from "../common/Dialog";
+import { AskIfTyped } from "../common/dismiss";
 import { Sheet } from "../common/Sheet";
 import { TEMPLATE_TEXT } from "./copyText";
 import { announceSaved, sourceOf, type SaveAsk } from "./templateFlows";
@@ -39,7 +40,10 @@ function NameDialog(p: { title: string; name: string; note: string | null; confi
       shown.current = false;
     };
   }, []);
-  useEffect(focusField, []);
+  useEffect(() => {
+    focusField();
+    if (name !== p.name) field.current?.setSelectionRange(name.length, name.length);
+  }, [p.frame]);
 
   const refuse = (e: unknown): void => {
     if (!(e instanceof Refused || e instanceof AppError)) throw e;
@@ -75,6 +79,7 @@ function NameDialog(p: { title: string; name: string; note: string | null; confi
         void submit();
       }}
     >
+      <AskIfTyped when={!pending && name !== p.name} />
       <label className="sync-field view-field">
         {TEMPLATE_TEXT.name}
         <input

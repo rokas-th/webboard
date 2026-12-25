@@ -17,6 +17,7 @@ import { CalendarBody, CALENDAR_DRAFT, type CalendarStash } from "../calendar/Ca
 import { Dialog, focusables } from "../common/Dialog";
 import { PERSON_TITLE } from "../people/text";
 import { letGoOfFocus, requestCloseOf, useBackLayer, useCloseGuard, type AfterClose, type CloseReason, type DraftGuard } from "../common/dismiss";
+import { isComposingKey } from "../common/keyboard";
 import { Sheet } from "../common/Sheet";
 import { toast } from "../../design/ui/Toast";
 import { Baselines } from "../panel/Baselines";
@@ -647,7 +648,7 @@ export function SettingsView(p: SettingsProps & SettingsWorld) {
     go(m.section.id, row ?? null);
   };
   const onSearchKey = (e: KeyboardEvent<HTMLInputElement>): void => {
-    if (e.nativeEvent.isComposing) return;
+    if (isComposingKey(e)) return;
     if (e.key === "ArrowDown") {
       const first = navRef.current?.querySelector<HTMLButtonElement>("button") ?? null;
       if (first === null) return;

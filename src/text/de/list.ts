@@ -82,7 +82,7 @@ export const list: ListText = {
   },
   resize: (title) => `Breite der Spalte ${q(title)} ändern`,
   columns: "Spalten",
-  move: (title) => `Spalte ${q(title)} verschieben`,
+  move: (title) => `${q(title)} verschieben`,
   handle: (command) => `Zum Verschieben ziehen · ${command ? "⌥↑ ⌥↓" : "Alt ↑ Alt ↓"}`,
   pinned: "fixiert",
   sortAndGroup: "Sortieren und gruppieren",

@@ -7,12 +7,12 @@ import { useTheme } from "../../design/theme/ThemeContext";
 import { tokensOf } from "../../design/theme/presets";
 import type { Clock } from "../../services/clock";
 import type { Registry } from "../../store/registry";
-import type { TemplateId } from "../../store/templates";
+import type { Template, TemplateId } from "../../store/templates";
 import { useNotes, usePlanView, type PlanSession } from "../../store/session";
 import type { SyncState } from "../../sync/manager";
 import { canReload, stopsArrival } from "../../sync/reload";
 import { docName, useSyncState } from "../../sync/SyncProvider";
-import { useBackLayer } from "../common/dismiss";
+import { useShellLayer } from "../common/dismiss";
 import { useHeightVar } from "../common/heightVar";
 import { useReadOnly } from "../common/readOnly";
 import { useSheetOpen } from "../common/Sheet";
@@ -35,11 +35,10 @@ import { useMadeToast } from "../shell/madeToast";
 import { moveAllToSpace } from "../shell/moving";
 import { FailedPlanView } from "../shell/PlanFailed";
 import { PurgeConfirm } from "../shell/PurgeConfirm";
-import { usePlanFiles, type PlanFiles, type PlanMain, type PlanSelection } from "../shell/selection";
+import { usePlanFiles, type Creating, type PlanFiles, type PlanMain, type PlanSelection } from "../shell/selection";
 import { ExampleButton, NewPlanButton } from "../shell/Sidebar";
 import { SyncStart } from "../shell/SyncStart";
-import { askSave, askTemplate, type SaveAsk } from "../shell/templateFlows";
-import { SaveTemplateDialog } from "../shell/TemplateNameDialog";
+import { askSave, askTemplate, type AskState, type SaveAsk } from "../shell/templateFlows";
 import { UpdatePreview } from "../shell/UpdatePreview";
 import { RemovedBanner } from "../sync/RemovedBanner";
 import { SyncActionButtons, syncMessage } from "../sync/SyncPanes";
@@ -84,7 +83,7 @@ function PlanDialog(p: { session: PlanSession; filtered: Filtered; dialog: Dialo
     case "revert":
       return <RevertDialog key={d.id} session={p.session} id={d.id} frame="sheet" onClose={p.onClose} />;
     case "save-view":
-      return <SaveView filtered={p.filtered} frame="sheet" onClose={p.onClose} />;
+      return <SaveView ask={d} filtered={p.filtered} frame="sheet" onClose={p.onClose} />;
     case "palette":
     case "item":
     case "share-join":
@@ -214,7 +213,7 @@ function OpenPlan(p: { session: PlanSession; registry: Registry; clock: Clock; t
   const pick = selecting ? picking.api : null;
   usePicksLetGo(session, picked, p.registry.device.deviceId);
   const main = useRef<HTMLDivElement>(null);
-  useBackLayer(main, selecting, picking.clear);
+  useShellLayer(selecting, picking.clear);
   const barLeft = useRef(false);
   useLayoutEffect(() => {
     if (!barLeft.current) return;
@@ -374,7 +373,7 @@ function listedName(registry: Registry, main: PlanMain, selected: PlanId | null)
   throw new Error(`Plan ${main.id} is not listed`);
 }
 
-export function PhoneShell(p: { registry: Registry; clock: Clock; selection: PlanSelection; calendar: RefObject<CalendarStash | null> }) {
+export function PhoneShell(p: { registry: Registry; clock: Clock; selection: PlanSelection; calendar: RefObject<CalendarStash | null>; copying: AskState<CopyAsk>; creating: Creating; onSaveTemplate(ask: SaveAsk | null): void; onRenameTemplate(template: Template): void }) {
   const { ui, setUi } = useUiValue();
   const { main, open, trashOwn } = p.selection;
   const device = useDevice().prefs;
@@ -384,8 +383,7 @@ export function PhoneShell(p: { registry: Registry; clock: Clock; selection: Pla
   const [emptyError, setEmptyError] = useState<string | null>(null);
   const [sheetError, setSheetError] = useState<string | null>(null);
   const [purging, setPurging] = useState<PlanId | null>(null);
-  const [copying, setCopying] = useState<CopyAsk | null>(null);
-  const [saving, setSaving] = useState<SaveAsk | null>(null);
+  const [copying, setCopying] = p.copying;
   const sheetShown = useRef(0);
   const live = useRef(true);
   useEffect(() => {
@@ -411,7 +409,7 @@ export function PhoneShell(p: { registry: Registry; clock: Clock; selection: Pla
     },
     [closePlans, open],
   );
-  const files = usePlanFiles(p.registry, openPlan);
+  const files = usePlanFiles(p.registry, openPlan, p.creating);
   const emptyFailed = (message: string): void => {
     if (live.current) setEmptyError(message);
     else toast(message, "bad");
@@ -443,7 +441,7 @@ export function PhoneShell(p: { registry: Registry; clock: Clock; selection: Pla
   };
   const saveTemplate = (): void => {
     if (session === null) throw new Error("PhoneShell: no open plan to save as a template");
-    setSaving(askSave(p.registry, session));
+    p.onSaveTemplate(askSave(p.registry, session));
   };
   const fromTemplate = (id: TemplateId): void => {
     closePlans();
@@ -533,6 +531,7 @@ export function PhoneShell(p: { registry: Registry; clock: Clock; selection: Pla
             onMoveAll={moveAll}
             onSync={openSync}
             onTemplate={fromTemplate}
+            onRenameTemplate={p.onRenameTemplate}
             onTable={tableFromPlans}
             onClose={closePlans}
           />
@@ -549,9 +548,6 @@ export function PhoneShell(p: { registry: Registry; clock: Clock; selection: Pla
             onMade={announceMade}
             onClose={() => setCopying((cur) => (cur === copying ? null : cur))}
           />
-        )}
-        {saving !== null && (
-          <SaveTemplateDialog ask={saving} session={session} registry={p.registry} clock={p.clock} frame="sheet" onClose={() => setSaving((cur) => (cur === saving ? null : cur))} />
         )}
         {ui.settings !== null && (
           <Settings

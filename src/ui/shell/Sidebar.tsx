@@ -2,7 +2,7 @@ import { useRef } from "react";
 import { PLAN_LIST_ID } from "../../design/host";
 import type { PlanId } from "../../domain/model";
 import { isGuestCopy, type PlanListing, type Registry } from "../../store/registry";
-import type { TemplateId } from "../../store/templates";
+import type { Template, TemplateId } from "../../store/templates";
 import { useSyncState } from "../../sync/SyncProvider";
 import { shareOffered } from "../../sync/offered";
 import { T } from "../../text";
@@ -52,6 +52,7 @@ interface SidebarProps {
   onJoinShare(): void;
   onPeople(id: PlanId): void;
   onTemplate(id: TemplateId): void;
+  onRenameTemplate(template: Template): void;
   source: OpenPlanSource | null;
 }
 
@@ -104,7 +105,7 @@ export function Sidebar(p: SidebarProps) {
       </ul>
       <LocalLine plans={p.plans} shown={canMove} onMoveAll={p.onMoveAll} />
       <EarlierLine registry={p.registry} />
-      <TemplatesSection registry={p.registry} root={nav} frame="dialog" onUse={p.onTemplate} />
+      <TemplatesSection registry={p.registry} root={nav} onUse={p.onTemplate} onRename={p.onRenameTemplate} />
       {sharing && <SharedSection registry={p.registry} copies={copies} selected={p.selected} onSelect={p.onSelect} onPeople={p.onPeople} onJoin={p.onJoinShare} />}
       {trashed.length > 0 && (
         <section aria-label={TEXT.trash}>

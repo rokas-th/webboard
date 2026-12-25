@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import type { PlanId } from "../../domain/model";
 import { isGuestCopy, type PlanListing, type Registry } from "../../store/registry";
-import type { TemplateId } from "../../store/templates";
+import type { Template, TemplateId } from "../../store/templates";
 import type { SyncState } from "../../sync/manager";
 import { syncOffered } from "../../sync/offered";
 import { canReload } from "../../sync/reload";
@@ -124,6 +124,7 @@ export function PlansSheet(p: {
   onMoveAll(ids: readonly PlanId[]): void;
   onSync(pane: SyncPane): void;
   onTemplate(id: TemplateId): void;
+  onRenameTemplate(template: Template): void;
   onTable(): void;
   onClose(): void;
 }) {
@@ -168,7 +169,7 @@ export function PlansSheet(p: {
         </ul>
         <LocalLine plans={plans} shown={canMove} onMoveAll={p.onMoveAll} />
         <EarlierLine registry={registry} />
-        <TemplatesSection registry={registry} root={nav} frame="sheet" onUse={p.onTemplate} />
+        <TemplatesSection registry={registry} root={nav} onUse={p.onTemplate} onRename={p.onRenameTemplate} />
         {trashed.length > 0 && (
           <section aria-label={TEXT.trash}>
             <div className="group-title">{TEXT.trash}</div>

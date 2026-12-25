@@ -2,15 +2,20 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Refused } from "../../actions/intents";
 import { CANCEL_LABEL } from "../../services/alert";
 import { Dialog } from "../common/Dialog";
+import { AskIfTyped } from "../common/dismiss";
+import { useKept } from "../common/kept";
 import { Sheet } from "../common/Sheet";
 import { SAVE, SAVE_VIEW_TITLE, VIEW_KEEPS, VIEW_NAME } from "./text";
 import type { Filtered } from "./useFiltered";
 import { useViewSaver } from "./views";
 
-export function SaveView(p: { filtered: Filtered; frame: "dialog" | "sheet"; onClose(): void }) {
+const NAMES = new WeakMap<object, { value: string }>();
+
+export function SaveView(p: { ask: object; filtered: Filtered; frame: "dialog" | "sheet"; onClose(): void }) {
   const { free, save } = useViewSaver(p.filtered);
   const field = useRef<HTMLInputElement>(null);
-  const [name, setName] = useState(free);
+  const [opened] = useState(free);
+  const [name, setName] = useKept(NAMES, p.ask, () => opened);
   const [refusal, setRefusal] = useState<string | null>(null);
   const errorId = useId();
 
@@ -19,7 +24,10 @@ export function SaveView(p: { filtered: Filtered; frame: "dialog" | "sheet"; onC
     field.current.focus();
     field.current.select();
   };
-  useEffect(focusField, []);
+  useEffect(() => {
+    focusField();
+    if (name !== opened) field.current?.setSelectionRange(name.length, name.length);
+  }, []);
 
   const submit = (e: FormEvent): void => {
     e.preventDefault();
@@ -36,6 +44,7 @@ export function SaveView(p: { filtered: Filtered; frame: "dialog" | "sheet"; onC
 
   const body = (
     <form className="view-form" noValidate onSubmit={submit}>
+      <AskIfTyped when={name !== opened} />
       <label className="sync-field view-field">
         {VIEW_NAME}
         <input

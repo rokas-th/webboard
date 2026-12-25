@@ -132,7 +132,7 @@ export function PhoneList(p: PhoneListProps) {
   };
 
   const flash = useRowFlash();
-  const state = useEditState(plan);
+  const state = useEditState(session, plan);
   const edit = useListEdit({ session, state, ctx, prefs, filtered, query: q, model, selecting: p.pick !== null, flash, cells: null });
   const { notice } = state.edit;
   const brought = useRef(edit.bring);

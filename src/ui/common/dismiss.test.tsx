@@ -302,6 +302,14 @@ describe("letGoOfFocus", () => {
     expect([letGoOfFocus(), onBlur.mock.calls.length, document.activeElement]).toEqual([true, 1, document.body]);
   });
 
+  it("takes the focus out of a field that keeps it over blur(), as a date field does on Android", () => {
+    const onBlur = vi.fn();
+    render(<Form onBlur={onBlur} />);
+    act(() => field().focus());
+    const blur = vi.spyOn(field(), "blur").mockImplementation(() => undefined);
+    expect([letGoOfFocus(), blur.mock.calls.length, onBlur.mock.calls.length, document.activeElement === field(), document.body.hasAttribute("tabindex")]).toEqual([true, 1, 1, false, false]);
+  });
+
   it("says so when the commit reported an error", () => {
     const onError = (e: ErrorEvent): void => e.preventDefault();
     render(

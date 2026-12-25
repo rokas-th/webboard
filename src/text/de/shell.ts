@@ -91,7 +91,7 @@ export const shell: ShellText = {
     moveAll: (n) => (n === 1 ? "Verschieben" : n === 2 ? "Beide verschieben" : `Alle ${amount(n)} verschieben`),
   },
   converted: {
-    title: "Aus einer .gantt-Datei umgewandelt",
+    title: "Aus einer .gantt-Datei",
     open: "Plan öffnen",
     from: (plan, file) => `Plan ${q(plan)} aus ${file}`,
     trimmed: (where) => `Leerzeichen am Anfang oder Ende entfernt bei ${where}`,

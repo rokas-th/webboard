@@ -419,6 +419,13 @@ describe("Settings in the modal frame", () => {
     expect(shownSection(m.root())).toEqual(["theme"]);
   });
 
+  it.each([{ isComposing: true }, { keyCode: 229 }])("leaves an Escape that belongs to the input method to it: %o", (more) => {
+    const m = mount();
+    typeSearch(m.root(), "theme");
+    fireEvent.keyDown(search(m.root()), { key: "Escape", ...more });
+    expect([search(m.root()).value, m.onClose.mock.calls.length]).toEqual(["theme", 0]);
+  });
+
   it("Escape in a search with text clears it and keeps Settings open; with none it closes", () => {
     const m = mount();
     typeSearch(m.root(), "theme");

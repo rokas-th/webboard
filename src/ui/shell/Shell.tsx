@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode, type RefObject } from "react";
-import { flushSync } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { Refused } from "../../actions/intents";
 import type { ItemId, PlanId } from "../../domain/model";
 import { usesNativeAlert } from "../../services/alert";
@@ -8,11 +8,11 @@ import { AppError } from "../../services/ipc";
 import { liveItems } from "../../store/copyPlan";
 import { SPACE_PREFIX } from "../../store/plan-id";
 import { isGuestCopy, type PlanListing, type Registry } from "../../store/registry";
-import type { TemplateId } from "../../store/templates";
+import type { Template, TemplateId } from "../../store/templates";
 import { useNotes, usePlanViewOf, type PlanSession } from "../../store/session";
 import { isTouchOs, readPlatform, shortcutsUseCommand, type Platform } from "../../platform";
-import { openersFrom } from "../common/Dialog";
-import { closeTopOverlay, commitFocus, letGoOfFocus, useBackLayer } from "../common/dismiss";
+import { openersFrom, returnLastTo } from "../common/Dialog";
+import { closeTopOverlay, commitFocus, letGoOfFocus, useShellLayer } from "../common/dismiss";
 import { Sheet } from "../common/Sheet";
 import { detailsOf } from "../common/errorText";
 import { useFieldAboveKeyboard } from "../common/keyboard";
@@ -89,7 +89,7 @@ import { usePaneEdgeReveal } from "../../design/ui/paneEdgeReveal";
 import { PANE_LIMITS, paneLayout, RAIL } from "../../design/ui/paneLayout";
 import { paneDevice, usePanes, type PaneDevice, type PaneKey, type PaneSet, type PaneState } from "../../design/ui/panes";
 import { NOT_A_PANE_OVERLAY, PaneOverlay } from "./PlanOverlay";
-import { useShellShape, type PlanListMode, type ToolbarTier } from "./planListMode";
+import { useShellShape, type PlanListMode, type Shape, type ToolbarTier } from "./planListMode";
 import { ConvertedReport } from "./ConvertedReport";
 import { ImportTable } from "./ImportTable";
 import { shownTable } from "./tableDraft";
@@ -99,12 +99,12 @@ import { shownUpdate, UpdatePreview } from "./UpdatePreview";
 import { PurgeConfirm } from "./PurgeConfirm";
 import { ReloadConfirm } from "./ReloadConfirm";
 import { moveAllToSpace } from "./moving";
-import { restorePlan, usePlanFiles, usePlanSelection, type PlanSelection } from "./selection";
+import { restorePlan, useCreating, usePlanFiles, usePlanSelection, type Creating, type PlanSelection } from "./selection";
 import { ExampleButton, NewPlanButton, Sidebar } from "./Sidebar";
 import { listAttention } from "./sidebarAttention";
 import { SyncStart } from "./SyncStart";
-import { askSave, askTemplate, type SaveAsk } from "./templateFlows";
-import { SaveTemplateDialog } from "./TemplateNameDialog";
+import { askSave, askTemplate, type AskState, type SaveAsk } from "./templateFlows";
+import { RenameTemplateDialog, SaveTemplateDialog } from "./TemplateNameDialog";
 import { Toolbar } from "./Toolbar";
 import { Tray } from "./Tray";
 import { useUpdates, useUpdateState } from "./UpdateLine";
@@ -118,13 +118,21 @@ export interface ShellProps {
   clock: Clock;
 }
 
+type Reshaping = RefObject<((to: Shape) => void) | null>;
+
 interface WideProps extends ShellProps {
   selection: PlanSelection;
   calendar: RefObject<CalendarStash | null>;
+  copying: AskState<CopyAsk>;
+  creating: Creating;
+  naming: boolean;
+  onSaveTemplate(ask: SaveAsk | null): void;
+  onRenameTemplate(template: Template): void;
   platform: Platform;
   listMode: WideMode;
   tier: ToolbarTier | null;
   size: WindowSize;
+  reshaping: Reshaping;
 }
 
 type CompactSheet = "plans" | "plan" | null;
@@ -300,7 +308,7 @@ function WideShell(p: WideProps) {
     },
     [selectPlan, closeDrawer],
   );
-  const files = usePlanFiles(registry, openPlan);
+  const files = usePlanFiles(registry, openPlan, p.creating);
   const { creating, importing, importPlan } = files;
   const [namingPlan, setNamingPlan] = useState<PlanId | null>(null);
   const newPlan = (): void => files.newPlan(T.names.newPlan, (message) => toast(message, "bad"), setNamingPlan);
@@ -309,8 +317,7 @@ function WideShell(p: WideProps) {
   const [sheet, setSheet] = useState<CompactSheet>(null);
   const [printing, setPrinting] = useState(false);
   const [purging, setPurging] = useState<PlanId | null>(null);
-  const [copying, setCopying] = useState<CopyAsk | null>(null);
-  const [saving, setSaving] = useState<SaveAsk | null>(null);
+  const [copying, setCopying] = p.copying;
   const root = useRef<HTMLDivElement>(null);
   const drawerDroppedFocus = useRef<Drawer | null>(null);
   const selectedItem = useRef<ItemId | null>(ui.selected);
@@ -351,9 +358,9 @@ function WideShell(p: WideProps) {
   const inspectorHolds = session !== null;
   const edges = device === "desk" && listMode === "column";
   usePaneEdgeReveal(appBody, edges);
-  const layoutOf = (set: PaneSet, hidden: boolean = modalHidesInspector) =>
+  const layoutOf = (set: PaneSet, hidden: boolean = modalHidesInspector, w: number = size.w) =>
     paneLayout({
-      window: size.w,
+      window: w,
       base: listMode,
       outlined: timeline,
       panes: inspectorHolds && !hidden ? set : { ...set, inspector: { ...set.inspector, open: false } },
@@ -361,6 +368,22 @@ function WideShell(p: WideProps) {
       rails: { list: edges, inspector: edges && session !== null && !hidden },
     });
   const layout = layoutOf(panes);
+  const { reshaping } = p;
+  useLayoutEffect(() => {
+    reshaping.current = (to) => {
+      const field = document.activeElement;
+      const detail = field === null ? null : field.closest('[data-detail="column"], [data-detail="drawer"]');
+      if (detail === null) return;
+      const stays = to.mode === listMode && wideDevice(to.platform, to.window) === device && layoutOf(panes, modalHidesInspector, to.window.w).inspector.mode === layout.inspector.mode;
+      if (stays) return;
+      const inDrawer = detail.closest(".inspector-overlay") !== null;
+      flushSync(letGoOfFocus);
+      if (inDrawer) drawerDroppedFocus.current = "inspector";
+    };
+    return () => {
+      reshaping.current = null;
+    };
+  });
   const listDrawer = drawerAsked === "list" && layout.list.mode === "overlay";
   const inspectorDrawer = drawerAsked === "inspector" && layout.inspector.mode === "overlay" && session !== null;
   const drawerOpen = listDrawer || inspectorDrawer;
@@ -461,7 +484,7 @@ function WideShell(p: WideProps) {
     const back = rows.find((r) => (r.dataset.lrow ?? r.dataset.card ?? r.dataset.row) === left.anchor) ?? rows[0] ?? document.querySelector<HTMLElement>(".plan-head button");
     back?.focus({ preventScroll: true });
   });
-  useBackLayer(root, picking.state.selecting, picking.clear);
+  useShellLayer(picking.state.selecting, picking.clear);
   usePicksLetGo(session, picking.state.picked, registry.device.deviceId);
   useLayoutEffect(() => {
     modalUp.current = itemModal;
@@ -581,7 +604,7 @@ function WideShell(p: WideProps) {
   };
   const saveTemplate = (): void => {
     if (session === null) throw new Error("Shell: no open plan to save as a template");
-    setSaving(askSave(registry, session));
+    p.onSaveTemplate(askSave(registry, session));
   };
   const closePlanList = (): void =>
     flushSync(() => {
@@ -949,6 +972,7 @@ function WideShell(p: WideProps) {
         openPeople();
       }}
       onTemplate={fromTemplate}
+      onRenameTemplate={p.onRenameTemplate}
       source={session === null || liveItems(session.view().plan).length === 0 ? null : { name: session.view().plan.name, onDuplicate: copyFromList }}
     />
   );
@@ -1001,7 +1025,7 @@ function WideShell(p: WideProps) {
         </Sheet>
       )}
       {session !== null && selectedItemShown !== null && (
-        <Sheet open={sheet === null && ui.settings === null && quiet !== selectedItemShown} title={itemName(session, selectedItemShown)} onClose={() => setUi({ selected: null })}>
+        <Sheet open={sheet === null && ui.settings === null && copying === null && !p.naming && quiet !== selectedItemShown} title={itemName(session, selectedItemShown)} onClose={() => setUi({ selected: null })}>
           {itemDetail(selectedItemShown, session, "drawer")}
         </Sheet>
       )}
@@ -1010,7 +1034,7 @@ function WideShell(p: WideProps) {
 
   const listColumn = layout.list.mode === "column" ? layout.list.w : null;
   const inspectorColumn = layout.inspector.mode === "column" && session !== null ? layout.inspector.w : null;
-  useBackLayer(root, inspectorColumn !== null && selectedItemShown !== null, () => {
+  useShellLayer(inspectorColumn !== null && selectedItemShown !== null, () => {
     if (commitColumn()) setUi({ selected: null });
   });
   const listDrawerW = layout.list.mode === "overlay" ? layout.list.w : null;
@@ -1022,7 +1046,9 @@ function WideShell(p: WideProps) {
     focusLeftList.current = false;
     const button = sidebarButton.current;
     if (button === null) throw new Error("Shell: focus left the plan list, but no Plan list button is in the page to take it");
-    button.focus();
+    const modal = document.activeElement?.closest('[aria-modal="true"]') ?? null;
+    if (modal === null) button.focus();
+    else returnLastTo(modal, button);
   }, [listShown]);
   const listSlotMode = layout.list.mode;
   const inspectorButtonShown = !sheetBase && session !== null;
@@ -1263,7 +1289,7 @@ function WideShell(p: WideProps) {
         {session !== null && ui.dialog !== null && ui.dialog.t === "revert" && (
           <RevertDialog key={ui.dialog.id} session={session} id={ui.dialog.id} onClose={() => setUi({ dialog: null })} />
         )}
-        {filtered !== null && ui.dialog !== null && ui.dialog.t === "save-view" && <SaveView key={filtered.ctx.view.plan.id} filtered={filtered} frame="dialog" onClose={closeDialog} />}
+        {filtered !== null && ui.dialog !== null && ui.dialog.t === "save-view" && <SaveView key={filtered.ctx.view.plan.id} ask={ui.dialog} filtered={filtered} frame="dialog" onClose={closeDialog} />}
         {ui.dialog !== null && ui.dialog.t === "palette" && <Palette commands={commands(ctx)} onClose={closeDialog} />}
         {ui.dialog !== null && ui.dialog.t === "share-join" && <JoinShareDialog onOpened={openPlan} onClose={closeDialog} />}
         {guest !== undefined && ui.dialog !== null && ui.dialog.t === "share-people" && <GuestPeopleDialog key={guest.id} share={guest} name={listing?.name ?? T.shell.sharedPlan} onClose={closeDialog} />}
@@ -1285,9 +1311,6 @@ function WideShell(p: WideProps) {
         {copying !== null && (
           <CopyPlanDialog ask={copying} session={session} registry={registry} clock={p.clock} files={files} onMade={copyMade} onClose={() => setCopying((cur) => (cur === copying ? null : cur))} />
         )}
-        {saving !== null && (
-          <SaveTemplateDialog ask={saving} session={session} registry={registry} clock={p.clock} frame="dialog" onClose={() => setSaving((cur) => (cur === saving ? null : cur))} />
-        )}
         <Toasts />
       </div>
     </OpenChoice.Provider>
@@ -1295,10 +1318,14 @@ function WideShell(p: WideProps) {
   return <DetailContext.Provider value={detailApi}>{app}</DetailContext.Provider>;
 }
 
-function ShownShell(p: ShellProps & { platform: Platform; listMode: PlanListMode; tier: ToolbarTier | null; size: WindowSize }) {
+function ShownShell(p: ShellProps & { platform: Platform; listMode: PlanListMode; tier: ToolbarTier | null; size: WindowSize; reshaping: Reshaping }) {
   const selection = usePlanSelection(p.registry);
   const { settings, dialog } = useUiValue().ui;
   const calendar = useRef<CalendarStash | null>(null);
+  const copying = useState<CopyAsk | null>(null);
+  const creating = useCreating();
+  const [saving, setSaving] = useState<SaveAsk | null>(null);
+  const [renaming, setRenaming] = useState<Template | null>(null);
   useEffect(() => {
     if (settings === null) calendar.current = null;
   }, [settings]);
@@ -1307,13 +1334,22 @@ function ShownShell(p: ShellProps & { platform: Platform; listMode: PlanListMode
   useEffect(() => {
     if (!choosing) choice.current = null;
   }, [choosing]);
+  const shared = { registry: p.registry, clock: p.clock, selection, calendar, copying, creating, onSaveTemplate: setSaving, onRenameTemplate: setRenaming };
+  const frame = p.listMode === "phone" ? "sheet" : "dialog";
+  const { main } = selection;
   return (
     <ChoiceStashes.Provider value={choice}>
       {p.listMode === "phone" ? (
-        <PhoneShell registry={p.registry} clock={p.clock} selection={selection} calendar={calendar} />
+        <PhoneShell {...shared} />
       ) : (
-        <WideShell registry={p.registry} clock={p.clock} selection={selection} calendar={calendar} platform={p.platform} listMode={p.listMode} tier={p.tier} size={p.size} />
+        <WideShell {...shared} naming={saving !== null || renaming !== null} platform={p.platform} listMode={p.listMode} tier={p.tier} size={p.size} reshaping={p.reshaping} />
       )}
+      {saving !== null &&
+        createPortal(
+          <SaveTemplateDialog ask={saving} session={main.k === "open" ? main.session : null} registry={p.registry} clock={p.clock} frame={frame} onClose={() => setSaving((cur) => (cur === saving ? null : cur))} />,
+          document.body,
+        )}
+      {renaming !== null && createPortal(<RenameTemplateDialog key={renaming.id} template={renaming} registry={p.registry} frame={frame} onClose={() => setRenaming(null)} />, document.body)}
     </ChoiceStashes.Provider>
   );
 }
@@ -1338,7 +1374,9 @@ export function Shell(p: ShellProps) {
     },
     [setUi],
   );
-  const { platform, mode: listMode, tier, window: size } = useShellShape(onSwitch);
+  const reshaping = useRef<((to: Shape) => void) | null>(null);
+  const onReshape = useCallback((to: Shape): void => reshaping.current?.(to), []);
+  const { platform, mode: listMode, tier, window: size } = useShellShape(onSwitch, onReshape);
   useNativeBackground(p.registry.device.platform);
   useNativeScheme();
   useAppliedLook();
@@ -1362,7 +1400,7 @@ export function Shell(p: ShellProps) {
   }, []);
   return (
     <UiContext.Provider value={uiValue}>
-      <ShownShell registry={p.registry} clock={p.clock} platform={platform} listMode={listMode} tier={tier} size={size} />
+      <ShownShell registry={p.registry} clock={p.clock} platform={platform} listMode={listMode} tier={tier} size={size} reshaping={reshaping} />
     </UiContext.Provider>
   );
 }

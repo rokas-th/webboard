@@ -32,7 +32,7 @@ export function toolbarTier(m: { form: FormFactor; width: number; platform: Plat
 
 type WidthClass = "regular" | "compact";
 
-interface Shape {
+export interface Shape {
   platform: Platform;
   form: FormFactor;
   width: WidthClass;
@@ -62,13 +62,14 @@ const sameShape = (a: Shape, b: Shape): boolean =>
 
 const shellOf = (mode: PlanListMode): ShellKind => (mode === "phone" ? "phone" : "wide");
 
-export function useShellShape(onSwitch: (to: ShellKind) => void): { platform: Platform; mode: PlanListMode; tier: ToolbarTier | null; window: { w: number; h: number } } {
+export function useShellShape(onSwitch: (to: ShellKind) => void, onReshape: (to: Shape) => void): { platform: Platform; mode: PlanListMode; tier: ToolbarTier | null; window: { w: number; h: number } } {
   const before = useCallback(
     (was: Shape, next: Shape): void => {
       const to = shellOf(next.mode);
       if (shellOf(was.mode) !== to) onSwitch(to);
+      else if (to === "wide") onReshape(next);
     },
-    [onSwitch],
+    [onSwitch, onReshape],
   );
   const { platform, form, width, mode, tier, window: size } = useWindowValue(readShape, sameShape, before);
   useStampForm(form);

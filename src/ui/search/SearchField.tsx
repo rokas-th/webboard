@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
+import { isComposingKey } from "../common/keyboard";
 import { Popover } from "../common/Popover";
 import { SEARCH, SEARCH_THIS_PLAN } from "./text";
 
@@ -36,7 +37,7 @@ function SearchInput(p: SearchProps & { input: RefObject<HTMLInputElement | null
       p.onQuery("");
       return;
     }
-    if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+    if (e.key !== "Enter" || isComposingKey(e)) return;
     e.preventDefault();
     p.onFirst();
     p.onPicked();

@@ -1055,6 +1055,7 @@ function withEarlierPlans(f) {
 const withoutSync = (f) => ({ ...copyOf(f), platform: { ...f.platform, sync: "absent" } });
 
 export function buildFixtures() {
+  const convertedPlan = converted(GANTT_SOURCE);
   const mesaOnMac = fixtureOf([mesa(mesaLog("mesaM"))]);
   const unreadable = fixtureOf([mesa(unreadableLog())]);
   const scale = fixtureOf([{ id: PLAN_IDS.scale, name: "Scale: 1,000 items", log: scaleLog() }]);
@@ -1149,7 +1150,8 @@ export function buildFixtures() {
     "share-owner-stopping": ownedPlan({ stage: "ending", answers: { share_end: { __reject: { ...SHARE_END_REFUSED } } } }),
     "share-viewer": sharedPlan({ role: "viewer", state: "live" }),
     "share-removed": sharedPlan({ role: "editor", state: "removed" }),
-    converted: converted(GANTT_SOURCE),
+    converted: convertedPlan,
+    "converted-android-phone": onAndroidPhone(convertedPlan),
     "converted-people": converted(GANTT_PEOPLE_SOURCE),
     "converted-trimmed": converted(GANTT_TRIMMED_SOURCE),
     update: updating(),

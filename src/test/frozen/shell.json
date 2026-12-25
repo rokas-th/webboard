@@ -86,7 +86,7 @@
   "shell.local.moveAll(1)": "Move it",
   "shell.local.moveAll(2)": "Move both",
   "shell.local.moveAll(3)": "Move all 3",
-  "shell.converted.title": "Converted from a .gantt file",
+  "shell.converted.title": "From a .gantt file",
   "shell.converted.open": "Open plan",
   "shell.converted.from(\"MESA 1.0\", \"mesa.gantt\")": "Plan “MESA 1.0” from mesa.gantt",
   "shell.converted.trimmed(\"1 item name\")": "Spaces removed at the start or end of 1 item name",

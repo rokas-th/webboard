@@ -11,7 +11,7 @@ export const common = {
   views: "Views",
   key: { ctrl: "Ctrl", shift: "Shift", alt: "Alt", space: "Space", enter: "Return", delete: "Delete", deleteMac: "Delete", escape: "Esc" },
   view: { timeline: "Timeline", board: "Board", list: "List" },
-  discard: { ask: "Discard unsaved changes?", keep: "Keep editing", discard: "Discard" },
+  discard: { ask: "Discard unsaved changes?", unsaved: "Nothing has been saved yet.", keep: "Keep editing", discard: "Discard" },
   staleConfirm: "Nothing was changed: that confirmation was no longer current.",
   hapticsOff: (why: string): string => `${why} Haptics are off until WebBoard restarts.`,
   back: {

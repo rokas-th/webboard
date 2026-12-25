@@ -60,4 +60,4 @@ export function useRoomAboveKeyboard(on: boolean, place: () => HTMLElement, brin
 
 const COMPOSING_CODE = 229;
 
-export const isComposingKey = (e: KeyboardEvent): boolean => e.nativeEvent.isComposing || e.keyCode === COMPOSING_CODE;
+export const isComposingKey = (e: KeyboardEvent): boolean => e.keyCode === COMPOSING_CODE || (e.nativeEvent.isComposing && readPlatform(window).os !== "android");

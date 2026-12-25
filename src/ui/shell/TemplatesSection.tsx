@@ -1,5 +1,4 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { createPortal } from "react-dom";
 import type { Registry } from "../../store/registry";
 import type { Template, TemplateId, TemplatesState } from "../../store/templates";
 import { inFlight } from "../../design/ui/inFlight";
@@ -7,7 +6,6 @@ import type { PickRow } from "../common/ContextMenu";
 import { pointBelowEnd, usePickMenu } from "../common/pickMenu";
 import { TEMPLATE_TEXT } from "./copyText";
 import { deleteTemplate, startNewList, useTemplates } from "./templateFlows";
-import { RenameTemplateDialog } from "./TemplateNameDialog";
 
 const MENU = TEMPLATE_TEXT.menu;
 
@@ -67,10 +65,9 @@ function Trouble(p: { registry: Registry; message: string; canReset: boolean; on
   );
 }
 
-export function TemplatesSection(p: { registry: Registry; root: RefObject<HTMLElement | null>; frame: "dialog" | "sheet"; onUse(id: TemplateId): void }) {
+export function TemplatesSection(p: { registry: Registry; root: RefObject<HTMLElement | null>; onUse(id: TemplateId): void; onRename(template: Template): void }) {
   const state = useTemplates(p.registry);
   const menu = usePickMenu(MENU);
-  const [renaming, setRenaming] = useState<Template | null>(null);
   const { leave, stay } = useHandOver(p.root, state);
   if (state.k === "loading" || (state.k === "ready" && state.list.length === 0)) return null;
 
@@ -80,7 +77,7 @@ export function TemplatesSection(p: { registry: Registry; root: RefObject<HTMLEl
   };
   const chosen = (t: Template, index: number, button: HTMLElement) => (id: string): void => {
     button.focus();
-    if (id === "rename") setRenaming(t);
+    if (id === "rename") p.onRename(t);
     else if (id === "delete") void remove(t, index);
     else throw new Error(`${MENU}: no row ${id}`);
   };
@@ -111,7 +108,6 @@ export function TemplatesSection(p: { registry: Registry; root: RefObject<HTMLEl
         </ul>
       )}
       {menu.node}
-      {renaming !== null && createPortal(<RenameTemplateDialog key={renaming.id} template={renaming} registry={p.registry} frame={p.frame} onClose={() => setRenaming(null)} />, document.body)}
     </section>
   );
 }

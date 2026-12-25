@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, type ClipboardEvent, type KeyboardEvent } from "react";
+import { readPlatform } from "../../platform";
 import { letGoOfFocus, useBackLayer } from "../common/dismiss";
 import { isComposingKey } from "../common/keyboard";
 import { pasted } from "./paste";
@@ -15,6 +16,8 @@ export interface AddFieldProps {
   onFocus(): void;
   onBlur(): void;
 }
+
+const enterHint = (): "done" | "enter" => (readPlatform(window).os === "android" ? "done" : "enter");
 
 export function AddField(p: AddFieldProps) {
   const field = useRef<HTMLInputElement>(null);
@@ -71,7 +74,7 @@ export function AddField(p: AddFieldProps) {
         aria-label={addTaskLabel(p.section)}
         aria-invalid={p.refusal === null ? undefined : true}
         aria-describedby={p.refusal ?? undefined}
-        enterKeyHint="enter"
+        enterKeyHint={enterHint()}
         autoCapitalize="sentences"
         autoComplete="off"
         autoCorrect="off"

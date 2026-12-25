@@ -464,3 +464,26 @@ describe("a selection on the phone", () => {
     expect(uiNow().selecting).toBe(false);
   });
 });
+
+describe("text in an add field", () => {
+  const field = (): HTMLInputElement => {
+    const el = one('[data-add="outline:g"] input');
+    if (!(el instanceof HTMLInputElement)) throw new Error("no add field");
+    return el;
+  };
+
+  it("outlives a change of view and a fold", async () => {
+    const t = await opened();
+    const before = t.session.nextUndo();
+    fireEvent.change(field(), { target: { value: "Order steel" } });
+    setUiNow({ view: "board" });
+    await settle();
+    setUiNow({ view: "list" });
+    await settle();
+    expect(field().value).toBe("Order steel");
+    await unfold();
+    expect(field().value).toBe("Order steel");
+    await fold();
+    expect([field().value, t.session.nextUndo()]).toEqual(["Order steel", before]);
+  });
+});

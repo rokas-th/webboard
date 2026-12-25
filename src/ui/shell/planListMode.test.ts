@@ -67,7 +67,7 @@ describe("useShellShape().mode", () => {
   it("follows the window width across 700 on an iPad", () => {
     setPlatform(IPAD);
     setScreen(834, 1194);
-    const { result } = renderHook(() => useShellShape(() => undefined).mode);
+    const { result } = renderHook(() => useShellShape(() => undefined, () => undefined).mode);
     expect([result.current, document.documentElement.dataset.width]).toEqual(["overlay", "regular"]);
     act(() => {
       Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 699 });
@@ -84,14 +84,14 @@ describe("useShellShape().mode", () => {
   it("stamps the width class from the same 700 on every platform", () => {
     setPlatform(MAC);
     setScreen(834, 1194);
-    const { result } = renderHook(() => useShellShape(() => undefined).mode);
+    const { result } = renderHook(() => useShellShape(() => undefined, () => undefined).mode);
     expect([result.current, document.documentElement.dataset.width]).toEqual(["sheet", "regular"]);
   });
 
   it("turns into the column at the full form and stamps the form", () => {
     setPlatform(IPAD);
     setScreen(834, 1194);
-    const { result } = renderHook(() => useShellShape(() => undefined).mode);
+    const { result } = renderHook(() => useShellShape(() => undefined, () => undefined).mode);
     expect([result.current, document.documentElement.dataset.form]).toEqual(["overlay", "compact"]);
     act(() => setScreen(1194, 834));
     expect([result.current, document.documentElement.dataset.form]).toEqual(["column", "full"]);
@@ -172,7 +172,7 @@ describe("useShellShape", () => {
   ])("follows the window width on %s", (_, platform) => {
     setPlatform(platform);
     setScreen(834, 1194);
-    const { result } = renderHook(() => useShellShape(() => undefined).tier);
+    const { result } = renderHook(() => useShellShape(() => undefined, () => undefined).tier);
     expect(result.current).toBe("narrow");
     act(() => {
       Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: MEDIUM_MIN });
@@ -193,7 +193,7 @@ describe("useShellShape", () => {
     setScreen(412, 915);
     const seen: string[] = [];
     const { result } = renderHook(() => {
-      const shape = useShellShape((to) => seen.push(`to ${to}`));
+      const shape = useShellShape((to) => seen.push(`to ${to}`), () => undefined);
       if (seen[seen.length - 1] !== shape.mode) seen.push(shape.mode);
       return shape;
     });
@@ -210,7 +210,7 @@ describe("useShellShape", () => {
     setPlatform(ANDROID_TABLET);
     setScreen(800, 1280);
     const onSwitch = vi.fn();
-    const { result } = renderHook(() => useShellShape(onSwitch));
+    const { result } = renderHook(() => useShellShape(onSwitch, () => undefined));
     const deviceNow = (): string => paneDevice(result.current.platform, result.current.window.w, result.current.window.h);
     const before = [result.current.mode, deviceNow()];
     expect(before).toEqual(["overlay", "padPortrait"]);
@@ -226,7 +226,7 @@ describe("useShellShape", () => {
   it("is null on macOS at the same width", () => {
     setPlatform(MAC);
     setScreen(834, 1194);
-    const { result } = renderHook(() => useShellShape(() => undefined).tier);
+    const { result } = renderHook(() => useShellShape(() => undefined, () => undefined).tier);
     expect(result.current).toBeNull();
   });
 });

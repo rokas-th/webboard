@@ -86,7 +86,7 @@ export const shell = {
     moveAll: (n: number): string => (n === 1 ? "Move it" : n === 2 ? "Move both" : `Move all ${n}`),
   },
   converted: {
-    title: "Converted from a .gantt file",
+    title: "From a .gantt file",
     open: "Open plan",
     from: (plan: string, file: string): string => `Plan ${q(plan)} from ${file}`,
     trimmed: (where: string): string => `Spaces removed at the start or end of ${where}`,

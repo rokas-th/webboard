@@ -10,6 +10,8 @@ export const TOUCH_EDGE_OVERHANG = 22;
 
 export const DATE_HEAD_MIN = 104;
 
+export const TOUCH_BOX = 30;
+
 const DATED: ReadonlySet<ColumnId> = new Set<ColumnId>(["start", "end"]);
 
 export const minWidthOn = (id: ColumnId, touch: boolean, dates: DateFormat): number =>

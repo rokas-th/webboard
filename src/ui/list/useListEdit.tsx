@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { refusal as REFUSAL } from "../../actions/copy";
 import { newItemsIntent, type AddAt } from "../../actions/newItem";
@@ -97,11 +97,19 @@ const NONE_EDITED: ReadonlySet<ItemId> = new Set();
 
 const blankEdit = (plan: PlanId): Edit => ({ plan, drafts: NO_DRAFTS, focus: null, cell: null, land: null, hold: null, notice: null, bring: 0, refocus: 0 });
 
-export function useEditState(plan: PlanId): EditState {
-  const [kept, setKept] = useState<Edit>(() => blankEdit(plan));
-  if (kept.plan !== plan) setKept(blankEdit(plan));
+const typedIn = new WeakMap<PlanSession, ReadonlyMap<string, Draft>>();
+
+export function useEditState(session: PlanSession, plan: PlanId): EditState {
+  const opened = (): Edit => ({ ...blankEdit(plan), drafts: typedIn.get(session) ?? NO_DRAFTS });
+  const [kept, setKept] = useState<Edit>(opened);
+  if (kept.plan !== plan) setKept(opened());
   const patch = useCallback<Patch>((change) => setKept((was) => (was.plan === plan ? { ...was, ...change(was) } : was)), [plan]);
-  return { edit: kept.plan === plan ? kept : blankEdit(plan), patch };
+  const edit = kept.plan === plan ? kept : opened();
+  const { drafts } = edit;
+  useLayoutEffect(() => {
+    typedIn.set(session, drafts);
+  }, [session, drafts]);
+  return { edit, patch };
 }
 
 const without = (drafts: ReadonlyMap<string, Draft>, gone: (key: string) => boolean): ReadonlyMap<string, Draft> => new Map([...drafts].filter(([key]) => !gone(key)));

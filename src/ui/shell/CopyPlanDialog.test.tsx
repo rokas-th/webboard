@@ -18,7 +18,7 @@ import { DATE_UNREADABLE } from "../copy";
 import { askCopy, CopyPlanDialog, type CopyAsk } from "./CopyPlanDialog";
 import { COPY_TEXT } from "./copyText";
 import type { Made } from "./madeToast";
-import { usePlanFiles } from "./selection";
+import { useCreating, usePlanFiles } from "./selection";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
 
@@ -81,7 +81,7 @@ async function shown(t: TestSession, create?: (r: ImportResult) => Promise<PlanI
   const Host = () => {
     const [session, setSession] = useState<PlanSession | null>(t.session);
     const [open, setOpen] = useState(true);
-    const files = usePlanFiles(registry, (id) => opened.push(id));
+    const files = usePlanFiles(registry, (id) => opened.push(id), useCreating());
     setters[0] = setSession;
     const close = (): void => {
       closed();

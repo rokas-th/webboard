@@ -171,6 +171,7 @@ function decoded(f: Fixture, doc: string) {
 }
 
 const ANDROID_STATES = {
+  "converted-android-phone": { of: "converted", idiom: "phone" },
   "empty-android-phone": { of: "empty", idiom: "phone" },
   "mesa-android-pad": { of: "mesa", idiom: "pad" },
   "mesa-android-phone": { of: "mesa", idiom: "phone" },
@@ -253,6 +254,7 @@ describe("layout fixtures", () => {
       "choices",
       "choices-ios-pad",
       "converted",
+      "converted-android-phone",
       "converted-people",
       "converted-trimmed",
       "empty",
@@ -1068,7 +1070,7 @@ describe("layout fixtures", () => {
       resetTauri(answersOf(f));
       setPlatform(f.platform);
       if (name === "mesa-ios-phone" || name === "mesa-steps-ios-phone" || name === "mesa-people-ios-phone" || name === "mesa-defaults-ios-phone" || name === "mesa-table-ios-phone") setScreen(390, 844);
-      if (name === "mesa-ios-pad" || name === "mesa-steps-ios-pad" || name === "mesa-people-ios-pad" || name === "mesa-defaults-ios-pad" || name === "mesa-table-ios-pad" || name === "mesa-templates-ios-pad") setScreen(834, 1194);
+      if (name === "mesa-ios-pad" || name === "mesa-steps-ios-pad" || name === "mesa-people-ios-pad" || name === "mesa-defaults-ios-pad" || name === "mesa-table-ios-pad" || name === "mesa-templates-ios-pad" || name === "update-ios-pad") setScreen(834, 1194);
       if (f.platform.os === "android" && f.platform.idiom === "phone") setScreen(412, 915);
       if (f.platform.os === "android" && f.platform.idiom === "pad") setScreen(800, 1280);
       const registry = await Registry.open({ clock: fixedClock("2026-11-09") });

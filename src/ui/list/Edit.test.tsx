@@ -388,6 +388,15 @@ describe("the keys in a cell", () => {
     expect([at(), editor().value, t.session.nextUndo()]).toEqual(["a.name", "Kuppel", before]);
   });
 
+  it("moves on from a name on Android while the keyboard still composes the last word", async () => {
+    setPlatform(ANDROID_TABLET);
+    const t = await list();
+    open("a", "name");
+    type("Kuppel");
+    key("Enter", { isComposing: true });
+    expect([t.session.view().plan.items.get("a")?.name, at()]).toEqual(["Kuppel", "b.name"]);
+  });
+
   it("keeps letters, arrows and Delete to the text", async () => {
     const t = await list();
     const before = t.session.nextUndo();
