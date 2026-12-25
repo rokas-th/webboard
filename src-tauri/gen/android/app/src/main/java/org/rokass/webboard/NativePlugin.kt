@@ -57,8 +57,7 @@ private class Picked(val name: String, val size: Long?)
 class NativePlugin(activity: Activity) : Plugin(activity) {
   companion object {
     private var asking: Invoke? = null
-    val waiting: Boolean get() = asking != null
-    val saving: Boolean get() = asking?.command == "save"
+    val asked: String? get() = asking?.command
   }
 
   // The activity in the constructor is gone once Android has created another one.

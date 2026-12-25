@@ -7,4 +7,5 @@
     <string name="webview_too_old_close">Close</string>
     <string name="webview_no_store">This device has no app store or browser to open. Update Android System WebView in the way this device updates its apps, then open WebBoard again.</string>
     <string name="export_interrupted">The export was interrupted. Export again.</string>
+    <string name="import_interrupted">The import was interrupted. Pick the file again.</string>
 </resources>

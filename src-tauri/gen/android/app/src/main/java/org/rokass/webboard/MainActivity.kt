@@ -18,17 +18,17 @@ import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 
-private const val SAVING = "saving"
+private const val ASKED = "asked"
 
 class MainActivity : TauriActivity() {
   private var webView: WebView? = null
-  private var interrupted = false
+  private var interrupted: String? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
     val dark = SystemBarStyle.dark(Color.TRANSPARENT)
     enableEdgeToEdge(dark, dark)
     super.onCreate(savedInstanceState)
-    interrupted = savedInstanceState?.getBoolean(SAVING) == true
+    interrupted = savedInstanceState?.getString(ASKED)
     ViewCompat.setOnApplyWindowInsetsListener(findViewById(android.R.id.content), ::fit)
     Bars.show(this)
   }
@@ -59,23 +59,24 @@ class MainActivity : TauriActivity() {
 
   override fun onSaveInstanceState(outState: Bundle) {
     super.onSaveInstanceState(outState)
-    outState.putBoolean(SAVING, NativePlugin.saving)
+    outState.putString(ASKED, NativePlugin.asked)
   }
 
-  // Android may end the process while the save picker is open; the picked file then comes to one that never asked.
+  // Android may end the process while a file picker is open; the picked file then comes to one that never asked.
   override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-    val lost = interrupted && !NativePlugin.waiting
+    val lost = if (NativePlugin.asked == null) interrupted else null
     super.onActivityResult(requestCode, resultCode, data)
     val uri = data?.data
-    if (!lost || resultCode != RESULT_OK || uri == null) return
-    removeEmpty(applicationContext.contentResolver, uri)
-    Toast.makeText(this, R.string.export_interrupted, Toast.LENGTH_LONG).show()
+    if (lost == null || resultCode != RESULT_OK || uri == null) return
+    val exporting = lost == "save"
+    if (exporting) removeEmpty(applicationContext.contentResolver, uri)
+    Toast.makeText(this, if (exporting) R.string.export_interrupted else R.string.import_interrupted, Toast.LENGTH_LONG).show()
   }
 
   override fun onResume() {
     super.onResume()
     // Android hands over the result of a picker before this, so a later one is another picker's.
-    interrupted = false
+    interrupted = null
   }
 
   override fun onDestroy() {

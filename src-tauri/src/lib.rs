@@ -1767,31 +1767,56 @@ mod tests {
     }
 
     #[test]
-    fn an_android_export_that_outlived_its_process_says_so_and_leaves_no_empty_file() {
-        assert!(NATIVE_PLUGIN.contains("val saving: Boolean get() = asking?.command == \"save\"\n"));
+    fn an_android_picker_that_outlived_its_process_says_so_and_leaves_no_empty_export() {
+        const STRINGS: &str = include_str!("../gen/android/app/src/main/res/values/strings.xml");
+        assert!(NATIVE_PLUGIN.contains("val asked: String? get() = asking?.command\n"));
+        ["save", "open"].into_iter().for_each(|command| {
+            assert!(
+                NATIVE_PLUGIN
+                    .contains(&format!("  @Command\n  fun {command}(invoke: Invoke) {{\n")),
+                "MainActivity.kt tells the interrupted picker by the command {command}"
+            )
+        });
+        [
+            (
+                "export_interrupted",
+                "The export was interrupted. Export again.",
+            ),
+            (
+                "import_interrupted",
+                "The import was interrupted. Pick the file again.",
+            ),
+        ]
+        .into_iter()
+        .for_each(|(name, text)| {
+            assert!(
+                STRINGS.contains(&format!("<string name=\"{name}\">{text}</string>")),
+                "{name}"
+            )
+        });
         [
             (
                 "onSaveInstanceState",
-                &["outState.putBoolean(SAVING, NativePlugin.saving)"][..],
+                &["outState.putString(ASKED, NativePlugin.asked)"][..],
             ),
             (
                 "onCreate",
                 &[
                     "super.onCreate(savedInstanceState)",
-                    "interrupted = savedInstanceState?.getBoolean(SAVING) == true",
+                    "interrupted = savedInstanceState?.getString(ASKED)",
                 ],
             ),
             (
                 "onActivityResult",
                 &[
-                    "val lost = interrupted && !NativePlugin.waiting",
+                    "val lost = if (NativePlugin.asked == null) interrupted else null",
                     "super.onActivityResult(requestCode, resultCode, data)",
-                    "if (!lost || resultCode != RESULT_OK || uri == null) return",
-                    "removeEmpty(",
-                    "R.string.export_interrupted",
+                    "if (lost == null || resultCode != RESULT_OK || uri == null) return",
+                    "if (exporting) removeEmpty(",
+                    "if (exporting) R.string.export_interrupted else R.string.import_interrupted",
                 ],
             ),
-            ("onResume", &["interrupted = false"]),
+            ("onResume", &["interrupted = null"]),
         ]
         .into_iter()
         .for_each(|(function, steps)| kotlin_does_in_order(MAIN_ACTIVITY, function, steps));
