@@ -64,6 +64,11 @@ interface Dates {
 
 const NONE_HELD: ReadonlySet<ItemId> = new Set();
 
+export function liveItems(plan: PlanState): readonly ItemId[] {
+  const gone = goneSet(plan);
+  return [...plan.items.keys()].filter((id) => !gone.has(id));
+}
+
 export function hasDates(plan: PlanState): boolean {
   return schedView(plan, NONE_HELD).items.size > 0;
 }

@@ -5,6 +5,7 @@ import type { ItemId, PlanId } from "../../domain/model";
 import { usesNativeAlert } from "../../services/alert";
 import type { Clock } from "../../services/clock";
 import { AppError } from "../../services/ipc";
+import { liveItems } from "../../store/copyPlan";
 import { SPACE_PREFIX } from "../../store/plan-id";
 import { isGuestCopy, type PlanListing, type Registry } from "../../store/registry";
 import { useNotes, usePlanViewOf, type PlanSession } from "../../store/session";
@@ -83,6 +84,8 @@ import { paneDevice, usePanes, type PaneDevice, type PaneKey, type PaneSet, type
 import { NOT_A_PANE_OVERLAY, PaneOverlay } from "./PlanOverlay";
 import { useShellShape, type PlanListMode, type ToolbarTier } from "./planListMode";
 import { ConvertedReport } from "./ConvertedReport";
+import { askCopy, CopyPlanDialog, type CopyAsk } from "./CopyPlanDialog";
+import { useMadeToast } from "./madeToast";
 import { shownUpdate, UpdatePreview } from "./UpdatePreview";
 import { PurgeConfirm } from "./PurgeConfirm";
 import { ReloadConfirm } from "./ReloadConfirm";
@@ -277,6 +280,7 @@ function WideShell(p: WideProps) {
   const [sheet, setSheet] = useState<CompactSheet>(null);
   const [printing, setPrinting] = useState(false);
   const [purging, setPurging] = useState<PlanId | null>(null);
+  const [copying, setCopying] = useState<CopyAsk | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const drawerDroppedFocus = useRef<Drawer | null>(null);
   const selectedItem = useRef<ItemId | null>(ui.selected);
@@ -497,6 +501,11 @@ function WideShell(p: WideProps) {
   };
 
   useEffect(() => withdrawToastActions, [session]);
+  const announceMade = useMadeToast(registry, p.selection, ui.plan);
+  const copyPlan = (): void => {
+    if (session === null) throw new Error("Shell: no open plan to duplicate");
+    setCopying(askCopy(session));
+  };
   const runner = useMemo(() => (session === null ? null : runWith(session, openChoice)), [session, openChoice]);
 
   const reveal = (target: ItemId | "today"): void => {
@@ -613,6 +622,7 @@ function WideShell(p: WideProps) {
     select: openPlan,
     newPlan,
     newExample,
+    copyPlan,
     reveal,
     print,
     updates,
@@ -758,6 +768,7 @@ function WideShell(p: WideProps) {
               open={open}
               onOpenChange={setOpen}
               onOpen={(id) => openPlan(id)}
+              onDuplicate={liveItems(session.view().plan).length === 0 ? null : copyPlan}
               {...(isTouchOs(platform) ? {} : { onPrint: print })}
               {...(ownPlan === undefined ? {} : { onShare: openPeople })}
             />
@@ -1134,6 +1145,9 @@ function WideShell(p: WideProps) {
         <UpdatePreview session={session} />
         {purging !== null && <PurgeConfirm registry={registry} id={purging} onClose={() => setPurging((cur) => (cur === purging ? null : cur))} />}
         {printing && filtered !== null && <PrintSheet filtered={filtered} onDone={() => setPrinting(false)} />}
+        {copying !== null && (
+          <CopyPlanDialog ask={copying} session={session} registry={registry} clock={p.clock} files={files} onMade={announceMade} onClose={() => setCopying((cur) => (cur === copying ? null : cur))} />
+        )}
         <Toasts />
       </div>
     </OpenChoice.Provider>

@@ -3,6 +3,7 @@ import { normalizeName } from "../../actions/build";
 import { Refused } from "../../actions/intents";
 import type { PlanId } from "../../domain/model";
 import { AppError } from "../../services/ipc";
+import type { ImportResult } from "../../store/file";
 import type { PlanListing, Registry } from "../../store/registry";
 import type { PlanSession } from "../../store/session";
 import { toast } from "../../design/ui/Toast";
@@ -20,7 +21,7 @@ export type PlanMain =
 export interface PlanSelection {
   main: PlanMain;
   open(id: PlanId): void;
-  trashOwn(id: PlanId): Promise<void>;
+  trashOwn(id: PlanId): Promise<boolean>;
 }
 
 export const quoted = (l: PlanListing | undefined): string => (l === undefined || l.name === null ? "the plan" : `“${l.name}”`);
@@ -165,18 +166,19 @@ export function usePlanSelection(registry: Registry): PlanSelection {
   );
 
   const trashOwn = useCallback(
-    async (id: PlanId): Promise<void> => {
+    async (id: PlanId): Promise<boolean> => {
       const listing = registry.plans().find((l) => l.id === id);
       ownTrash.current.add(id);
       try {
         registry.trashPlan(id);
       } catch (e) {
         toast(surfaced(e), "bad");
-        return;
+        return false;
       } finally {
         ownTrash.current.delete(id);
       }
       toast(`Moved ${quoted(listing)} to the Trash. Restore it from the Trash.`);
+      return true;
     },
     [registry],
   );
@@ -200,6 +202,7 @@ export interface PlanFiles {
   importing: boolean;
   newPlan(raw: string, fail: (message: string) => void, made?: (id: PlanId) => void): void;
   newExample(fail: (message: string) => void): void;
+  copyPlan(make: () => ImportResult, fail: (message: string) => void, made: (id: PlanId) => void): void;
   importPlan(): void;
 }
 
@@ -239,6 +242,10 @@ export function usePlanFiles(registry: Registry, open: (id: PlanId) => void): Pl
     if (creatingRef.current) return;
     create(() => registry.createExample(), fail);
   };
+  const copyPlan = (make: () => ImportResult, fail: (message: string) => void, made: (id: PlanId) => void): void => {
+    if (creatingRef.current) return;
+    create(async () => registry.createPlanFrom(make()), fail, made);
+  };
   const importPlan = (): void => {
     if (importingRef.current) return;
     importingRef.current = true;
@@ -248,5 +255,5 @@ export function usePlanFiles(registry: Registry, open: (id: PlanId) => void): Pl
       setImporting(false);
     });
   };
-  return { creating, importing, newPlan, newExample, importPlan };
+  return { creating, importing, newPlan, newExample, copyPlan, importPlan };
 }

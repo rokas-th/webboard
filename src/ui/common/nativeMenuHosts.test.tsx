@@ -289,7 +289,7 @@ describe("a row id the host does not know", () => {
   it.each([
     ["+ New", "epic", 'NewItemMenu: the native menu chose "epic", which is no item kind', async () => <NewItemMenu label="+ New" className="button-primary" disabled={false} onPick={() => undefined} />],
     ["More", "zoom-X", 'MoreMenu: the menu chose "zoom-X", which is no row of the More menu', async () => <MoreMenu {...zoomProps()} />],
-    ["Plan menu", "print", 'PlanMenu: the native menu chose "print", which is no row of the Plan menu', async () => <PlanMenu {...(await planned())} open onOpenChange={() => undefined} onOpen={() => undefined} />],
+    ["Plan menu", "print", 'PlanMenu: the native menu chose "print", which is no row of the Plan menu', async () => <PlanMenu {...(await planned())} open onOpenChange={() => undefined} onOpen={() => undefined} onDuplicate={() => undefined} />],
   ] as const)("is a bad toast from the %s menu, never a silent no-op", async (name, id, message, host) => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const shown = await host();
@@ -405,8 +405,10 @@ describe("the More menu on iOS", () => {
 
 describe("the plan head menu on iOS", () => {
   let made: { session: PlanSession; registry: Registry } | null = null;
+  const duplicated: string[] = [];
 
   beforeEach(async () => {
+    duplicated.length = 0;
     made = await planned();
   });
 
@@ -415,7 +417,7 @@ describe("the plan head menu on iOS", () => {
     return made;
   };
 
-  it("sends Export plan…, Import plan… and Update from file…, reports open and closed, and runs the chosen flow", async () => {
+  it("sends Duplicate plan…, Export plan…, Import plan… and Update from file…, reports open and closed, and runs the chosen flow", async () => {
     const { session, registry } = props();
     const opened: boolean[] = [];
     const Host = () => {
@@ -424,7 +426,7 @@ describe("the plan head menu on iOS", () => {
         opened.push(o);
         setOpen(o);
       }, []);
-      return <PlanMenu session={session} registry={registry} open={open} onOpenChange={report} onOpen={() => undefined} />;
+      return <PlanMenu session={session} registry={registry} open={open} onOpenChange={report} onOpen={() => undefined} onDuplicate={() => duplicated.push("asked")} />;
     };
     render(<Host />);
     fireEvent.click(button("Plan menu"));
@@ -435,6 +437,7 @@ describe("the plan head menu on iOS", () => {
       [
         null,
         [
+          ["duplicate", "Duplicate plan…", false],
           ["export", "Export plan…", false],
           ["import", "Import plan…", false],
           ["update", "Update from file…", false],
@@ -452,6 +455,18 @@ describe("the plan head menu on iOS", () => {
     await settle();
     choose("update");
     expect(flows.updated).toEqual([[session, registry]]);
+    expect(duplicated).toEqual([]);
+    fireEvent.click(button("Plan menu"));
+    await settle();
+    choose("duplicate");
+    expect(duplicated).toEqual(["asked"]);
+  });
+
+  it("leaves Duplicate plan… out of a plan without items, since a native menu has no disabled rows", async () => {
+    render(<PlanMenu {...props()} open={false} onOpenChange={() => undefined} onOpen={() => undefined} onDuplicate={null} />);
+    fireEvent.click(button("Plan menu"));
+    await settle();
+    expect(lastAsk().sections.map((s) => s.rows.map((r) => r.id))).toEqual([["export", "import", "update"]]);
   });
 
   const Controlled = ({ opened, open }: { opened: boolean[]; open?: boolean }) => {
@@ -463,7 +478,7 @@ describe("the plan head menu on iOS", () => {
       },
       [opened],
     );
-    return <PlanMenu {...props()} open={open ?? own} onOpenChange={report} onOpen={() => undefined} />;
+    return <PlanMenu {...props()} open={open ?? own} onOpenChange={report} onOpen={() => undefined} onDuplicate={() => duplicated.push("asked")} />;
   };
 
   it("dismisses its native menu when the parent closes it", async () => {
@@ -621,14 +636,14 @@ describe("the HTML menus on macOS", () => {
     expect(tauri.calls.map((c) => c.cmd)).toEqual([]);
   });
 
-  it("lists Export, Import, Update and Print in the plan head list", async () => {
+  it("lists Duplicate, Export, Import, Update and Print in the plan head list", async () => {
     const { session: plan, registry: plans } = await planned();
     const from = tauri.calls.length;
     let open = false;
-    const { rerender } = render(<PlanMenu session={plan} registry={plans} open={open} onOpenChange={(o) => (open = o)} onOpen={() => undefined} onPrint={() => undefined} />);
+    const { rerender } = render(<PlanMenu session={plan} registry={plans} open={open} onOpenChange={(o) => (open = o)} onOpen={() => undefined} onDuplicate={() => undefined} onPrint={() => undefined} />);
     fireEvent.click(button("Plan menu"));
-    rerender(<PlanMenu session={plan} registry={plans} open={open} onOpenChange={(o) => (open = o)} onOpen={() => undefined} onPrint={() => undefined} />);
-    expect(screen.getAllByRole("menuitem").map((b) => b.textContent)).toEqual(["Export plan…", "Import plan…", "Update from file…", "Print…"]);
+    rerender(<PlanMenu session={plan} registry={plans} open={open} onOpenChange={(o) => (open = o)} onOpen={() => undefined} onDuplicate={() => undefined} onPrint={() => undefined} />);
+    expect(screen.getAllByRole("menuitem").map((b) => b.textContent)).toEqual(["Duplicate plan…", "Export plan…", "Import plan…", "Update from file…", "Print…"]);
     expect(commandsSince(from)).toEqual([]);
   });
 });

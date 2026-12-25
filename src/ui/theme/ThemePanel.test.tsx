@@ -28,7 +28,7 @@ afterEach(() => {
 
 const voidNow = (): string => document.documentElement.style.getPropertyValue("--void");
 
-const FILES = { creating: false, importing: false, newPlan: () => undefined, newExample: () => undefined, importPlan: () => undefined };
+const FILES = { creating: false, importing: false, newPlan: () => undefined, newExample: () => undefined, copyPlan: () => undefined, importPlan: () => undefined };
 
 const settings = (frame: SettingsFrame, hover: boolean, onClose: () => void) =>
   deviced(

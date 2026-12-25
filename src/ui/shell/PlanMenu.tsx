@@ -7,6 +7,7 @@ import { useBackLayer } from "../common/dismiss";
 import { MENU_LIST, moved, useNativeMenu } from "../common/menu";
 import { openingFocus } from "../common/openingFocus";
 import { SHARE_TEXT } from "../share/text";
+import { COPY_TEXT } from "./copyText";
 import { exportFlow, importFlow, updateFlow } from "./fileFlows";
 
 const mounted = (b: HTMLButtonElement | null, missing: string): HTMLButtonElement => {
@@ -20,14 +21,16 @@ type Props = {
   open: boolean;
   onOpenChange(open: boolean): void;
   onOpen(id: PlanId): void;
+  onDuplicate: (() => void) | null;
   onPrint?: () => void;
   onShare?: () => void;
 };
 
-const PLAN_ROWS: readonly NativeMenuSection[] = [
+const planRows = (duplicable: boolean): readonly NativeMenuSection[] => [
   {
     title: null,
     rows: [
+      ...(duplicable ? [{ id: "duplicate", title: COPY_TEXT.menu, checked: false }] : []),
       { id: "export", title: "Export plan…", checked: false },
       { id: "import", title: "Import plan…", checked: false },
       { id: "update", title: "Update from file…", checked: false },
@@ -36,7 +39,8 @@ const PLAN_ROWS: readonly NativeMenuSection[] = [
 ];
 
 function runRow(p: Props, id: string): void {
-  if (id === "export") void exportFlow(p.session);
+  if (id === "duplicate" && p.onDuplicate !== null) p.onDuplicate();
+  else if (id === "export") void exportFlow(p.session);
   else if (id === "import") void importFlow(p.registry, p.onOpen);
   else if (id === "update") void updateFlow(p.session, p.registry);
   else throw new Error(`PlanMenu: the native menu chose ${JSON.stringify(id)}, which is no row of the Plan menu`);
@@ -71,7 +75,7 @@ function NativePlanMenu(p: Props) {
         onClick={() => {
           onOpenChange(true);
           try {
-            menu.show(toggle.current, PLAN_ROWS, (id) => runRow(latest.current, id));
+            menu.show(toggle.current, planRows(p.onDuplicate !== null), (id) => runRow(latest.current, id));
           } catch (e) {
             onOpenChange(false);
             throw e;
@@ -87,6 +91,7 @@ function NativePlanMenu(p: Props) {
 function HtmlPlanMenu(p: Props) {
   const { open, onOpenChange } = p;
   const toggle = useRef<HTMLButtonElement>(null);
+  const duplicateItem = useRef<HTMLButtonElement>(null);
   const exportItem = useRef<HTMLButtonElement>(null);
   const importItem = useRef<HTMLButtonElement>(null);
   const updateItem = useRef<HTMLButtonElement>(null);
@@ -96,7 +101,8 @@ function HtmlPlanMenu(p: Props) {
   const list = useRef<HTMLDivElement>(null);
 
   const items = (): HTMLButtonElement[] => [
-    mounted(exportItem.current, "PlanMenu opened without its first item"),
+    ...(p.onDuplicate === null ? [] : [mounted(duplicateItem.current, "PlanMenu opened without its Duplicate item")]),
+    mounted(exportItem.current, "PlanMenu opened without its Export item"),
     mounted(importItem.current, "PlanMenu opened without its Import item"),
     mounted(updateItem.current, "PlanMenu opened without its Update item"),
     ...(p.onShare === undefined ? [] : [mounted(shareItem.current, "PlanMenu opened without its Share item")]),
@@ -106,7 +112,7 @@ function HtmlPlanMenu(p: Props) {
   useEffect(() => {
     if (!open) return;
     if (list.current === null) throw new Error("PlanMenu opened without its list");
-    openingFocus(list.current, mounted(exportItem.current, "PlanMenu opened without its first item")).focus();
+    openingFocus(list.current, items()[0]).focus();
   }, [open]);
 
   useEffect(() => {
@@ -167,6 +173,14 @@ function HtmlPlanMenu(p: Props) {
           onOpenChange(false);
           run();
         };
+  const { onDuplicate } = p;
+  const duplicatePlan =
+    onDuplicate === null
+      ? null
+      : () => {
+          close();
+          onDuplicate();
+        };
   const printPlan = closing(p.onPrint);
   const sharePlan = closing(p.onShare);
 
@@ -185,6 +199,15 @@ function HtmlPlanMenu(p: Props) {
       </button>
       {open && (
         <div ref={list} className={MENU_LIST} role="menu" aria-label="Plan">
+          {duplicatePlan === null ? (
+            <button type="button" role="menuitem" className="choice-row" disabled>
+              {COPY_TEXT.emptyPlan}
+            </button>
+          ) : (
+            <button type="button" role="menuitem" ref={duplicateItem} className="choice-row" onClick={duplicatePlan}>
+              {COPY_TEXT.menu}
+            </button>
+          )}
           <button type="button" role="menuitem" ref={exportItem} className="choice-row" onClick={exportPlan}>
             Export plan…
           </button>

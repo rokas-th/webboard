@@ -49,7 +49,7 @@ const panel = (): HTMLElement =>
           hover
           closer={createRef()}
           calendar={createRef()}
-          files={{ creating: false, importing: false, newPlan: () => undefined, newExample: () => undefined, importPlan: () => undefined }}
+          files={{ creating: false, importing: false, newPlan: () => undefined, newExample: () => undefined, copyPlan: () => undefined, importPlan: () => undefined }}
           onSection={() => undefined}
           onClose={() => undefined}
           syncPane={null}

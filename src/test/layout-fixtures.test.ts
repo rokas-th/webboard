@@ -1,7 +1,7 @@
 import * as Y from "yjs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { InvokeArgs } from "@tauri-apps/api/core";
-import { buildFixtures, encodeTuple, LONG_NAMES, orderKey, OUT_OF_RANGE, SHARE_GONE, SHARE_OLD_SERVER, STEP_GONE, STEP_QA, TABBAR_NO_IMAGE, UNREADABLE_ID, UNREADABLE_LINE, UPDATE_CHECK_FAILED, UPDATE_NO_ENTRY, UPDATE_VERSION } from "../../scripts/layout-fixtures.mjs";
+import { buildFixtures, encodeTuple, HOLIDAYS_OFFLINE, LONG_NAMES, orderKey, OUT_OF_RANGE, SHARE_GONE, SHARE_OLD_SERVER, STEP_GONE, STEP_QA, TABBAR_NO_IMAGE, UNREADABLE_ID, UNREADABLE_LINE, UPDATE_CHECK_FAILED, UPDATE_NO_ENTRY, UPDATE_VERSION } from "../../scripts/layout-fixtures.mjs";
 import { normalizeName } from "../actions/build";
 import { projectDefaults } from "../domain/defaults";
 import { derive } from "../domain/derive";
@@ -16,6 +16,7 @@ import { planRules } from "../plan/rules";
 import { parseKey, validateWrite } from "../plan/units";
 import { fixedClock } from "../services/clock";
 import { pickUpdateFile } from "../store/file";
+import { copySpan, hasDates } from "../store/copyPlan";
 import { decodeAction, encodeAction, PlanDoc } from "../store/doc";
 import { indexRules } from "../store/index-doc";
 import { SPACE_PREFIX } from "../store/plan-id";
@@ -261,6 +262,7 @@ describe("layout fixtures", () => {
       "mesa-defaults-ios-phone",
       "mesa-discard-ios-phone",
       "mesa-fullscreen",
+      "mesa-holidays-failed",
       "mesa-ios-pad",
       "mesa-ios-phone",
       "mesa-linux",
@@ -313,6 +315,7 @@ describe("layout fixtures", () => {
       "sync-space",
       "sync-space-note",
       "two-choices",
+      "undated",
       "unreadable",
       "unreadable-ios-pad",
       "unreadable-ios-phone",
@@ -711,6 +714,20 @@ describe("layout fixtures", () => {
     const blank = decoded(fixture("blank-plan"), only(planDocs(fixture("blank-plan"))));
     expect(blank.plan.items.size).toBe(0);
     expect(blank.cs).toEqual([]);
+  });
+
+  it("undated holds a plan with items and no date at all", () => {
+    const { plan } = decoded(fixture("undated"), only(planDocs(fixture("undated"))));
+    expect([...plan.items.values()].filter((i) => i.kind === "task")).toHaveLength(2);
+    expect(hasDates(plan)).toBe(false);
+  });
+
+  it("mesa-holidays-failed is mesa, and a copy that starts in 2028 asks for that year only and gets the refusal", () => {
+    const f = fixture("mesa-holidays-failed");
+    expect(f.docs).toEqual(fixture("mesa").docs);
+    const { plan } = decoded(f, only(planDocs(f)));
+    expect(copySpan(plan, "2028-01-10", "2026-11-09", plan.calendar).missing).toEqual([2028]);
+    expect(ipcOf(f, "holidays_year")).toMatchObject({ __byArg: "year", map: { 2028: { __reject: HOLIDAYS_OFFLINE } } });
   });
 
   it("mesa holds the mockup's items and links in 40 actions", async () => {

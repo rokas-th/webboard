@@ -3246,7 +3246,7 @@ function states() {
   add("update-preview/ipad", "update-ios-pad", {
     sizes: "ipad-all",
     dialog: true,
-    actions: [viewExpect("timeline"), click('.plan-head button[aria-label="Plan menu"]'), asked(["Export plan…", "Import plan…", "Update from file…"]), chooseNative("Update from file…"), ...updateShown],
+    actions: [viewExpect("timeline"), click('.plan-head button[aria-label="Plan menu"]'), asked(["Duplicate plan…", "Export plan…", "Import plan…", "Update from file…"]), chooseNative("Update from file…"), ...updateShown],
   });
   const TOGGLE = 'button[aria-label="Plan list"]';
   const hiddenPlace = { view: "timeline", zoom: "W", sidebarOpen: false };
@@ -3399,7 +3399,7 @@ function states() {
   add("ios-fields/phone-settings", "store-offer-ios-phone", { sizes: "phone", dialog: true, actions: phoneSettingsFields });
   const settingsFromMore = [click('.toolbar button[aria-label="More"]'), chooseNative("Settings")];
   const NEW_ROWS = ["New task", "New milestone", "New group"];
-  const PLAN_ROWS = ["Export plan…", "Import plan…", "Update from file…"];
+  const PLAN_ROWS = ["Duplicate plan…", "Export plan…", "Import plan…", "Update from file…"];
   const INSPECTOR_DRAWER = '.inspector-overlay[role="dialog"][aria-label="Inspector"]';
   const padItem = [click(".tl-row .name", PICKED), still(), expect(`${INSPECTOR_DRAWER} .panel .kind`, "TASK"), count(".sheet", 0)];
   add("ios44/phone/plan", "mesa-ios-phone", { sizes: "phone", actions: [expect(".phone-head button", "Plans"), hitChrome("phoneBars")] });
@@ -4735,6 +4735,47 @@ function states() {
   add("revert-preview", "mesa", {
     dialog: true,
     actions: [click(HISTORY_ROW), click(".slot-panel .history button", "Revert"), expect('[role="dialog"] h3', "Revert this action"), expect(".revert-text p")],
+  });
+
+  const COPY = '.modal[role="dialog"][aria-label="Duplicate plan"]';
+  const copyOpened = [
+    viewExpect("timeline"),
+    click('.plan-head button[aria-label="Plan menu"]'),
+    click('.plan-menu [role="menuitem"]', "Duplicate plan…"),
+    expect(`${COPY} h3`, "Duplicate plan"),
+    count(`${COPY} .modal-close`, 1),
+  ];
+  const copyWhole = [
+    count(`${COPY} .copy-take input[type="checkbox"]`, 3),
+    expect(`${COPY} .copy-plan .note`, "History, baselines, Trash and sharing are not copied."),
+    scrollsX(COPY, false),
+    inWindow(COPY),
+    inWindow(`${COPY} .modal-actions button`),
+    uncovered(`${COPY} .modal-actions button`),
+    expect(`${COPY} .modal-actions button.button-primary`, "Duplicate"),
+  ];
+  add("plan-copy/dialog", "mesa-people", {
+    dialog: true,
+    actions: [...copyOpened, valued(`${COPY} input[type="text"]`, "MESA 1.0 copy"), valued(`${COPY} input[type="date"]`, "2026-11-16"), count(`${COPY} .copy-range`, 1), ...copyWhole],
+  });
+  add("plan-copy/dialog-long", "long-names", {
+    dialog: true,
+    clip: true,
+    actions: [...copyOpened, valued(`${COPY} input[type="text"]`, `${LONG_NAMES[0]} copy`), inWindow(`${COPY} input[type="text"]`), count(`${COPY} .copy-range`, 1), ...copyWhole],
+  });
+  add("plan-copy/no-dates", "undated", {
+    dialog: true,
+    actions: [...copyOpened, expect(`${COPY} .copy-plan > .note`, "This plan has no dates, so there is no start to choose."), count(`${COPY} input[type="date"]`, 0), count(`${COPY} .copy-range`, 0), ...copyWhole],
+  });
+  add("plan-copy/holidays-failed", "mesa-holidays-failed", {
+    dialog: true,
+    actions: [
+      ...copyOpened,
+      fill(`${COPY} input[type="date"]`, "2028-01-10"),
+      expect(`${COPY} .copy-dates .note.bad`, "Holidays for 2028 could not be loaded: No network connection. The dates are worked out without them."),
+      count(`${COPY} .copy-range`, 1),
+      ...copyWhole,
+    ],
   });
 
   const androidToo = (sizes, names, o = {}) =>

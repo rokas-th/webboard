@@ -75,6 +75,7 @@ const fakeFiles = (): PlanFiles => ({
   importing: false,
   newPlan: vi.fn(),
   newExample: vi.fn(),
+  copyPlan: vi.fn(),
   importPlan: vi.fn(),
 });
 

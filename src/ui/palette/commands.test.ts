@@ -56,6 +56,7 @@ interface Harness {
   select: ReturnType<typeof vi.fn<(id: string) => void>>;
   newPlan: ReturnType<typeof vi.fn<() => void>>;
   newExample: ReturnType<typeof vi.fn<() => void>>;
+  copyPlan: ReturnType<typeof vi.fn<() => void>>;
   reveal: ReturnType<typeof vi.fn<(target: string) => void>>;
   print: ReturnType<typeof vi.fn<() => void>>;
   open: ReturnType<typeof vi.fn<(choice: string, side?: string) => void>>;
@@ -72,6 +73,7 @@ function harness(t: TestSession, ui: Partial<UiState> = {}, plans: readonly stri
   const select = vi.fn<(id: string) => void>();
   const newPlan = vi.fn<() => void>();
   const newExample = vi.fn<() => void>();
+  const copyPlan = vi.fn<() => void>();
   const reveal = vi.fn<(target: string) => void>();
   const print = vi.fn<() => void>();
   const toggleList = vi.fn<() => void>();
@@ -110,6 +112,7 @@ function harness(t: TestSession, ui: Partial<UiState> = {}, plans: readonly stri
     select,
     newPlan,
     newExample,
+    copyPlan,
     reveal,
     print,
     updates: null,
@@ -118,7 +121,7 @@ function harness(t: TestSession, ui: Partial<UiState> = {}, plans: readonly stri
     me: null,
     week: 1,
   };
-  return { ctx, setUi, select, newPlan, newExample, reveal, print, open, useCyberdeck, preview, toggleList, promote, toggleModal, rename };
+  return { ctx, setUi, select, newPlan, newExample, copyPlan, reveal, print, open, useCyberdeck, preview, toggleList, promote, toggleModal, rename };
 }
 
 const find = (ctx: CommandCtx, id: string) => {
@@ -202,14 +205,15 @@ describe("commands()", () => {
     ]);
   });
 
-  it("lists the File commands together: New plan, Create the example plan, Export plan…, Import plan…, Print…, then sync and sharing", async () => {
+  it("lists the File commands together: New plan, Create the example plan, Duplicate plan…, Export plan…, Import plan…, Print…, then sync and sharing", async () => {
     const t = await made(SMALL);
     const h = harness(t, { selected: "a" }, ["p2"]);
     const all = commands(h.ctx);
     const at = all.findIndex((c) => c.group === "File");
-    expect(all.slice(at, at + 9).map((c) => [c.id, c.group])).toEqual([
+    expect(all.slice(at, at + 10).map((c) => [c.id, c.group])).toEqual([
       ["new-plan", "File"],
       ["example-plan", "File"],
+      ["plan-copy", "File"],
       ["export", "File"],
       ["import", "File"],
       ["print", "File"],
@@ -218,7 +222,7 @@ describe("commands()", () => {
       ["sync-devices", "File"],
       ["share-join", "File"],
     ]);
-    expect(all.filter((c) => c.group === "File")).toHaveLength(9);
+    expect(all.filter((c) => c.group === "File")).toHaveLength(10);
     const none: CommandCtx = { ...h.ctx, session: null, run: null, undo: null, redo: null };
     expect(commands(none).filter((c) => c.group === "File").map((c) => c.id)).toEqual(["new-plan", "example-plan", "import", "sync-setup", "sync-join", "sync-devices", "share-join"]);
   });
@@ -270,6 +274,17 @@ describe("commands()", () => {
     cmd.run();
     expect(h.newExample).toHaveBeenCalledTimes(1);
     expect(h.newPlan).not.toHaveBeenCalled();
+  });
+
+  it("runs Duplicate plan… through the shell, once, and leaves it out of a plan without items", async () => {
+    const t = await made(SMALL);
+    const h = harness(t);
+    const cmd = find(h.ctx, "plan-copy");
+    expect([cmd.label, cmd.group]).toEqual(["Duplicate plan…", "File"]);
+    cmd.run();
+    expect(h.copyPlan).toHaveBeenCalledTimes(1);
+    t.session.apply({ t: "trash", items: ["g1", "one", "m", "u"] });
+    expect(ids(h.ctx)).not.toContain("plan-copy");
   });
 
   it("runs new-plan through the shell's one path, once", async () => {

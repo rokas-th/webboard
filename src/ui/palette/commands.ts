@@ -6,6 +6,7 @@ import { isTouchOs } from "../../platform";
 import type { Clock } from "../../services/clock";
 import type { Registry } from "../../store/registry";
 import { childrenOf } from "../../plan/project";
+import { liveItems } from "../../store/copyPlan";
 import type { PlanSession } from "../../store/session";
 import type { Updates } from "../../store/updates";
 import { shareOffered, syncOffered } from "../../sync/offered";
@@ -28,6 +29,7 @@ import { toast } from "../../design/ui/Toast";
 import { heldOf } from "../people/assign";
 import { ASSIGN, assignToLabel, unassignLabel } from "../people/text";
 import { SHARE_TEXT } from "../share/text";
+import { COPY_TEXT } from "../shell/copyText";
 import { lastSection } from "../settings/lastSection";
 import type { SettingsSection, SyncPane, UiState, ViewKind, Zoom } from "../state";
 
@@ -68,6 +70,7 @@ export interface CommandCtx {
   select(id: PlanId): void;
   newPlan(): void;
   newExample(): void;
+  copyPlan(): void;
   reveal(target: ItemId | "today"): void;
   print(): void;
   updates: Updates | null;
@@ -402,6 +405,7 @@ export function commands(ctx: CommandCtx): Command[] {
   const session = ctx.session;
   const platform = ctx.registry.device.platform;
   const exportCommand: Command[] = session === null ? [] : [{ id: "export", group: "File", label: "Export plan…", run: () => void exportFlow(session) }];
+  const copyCommand: Command[] = session === null || liveItems(session.view().plan).length === 0 ? [] : [{ id: "plan-copy", group: "File", label: COPY_TEXT.menu, run: () => ctx.copyPlan() }];
   const printCommand: Command[] =
     session === null || isTouchOs(platform) ? [] : [{ id: "print", group: "File", label: "Print…", keys: ctx.command ? "⌘P" : "Ctrl P", run: () => ctx.print() }];
   const planSettingsCommand: Command[] = session === null ? [] : [{ id: "plan-settings", group: "Plan", label: "Plan settings…", run: () => settingsAt(ctx, "overview") }];
@@ -433,6 +437,7 @@ export function commands(ctx: CommandCtx): Command[] {
   const always: Command[] = [
     { id: "new-plan", group: "File", label: "New plan", run: () => ctx.newPlan() },
     { id: "example-plan", group: "File", label: "Create the example plan", run: () => ctx.newExample() },
+    ...copyCommand,
     ...exportCommand,
     { id: "import", group: "File", label: "Import plan…", run: () => void importFlow(ctx.registry, (id) => ctx.select(id)) },
     ...printCommand,

@@ -318,7 +318,7 @@ describe("Shell on testSession(MESA_SEED)", () => {
     expect(document.activeElement).toBe(items[items.length - 1]);
   });
 
-  it("lists Export plan…, Import plan…, Update from file… and Print… under ⋯, all enabled while read-only, and runs each flow", async () => {
+  it("lists Duplicate plan…, Export plan…, Import plan…, Update from file… and Print… under ⋯, all enabled while read-only, and runs each flow", async () => {
     const t = await made(MESA_SEED);
     t.session.setReadOnly(READ_ONLY);
     const { ui, registry } = shellFor(t);
@@ -334,6 +334,7 @@ describe("Shell on testSession(MESA_SEED)", () => {
     expect(more.getAttribute("aria-expanded")).toBe("true");
     const items = within(screen.getByRole("menu", { name: "Plan" })).getAllByRole("menuitem");
     expect(items.map((b) => [b.textContent, b.hasAttribute("disabled")])).toEqual([
+      ["Duplicate plan…", false],
       ["Export plan…", false],
       ["Import plan…", false],
       ["Update from file…", false],
@@ -341,7 +342,7 @@ describe("Shell on testSession(MESA_SEED)", () => {
       ["Print…", false],
     ]);
     vi.mocked(exportFlow).mockResolvedValueOnce(undefined);
-    fireEvent.click(items[0]);
+    fireEvent.click(items[1]);
     expect(vi.mocked(exportFlow).mock.calls).toEqual([[t.session]]);
     expect(screen.queryByRole("menu")).toBeNull();
     fireEvent.click(more);
@@ -386,8 +387,8 @@ describe("Shell on testSession(MESA_SEED)", () => {
     await settle();
     setUiNow({ selected: "t3" });
     fireEvent.click(menuToggle());
-    const [exportItem, importItem, updateItem, shareItem, printItem] = menuItems();
-    expect(document.activeElement).toBe(exportItem);
+    const [duplicateItem, exportItem, importItem, updateItem, shareItem, printItem] = menuItems();
+    expect(document.activeElement).toBe(duplicateItem);
     const press = (key: string): boolean => {
       let kept = true;
       act(() => {
@@ -395,6 +396,8 @@ describe("Shell on testSession(MESA_SEED)", () => {
       });
       return kept;
     };
+    expect(press("ArrowDown")).toBe(false);
+    expect(document.activeElement).toBe(exportItem);
     expect(press("ArrowDown")).toBe(false);
     expect(document.activeElement).toBe(importItem);
     expect(press("ArrowDown")).toBe(false);
@@ -404,11 +407,11 @@ describe("Shell on testSession(MESA_SEED)", () => {
     expect(press("ArrowDown")).toBe(false);
     expect(document.activeElement).toBe(printItem);
     expect(press("ArrowDown")).toBe(false);
-    expect(document.activeElement).toBe(exportItem);
+    expect(document.activeElement).toBe(duplicateItem);
     expect(press("ArrowUp")).toBe(false);
     expect(document.activeElement).toBe(printItem);
     expect(press("Home")).toBe(false);
-    expect(document.activeElement).toBe(exportItem);
+    expect(document.activeElement).toBe(duplicateItem);
     expect(press("End")).toBe(false);
     expect(document.activeElement).toBe(printItem);
     expect(screen.getByRole("menu", { name: "Plan" })).toBeTruthy();
@@ -2532,7 +2535,7 @@ describe("Shell: print (product-8)", () => {
       await settle();
       expect(screen.queryByRole("menu", { name: "Plan" })).toBeNull();
       const asked = tauri.calls.filter((c) => c.cmd === "menu_show").map((c) => (c.args as { menu: { sections: { rows: { title: string }[] }[] } }).menu.sections.flatMap((s) => s.rows.map((r) => r.title)));
-      expect(asked).toEqual([["Export plan…", "Import plan…", "Update from file…"]]);
+      expect(asked).toEqual([["Duplicate plan…", "Export plan…", "Import plan…", "Update from file…"]]);
     } finally {
       unstub();
     }

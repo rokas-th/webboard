@@ -17,9 +17,12 @@ export const PLAN_IDS = {
   status: "planStatus1",
   example: "planExample",
   update: "planUpdate1",
+  undated: "planUndated",
 };
 
 export const OUT_OF_RANGE = { code: "holidays.out_of_range", message: "OpenHolidays has CH holidays for 2020–2030, not 2031" };
+
+export const HOLIDAYS_OFFLINE = { code: "holidays.offline", message: "No network connection." };
 
 export const UNREADABLE_ID = "badIphone01";
 
@@ -495,6 +498,18 @@ function blankLog() {
   return log;
 }
 
+const UNDATED = [
+  { id: "n1", name: "Collect ideas for the open evening", start: null, dur: 3 },
+  { id: "n2", name: "Ask the neighbours about parking", start: null, dur: 1 },
+];
+
+function undatedLog() {
+  const log = new Log("undat", START);
+  log.act({ lbl: `Created the plan ${q("Open evening")}`, w: rootWrites("Open evening", ZH) });
+  addItems(log, UNDATED, new Set());
+  return log;
+}
+
 function localIndex(plans, trashed) {
   const log = new Log("ixLoc", START);
   log.act({ lbl: "Name device", w: [own("dn:mac", "Mac"), own("dn:iphone", "iPhone")] });
@@ -523,6 +538,8 @@ const withStatusYears = (f) => ({
     },
   },
 });
+
+const withFailedYear = (f) => ({ ...f, ipc: { ...f.ipc, holidays_year: { ...f.ipc.holidays_year, map: { ...f.ipc.holidays_year.map, 2028: { __reject: { ...HOLIDAYS_OFFLINE } } } } } });
 
 const COUNTRIES = [
   { code: "AT", name: "Austria", src: "openholidays" },
@@ -1023,6 +1040,8 @@ export function buildFixtures() {
     "mesa-android-phone": onAndroidPhone(mesaOnMac),
     "mesa-android-pad": onAndroidPad(mesaOnMac),
     "mesa-fullscreen": withUpdate(mesaOnMac, { "plugin:window|is_fullscreen": true }),
+    "mesa-holidays-failed": withFailedYear(mesaOnMac),
+    undated: fixtureOf([{ id: PLAN_IDS.undated, name: "Open evening", log: undatedLog() }]),
     "mesa-steps": mesaSteps,
     "mesa-steps-ios-pad": onIosPad(mesaSteps),
     "mesa-steps-ios-phone": onIosPhone(mesaSteps),
