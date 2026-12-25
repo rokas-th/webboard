@@ -629,7 +629,7 @@ function WideShell(p: WideProps) {
     if (!itemModal) revealDetail();
   };
   const press = (m: ClickMark, keys: PressKeys = NO_KEYS): void => {
-    if (picking.press(m.item, keys)) {
+    if (picking.press(m.item, keys) || picking.state.selecting) {
       pair.current.reset();
       return;
     }

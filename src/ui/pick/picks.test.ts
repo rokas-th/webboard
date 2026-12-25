@@ -66,6 +66,16 @@ describe("pickPress", () => {
     expect(shown(press(state({ selected: "a" }), "g", "toggle"))).toMatchObject({ picked: ["a", "g"] });
   });
 
+  it("leaves out a group that was only clicked, for a range", () => {
+    expect(shown(press(state({ selected: "g", pickAnchor: "g" }), "b", "range"))).toEqual({ picked: ["a", "b"], anchor: "g", selecting: false, selected: null });
+    expect(shown(press(state({ picked: of("g", "a"), pickAnchor: "a" }), "b", "range"))).toMatchObject({ picked: ["a", "b", "g"] });
+  });
+
+  it("changes nothing for a range without a task", () => {
+    const s = state({ selected: "h", pickAnchor: "h" });
+    expect(press(s, "h", "range")).toBe(s);
+  });
+
   it("selects the one pressed plainly and drops the set", () => {
     expect(shown(press(state({ picked: of("a", "c") }), "d", "only"))).toEqual({ picked: [], anchor: "d", selecting: false, selected: "d" });
   });
@@ -74,6 +84,10 @@ describe("pickPress", () => {
 describe("pickAll", () => {
   it("adds every shown task and no group, and keeps what was picked", () => {
     expect(shown(pickAll(state({ picked: of("g", "a"), pickAnchor: "a" }), ORDER, leaf))).toEqual({ picked: ["a", "b", "c", "d", "g"], anchor: "a", selecting: false, selected: null });
+  });
+
+  it("leaves out a group that was only clicked", () => {
+    expect(shown(pickAll(state({ selected: "g", pickAnchor: "g" }), ORDER, leaf))).toMatchObject({ picked: ["a", "b", "c", "d"], selected: null });
   });
 
   it("selects the only shown task, and nothing where nothing is shown", () => {
@@ -87,6 +101,10 @@ describe("extendPick", () => {
     const once = extendPick(state({ selected: "a", pickAnchor: "a" }), 1, ORDER, leaf);
     expect(shown(once)).toMatchObject({ picked: ["a", "b"], anchor: "b" });
     expect(shown(extendPick(once, 1, ORDER, leaf))).toMatchObject({ picked: ["a", "b", "c"], anchor: "c" });
+  });
+
+  it("leaves out a group that was only clicked", () => {
+    expect(shown(extendPick(state({ selected: "g", pickAnchor: "g" }), 1, ORDER, leaf))).toMatchObject({ picked: [], anchor: "a", selected: "a" });
   });
 
   it("stops at the end, and starts at an end without an anchor", () => {

@@ -103,6 +103,7 @@ const itemName = (plan: PlanState, id: ItemId): string => itemIn(plan, id).name;
 class Reader {
   private readonly pos: ReadonlyMap<ActionId, number>;
   private readonly fronts = new Map<UnitKey, readonly ActionId[]>();
+  private readonly writes = new Map<ActionId, ReadonlyMap<UnitKey, Write>>();
   private depths: Map<ActionId, number> | null = null;
 
   constructor(
@@ -129,7 +130,11 @@ class Reader {
   }
 
   writeOf(id: ActionId, u: UnitKey): Write | undefined {
-    return this.action(id).w.find((x) => x.u === u);
+    const known = this.writes.get(id);
+    if (known !== undefined) return known.get(u);
+    const made = new Map([...this.action(id).w].reverse().map((x): [UnitKey, Write] => [x.u, x]));
+    this.writes.set(id, made);
+    return made.get(u);
   }
 
   write(id: ActionId, u: UnitKey): Write {
@@ -202,18 +207,33 @@ const deletions = (r: Reader): Found[] => {
   });
   const under = (x: ItemId): ItemId[] => [x, ...(kids.get(x) ?? []).flatMap(under)];
   const ids = [...r.plan.items.keys()].sort(cmp);
-  return ids.flatMap((x): Found[] => {
+  const owned = (u: UnitKey): ActionId[] => r.frontier(u).filter((e) => OWNER_CAUSES.has(r.write(e, u).c));
+  const trashed = ids.flatMap((x): [ItemId, readonly ActionId[]][] => {
     const ts = trashedBy(r, x);
-    if (ts === null) return [];
-    const editors = (u: UnitKey): ActionId[] =>
-      r.frontier(u).filter((e) => OWNER_CAUSES.has(r.write(e, u).c) && ts.every((t) => r.concurrent(e, t)));
+    return ts === null ? [] : [[x, ts]];
+  });
+  const movers = trashed.length === 0 ? [] : ids.map((y): [ItemId, ActionId[]] => [y, owned(key.p(y))]);
+  const authors = unique(movers.flatMap(([, es]) => es));
+  const aparts = new Map<string, ReadonlySet<ActionId>>();
+  const apartFrom = (ts: readonly ActionId[]): ReadonlySet<ActionId> => {
+    const at = ts.join(" ");
+    const known = aparts.get(at);
+    if (known !== undefined) return known;
+    const made = new Set(authors.filter((e) => ts.every((t) => r.concurrent(e, t))));
+    aparts.set(at, made);
+    return made;
+  };
+  return trashed.flatMap(([x, ts]): Found[] => {
+    const editors = (u: UnitKey): ActionId[] => owned(u).filter((e) => ts.every((t) => r.concurrent(e, t)));
+    const apart = apartFrom(ts);
     const inside = new Set(under(x));
     const named = [...inside].flatMap((y) => [key.n(y), key.s(y)]).map((u): [UnitKey, ActionId[]] => [u, editors(u)]);
-    const placed = ids.map((y): [UnitKey, ActionId[]] => {
+    const placed = (apart.size === 0 ? [] : movers).map(([y, es]): [UnitKey, ActionId[]] => {
       const u = key.p(y);
       return [
         u,
-        editors(u).filter((e) => {
+        es.filter((e) => {
+          if (!apart.has(e)) return false;
           if (inside.has(y)) return true;
           const before = r.log.valueWithout(u, new Set([e]));
           return before !== undefined && insideFrom(r.plan, decodeAs("place", u, before.value).parent, x);

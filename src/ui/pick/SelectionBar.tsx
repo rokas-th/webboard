@@ -73,6 +73,8 @@ const MENUS: readonly MenuSpec[] = [
   { key: "group", label: PICK_TEXT.group, heading: PICK_TEXT.groupMenu, choices: groupChoices },
 ];
 
+const ARROWS: readonly string[] = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"];
+
 const rowOf = (c: Choice): PickRow => ({ id: c.id, title: c.title, checked: c.checked === true, checkable: c.checked !== undefined });
 
 const sectionsOf = (choices: Choices): readonly PickSection[] => choices.filter((s) => s.length > 0).map((s) => ({ title: null, rows: s.map(rowOf) }));
@@ -131,15 +133,19 @@ export function SelectionBar(p: SelectionBarProps) {
       if (chosen === undefined) throw new Error(`Select: the ${spec.key} menu has no row ${id}`);
       edit(chosen.edit);
     };
-    menu.open(spec.key, anchor, pointAbove(anchor), sectionsOf(choices), onChosen, spec.heading);
+    menu.open(spec.key, anchor, pointAbove(anchor), sectionsOf(choices), onChosen, spec.heading, spec.heading);
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
-    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    if (!ARROWS.includes(e.key)) return;
     e.preventDefault();
     e.stopPropagation();
     if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
     const buttons = [...e.currentTarget.querySelectorAll<HTMLElement>("button")];
+    if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+      if (stop < MENUS.length) openMenu(MENUS[stop], buttons[stop]);
+      return;
+    }
     buttons[(stop + (e.key === "ArrowRight" ? 1 : -1) + buttons.length) % buttons.length].focus();
   };
 

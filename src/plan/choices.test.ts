@@ -67,6 +67,26 @@ describe("fnv1a64", () => {
   });
 });
 
+describe("choices in a large plan", () => {
+  const ids = Array.from({ length: 1000 }, (_, i) => `t${String(i).padStart(4, "0")}`);
+  const made = act("big", ["a0"], ids.flatMap((id, i) => item(id, "task", id, null, `b${String(i).padStart(4, "0")}`, sched("2026-11-16"))), mac);
+  const gone = act("gone", ["big"], ids.slice(0, 300).map((id) => w(`e:${id}`, { k: "task", t: true })), mac);
+
+  it("reads many trashed items quickly", () => {
+    const log = logOf(a0, made, gone);
+    const plan = projectPlan("P", log);
+    const from = performance.now();
+    expect(choices(log, plan, FIXTURE_DEVICES)).toEqual([]);
+    expect(performance.now() - from).toBeLessThan(300);
+  });
+
+  it("still finds the one edit made apart from the deletion", () => {
+    const log = logOf(a0, made, gone, act("p1", ["big"], [w("p:t0500", ["t0001", "a0"])], iph), act("p2", ["big"], [w("n:t0007", "Renamed")], iph));
+    const cs = choices(log, projectPlan("P", log), FIXTURE_DEVICES);
+    expect(cs.map((c) => [c.kind, c.units, c.sides.map((s) => s.actions)])).toEqual([["delete", ["e:t0007", "n:t0007"], [["gone"], ["p2"]]]]);
+  });
+});
+
 describe("choices", () => {
   it("a rename made apart is an items choice with a side per device and holds nothing", () => {
     const { cs, held } = run(act("m1", ["a0"], [w("n:A", "Alpha one")], mac), act("p1", ["a0"], [w("n:A", "Alpha two")], iph));

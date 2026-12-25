@@ -40,6 +40,8 @@ const startOf = (s: PickState, pickable: Ids): Ids => {
   return s.selected !== null && pickable.includes(s.selected) ? [s.selected] : [];
 };
 
+const tasksOf = (s: PickState, pickable: Ids, leaf: Leaf): Ids => (s.picked.size > 0 ? [...s.picked] : startOf(s, pickable).filter(leaf));
+
 const withPicks = (s: PickState, ids: Ids, pickAnchor: ItemId | null): PickState => settled({ ...s, picked: new Set(ids), pickAnchor, selected: null });
 
 function between(from: ItemId | null, to: ItemId, pickable: Ids): Ids {
@@ -49,24 +51,27 @@ function between(from: ItemId | null, to: ItemId, pickable: Ids): Ids {
 }
 
 export function pickPress(s: PickState, id: ItemId, how: PickHow, pickable: Ids, leaf: Leaf): PickState {
-  const start = startOf(s, pickable);
   switch (how) {
     case "only":
       return { ...s, picked: NO_PICKS, pickAnchor: id, selected: id };
-    case "toggle":
+    case "toggle": {
+      const start = startOf(s, pickable);
       return withPicks(s, start.includes(id) ? start.filter((x) => x !== id) : [...start, id], id);
-    case "range":
-      return withPicks(s, [...start, ...between(s.pickAnchor, id, pickable).filter(leaf)], s.pickAnchor);
+    }
+    case "range": {
+      const ids = [...tasksOf(s, pickable, leaf), ...between(s.pickAnchor, id, pickable).filter(leaf)];
+      return ids.length === 0 ? s : withPicks(s, ids, s.pickAnchor);
+    }
   }
 }
 
-export const pickAll = (s: PickState, pickable: Ids, leaf: Leaf): PickState => withPicks(s, [...startOf(s, pickable), ...pickable.filter(leaf)], s.pickAnchor);
+export const pickAll = (s: PickState, pickable: Ids, leaf: Leaf): PickState => withPicks(s, [...tasksOf(s, pickable, leaf), ...pickable.filter(leaf)], s.pickAnchor);
 
 export function extendPick(s: PickState, by: 1 | -1, pickable: Ids, leaf: Leaf): PickState {
   const at = s.pickAnchor === null ? -1 : pickable.indexOf(s.pickAnchor);
   const ahead = by > 0 ? pickable.slice(at + 1) : pickable.slice(0, at < 0 ? pickable.length : at).reverse();
   const next = ahead.find(leaf);
-  return next === undefined ? s : withPicks(s, [...startOf(s, pickable), next], next);
+  return next === undefined ? s : withPicks(s, [...tasksOf(s, pickable, leaf), next], next);
 }
 
 export function prunePicks(s: PickState, pickable: ReadonlySet<ItemId>): PickState {

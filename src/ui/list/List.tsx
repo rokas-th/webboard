@@ -339,7 +339,7 @@ function ListTable(p: ListProps) {
   const entries = useMemo(() => entriesOf(model.sections, ctx.ghosts), [model, ctx]);
   const rowH = rowPx(useLook().density);
   const win = listWindow(port.top, port.height, entries.length, rowH);
-  const lastPicked = ui.selected ?? ui.pickAnchor;
+  const lastPicked = ui.selected === null || ui.selected === ui.pickAnchor ? ui.pickAnchor : null;
   const selectedAt = lastPicked === null ? -1 : entries.findIndex((e) => e.kind === "row" && e.id === lastPicked);
 
   useLayoutEffect(() => {

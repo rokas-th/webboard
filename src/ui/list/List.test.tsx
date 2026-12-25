@@ -320,6 +320,33 @@ describe("List", () => {
     }
   });
 
+  it("stays where it is when a set shrinks to one task far away", async () => {
+    const restore = stubHeight(680);
+    try {
+      const t = await made(THOUSAND);
+      await list(t);
+      const results = vi.mocked(useUi).mock.results;
+      const last = results[results.length - 1];
+      if (last === undefined || last.type !== "return") throw new Error("useUi has not returned");
+      const setUi = last.value[1];
+      act(() => setUi({ selected: "i3" }));
+      const wrap = one(".list-wrap");
+      act(() => {
+        wrap.scrollTop = 500 * 34;
+        fireEvent.scroll(wrap);
+      });
+      const box = (): HTMLElement => one('tr[data-lrow="i505"] .pick-box');
+      fireEvent.click(box());
+      expect([wrap.scrollTop, row("i505").classList.contains("selected")]).toEqual([500 * 34, true]);
+      fireEvent.click(box());
+      expect([wrap.scrollTop, row("i505").classList.contains("selected")]).toEqual([500 * 34, false]);
+      act(() => setUi({ selected: "i3" }));
+      expect(wrap.scrollTop).toBe(4 * 34);
+    } finally {
+      restore();
+    }
+  });
+
   it("scrolls a selection outside the window into view", async () => {
     const restore = stubHeight(680);
     try {

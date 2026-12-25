@@ -4,7 +4,7 @@ import { ContextMenu, nativeSections, type PickSection, type Point } from "./Con
 import { useNativeMenu } from "./menu";
 
 export interface PickMenu {
-  open(key: string, anchor: HTMLElement, at: Point, sections: readonly PickSection[], onChosen: (id: string) => void, heading?: string): void;
+  open(key: string, anchor: HTMLElement, at: Point, sections: readonly PickSection[], onChosen: (id: string) => void, heading?: string, label?: string): void;
   openFor: string | null;
   node: ReactNode;
   close(): void;
@@ -16,6 +16,7 @@ interface Shown {
   at: Point;
   sections: readonly PickSection[];
   heading: string | undefined;
+  label: string | undefined;
   onChosen(id: string): void;
 }
 
@@ -44,7 +45,7 @@ export function usePickMenu(name: string): PickMenu {
     current.current = shown;
   });
   const open = useCallback(
-    (key: string, anchor: HTMLElement, at: Point, sections: readonly PickSection[], onChosen: (id: string) => void, heading?: string): void => {
+    (key: string, anchor: HTMLElement, at: Point, sections: readonly PickSection[], onChosen: (id: string) => void, heading?: string, label?: string): void => {
       if (usesNativeMenu()) {
         setNativeKey(key);
         show(anchor, nativeSections(sections), onChosen);
@@ -56,7 +57,7 @@ export function usePickMenu(name: string): PickMenu {
         setShown(null);
         return;
       }
-      const next = { key, anchor, at, sections, heading, onChosen };
+      const next = { key, anchor, at, sections, heading, label, onChosen };
       current.current = next;
       setShown(next);
     },
@@ -71,7 +72,7 @@ export function usePickMenu(name: string): PickMenu {
     dismiss();
   }, [close, dismiss]);
   const node =
-    shown === null ? null : <ContextMenu label={name} heading={shown.heading} at={shown.at} anchor={shown.anchor} sections={shown.sections} onChosen={shown.onChosen} onClose={close} />;
+    shown === null ? null : <ContextMenu label={shown.label ?? name} heading={shown.heading} at={shown.at} anchor={shown.anchor} sections={shown.sections} onChosen={shown.onChosen} onClose={close} />;
   const openFor = usesNativeMenu() ? (native.open ? nativeKey : null) : shown === null ? null : shown.key;
   return { open, openFor, node, close: closeAny };
 }

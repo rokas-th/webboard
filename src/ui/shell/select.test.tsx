@@ -433,6 +433,33 @@ describe("the selection bar", () => {
     expect([root.dataset.selbar, root.style.getPropertyValue("--selbar-h")]).toEqual([undefined, ""]);
   });
 
+  it("keeps the set on Up and Down, which open the menu of a button that has one", async () => {
+    await shown();
+    pick("a", "b");
+    act(() => barButton("Step").focus());
+    key("ArrowDown", {}, barButton("Step"));
+    expect([picked(), screen.queryByRole("menu") !== null]).toEqual([["a", "b"], true]);
+    key("Escape", {}, document.activeElement ?? document.body);
+    expect(document.activeElement).toBe(barButton("Step"));
+    key("ArrowUp", {}, barButton("Step"));
+    expect(screen.queryByRole("menu")).not.toBeNull();
+    key("Escape", {}, document.activeElement ?? document.body);
+    act(() => barButton("Delete").focus());
+    key("ArrowDown", {}, barButton("Delete"));
+    key("ArrowUp", {}, barButton("Delete"));
+    expect([picked(), screen.queryByRole("menu")]).toEqual([["a", "b"], null]);
+  });
+
+  it("names each menu by its title", async () => {
+    await shown();
+    pick("a", "b");
+    const names = ["Step", "Assign", "Move dates", "Group"].map((name) => {
+      fireEvent.click(barButton(name));
+      return screen.getByRole("menu").getAttribute("aria-label");
+    });
+    expect(names).toEqual(["Set the step", "Assign to", "Move by working days", "Move to group"]);
+  });
+
   it("sets the step from a titled menu with a close button, keeps the set, and gives the focus back", async () => {
     const t = await shown();
     pick("a", "b");
@@ -740,6 +767,39 @@ describe("picking rows and bars in the Timeline", () => {
     fireEvent.click(line("c"));
     fireEvent.click(line("g"), { metaKey: true });
     expect([picked(), uiNow().selected]).toEqual([[], "g"]);
+  });
+
+  it("leaves a clicked, folded group and what it hides out of ⌘A and of a range", async () => {
+    const t = await timeline();
+    setUiNow({ collapsed: new Set(["h"]) });
+    fireEvent.click(line("h"));
+    fireEvent.click(line("b"), { shiftKey: true });
+    expect(picked()).toEqual(["b", "c"]);
+    fireEvent.click(line("h"));
+    key("a", { metaKey: true, code: "KeyA" });
+    expect(picked()).toEqual(["a", "b", "c"]);
+    key("Delete");
+    expect(["a", "b", "c", "h", "e"].map((id) => t.session.view().plan.items.get(id)?.trashed)).toEqual([true, true, true, false, false]);
+    expect(toastTexts()).toEqual([expect.stringMatching(/^3 tasks moved to the Trash\./)]);
+  });
+
+  it("does nothing in select mode on a row that cannot be picked: a dimmed one, or a group under a filter", async () => {
+    await timeline();
+    setUiNow({ query: "site works" });
+    fireEvent.click(screen.getByRole("button", { name: "Select" }));
+    fireEvent.click(line("a"));
+    fireEvent.click(line("b"));
+    fireEvent.click(line("c"));
+    fireEvent.click(line("c"));
+    pressOn(barOf("c"));
+    expect([picked(), uiNow().selected, uiNow().selecting, uiNow().dialog]).toEqual([["a", "b"], null, true, null]);
+    cleanup();
+    writeFilter(window.localStorage, TEST_PLAN, { ...BLANK_RECORD, filter: { ...BLANK_FILTER, only: "open" } });
+    await timeline();
+    fireEvent.click(screen.getByRole("button", { name: "Select" }));
+    fireEvent.click(line("a"));
+    fireEvent.click(line("g"));
+    expect([picked(), uiNow().selected]).toEqual([["a"], null]);
   });
 
   it("gives no box to a row a search only dims", async () => {
