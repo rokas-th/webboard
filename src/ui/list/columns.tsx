@@ -15,7 +15,7 @@ import { planGroupPath, statusLabel, type StatusLabel } from "./groups";
 import type { ColumnId } from "./prefs";
 import { lateText, MILESTONE, NO_STEP, progressText, STATUS_TEXT, TASK } from "./text";
 import { Highlight } from "../search/Highlight";
-import { T } from "../../text";
+import { BOOT, T } from "../../text";
 import { stepLabel } from "../../text/step";
 
 export type NoteText = (id: ItemId) => string;
@@ -211,7 +211,17 @@ interface Shape {
   ghost?: boolean;
 }
 
-const column = (shape: Shape, body: Body): ColumnSpec => {
+const GERMAN_SIZES: Partial<Record<ColumnId, Pick<Shape, "minWidth" | "defaultWidth">>> = {
+  step: { minWidth: 128, defaultWidth: 150 },
+  status: { minWidth: 130, defaultWidth: 136 },
+  start: { minWidth: 94, defaultWidth: 100 },
+  end: { minWidth: 94, defaultWidth: 100 },
+  late: { minWidth: 96, defaultWidth: 100 },
+  kind: { minWidth: 106, defaultWidth: 112 },
+};
+
+const column = (own: Shape, body: Body): ColumnSpec => {
+  const shape: Shape = BOOT.lang === "de" ? { ...own, ...GERMAN_SIZES[own.id] } : own;
   const shown = (ctx: RowContext, id: ItemId): boolean => shape.ghost === true || !ctx.ghosts.has(id);
   const draw = body.render ?? ((ctx: RowContext, id: ItemId): ReactNode => body.value(ctx, id));
   const csv = body.csv ?? body.value;

@@ -273,6 +273,8 @@ const scrolledTo = (selector, where) => ({ scrolledTo: [selector, where] });
 const stripClear = () => ({ stripClear: true });
 const hold = (selector, dx) => ({ hold: [selector, dx] });
 const release = () => ({ release: true });
+const wholeWords = (scope, skip) => ({ wholeWords: [scope, skip] });
+const noEnglish = (scope, skip) => ({ noEnglish: [scope, skip] });
 
 const VIEWS = [
   ["timeline-w", { view: "timeline", zoom: "W" }, ".tl-row .name"],
@@ -317,6 +319,7 @@ function states() {
     out.push({
       name,
       fixture,
+      language: o.language ?? "en",
       place: o.place ?? { view: "timeline", zoom: "W" },
       actions: o.actions ?? [],
       sizes: o.sizes ?? "desktop",
@@ -1830,7 +1833,7 @@ function states() {
   const DEVICE_HINT = "Shown in History and on your other devices. The sync server keeps the name this device joined with.";
   const LANGUAGE_HINT = "WebBoard reloads to change the language. Undo starts empty. Names in your plans stay as they are. The Theme page and a few buttons are in English.";
   const GENERAL_PULLS = [
-    ["language", ["System ✓", "English", "Deutsch"]],
+    ["language", ["System", "English ✓", "Deutsch"]],
     ["tab", ["Timeline ✓", "Board", "List"]],
     ["week", ["Monday ✓", "Sunday"]],
     ["dates", ["System ✓", "ISO", "D.M.YYYY"]],
@@ -1890,7 +1893,7 @@ function states() {
       click(ME_PICK),
       count(".context-menu", 0),
       askedExactly([[0, ME_ROWS]]),
-      ...GENERAL_PULLS.flatMap(([field, rows]) => [click(`${SETTINGS_SHOWN} button.settings-pick[data-pick="${field}"]`), count(".context-menu", 0), askedExactly([[0, rows]])]),
+      ...GENERAL_PULLS.flatMap(([field, rows]) => [reveal(`${SETTINGS_SHOWN} button.settings-pick[data-pick="${field}"]`), click(`${SETTINGS_SHOWN} button.settings-pick[data-pick="${field}"]`), count(".context-menu", 0), askedExactly([[0, rows]])]),
     ],
   });
   const FILES_ROWS = ["import", "table", "export", "ics", "backup"].map((row) => `${SETTINGS_SHOWN} [data-settings-row="files.${row}"]`);
@@ -5788,6 +5791,7 @@ function states() {
     actions: [
       ...generalOpened,
       valued(`${SETTINGS_SHOWN} input.settings-device-name`, "Android tablet"),
+      reveal(`${SETTINGS_SHOWN} input.settings-device-name`),
       hitChrome("dialogHead", "generalRows"),
       reveal(ME_PICK),
       click(ME_PICK),
@@ -5795,12 +5799,403 @@ function states() {
     ],
   });
 
+  const DE_DATA = [
+    "[data-pane-edge-host]",
+    ".tl-row .name",
+    ".tl-chart .bar",
+    ".tl-chart .bar-label",
+    ".tl-chart .ms-label",
+    ".tl-scale [title]",
+    ".tl-off",
+    ".tray-chip",
+    ".card-name",
+    ".card-group",
+    ".prow-name",
+    ".psec-title",
+    ".grp-name",
+    ".list tbody td.item .list-name",
+    ".list .cell-who",
+    ".entry-name",
+    ".plan-name-input",
+    ".phone-plan-name",
+    ".link-head",
+    ".link-option",
+    ".why-name",
+    ".new-plan-row",
+    ".who-name",
+    ".avatar",
+    ".day-name",
+    ".table-file",
+    ".table-text",
+    ".table-preview td",
+    ".print-table tbody td:first-child",
+    ".print-table tbody td:nth-child(6)",
+    ".sync-product",
+  ].join(", ");
+  const german = (scope = "body", more = [], named = []) => [count('html[lang="de"]', 1), wholeWords(scope, [DE_DATA, ...more].join(", ")), noEnglish(scope, [DE_DATA, ".list tbody td.item", ...more, ...named].join(", "))];
+  const addDe = (name, fixture, o) => add(`de/${name}`, fixture, { ...o, language: "de" });
+  const DE_LIST_HEADS = [
+    ["name", "Name"],
+    ["step", "Schritt"],
+    ["assignees", "Zuständig"],
+    ["start", "Start"],
+    ["end", "Ende"],
+    ["status", "Status"],
+  ];
+  const DE_ALL_HEADS = [
+    ["name", "Name"],
+    ["step", "Schritt"],
+    ["status", "Status"],
+    ["assignees", "Zuständig"],
+    ["start", "Start"],
+    ["end", "Ende"],
+    ["days", "Tage"],
+    ["progress", "Fortschritt"],
+    ["late", "Verspätet"],
+    ["deps", "Wartet auf"],
+    ["blocks", "Blockiert"],
+    ["group", "Gruppe"],
+    ["kind", "Art"],
+    ["note", "Notiz"],
+  ];
+  const DE_LONG_CELLS = [10, 11, 12, 14].map((n) => `.list tbody td:nth-child(${n})`);
+  const TH = (id) => `table.list thead th[data-col="${id}"] .th-sort`;
+  const deHeads = (heads) => heads.flatMap(([id, title]) => [reveal(TH(id)), expect(TH(id), title)]);
+  const deBar = [oneLine(".toolbar"), expect(".toolbar .seg-modes button", "Liste"), expect(".toolbar button", "+ Neu")];
+  const DE_TEMPLATES = '.sidebar section[aria-label="Vorlagen"]';
+  addDe("timeline", "mesa-people", { sizes: "de-shell", actions: [viewExpect("timeline"), ...deBar, scaleClear(), badgeClear(), expect(".tl-corner", "AufgabeTage"), ...german()] });
+  addDe("board", "mesa-people", { place: boardPlace, sizes: "de-shell", actions: [viewExpect("board"), ...deBar, expect('[data-col="next"] .col-head h2', "ALS NÄCHSTES"), unclipped(".col-head h2"), ...german()] });
+  addDe("list", "mesa-people", { place: listPlace, sizes: "de-shell", actions: [viewExpect("list"), ...deBar, ...deHeads(DE_LIST_HEADS), ...german()] });
+  [
+    ["timeline", null, [scaleClear(), badgeClear()]],
+    ["board", boardPlace, [reveal('[data-col="next"] .col-head h2', "ALS NÄCHSTES")]],
+    ["list", listPlace, deHeads(DE_LIST_HEADS)],
+  ].forEach(([view, place, seen]) => {
+    const at = place === null ? {} : { place };
+    addDe(`${view}/narrow`, "mesa-people", { ...at, sizes: "narrow", actions: [viewExpect(view), ...seen, inWindow(".toolbar button"), ...german()] });
+    addDe(`${view}/ipad`, "mesa-people-ios-pad", { ...at, sizes: "de-shell-ipad", actions: [viewExpect(view), ...seen, oneLine(".toolbar"), hitChrome("toolbar"), ...german()] });
+  });
+  addDe("list/all-columns", "mesa-people", {
+    place: listPlace,
+    sizes: "de-shell",
+    list: allAuto,
+    actions: [viewExpect("list"), count("table.list thead th", 14), ...deHeads(DE_ALL_HEADS), fitLabels("table.list tbody tr[data-lrow] td.end:not(.nil)", "table.list"), ...german("body", DE_LONG_CELLS)],
+  });
+  ["desk-toolbar", "ipad-toolbar"].forEach((sizes) =>
+    VIEWS.filter(([slug]) => slug !== "timeline-m" && slug !== "timeline-q").forEach(([slug, place]) =>
+      addDe(`toolbar/${slug}/${sizes}`, sizes === "desk-toolbar" ? "mesa" : "mesa-ios-pad", { place, sizes, actions: [viewExpect(place.view), ...deBar, ...(sizes === "desk-toolbar" ? [] : [hitChrome("toolbar")]), ...german(".toolbar")] }),
+    ),
+  );
+  addDe("board/virtual-steps", "mesa", {
+    place: boardPlace,
+    sizes: "standard",
+    board: { v: 1, hidden: [], doneOpen: true },
+    actions: [
+      count(".nnl > section.col", 4),
+      ...[["now", "JETZT"], ["next", "ALS NÄCHSTES"], ["later", "SPÄTER"], ["done", "ERLEDIGT"]].map(([key, name]) => expect(`[data-col="${key}"] .col-head h2`, name)),
+      unclipped(".col-head h2"),
+      expect(".board-line [data-by-dates]", "Die Spalten richten sich nach den Terminen. Bearbeiten Sie einen Schritt oder ziehen Sie eine Karte, um eigene Schritte zu verwenden."),
+      ...german(),
+    ],
+  });
+  addDe("board/virtual-steps/phone", "mesa-ios-phone", {
+    place: boardPlace,
+    sizes: "phones",
+    actions: [
+      paged("now"),
+      ...[["now", "Jetzt"], ["next", "Als Nächstes"], ["later", "Später"], ["done", "Erledigt"]].map(([key, name]) => expect(`${tabOf(key)} .step-tab-name`, name)),
+      expect(".phone-board .board-line [data-by-dates]", "Die Seiten richten sich nach den Terminen. Verschieben Sie eine Karte oder fügen Sie eine hinzu, um eigene Schritte zu verwenden."),
+      boardHit(PB_HEAD, PB_CARDS),
+      ...german(),
+    ],
+  });
+  addDe("board/step-menu", "mesa-steps", { place: boardPlace, sizes: "standard", actions: [...stepMenu("next"), expect('.context-menu [role^="menuitem"]', "Auf diesem Gerät ausblenden"), inWindow(".context-menu"), ...german(".context-menu")] });
+  addDe("board/card-menu", "mesa-people", { place: boardPlace, sizes: "standard", actions: [viewExpect("board"), context(T2), expect('.context-menu [role^="menuitem"]', "Duplizieren"), inWindow(".context-menu"), ...german(".context-menu", ["[role=menuitemcheckbox]"])] });
+  addDe("board/filtered", "mesa-steps", { place: boardPlace, sizes: "standard-and-smallest", filter: RUNNING, actions: [filterButton("dates", "Läuft diese Woche"), expect(".filter-bar .filter-count", "4 von 22 Aufgaben"), inWindow(".filter-bar .filter-count"), uncovered(".filter-bar button"), ...german()] });
+
+  const DE_ITEM_TITLE = ".slot-panel .detail";
+  addDe("panel/plan", "mesa-people", { sizes: "standard-and-smallest", actions: [viewExpect("timeline"), expect(".slot-panel .panel h2", "Plan"), scrollsX(".slot-panel .panel", false), ...german(".slot-panel")] });
+  addDe("panel/item", "mesa-people", { sizes: "standard-and-smallest", actions: [viewExpect("timeline"), click(".tl-row .name", T2_NAME), expect(".slot-panel .panel .kind", "AUFGABE"), scrollsX(DE_ITEM_TITLE, false), headRows(".slot-panel .detail-head", 1), ...german(".slot-panel .detail > *")] });
+  addDe("panel/milestone", "mesa-people", { sizes: "smallest", actions: [viewExpect("timeline"), click(".tl-row .name", MILESTONE), expect(".slot-panel .panel .kind", "MEILENSTEIN"), scrollsX(DE_ITEM_TITLE, false), ...german(".slot-panel")] });
+  addDe("panel/item/sheet", "mesa-people-ios-pad", { sizes: "ipad-narrow-min", dialog: true, actions: [viewExpect("timeline"), tap(".tl-row .name", T2_NAME), still(), expect('[role="dialog"] .kind', "AUFGABE"), inWindow('[role="dialog"]'), ...german('[role="dialog"] .detail > *')] });
+  addDe("panel/links", "mesa", { sizes: "standard-and-smallest", actions: [...deskLinked, expect(".slot-panel .link-card.holds .link-badge", "bestimmt den Termin"), scrollsX(DE_ITEM_TITLE, false), reveal(".slot-panel .link-card.holds"), ...german(".slot-panel")] });
+  addDe("panel/links/sheet", "mesa-people-ios-pad", { sizes: "ipad-narrow-min", dialog: true, actions: [viewExpect("timeline"), tap(".tl-row .name", T2_NAME), still(), reveal('[role="dialog"] .link-add', "+ Blockiert…"), scrollsX('[role="dialog"] .detail', false), ...german('[role="dialog"] .detail > *')] });
+  addDe("panel/links/kinds", "mesa", { sizes: "standard-and-smallest", actions: [...deskLinked, ...holderOpen(DESK_ITEM), expect(".slot-panel .kind-card", "NacheinanderDieser Eintrag beginnt nach dem Ende des anderen."), ...german(".slot-panel")] });
+  addDe("panel/links/picker", "mesa", { sizes: "standard", dialog: true, actions: [...deskLinked, reveal(".slot-panel .link-add"), click(".slot-panel .link-add", "+ Wartet auf…"), expect(".modal h3", "Wartet auf…"), inWindow(".modal"), ...german(".modal")] });
+  addDe("panel/phone/item", "mesa-people-ios-phone", { place: listPlace, sizes: "phones", dialog: true, actions: [...phoneItemSheet, still(), swipe(".sheet .sheet-title", 0, -120), still(), expect(".sheet .kind", "AUFGABE"), hitChrome("sheetHead"), scrollsX(".sheet .detail-body", false), ...german(".sheet .detail > *")] });
+  addDe("panel/phone/links", "mesa-ios-phone", { place: listPlace, sizes: "phones", dialog: true, actions: [...phoneLinked, ...holderOpen(PHONE_ITEM), reveal(`${PHONE_ITEM} .kind-card[data-kind="SF"]`), hitChrome("linkEdit"), ...german(".sheet")] });
+
+  const DE_SECTIONS = {
+    general: "Allgemein",
+    sync: "Synchronisierung",
+    files: "Import und Export",
+    overview: "Übersicht",
+    people: "Personen",
+    workflow: "Arbeitsablauf",
+    "working-time": "Arbeitszeit",
+    defaults: "Standardwerte",
+    baselines: "Basispläne",
+    danger: "Plan löschen",
+  };
+  const DE_WIDE_TITLES = ["sync", "files"];
+  const DE_GEAR = '.toolbar button[aria-label="Einstellungen"]';
+  const DE_SHEET = '.sheet[role="dialog"][aria-label="Einstellungen"]';
+  const DE_ROOT = `${DE_SHEET} .settings-root:not([hidden])`;
+  const dePage = (slug) => `${DE_SHEET} section.settings-page[data-section="${slug}"]:not([hidden])`;
+  const DE_OWN_WORDS = ['[data-general="language"]', ".day-origin"];
+  const deSettings = (slug) => [click(DE_GEAR), click(`${SETTINGS_MODAL} .settings-nav-item`, DE_SECTIONS[slug]), ...sectionOn(DE_SECTIONS[slug]), ...modalFrame(780, 580)];
+  const dePhoneRoot = [click(PLANS_FIRST, "Pläne"), click(".plans-sheet button.plans-settings-row", "Einstellungen…"), expect(`${DE_SHEET} .sheet-title`, "Einstellungen"), count(DE_ROOT, 1)];
+  const dePhoneSection = (slug) => [...dePhoneRoot, click(`${DE_ROOT} button.settings-root-row .settings-root-name`, DE_SECTIONS[slug]), expect(`${DE_SHEET} .sheet-title`, DE_SECTIONS[slug]), count(dePage(slug), 1)];
+  Object.keys(DE_SECTIONS).forEach((slug) => {
+    addDe(`settings/${slug}/desk`, "mesa-steps", { sizes: "standard-and-smallest", dialog: true, actions: [...deSettings(slug), scrollsX(SETTINGS_SHOWN, false), ...german(SETTINGS_MODAL, DE_OWN_WORDS)] });
+    if (slug !== "sync") addDe(`settings/${slug}/ipad`, "mesa-steps-ios-pad", { sizes: "ipad-11-landscape", dialog: true, actions: [...deSettings(slug), scrollsX(SETTINGS_SHOWN, false), ...german(SETTINGS_MODAL, DE_OWN_WORDS)] });
+    addDe(`settings/${slug}/phone`, slug === "sync" ? "mesa" : "mesa-steps-ios-phone", { sizes: "phones", dialog: true, actions: [...dePhoneSection(slug), ...(DE_WIDE_TITLES.includes(slug) ? [] : [centredAcross(`${DE_SHEET} .sheet-title`, `${DE_SHEET} .sheet-head`)]), ...(slug === "sync" ? [] : [hitChrome("sheetHead", "sheetBar")]), scrollsX(dePage(slug), false), ...german(DE_SHEET, DE_OWN_WORDS)] });
+  });
+  addDe("settings/root/phone", "mesa-ios-phone", { sizes: "phones", dialog: true, actions: [...dePhoneRoot, hitChrome("settingsRoot"), ...german(DE_SHEET)] });
+  const DE_LANGUAGE_HINT = "WebBoard lädt neu, um die Sprache zu wechseln. «Rückgängig» beginnt danach leer. Namen in Ihren Plänen bleiben, wie sie sind. Die Seite «Farbschema» und einige Schaltflächen sind auf Englisch.";
+  const deLanguage = (scope) => [expect(`${scope} [data-settings-row="general.language"] .settings-label`, "Sprache"), expect(`${scope} [data-settings-row="general.language"] .settings-hint`, DE_LANGUAGE_HINT), unclipped(`${scope} [data-settings-row="general.language"] .settings-hint`)];
+  addDe("settings/language/desk", "mesa", {
+    sizes: "desktop-and-compact",
+    dialog: true,
+    actions: [...deSettings("general"), ...deLanguage(SETTINGS_SHOWN), expect(`${SETTINGS_SHOWN} [data-general="language"] [role="radio"][aria-checked="true"]`, "Deutsch"), inWindow(`${SETTINGS_SHOWN} [data-general="language"]`), unclipped(`${SETTINGS_SHOWN} [data-general="language"]`), within_(`${SETTINGS_SHOWN} [data-general="language"]`, `${SETTINGS_SHOWN} [data-settings-row="general.language"]`, 1)],
+  });
+  addDe("settings/language/phone", "mesa-ios-phone", {
+    sizes: "phones",
+    dialog: true,
+    actions: [
+      ...dePhoneSection("general"),
+      ...deLanguage(dePage("general")),
+      height(`${dePage("general")} button.settings-pick[data-pick="language"]`, 44, 60),
+      click(`${dePage("general")} button.settings-pick[data-pick="language"]`),
+      askedExactly([[0, ["System", "English", "Deutsch ✓"]]]),
+    ],
+  });
+  addDe("settings/defaults/gone", "mesa-defaults", { sizes: "smallest", dialog: true, actions: [...deSettings("defaults"), expect(`${SETTINGS_SHOWN} p.defaults-line`), ...german(SETTINGS_MODAL)] });
+  addDe("settings/people/filled", "mesa-people", { sizes: "smallest", dialog: true, actions: [...deSettings("people"), count(`${SETTINGS_SHOWN} li.people-row`, 3), ...german(SETTINGS_MODAL)] });
+  addDe("settings/store/desk", "store-offer", { sizes: "smallest", dialog: true, actions: [...deSettings("sync"), count(`${SETTINGS_SHOWN} button.sync-product`, 4), inWindow(SETTINGS_MODAL), ...german(SETTINGS_MODAL)] });
+  addDe("settings/store/phone", "store-offer-ios-phone", { sizes: "phones", dialog: true, actions: [...dePhoneSection("sync"), count(`${dePage("sync")} button.sync-product`, 4), hitChrome("sheetHead", "store"), ...german(DE_SHEET)] });
+  addDe("settings/subscribed/phone", "store-subscribed-ios-phone", { sizes: "phones", dialog: true, net: { ws: "sync" }, actions: [...dePhoneSection("sync"), count(`${dePage("sync")} li.sync-device`, 2), hitChrome("sheetHead", "store"), ...german(DE_SHEET, [".sync-device"])] });
+
+  const wholeDialog = [inWindow(`${D} .modal-actions button`), uncovered(`${D} .modal-actions button`), uncovered(`${D} .modal-close`), wholeWords(`${D} .modal-actions`, null)];
+  const DE_REVIEW = '[role="dialog"][aria-label="Änderungen prüfen"]';
+  const deDayOff = (scope) => [reveal(`${scope} .seg-days`), click(`${scope} .seg-days button:nth-child(5)`), reveal(`${scope} .cal-inline-actions`), click(`${scope} .cal-inline-actions button`, "Änderungen prüfen…"), still()];
+  addDe("dialogs/calendar", "mesa", {
+    sizes: "standard-and-smallest",
+    dialog: false,
+    actions: [...deSettings("working-time"), ...deDayOff(SETTINGS_SHOWN), expect(`${DE_REVIEW} h3`, "Änderungen prüfen"), inWindow(DE_REVIEW), inWindow(`${DE_REVIEW} .modal-actions button`), uncovered(`${DE_REVIEW} .modal-actions button`), uncovered(`${DE_REVIEW} .modal-close`), ...german(DE_REVIEW)],
+  });
+  addDe("dialogs/calendar/phone", "mesa-ios-phone", {
+    sizes: "phones",
+    actions: [...dePhoneSection("working-time"), ...deDayOff(dePage("working-time")), expect('.sheet[aria-label="Änderungen prüfen"] .sheet-title', "Änderungen prüfen"), inWindow('.sheet[aria-label="Änderungen prüfen"] .modal-actions button'), uncovered('.sheet[aria-label="Änderungen prüfen"] .sheet-close'), ...german('.sheet[aria-label="Änderungen prüfen"]')],
+  });
+  addDe("dialogs/delete-step", "mesa-steps", {
+    place: boardPlace,
+    sizes: "standard-and-smallest",
+    dialog: true,
+    actions: [...stepMenu(STEP_QA), menuRow("Löschen…"), expect(`${D} h3`, "1 Eintrag aus «QA» verschieben nach…"), count(`${D} .step-pick-row`, 4), expect(`${D} .pick-note`, "schliesst sie ab"), expect(`${D} .modal-actions .button-danger`, "Löschen und verschieben"), ...wholeDialog, ...german(D, [".step-pick-name"])],
+  });
+  addDe("dialogs/delete-step/phone", "mesa-steps-ios-phone", {
+    sizes: "phones",
+    actions: [
+      ...dePhoneSection("workflow"),
+      click(`${dePage("workflow")} li.ios-row[data-step="${STEP_QA}"] button.ios-row-main`),
+      still(),
+      ...german(DE_SHEET, [".sheet-title"]),
+      click(`${DE_SHEET} button.settings-detail-danger`, "Schritt löschen"),
+      still(),
+      expect(".sheet .modal-actions .button-danger", "Löschen und verschieben"),
+      inWindow(".sheet .modal-actions button"),
+      uncovered(".sheet .modal-actions button"),
+      ...german(".sheet:has(.modal-actions)", [".step-pick-name"]),
+    ],
+  });
+  ["standard", "narrow"].forEach((sizes) => {
+    addDe(`dialogs/share-start/${sizes}`, "sync-space", { net: { ws: "sync" }, sizes, dialog: true, actions: [viewExpect("timeline"), click(".plan-head .share-role-button", "TEILEN…"), expect(`${D} button`, "Diesen Plan teilen"), uncovered(`${D} .modal-close`), inWindow(D), ...german(D)] });
+    addDe(`dialogs/share/${sizes}`, "share-owner", {
+      ...owned,
+      sizes,
+      dialog: true,
+      actions: [viewExpect("timeline"), click(".plan-head .share-role-button", "GETEILT · 3"), expect(`${D} button`, "+ Person einladen"), expect(`${D} button`, "Teilen beenden"), uncovered(`${D} .modal-close`), inWindow(D), ...german(`${D} > *`, ["h3", ".share-name", ".share-devices"], [".share-person-actions select", ".share-invites .share-person-actions"])],
+    });
+    addDe(`dialogs/share-invite/${sizes}`, "share-owner", { ...owned, sizes, dialog: true, actions: [viewExpect("timeline"), click(".plan-head .share-role-button"), click(`${D} button`, "+ Person einladen"), count(`${D} .share-invite-fields .sync-field`, 2), inWindow(D), ...german(`${D} > *`, ["h3", ".share-person"])] });
+  });
+  addDe("dialogs/revert", "mesa", {
+    sizes: "standard-and-smallest",
+    dialog: true,
+    actions: [click(HISTORY_ROW), click(".slot-panel .history button", "Zurücknehmen"), expect(`${D} h3`, "Aktion zurücknehmen"), ...wholeDialog, ...german(D)],
+  });
+  addDe("dialogs/revert/phone", "mesa-ios-phone", {
+    sizes: "phones",
+    dialog: true,
+    actions: [click(".phone-head button.phone-more"), reveal(".sheet .history"), click(".sheet .history button", "Zurücknehmen"), still(), expect(".sheet .sheet-title", "Aktion zurücknehmen"), inWindow(".sheet .modal-actions button"), uncovered(".sheet .sheet-close"), hitChrome("dialogActions"), ...german(".sheet:has(.modal-actions)")],
+  });
+
+  addDe("history", "mesa", { sizes: "standard-and-smallest", actions: [click(HISTORY_ROW), reveal(`${H} h2`, "Verlauf"), expect(".slot-panel .history li button", "Zurücknehmen"), scrollsX(`${H} .history`, false), inWindow(".slot-panel .history li:first-child button"), ...german(".slot-panel")] });
+  addDe("history/shared", "share-history", { ...historyAt("standard", { net: { ws: "sync" }, actions: [] }), actions: [viewExpect("timeline"), click(HISTORY_ROW), reveal(`${H} h2`, "Verlauf"), expect(`${PILLS} button`, "Alle"), scrollsX(`${H} .history`, false), scrollsX(PILLS, false), ...german(".slot-panel", [".history-who button:not(:first-child)", ".who"])] });
+  addDe("history/phone", "mesa-ios-phone", { sizes: "phones", dialog: true, actions: [click(".phone-head button.phone-more"), expect(".sheet .sheet-title", "Plan"), expect(".plan-sheet h2", "Verlauf"), scrollsX(".sheet .history", false), hitChrome("sheetHead"), ...german(".sheet")] });
+
+  const dePhone = [expect(PLANS_FIRST, "Pläne"), hitChrome("phoneBars")];
+  addDe("phone/tabs", "mesa-android-phone", { sizes: "phones", actions: [...dePhone, ...["Timeline", "Board", "Liste"].map((title) => expect('.phone-views [role="tab"]', title)), oneLine(".phone-views"), oneLine(".phone-filter"), hitChrome("phoneViews"), ...german()] });
+  addDe("phone/timeline", "mesa-ios-phone", { sizes: "phones", actions: [...dePhone, expect(".tl-canvas"), badgeClear(), scaleClear(), ...german()] });
+  addDe("phone/list", "mesa-people-ios-phone", { place: listPlace, sizes: "phones", actions: [...dePhone, expect('.phone-filter [data-filter="open"]', "Filter"), expect(PHONE_SELECT, "Auswählen"), partsInLine(".phone-filter"), height(".phone-list .prow", 56, 56), hitChrome("phoneList"), ...german("body", [".prow-meta"])] });
+  addDe("phone/board", "mesa-steps-ios-phone", { place: boardPlace, sizes: "phones", actions: [...dePhone, expect(`${tabOf("no-step")} .step-tab-name`, "Ohne Schritt"), expect(".phone-board .step-bar .step-tab"), boardHit(PB_CARDS), ...german()] });
+  addDe("phone/plans", "mesa-templates-ios-phone", { sizes: "phones", dialog: true, actions: [click(PLANS_FIRST, "Pläne"), expect('.sheet[role="dialog"] .sheet-title', "Pläne"), still(), hitChrome("sheetHead", "planList"), ...german(".sheet")] });
+  addDe("phone/plan-sheet", "mesa-ios-phone", { sizes: "phones", dialog: true, actions: [click(".phone-head button.phone-more"), still(), expect(".plan-sheet button", "Plan exportieren…"), ...german(".sheet")] });
+  addDe("phone/empty", "mesa-android-phone", { sizes: "android-phones-and-small", actions: [...dePhone, ...german(".phone-head, .phone-filter, .phone-views")] });
+
+  addDe("list/add", "mesa-people", {
+    place: listPlace,
+    sizes: "standard-and-smallest",
+    list: byHand,
+    actions: [
+      viewExpect("list"),
+      height("table.list tr.add-row", 34, 34),
+      fill(ADD_IN("outline:g1"), "Balance the mirror cell"),
+      key("Enter", "Enter"),
+      expect(`${NOTICE} [role="status"]`, "Aufgabe «Balance the mirror cell» hinzugefügt."),
+      expect(`${NOTICE} .list-notice-undo`, "Rückgängig"),
+      inWindow(NOTICE),
+      uncovered(`${NOTICE} button`),
+      ...german(".list-body, .list-notice"),
+    ],
+  });
+  addDe("list/add/phone", "mesa-ios-phone", {
+    place: listPlace,
+    sizes: "phones",
+    list: byHand,
+    actions: [
+      count(".padd input", 5),
+      fill(PADD_IN, "Balance the mirror cell"),
+      key("Enter", "Enter"),
+      expect(`${PHONE_NOTICE} [role="status"]`, "Aufgabe «Balance the mirror cell» hinzugefügt."),
+      inWindow(PHONE_NOTICE),
+      uncovered(`${PHONE_NOTICE} button`),
+      ...german(".phone-list, .phone-filter", [".prow-meta"]),
+    ],
+  });
+  addDe("list/head-menu", "mesa", { place: listPlace, sizes: "smallest", actions: [viewExpect("list"), context(TH("start")), expect('.context-menu [role^="menuitem"]', "Aufsteigend sortieren"), inWindow(".context-menu"), ...german(".context-menu")] });
+  addDe("list/columns", "mesa", { place: listPlace, sizes: "smallest", dialog: true, actions: [viewExpect("list"), click(".list-body .cols-gutter .cols-btn"), expect(".cols-pop .cols-reset", "Spalten zurücksetzen"), inWindow(".popover.cols-pop"), ...german(".cols-pop")] });
+  addDe("list/sorted-refusal", "mesa", {
+    place: listPlace,
+    sizes: "smallest",
+    list: byStart,
+    actions: [viewExpect("list"), rowDrag("m1", ROW("t2"), "mouse"), release(), expect(".sorted-note .sorted-note-arrange", "Von Hand anordnen"), inWindow(".sorted-note"), uncovered(".sorted-note button"), ...german(".sorted-note, .list-status")],
+  });
+
+  const DE_ONE_FILTER = filterOf({ only: "open" });
+  const deFilterButtons = [filterButton("person", "Person: alle"), filterButton("step", "Schritt: alle"), filterButton("dates", "Alle Termine"), filterButton("more", "Mehr: Offen")];
+  const deFilterOn = [...deFilterButtons, expect('.filter-bar [data-filter="clear"]', "Zurücksetzen"), expect('.filter-bar [data-filter="save"]', "Als Ansicht speichern…"), inWindow(".filter-bar .filter-count"), uncovered(".filter-bar button")];
+  addDe("filter/bar/desk", "mesa", { place: listPlace, sizes: "standard-and-smallest", filter: DE_ONE_FILTER, actions: [viewExpect("list"), ...deFilterOn, ...german(".filter-bar, .list-status")] });
+  addDe("filter/bar/linux", "mesa-linux", { place: listPlace, sizes: "panes-1024", filter: DE_ONE_FILTER, actions: [viewExpect("list"), ...deFilterOn, ...german(".filter-bar, .list-status")] });
+  addDe("filter/bar/ipad", "mesa-ios-pad", { place: listPlace, sizes: "ipad-11-portrait", filter: DE_ONE_FILTER, actions: [viewExpect("list"), ...deFilterOn, { hit44: [".filter-bar button"] }, ...german(".filter-bar, .list-status")] });
+  addDe("filter/bar/timeline", "mesa", { sizes: "standard-and-smallest", filter: RUNNING, actions: [viewExpect("timeline"), filterButton("dates", "Läuft diese Woche"), inWindow(".filter-bar .filter-count"), uncovered(".filter-bar button"), ...german()] });
+  addDe("filter/more-popover", "mesa", { place: listPlace, sizes: "smallest", dialog: true, actions: [...filterPop("more", "Mehr", 13), ...german(".filter-pop", [".filter-part:last-of-type .filter-row"])] });
+  addDe("filter/dates-popover", "mesa", { place: listPlace, sizes: "smallest", dialog: true, actions: [...filterPop("dates", "Termine", 4), ...german(".filter-pop")] });
+  addDe("filter/views-bar", "mesa", { place: listPlace, sizes: "standard-and-smallest", views: TWO_VIEWS, filter: OPEN_CHANGED, actions: [viewExpect("list"), expect(".views-bar .filter-title", "Ansichten"), expect(VIEW_SHOWN, "Open work (geändert)"), oneLine(".views-bar"), click('.views-bar button[aria-label="Optionen der Ansicht"]'), inWindow(".context-menu.headed"), ...german(".views-bar, .filter-bar, .context-menu", [".view-name", ".context-menu-heading"])] });
+  addDe("filter/none-fits", "mesa", { place: listPlace, sizes: "smallest", filter: NOTHING, actions: [expect(".none-fits p", "Keine Aufgabe passt zu diesem Filter. Wählen Sie «Zurücksetzen», um alle Aufgaben zu sehen."), inWindow(".none-fits"), ...german(".none-fits, .filter-bar")] });
+  addDe("filter/sheet/phone", "mesa-people-ios-phone", {
+    place: listPlace,
+    sizes: "phones",
+    dialog: true,
+    filter: DE_ONE_FILTER,
+    actions: [
+      expect('.phone-filter [data-filter="open"]', "Filter · 1"),
+      partsInLine(".phone-filter"),
+      inWindow(".phone-filter .filter-count"),
+      wholeWords(".phone-filter", ".view-name"),
+      click('.phone-filter [data-filter="open"]'),
+      still(),
+      expect('.sheet[role="dialog"] .sheet-title', "Filter"),
+      ...["Ansichten", "Person", "Schritt", "Termine", "Anzeigen", "Art", "Gruppe"].map((title) => expect(".filter-sheet legend", title)),
+      ...sheetRowsHit(7),
+      reveal('.filter-sheet [data-filter="clear"]'),
+      { hit44: ['.filter-sheet [data-filter="clear"]', '.filter-sheet [data-filter="save"]'] },
+      ...german(".sheet", [".filter-part:nth-of-type(7) .filter-row"]),
+    ],
+  });
+
+  const deSelbar = (n) => [expect(".selbar .selbar-count", `${n} gewählt`), ...["Schritt", "Zuweisen", "Termine", "Gruppe", "Löschen"].map((text) => expect(".selbar button", text)), inWindow(".selbar"), inWindow(".selbar button"), uncovered(".selbar button"), ...german(".selbar")];
+  const deSelPlaced = [within_(".selbar", ".view", 1), centredAcross(".selbar", ".view")];
+  addDe("select/bar/desk", "mesa", { place: listPlace, sizes: "standard-and-smallest", actions: [...picks("t2", "t3", "t4"), oneLine(".selbar"), ...deSelPlaced, ...deSelbar(3)] });
+  addDe("select/bar/compact", "mesa", { place: listPlace, sizes: "sheet-desk", actions: [...picks("t2", "t3", "t4"), ...deSelPlaced, ...deSelbar(3)] });
+  addDe("select/bar/ipad", "mesa-ios-pad", { place: listPlace, sizes: "ipad-11-portrait", actions: [...picks("t2", "t3", "t4"), ...deSelPlaced, { hit44: [".selbar button", ".filter-bar [data-select-mode]"] }, ...deSelbar(3)] });
+  addDe("select/bar/ipad-narrow", "mesa-ios-pad", { place: listPlace, sizes: "ipad-narrow-min", actions: [...picks("t2", "t3", "t4"), ...deSelPlaced, { hit44: [".selbar button"] }, ...deSelbar(3)] });
+  addDe("select/bar/timeline", "mesa", { sizes: "smallest", actions: [viewExpect("timeline"), ...["t2", "t3"].map((id) => click(LINE_MARK(id))), endsAbove(".selbar", ".tray"), ...deSelPlaced, ...deSelbar(2)] });
+  addDe("select/mode", "mesa", { place: listPlace, sizes: "smallest", actions: [viewExpect("list"), click(".filter-bar [data-select-mode]", "Auswählen"), expect(".filter-bar [data-select-mode]", "Auswahl beenden"), inWindow(".filter-bar button"), uncovered(".filter-bar button"), ...german(".filter-bar, .list-status")] });
+  addDe("select/dates-menu", "mesa", { place: listPlace, sizes: "smallest", actions: [...picks("t2", "t3"), click(BULK("dates")), ...bulkMenu("Um Arbeitstage verschieben", ["1 Woche nach vorne", "1 Tag nach vorne", "1 Tag nach hinten", "1 Woche nach hinten", "2 Wochen nach hinten"]), uncovered(BULK_ROW), ...german(".context-menu")] });
+  const dePhonePicked = [click(PHONE_SELECT, "Auswählen"), expect(PHONE_SELECT, "Auswahl beenden"), oneLine(".phone-filter"), click(PROW("t2")), click(PROW("t3"))];
+  addDe("select/bar/phone", "mesa-ios-phone", { place: listPlace, sizes: "phones", list: byHand, actions: [...dePhonePicked, endsAbove(".phone-main", ".selbar"), { hit44: [".selbar button", ".phone-filter button"] }, wholeWords(".phone-filter", null), ...deSelbar(2)] });
+  addDe("select/bar/phone/android", "mesa-android-phone", { place: listPlace, sizes: "phones", list: byHand, actions: [...dePhonePicked, endsAbove(".selbar", ".phone-views"), { hit44: [".selbar button", ".phone-filter button"] }, ...deSelbar(2)] });
+  addDe("select/bar/phone/landscape", "mesa-ios-phone", { place: listPlace, sizes: "phone-landscape", list: byHand, actions: [...dePhonePicked.slice(0, 2), click(PROW("t2")), click(PROW("t3")), oneLine(".phone .selbar"), { hit44: [".selbar button"] }, ...deSelbar(2)] });
+
+  const deTableOpened = [viewExpect("timeline"), click('.plan-head button[aria-label="Optionen des Plans"]'), click('.plan-menu [role="menuitem"]', "CSV importieren…"), count(".modal-table", 1), expect(".modal-table h3", "CSV-Tabelle importieren")];
+  const deTableFile = (scope) => [click(`${scope} .table-choose button`, "Datei wählen…"), expect(`${scope} .table-file`, TABLE_FILE), click(`${scope} .table-into .step-pick-row:has(input[value="this"])`, "Dieser Plan, «MESA 1.0»")];
+  const deTableRead = (scope) => [expect(`${scope} .table-problems li`, "Zeile 6 hat keinen Namen für die Aufgabe und wird ausgelassen."), expect(`${scope} .table-summary`, "5 von 6 Zeilen können importiert werden."), expect(`${scope} button.button-primary`, "5 Aufgaben importieren")];
+  const DE_TABLE_WORDS = [".table-problems li", ".table-columns select"];
+  const deTableDesk = [inWindow(".modal-table"), uncovered(".modal-table .modal-close"), scrollsX(".modal-table .table-scroll", false), inWindow(".modal-table .table-foot"), uncovered(".modal-table .modal-actions button")];
+  addDe("import-table/mapping", "mesa-table", { sizes: "standard-and-smallest", across: TABLE_PASTED, dialog: true, actions: [...deTableOpened, ...deTableFile(".modal-table"), ...deTableDesk, reveal(".modal-table .table-columns"), ...german(".modal-table", DE_TABLE_WORDS)] });
+  addDe("import-table/preview", "mesa-table", { sizes: "standard-and-smallest", across: TABLE_PASTED, dialog: true, actions: [...deTableOpened, ...deTableFile(".modal-table"), ...deTableRead(".modal-table"), ...deTableDesk, reveal(".modal-table .table-preview"), scrollsX(".modal-table .table-preview", false), ...german(".modal-table", DE_TABLE_WORDS)] });
+  addDe("import-table/ipad", "mesa-table-ios-pad", { sizes: "ipad-11-portrait", across: TABLE_PASTED, dialog: true, actions: [viewExpect("timeline"), click('.plan-head button[aria-label="Optionen des Plans"]'), chooseNative("CSV importieren…"), ...deTableFile(".modal-table"), ...deTableRead(".modal-table"), ...deTableDesk, hitChrome("dialogHead", "dialogActions"), ...german(".modal-table", DE_TABLE_WORDS)] });
+  addDe("import-table/phone", "mesa-table-ios-phone", {
+    sizes: "phones",
+    dialog: true,
+    across: TABLE_ACROSS,
+    actions: [
+      click(PLANS_FIRST, "Pläne"),
+      click(".plans-new button", "CSV importieren…"),
+      expect(".sheet .sheet-title", "CSV-Tabelle importieren"),
+      ...deTableFile(".sheet"),
+      ...deTableRead(".sheet"),
+      scrollsX(".sheet .sheet-body", false),
+      reveal(".sheet .table-foot"),
+      hitChrome("dialogActions"),
+      inWindow(".sheet .modal-actions button"),
+      ...german(".sheet", DE_TABLE_WORDS),
+    ],
+  });
+
+  addDe("new-plan/menu", "mesa-templates", { sizes: "both", panes: OUTLINE_CLOSED, dialog: true, actions: [viewExpect("timeline"), click(".sidebar-new .new-plan", "Neuer Plan…"), expect(".popover.filter-pop .filter-pop-title", "Neuer Plan"), expect(".new-plan-row", "Leerer Plan"), expect(".new-plan-row", `Aus Vorlage: ${TEMPLATE_NAMES[0]}`), expect(".new-plan-row", "Aus diesem Plan: MESA 1.0"), unclipped(".new-plan-row"), inWindow(".popover.filter-pop"), wholeWords(".popover.filter-pop", null)] });
+  const deTemplateUsed = [viewExpect("timeline"), click(`${DE_TEMPLATES} .entry-open`, TEMPLATE_NAMES[0]), expect(".modal h3", `Neuer Plan aus «${TEMPLATE_NAMES[0]}»`)];
+  addDe("new-plan/from-template", "mesa-templates", { sizes: "both", panes: OUTLINE_CLOSED, dialog: true, actions: [...deTemplateUsed, count(".modal .copy-range", 1), expect(".modal .modal-actions button.button-primary", "Erstellen"), ...wholeDialog, ...german(".modal", ["h3"])] });
+  addDe("new-plan/save-template", "mesa", { sizes: "smallest", dialog: true, actions: [viewExpect("timeline"), click('.plan-head button[aria-label="Optionen des Plans"]'), ...german(".plan-menu"), click('.plan-menu [role="menuitem"]', "Als Vorlage speichern…"), expect(".modal h3", "Als Vorlage speichern"), ...wholeDialog, ...german(".modal")] });
+  addDe("plan-copy", "mesa-people", { sizes: "standard-and-smallest", dialog: true, actions: [viewExpect("timeline"), click('.plan-head button[aria-label="Optionen des Plans"]'), click('.plan-menu [role="menuitem"]', "Plan duplizieren…"), expect(".modal h3", "Plan duplizieren"), count(".modal .copy-take input", 3), count(".modal .copy-range", 1), expect(".modal .modal-actions button.button-primary", "Duplizieren"), scrollsX(".modal", false), ...wholeDialog, ...german(".modal")] });
+  addDe("plan-copy/phone", "mesa-ios-phone", { sizes: "phones", dialog: true, actions: [click(".phone-head button.phone-more"), click(".plan-sheet .actions button", "Plan duplizieren…"), still(), expect(".sheet .sheet-title", "Plan duplizieren"), scrollsX(".sheet", false), reveal(".sheet .modal-actions"), hitChrome("sheetHead", "dialogActions"), ...german(".sheet")] });
+
+  const deChip = (text) => [expect(".toolbar button.sync-chip", text), whole(".toolbar .sync-chip"), wholeWords(".toolbar", null), oneLine(".toolbar")];
+  const deLongChip = (text) => [count(`.toolbar button.sync-chip[title*="${text}"]`, 1), oneLine(".toolbar"), wholeWords(".toolbar", ".sync-chip")];
+  addDe("sync-chip/local", "mesa", { sizes: "desk-toolbar", actions: [viewExpect("timeline"), ...deChip("Nur lokal")] });
+  addDe("sync-chip/synced", "sync-space", { sizes: "desk-toolbar", net: { ws: "sync" }, actions: [viewExpect("timeline"), ...deChip("Synchronisiert")] });
+  addDe("sync-chip/syncing", "sync-space", { sizes: "desk-toolbar", net: { ws: "silent" }, actions: [viewExpect("timeline"), ...deChip("Sync läuft")] });
+  addDe("sync-chip/offline", "sync-space", { sizes: "desktop", net: { ws: "silent", online: false }, actions: [viewExpect("timeline"), ...deLongChip("Offline – 1 Änderung ausstehend")] });
+  addDe("sync-chip/fault", "share-beside-own", { net: { ws: "sync" }, sizes: "desktop", panes: { closed: ["list", "inspector"] }, actions: [viewExpect("timeline"), expect(".toolbar button.sync-chip.chip-magenta", "Beim Teilen gibt es ein Problem"), oneLine(".toolbar"), wholeWords(".toolbar", ".sync-chip")] });
+  addDe("sync-chip/ipad", "sync-removed-ios-pad", { sizes: "ipad-toolbar", actions: [viewExpect("timeline"), oneLine(".toolbar"), ...german(".toolbar")] });
+  addDe("print", "mesa-print", {
+    sizes: "standard",
+    shotMedia: "print",
+    filter: filterOf({ when: "now" }),
+    actions: [
+      viewExpect("timeline"),
+      key("p", "KeyP", 4),
+      count("body > .print-sheet", 1),
+      media("print"),
+      expect(".print-sheet .print-sub", "Filter: Termine Läuft diese Woche · 4 von 22 Aufgaben"),
+      expect(".print-sheet th", "Eintrag"),
+      ...german(".print-sheet", ["tbody td:first-child", "tr.print-group"]),
+      media("screen"),
+      style("body > .print-sheet", "display", "none"),
+    ],
+  });
+  addDe("palette", "mesa", { sizes: "standard-and-smallest", dialog: true, actions: [key("k", "KeyK", 4), expect('.palette[role="dialog"]'), expect(".palette-item .palette-label"), inWindow(".palette"), ...german(".palette")] });
+  addDe("empty", "empty", { place: null, sizes: "both", actions: [expect(".empty-state button", "Neuer Plan"), inWindow(".empty-state button"), ...german()] });
+
+
   const names = new Set();
   out.forEach((s) => {
     if (names.has(s.name)) throw new Error(`layout-probe: two states are named ${s.name}`);
     names.add(s.name);
+    if (s.language !== "en" && s.language !== "de") throw new Error(`layout-probe: state ${s.name} names no known language: ${s.language}`);
     const last = s.actions[s.actions.length - 1];
-    if (last === undefined || (last.expect === undefined && last.count === undefined && last.loaded === undefined && last.shown === undefined && last.width === undefined && last.height === undefined && last.style === undefined && last.valued === undefined && last.ellipsed === undefined && last.unclipped === undefined && last.noOverhang === undefined && last.within === undefined && last.fitLabels === undefined && last.weekStart === undefined && last.monthCut === undefined && last.scaleClear === undefined && last.badgeClear === undefined && last.centred === undefined && last.nearCentre === undefined && last.edgeAt === undefined && last.oneLine === undefined && last.headRows === undefined && last.spare === undefined && last.hit44 === undefined && last.fontMin === undefined && last.kept === undefined && last.meets === undefined && last.centreOn === undefined && last.trailsIn === undefined && last.centredIn === undefined && last.centredAcross === undefined && last.corner === undefined && last.inWindow === undefined && last.uncovered === undefined && last.whole === undefined && last.nativeMenu === undefined && last.alerted === undefined && last.aligned === undefined && last.paged === undefined && last.tabBar === undefined && last.insetBy === undefined && last.placed === undefined && last.scrolledTo === undefined && last.stripClear === undefined && last.widths === undefined && last.scrollsX === undefined && last.movedBy === undefined && last.widest === undefined && last.shareOf === undefined && last.endsBefore === undefined && last.endsAbove === undefined)) {
+    if (last === undefined || (last.expect === undefined && last.count === undefined && last.loaded === undefined && last.shown === undefined && last.width === undefined && last.height === undefined && last.style === undefined && last.valued === undefined && last.ellipsed === undefined && last.unclipped === undefined && last.noOverhang === undefined && last.within === undefined && last.fitLabels === undefined && last.weekStart === undefined && last.monthCut === undefined && last.scaleClear === undefined && last.badgeClear === undefined && last.centred === undefined && last.nearCentre === undefined && last.edgeAt === undefined && last.oneLine === undefined && last.headRows === undefined && last.spare === undefined && last.hit44 === undefined && last.fontMin === undefined && last.kept === undefined && last.meets === undefined && last.centreOn === undefined && last.trailsIn === undefined && last.centredIn === undefined && last.centredAcross === undefined && last.corner === undefined && last.inWindow === undefined && last.uncovered === undefined && last.whole === undefined && last.nativeMenu === undefined && last.alerted === undefined && last.aligned === undefined && last.paged === undefined && last.tabBar === undefined && last.insetBy === undefined && last.placed === undefined && last.scrolledTo === undefined && last.stripClear === undefined && last.widths === undefined && last.scrollsX === undefined && last.movedBy === undefined && last.widest === undefined && last.shareOf === undefined && last.endsBefore === undefined && last.endsAbove === undefined && last.wholeWords === undefined && last.noEnglish === undefined)) {
       throw new Error(`layout-probe: state ${s.name} does not end with an expect`);
     }
   });
@@ -5877,6 +6272,9 @@ const SIZES = {
   "ipad-700": namesOf([IPAD_WINDOWS[0]]),
   "mac-compact": namesOf([...PORTRAIT, ...SHEET_DESK]),
   "desk-toolbar": namesOf([...DESKTOP, ...BREAK_EDGE, ...ABOVE_BREAK, ...COMPACT_DESK]),
+  "de-shell": namesOf([DESKTOP[1], DESKTOP[0], COMPACT_DESK[0]]),
+  "de-shell-ipad": namesOf([IPAD_11[0], IPAD_TIERS[0]]),
+  phones: namesOf([...PHONE, ANDROID_PHONES[1]]),
   "ipad-toolbar": namesOf([...PORTRAIT, ...LANDSCAPE, ...IPAD_11, ...IPAD_WINDOWS, ...IPAD_TIERS, ...IPAD_OWNER]),
 };
 
@@ -5891,6 +6289,7 @@ const SHIM = String.raw`
   var P = window.__PROBE__;
   Object.defineProperty(window, "__WEBBOARD_PLATFORM__", { value: Object.freeze(P.fixture.platform), enumerable: true });
   localStorage.clear();
+  localStorage.setItem("webboard.language", JSON.stringify({ v: 1, at: P.language }));
   if (P.place !== null) localStorage.setItem("webboard.place", JSON.stringify(P.place));
   if (P.theme !== null) localStorage.setItem("webboard.theme", JSON.stringify(P.theme));
   if (P.panes !== null) localStorage.setItem("webboard.panes", JSON.stringify(P.panes));
@@ -6681,6 +7080,7 @@ export const MEASURE = String.raw`
     chain: chain(),
     form: document.documentElement.getAttribute("data-form"),
     stamp: { os: document.documentElement.getAttribute("data-os"), idiom: document.documentElement.getAttribute("data-idiom"), want: P.fixture.platform },
+    lang: { is: document.documentElement.lang, want: P.language },
     scope: { name: ".app", found: scopeFound },
     fonts: P.fonts.map(function (f) {
       var faces = [];
@@ -8091,6 +8491,87 @@ window.__probeAct = function (a) {
     if (wide < 44) return { fail: "the selected bar's .nub takes touches across " + wide + " px at its centre line, under 44" };
     return { ok: true };
   }
+  function readable(what, scope, skip) {
+    var scopes = Array.prototype.slice.call(document.querySelectorAll(scope)).filter(onScreen);
+    var kept = function (el) {
+      if (!onScreen(el) || (skip !== null && el.closest(skip) !== null)) return false;
+      return !holdersOf(el).concat(el).some(function (up) { return getComputedStyle(up).overflowX === "hidden" && up.clientWidth <= 1; });
+    };
+    var texts = [];
+    var fields = [];
+    scopes.forEach(function (top) {
+      var walk = document.createTreeWalker(top, NodeFilter.SHOW_TEXT);
+      for (var node = walk.nextNode(); node !== null; node = walk.nextNode()) {
+        var holder = node.parentElement;
+        if (node.data.trim() !== "" && holder.closest("script, style, option") === null && kept(holder)) texts.push({ node: node, el: holder });
+      }
+      [top].concat(Array.prototype.slice.call(top.querySelectorAll("*"))).filter(kept).forEach(function (el) { fields.push(el); });
+    });
+    return texts.length === 0 ? { fail: "no " + what + " on screen in " + scope } : { texts: texts, els: fields };
+  }
+  if (a.wholeWords !== undefined) {
+    var ww = readable("word", a.wholeWords[0], a.wholeWords[1]);
+    if (ww.fail !== undefined) return { fail: ww.fail + " to check" };
+    var wwBad = [];
+    var wwBox = function (el) {
+      var b = el.getBoundingClientRect();
+      var k = el.offsetWidth === 0 ? 1 : b.width / el.offsetWidth;
+      var s = getComputedStyle(el);
+      var gap = s.textOverflow === "ellipsis" && s.direction === "ltr" ? parseFloat(s.paddingRight) : 0;
+      return { left: b.left + el.clientLeft * k, top: b.top + el.clientTop * k, right: b.left + (el.clientLeft + el.clientWidth - gap) * k, bottom: b.top + (el.clientTop + el.clientHeight) * k };
+    };
+    ww.texts.forEach(function (t) {
+      var across = [];
+      var down = [];
+      var goX = true;
+      var goY = true;
+      [t.el].concat(holdersOf(t.el)).filter(function (up) { return up !== document.body && getComputedStyle(up).display !== "inline"; }).forEach(function (up) {
+        var s = getComputedStyle(up);
+        if (/auto|scroll/.test(s.overflowX)) goX = false;
+        if (/auto|scroll/.test(s.overflowY)) goY = false;
+        if (goX && s.overflowX !== "visible") across.push(wwBox(up));
+        if (goY && s.overflowY !== "visible") down.push(wwBox(up));
+      });
+      Array.from(t.node.data.matchAll(/[^\s\u00ad\u200b\u2013\u2014\/·-]+/g)).forEach(function (m) {
+        var range = document.createRange();
+        range.setStart(t.node, m.index);
+        range.setEnd(t.node, m.index + m[0].length);
+        var rects = Array.prototype.slice.call(range.getClientRects()).filter(function (r) { return r.width > 0; });
+        if (rects.length === 0) return;
+        var lines = new Set(rects.map(function (r) { return Math.round(r.top); })).size;
+        if (lines > 1) wwBad.push(JSON.stringify(m[0]) + " broken over " + lines + " lines");
+        var past = Math.max.apply(null, rects.flatMap(function (r) {
+          var slack = (r.bottom - r.top) / 4;
+          return across.flatMap(function (b) { return [r.right - b.right, b.left - r.left]; }).concat(down.flatMap(function (b) { return [r.bottom - slack - b.bottom, b.top - r.top - slack]; }), 0);
+        }));
+        if (past > 1) wwBad.push(JSON.stringify(m[0]) + " cut by " + Math.ceil(past) + " px");
+      });
+    });
+    ww.els.filter(function (el) { return "placeholder" in el && el.placeholder !== "" && el.value === ""; }).forEach(function (el) {
+      var s = getComputedStyle(el);
+      var pen = document.createElement("canvas").getContext("2d");
+      pen.font = s.fontStyle + " " + s.fontWeight + " " + s.fontSize + " " + s.fontFamily;
+      if (s.letterSpacing !== "normal") pen.letterSpacing = s.letterSpacing;
+      var room = el.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+      var past = el.tagName === "TEXTAREA" ? 0 : pen.measureText(el.placeholder).width - room;
+      if (past > 1) wwBad.push("placeholder " + JSON.stringify(el.placeholder) + " cut by " + Math.ceil(past) + " px");
+    });
+    return wwBad.length === 0 ? { ok: true } : { fail: "words cut or broken in " + a.wholeWords[0] + ": " + Array.from(new Set(wwBad)).slice(0, 12).join(", ") };
+  }
+  if (a.noEnglish !== undefined) {
+    var ne = readable("text", a.noEnglish[0], a.noEnglish[1]);
+    if (ne.fail !== undefined) return { fail: ne.fail + " to read" };
+    var ENGLISH = /\b(the|and|of|to|this|with|is|are|add|back|cancel|choose|clear|close|date|dates|day|days|delete|done|edit|for|from|go|group|hide|item|items|late|list|month|more|move|new|no|open|remove|rename|save|search|select|selected|settings|share|show|step|steps|task|tasks|today|undo|view|views|week|working|you|your)\b/i;
+    var said = function (text) { return ENGLISH.test(text.replace(/«[^»]*»|Open Government Licence v3\.0/g, "")); };
+    var neBad = ne.texts.map(function (t) { return t.node.data.trim(); }).filter(said).map(function (text) { return JSON.stringify(text.slice(0, 60)); });
+    ne.els.forEach(function (el) {
+      ["aria-label", "title", "placeholder", "alt"].forEach(function (name) {
+        var text = el.getAttribute(name);
+        if (text !== null && said(text)) neBad.push(name + " " + JSON.stringify(text.slice(0, 60)));
+      });
+    });
+    return neBad.length === 0 ? { ok: true } : { fail: "English in " + a.noEnglish[0] + ": " + Array.from(new Set(neBad)).slice(0, 12).join(", ") };
+  }
   return { fail: "unknown action " + JSON.stringify(a) };
 };
 `;
@@ -8463,6 +8944,7 @@ function judge(state, viewport, r, errors, notFound, form) {
   if (r.form !== form) problems.push(`html[data-form] is ${JSON.stringify(r.form)}, not ${JSON.stringify(form)}`);
   if (r.stamp.os !== r.stamp.want.os) problems.push(`html[data-os] is ${JSON.stringify(r.stamp.os)}, not the fixture's ${JSON.stringify(r.stamp.want.os)}`);
   if (r.stamp.idiom !== r.stamp.want.idiom) problems.push(`html[data-idiom] is ${JSON.stringify(r.stamp.idiom)}, not the fixture's ${JSON.stringify(r.stamp.want.idiom)}`);
+  if (r.lang.is !== r.lang.want) problems.push(`html[lang] is ${JSON.stringify(r.lang.is)}, not ${JSON.stringify(r.lang.want)}`);
   if (r.doc.overY > 1) problems.push(`document scrolls ${r.doc.overY}px vertically`);
   if (r.doc.overX > 1) problems.push(`document scrolls ${r.doc.overX}px horizontally`);
   if (r.doc.alreadyScrolledTo.top !== 0 || r.doc.alreadyScrolledTo.left !== 0) {
@@ -8742,6 +9224,7 @@ async function main() {
     const state = picked.find((s) => s.name === name);
     if (state === undefined) return null;
     const payload = JSON.stringify({
+      language: state.language,
       place: state.place,
       theme: state.theme,
       panes: state.panes,

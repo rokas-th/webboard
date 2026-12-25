@@ -414,6 +414,16 @@ html:is([data-os="ios"], [data-os="android"]) .filter-others .seg button {
   white-space: nowrap;
 }
 
+html[lang="de"] .phone-filter {
+  gap: 6px;
+}
+
+html[lang="de"] .phone-filter .filter-count {
+  max-width: 11ch;
+  text-align: end;
+  white-space: normal;
+}
+
 .phone-filter ~ .filter-notes {
   padding-left: 16px;
   padding-right: 16px;

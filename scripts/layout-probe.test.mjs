@@ -785,3 +785,38 @@ test("a toast may lie over a row of the list, never over its head, and nothing e
   assert.equal(await covered("toasts", 0), 1);
   assert.equal(await covered("banner", 30), 1);
 });
+
+const wholeWords = (body, skip = null) => act(body, { wholeWords: ["body", skip] });
+
+test("wholeWords passes text that fits or wraps between words, and names a cut one and one broken in the middle", async () => {
+  const box = (style, text, more = "") => `<p style="margin: 0; font: 10px monospace; ${style}"${more}>${text}</p>`;
+  assert.deepEqual(await wholeWords(box("width: 80px", "Termine Fortschritt")), { ok: true });
+  assert.deepEqual(await wholeWords(box("width: 60px", "Import-Export")), { ok: true });
+  assert.match((await wholeWords(box("width: 40px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis", "Fortschritt"))).fail, /^words cut or broken in body: "Fortschritt" cut by \d+ px$/);
+  assert.match((await wholeWords(box("width: 50px; padding: 0 20px; box-sizing: content-box; overflow: hidden; white-space: nowrap; text-overflow: ellipsis", "Fortschritt"))).fail, /"Fortschritt" cut by \d+ px$/);
+  assert.match((await wholeWords(box("width: 40px; overflow-wrap: anywhere", "Fortschritt"))).fail, /^words cut or broken in body: "Fortschritt" broken over 2 lines$/);
+  assert.match((await wholeWords(`<div style="height: 8px; overflow: hidden">${box("line-height: 20px", "Timeline")}</div>`)).fail, /"Timeline" cut by \d+ px$/);
+});
+
+test("wholeWords leaves out what a scroller holds, what it is told to skip and text for screen readers, and fails when nothing is left", async () => {
+  const wide = '<p style="margin: 0; width: 300px; white-space: nowrap">Fortschritt</p>';
+  const cut = (attrs) => `<p ${attrs} style="width: 10px; overflow: hidden; white-space: nowrap">Fortschritt</p>`;
+  assert.deepEqual(await wholeWords(`<div style="width: 20px; overflow: hidden"><div style="width: 20px; overflow-x: auto">${wide}</div></div>`), { ok: true });
+  assert.deepEqual(await wholeWords(`<p>Timeline</p>${cut('class="data"')}`, ".data"), { ok: true });
+  assert.deepEqual(await wholeWords('<p>Timeline</p><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; white-space: nowrap">Fortschritt</span>'), { ok: true });
+  assert.equal((await wholeWords(cut('class="data"'), ".data")).fail, "no word on screen in body to check");
+});
+
+test("wholeWords reads the placeholder of an empty field and leaves a filled one alone", async () => {
+  const field = (value) => `<p>Suche</p><input value="${value}" placeholder="Einstellungen durchsuchen" style="font: 10px monospace; width: 60px; padding: 0; border: 0">`;
+  assert.match((await wholeWords(field(""))).fail, /placeholder "Einstellungen durchsuchen" cut by \d+ px$/);
+  assert.deepEqual(await wholeWords(field("Kuppel")), { ok: true });
+});
+
+test("noEnglish names English words in text, labels, titles and placeholders, and lets names in quotes and skipped parts be", async () => {
+  const noEnglish = (body, skip = null) => act(body, { noEnglish: ["body", skip] });
+  assert.deepEqual(await noEnglish('<p>Als Nächstes</p><button aria-label="Optionen für «Set the dome»">Neu</button><p class="data">Set the dome</p>', ".data"), { ok: true });
+  assert.equal((await noEnglish('<p>Neu</p><p>Show the plan</p>')).fail, 'English in body: "Show the plan"');
+  assert.equal((await noEnglish('<p>Neu</p><button aria-label="Close" title="Schliessen">x</button><input placeholder="Search">')).fail, 'English in body: aria-label "Close", placeholder "Search"');
+  assert.equal((await noEnglish('<p class="data">Neu</p>', ".data")).fail, "no text on screen in body to read");
+});

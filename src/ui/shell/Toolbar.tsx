@@ -25,6 +25,10 @@ const TABS: readonly (readonly [ViewKind, string, string])[] = [
   ["list", T.common.view.list, T.common.view.list],
 ];
 
+const UNDO_WORDS_LETTERS = 10;
+
+const UNDO_AS_SIGNS = T.common.undo.length + T.common.redo.length > UNDO_WORDS_LETTERS;
+
 const TEETH = Array.from({ length: 8 }, (_, i) => {
   const a = (i * Math.PI) / 4;
   return { x1: 8 + 4.6 * Math.cos(a), y1: 8 + 4.6 * Math.sin(a), x2: 8 + 7 * Math.cos(a), y2: 8 + 7 * Math.sin(a) };
@@ -290,7 +294,7 @@ export function Toolbar(p: ToolbarProps) {
       <div className="toolbar-group toolbar-end" data-tauri-drag-region>
         <span className="toolbar-spacer" />
         {p.session !== null && (
-          <PlanControls session={p.session} readOnly={p.readOnly} zoom={inline ? zoom : null} fitPpd={p.ui.fitPpd} command={p.command} onZoom={zoomTo} onToday={inline ? goToday : null} glyphs={trimmed} />
+          <PlanControls session={p.session} readOnly={p.readOnly} zoom={inline ? zoom : null} fitPpd={p.ui.fitPpd} command={p.command} onZoom={zoomTo} onToday={inline ? goToday : null} glyphs={trimmed || UNDO_AS_SIGNS} />
         )}
         {!trimmed && display === null && (
           <button type="button" className="kbd-button" title={T.palette.title} onClick={() => p.onCommand("palette")}>

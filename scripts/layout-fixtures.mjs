@@ -1178,7 +1178,7 @@ export function buildFixtures() {
     }),
   };
   const answered = Object.fromEntries(
-    Object.entries(fixtures).map(([name, f]) => [name, { ...f, ipc: { ...(f.platform.sync === "offered" ? { sync_status: { ...SYNC_OFF } } : {}), share_list: [], share_clear_ended_tokens: null, "plugin:updater|check": null, "plugin:webview|set_webview_zoom": null, ...f.ipc } }]),
+    Object.entries(fixtures).map(([name, f]) => [name, { ...f, ipc: { ...(f.platform.sync === "offered" ? { sync_status: { ...SYNC_OFF } } : {}), share_list: [], share_clear_ended_tokens: null, ui_language: null, "plugin:updater|check": null, "plugin:webview|set_webview_zoom": null, ...f.ipc } }]),
   );
   return Object.fromEntries(Object.entries(answered).map(([name, f]) => [name, f.platform.updates === "website" || WITHOUT_UPDATER.includes(name) ? withoutUpdater(f) : f]));
 }

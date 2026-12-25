@@ -714,6 +714,11 @@ html:is([data-os="ios"], [data-os="android"]) .settings-row .settings-control bu
   gap: 8px;
 }
 
+html[lang="de"] .workflow-head,
+html[lang="de"] .workflow-row {
+  grid-template-columns: 28px 28px minmax(0, 1fr) 80px 56px 76px 84px;
+}
+
 .workflow-head {
   padding: 4px 0;
   border-bottom: 1px solid var(--line);
@@ -747,6 +752,11 @@ html:is([data-os="ios"], [data-os="android"]) .workflow-head,
 html:is([data-os="ios"], [data-os="android"]) .workflow-row {
   grid-template-columns: var(--tap) var(--tap) minmax(0, 1fr) 60px 64px 76px 76px;
   gap: 6px;
+}
+
+html[lang="de"]:is([data-os="ios"], [data-os="android"]) .workflow-head,
+html[lang="de"]:is([data-os="ios"], [data-os="android"]) .workflow-row {
+  grid-template-columns: var(--tap) var(--tap) minmax(0, 1fr) 60px 64px 76px 84px;
 }
 
 .workflow-row.dragging {
@@ -911,6 +921,11 @@ html:is([data-os="ios"], [data-os="android"]) .workflow-limit {
   gap: 8px;
 }
 
+html[lang="de"] .people-head,
+html[lang="de"] .people-row {
+  grid-template-columns: 28px 28px minmax(0, 1fr) 64px 80px 92px;
+}
+
 .people-head {
   padding: 4px 0;
   border-bottom: 1px solid var(--line);
@@ -998,6 +1013,11 @@ html:is([data-os="ios"], [data-os="android"]) .people-row {
   gap: 6px;
 }
 
+html[lang="de"]:is([data-os="ios"], [data-os="android"]) .people-head,
+html[lang="de"]:is([data-os="ios"], [data-os="android"]) .people-row {
+  grid-template-columns: var(--tap) var(--tap) minmax(0, 1fr) 64px 80px 100px;
+}
+
 html:is([data-os="ios"], [data-os="android"]) .people-grip,
 html:is([data-os="ios"], [data-os="android"]) .people-avatar,
 html:is([data-os="ios"], [data-os="android"]) .people-grip-gap,
@@ -1032,6 +1052,10 @@ html:is([data-os="ios"], [data-os="android"]) .people-remove {
 .defaults-row .settings-control,
 .general-row .settings-control {
   flex-wrap: wrap;
+}
+
+html[lang="de"] .defaults-row .settings-control:not(.defaults-step) {
+  flex-shrink: 0;
 }
 
 .defaults-step {

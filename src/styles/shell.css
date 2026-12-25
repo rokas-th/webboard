@@ -975,6 +975,14 @@ html:is([data-os="ios"], [data-os="android"]) .seg-zoom .zoom-level {
   display: none;
 }
 
+html[lang="de"] .toolbar .glyph-button {
+  padding: 6px 10px;
+  font-family: var(--prose);
+  font-size: var(--fs-touch);
+  line-height: 1;
+  letter-spacing: 0;
+}
+
 html:is([data-os="ios"], [data-os="android"])[data-idiom="pad"] .toolbar .glyph-button {
   min-width: 40px;
   padding: 6px 8px;
@@ -988,6 +996,10 @@ html:is([data-os="ios"], [data-os="android"])[data-idiom="pad"][data-width="comp
   gap: 4px;
   padding-left: 16px;
   padding-right: 16px;
+}
+
+html[lang="de"]:is([data-os="ios"], [data-os="android"])[data-idiom="pad"][data-width="compact"] .toolbar .seg-modes button {
+  padding: 4px 6px;
 }
 
 html:is([data-os="ios"], [data-os="android"])[data-idiom="pad"] .toolbar .chip-compact {
