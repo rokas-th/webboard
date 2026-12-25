@@ -199,7 +199,7 @@ export const share: ShareText = {
   chip: {
     off: "Nicht synchronisiert",
     synced: "Synchronisiert",
-    syncing: "Wird synchronisiert",
+    syncing: "Sync läuft",
     receiving: "Wird empfangen…",
     offline: "Offline",
     waiting: (n) => (n === null ? "Offline – vielleicht sind Änderungen ausstehend" : `Offline – ${pending(n)}`),

@@ -27,7 +27,7 @@ export const sync: SyncText = {
   chip: {
     off: "Nur lokal",
     synced: "Synchronisiert",
-    syncing: "Wird synchronisiert",
+    syncing: "Sync läuft",
     receiving: "Wird empfangen…",
     offline: "Offline",
     waiting: (n) => `Offline – ${pending(n)}`,

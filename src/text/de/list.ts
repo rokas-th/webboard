@@ -25,7 +25,7 @@ export const list: ListText = {
     end: "Ende",
     days: "Tage",
     progress: "Fortschritt",
-    late: "Verspätet um",
+    late: "Verspätet",
     group: "Gruppe",
     kind: "Art",
     note: "Notiz",

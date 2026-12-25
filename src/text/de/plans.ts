@@ -43,7 +43,7 @@ export const plans: PlansText = {
     trash: "Papierkorb",
     loading: "Wird geladen…",
     name: "Name des Plans",
-    toTrash: "In den Papierkorb verschieben",
+    toTrash: "In den Papierkorb",
     restore: "Wiederherstellen",
     deleteForever: "Endgültig löschen",
     toSpace: "In den Space verschieben",

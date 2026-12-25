@@ -67,7 +67,7 @@ export const board: BoardText = {
   limitTitle: (name) => `Limit · ${name}`,
   limitNote: "Ist das Limit überschritten, erscheint «Anzahl/Limit» in Bernstein. Karten lassen sich trotzdem ablegen.",
   limitInput: "Limit",
-  limitNone: "Keines",
+  limitNone: "Ohne",
   clear: "Entfernen",
   apply: "Anwenden",
   colour: colours,

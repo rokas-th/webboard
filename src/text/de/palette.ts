@@ -7,7 +7,7 @@ export const palette: PaletteText = {
   field: "Befehl",
   list: "Befehle",
   empty: "Kein Befehl und kein Eintrag passt.",
-  group: { create: "Erstellen", view: "Ansicht", zoom: "Zoom", plan: "Plan", edit: "Bearbeiten", goTo: "Wechseln zu", file: "Datei", help: "Hilfe" },
+  group: { create: "Neu", view: "Ansicht", zoom: "Zoom", plan: "Plan", edit: "Ändern", goTo: "Öffnen", file: "Datei", help: "Hilfe" },
   toggleModal: "Eintrag als Fenster öffnen oder schliessen",
   openItem: "Eintrag öffnen",
   showItem: "Eintrag im Inspektor zeigen",

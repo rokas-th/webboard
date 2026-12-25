@@ -54,7 +54,7 @@ export const pick: PickText = {
   select: "Auswählen",
   doneSelecting: "Auswahl beenden",
   bar: "Ausgewählte Aufgaben",
-  count: (n) => `${amount(n)} ausgewählt`,
+  count: (n) => `${amount(n)} gewählt`,
   step: "Schritt",
   assign: "Zuweisen",
   dates: "Termine",

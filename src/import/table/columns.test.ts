@@ -32,7 +32,7 @@ describe("guessColumns", () => {
   it.each<[string, Record<string, string>]>([
     ["Task;Phase;Begin;Due;Assigned to;Status", { name: "Task", group: "Phase", start: "Begin", end: "Due", who: "Assigned to", step: "Status" }],
     [
-      "Name;Schritt;Status;Zuständig;Start;Ende;Tage;Fortschritt;Verspätet um;Wartet auf;Blockiert;Gruppe;Art;Notiz",
+      "Name;Schritt;Status;Zuständig;Start;Ende;Tage;Fortschritt;Verspätet;Wartet auf;Blockiert;Gruppe;Art;Notiz",
       { name: "Name", step: "Schritt", status: "Status", who: "Zuständig", start: "Start", end: "Ende", days: "Tage", progress: "Fortschritt", links: "Wartet auf", group: "Gruppe", kind: "Art", note: "Notiz" },
     ],
     [
