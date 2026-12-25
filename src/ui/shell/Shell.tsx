@@ -61,6 +61,8 @@ import { lastSection } from "../settings/lastSection";
 import { Settings, type SettingsCloser } from "../settings/Settings";
 import { followPatch, revealPatch } from "../timeline/open";
 import { Timeline, type OutlineControl } from "../timeline/Timeline";
+import { NO_KEYS, type PressKeys } from "../pick/picks";
+import { PICK_VIEWS, usePicks, usePicksLetGo } from "../pick/usePicks";
 import { toastRemoteTrash } from "../trashed";
 import { HolidayState } from "./HolidayState";
 import { ListEdge } from "./ListEdge";
@@ -134,7 +136,7 @@ const INSPECTOR_DRAWER_PASS: ReadonlySet<string> = new Set(["select-next", "sele
 
 const TO_STEP = /^to-step-([1-9])$/;
 
-const NO_SEARCH: TabSearch = { order: [], match: null, count: null, first: null };
+const NO_SEARCH: TabSearch = { order: [], match: null, count: null, first: null, pickable: [] };
 
 function toStepByKey(c: CommandCtx, n: number): void {
   if (c.session === null) throw new Error(`Shell: ⌥⌘${n} reached the shell without an open plan`);
@@ -352,7 +354,7 @@ function WideShell(p: WideProps) {
   };
   const closeInspectorDrawer = (): void => {
     closeDrawer();
-    setUi({ selected: null });
+    if (ui.selected !== null) setUi({ selected: null });
   };
   const togglePane = (key: Drawer): void => {
     const slot = layout[key];
@@ -402,6 +404,18 @@ function WideShell(p: WideProps) {
     commitPane("inspector", next);
     if (layoutOf({ ...panes, inspector: next }, false).inspector.mode === "overlay") setDrawerAsked("inspector");
   };
+  const revealsColumn = (): boolean => layoutOf({ ...panes, inspector: { ...panes.inspector, open: true } }, false).inspector.mode === "column";
+  const picking = usePicks({
+    ui,
+    setUi,
+    pickable: session === null || session.readOnly || !PICK_VIEWS.has(ui.view) ? null : found.pickable,
+    view: shownView,
+    opensColumn: revealsColumn,
+    onPruned: (selected) => {
+      seenSelection.current = selected;
+    },
+  });
+  usePicksLetGo(session, picking.state.picked, registry.device.deviceId);
   useLayoutEffect(() => {
     modalUp.current = itemModal;
     revealForSelection.current = revealDetail;
@@ -595,7 +609,11 @@ function WideShell(p: WideProps) {
     setUi(readOnly || it.trashed ? { selected: target } : { selected: target, naming: target });
     if (!itemModal) revealDetail();
   };
-  const press = (m: ClickMark): void => {
+  const press = (m: ClickMark, keys: PressKeys = NO_KEYS): void => {
+    if (picking.press(m.item, keys)) {
+      pair.current.reset();
+      return;
+    }
     setUi(ui.view === "timeline" ? { selected: m.item, follow: m.item } : { selected: m.item });
     if (pair.current.press(m) === "double") promote(m.item);
   };
@@ -972,8 +990,9 @@ function WideShell(p: WideProps) {
     press,
     promote,
     rename,
+    pick: picking.api,
     step: (by) => {
-      const patch = stepPatch(order, ui.selected, by, follows);
+      const patch = stepPatch(order, ui.selected ?? ui.pickAnchor, by, follows);
       if (patch === null) return;
       setUi(patch);
       if (session === null) throw new Error("Shell: a step moved the selection without a session");

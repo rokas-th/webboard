@@ -6,6 +6,7 @@ export function BareDetail(p: { children: ReactNode }) {
   const { ui, setUi } = useUiValue();
   const api: DetailApi = {
     order: [],
+    pick: null,
     press: (m) => setUi(ui.view === "timeline" ? { selected: m.item, follow: m.item } : { selected: m.item }),
     promote: (id) => {
       throw new Error(`BareDetail: no item modal to open ${id} in`);

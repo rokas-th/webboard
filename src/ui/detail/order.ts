@@ -40,6 +40,7 @@ export interface TabSearch {
   match: Matcher | null;
   count: SearchCount | null;
   first: ItemId | null;
+  pickable: readonly ItemId[];
 }
 
 function firstOnTimeline(view: PlanView, order: readonly ItemId[], fits: Matcher): ItemId | null {
@@ -54,11 +55,25 @@ function firstOf(view: PlanView, tab: ViewKind, order: readonly ItemId[], narrow
   return tab === "timeline" ? firstOnTimeline(view, order, fits) : (order.find(fits) ?? null);
 }
 
-function orderOf({ view, ui, board, list, others, surface }: TabInput, ctx: RowContext, narrow: Narrow): readonly ItemId[] {
-  if (ui.view === "timeline") return rowOrder(view, ui.collapsed, narrow, others);
-  if (ui.view === "list") return listModel(ctx, list, narrow).order;
-  const prefs = surface === "phone" ? phonePrefs(board) : board;
-  return cardOrder(filterLayout(boardLayout(view, ctx.board, prefs), narrow), surface);
+interface TabRows {
+  order: readonly ItemId[];
+  open: readonly ItemId[];
+}
+
+function rowsOf({ view, ui, board, list, others, surface }: TabInput, ctx: RowContext, narrow: Narrow): TabRows {
+  if (ui.view === "timeline") {
+    const order = rowOrder(view, ui.collapsed, narrow, others);
+    const match = narrowMatcher(narrow);
+    const joins = (id: ItemId): boolean => narrow.filter === null || view.plan.items.get(id)?.kind !== "group";
+    return { order, open: order.filter((id) => (match === null || match(id)) && joins(id)) };
+  }
+  if (ui.view === "list") {
+    const { order } = listModel(ctx, list, narrow);
+    return { order, open: order };
+  }
+  const layout = filterLayout(boardLayout(view, ctx.board, surface === "phone" ? phonePrefs(board) : board), narrow);
+  const columns = layout.columns.filter((c) => c.kind === "noStep" || c.kind === "step");
+  return { order: cardOrder(layout, surface), open: cardOrder({ ...layout, columns }, surface) };
 }
 
 export function tabSearch(input: TabInput): TabSearch {
@@ -66,8 +81,14 @@ export function tabSearch(input: TabInput): TabSearch {
   const ctx = rowContext(view, notes, me, null);
   const search = searchMatcher(ctx, ui.query);
   const narrow: Narrow = { filter, kept: ui.kept, search };
-  const order = orderOf(input, ctx, narrow);
-  return { order, match: narrowMatcher(narrow), count: searchCount(view, ui.view, narrow), first: firstOf(view, ui.view, order, narrow) };
+  const { order, open } = rowsOf(input, ctx, narrow);
+  return {
+    order,
+    match: narrowMatcher(narrow),
+    count: searchCount(view, ui.view, narrow),
+    first: firstOf(view, ui.view, order, narrow),
+    pickable: open.filter((id) => !ctx.ghosts.has(id)),
+  };
 }
 
 export function stepFrom(order: readonly ItemId[], selected: ItemId | null, by: 1 | -1): ItemId | null {

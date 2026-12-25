@@ -3,6 +3,7 @@ import type { BaselineId, ItemId, PlanId } from "../domain/model";
 import type { PlanListing } from "../store/registry";
 import { toast } from "../design/ui/Toast";
 import type { CalendarReview } from "./calendar/CalendarDialog";
+import { NO_PICKS } from "./pick/picks";
 
 export type ViewKind = "timeline" | "board" | "list";
 export type FixedZoom = "Y" | "Q" | "2M" | "M" | "2W" | "W" | "D";
@@ -50,6 +51,9 @@ export interface UiState {
   fitPpd: number | null;
   selected: ItemId | null;
   kept: ItemId | null;
+  picked: ReadonlySet<ItemId>;
+  pickAnchor: ItemId | null;
+  selecting: boolean;
   collapsed: ReadonlySet<ItemId>;
   baseline: BaselineId | null;
   dialog: DialogState | null;
@@ -88,6 +92,9 @@ export const START_UI: UiState = {
   fitPpd: null,
   selected: null,
   kept: null,
+  picked: NO_PICKS,
+  pickAnchor: null,
+  selecting: false,
   collapsed: new Set(),
   baseline: null,
   dialog: null,
@@ -176,9 +183,12 @@ const placeChanged = (a: UiState, b: UiState): boolean =>
   a.sidebarWidth !== b.sidebarWidth;
 
 export function patchUi(prev: UiState, patch: Partial<UiState>): UiState {
-  const next = { ...prev, ...patch };
-  if (next.plan !== prev.plan) return { ...next, query: patch.query === undefined ? "" : patch.query, kept: null };
-  return patch.kept === undefined && next.kept !== next.selected ? { ...next, kept: null } : next;
+  const merged = { ...prev, ...patch };
+  if (merged.plan !== prev.plan) return { ...merged, query: patch.query === undefined ? "" : patch.query, kept: null, picked: NO_PICKS, pickAnchor: null, selecting: false };
+  const single = patch.selected !== undefined && patch.picked === undefined ? { ...merged, picked: NO_PICKS, pickAnchor: patch.selected } : merged;
+  const next = single.picked.size > 0 && single.selected !== null ? { ...single, selected: null } : single;
+  const keeps = patch.kept !== undefined || next.kept === null || next.kept === next.selected || next.picked.has(next.kept);
+  return keeps ? next : { ...next, kept: null };
 }
 
 export type SetUi = (patch: Partial<UiState>) => void;

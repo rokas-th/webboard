@@ -325,7 +325,7 @@ function planCommands(ctx: CommandCtx, session: PlanSession): Command[] {
         me: ctx.me,
         surface: "desk",
       });
-      const patch = stepPatch(order, ctx.ui.selected, by, ctx.ui.view === "timeline");
+      const patch = stepPatch(order, ctx.ui.selected ?? ctx.ui.pickAnchor, by, ctx.ui.view === "timeline");
       if (patch === null) return;
       ctx.setUi(patch);
       unfoldOnBoard(window.localStorage, view, ctx.ui.view, boardPrefs, patch.selected);

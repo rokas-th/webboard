@@ -83,7 +83,7 @@ const themeOf = (holder: { api: ThemeApi | null }): ThemeApi => {
 const show = (t: TestSession, item: ItemId, o: { container?: Container; readOnly?: boolean } = {}) => {
   const setUi = vi.fn<(patch: Partial<UiState>) => void>();
   const theme: { api: ThemeApi | null } = { api: null };
-  const api: DetailApi = { press: vi.fn(), step: vi.fn(), promote: vi.fn(), rename: vi.fn(), order: [item] };
+  const api: DetailApi = { press: vi.fn(), step: vi.fn(), promote: vi.fn(), rename: vi.fn(), order: [item], pick: null };
   const text = promoteText(true);
   render(
     themed(
@@ -116,7 +116,7 @@ const show = (t: TestSession, item: ItemId, o: { container?: Container; readOnly
 
 const showModal = (t: TestSession, item: ItemId) => {
   const onClose = vi.fn();
-  const api: DetailApi = { press: vi.fn(), step: vi.fn(), promote: vi.fn(), rename: vi.fn(), order: [item] };
+  const api: DetailApi = { press: vi.fn(), step: vi.fn(), promote: vi.fn(), rename: vi.fn(), order: [item], pick: null };
   render(
     themed(
       <OpenChoice.Provider value={vi.fn()}>

@@ -134,6 +134,50 @@ describe("patchUi", () => {
     expect(patchUi(was, { plan: "p2", query: "pier" }).query).toBe("pier");
     expect(patchUi(was, { plan: "p1" })).toEqual(was);
   });
+
+  const SET: ReadonlySet<string> = new Set(["a", "b"]);
+
+  it("ends a set with every single selection, which becomes the anchor", () => {
+    const was = uiState({ picked: SET, pickAnchor: "b", selecting: true });
+    const one = patchUi(was, { selected: "c" });
+    expect([[...one.picked], one.selected, one.pickAnchor, one.selecting]).toEqual([[], "c", "c", true]);
+    const none = patchUi(was, { selected: null });
+    expect([[...none.picked], none.selected, none.pickAnchor]).toEqual([[], null, null]);
+  });
+
+  it("never holds a set beside a selected item", () => {
+    const next = patchUi(uiState({ selected: "a" }), { picked: SET, pickAnchor: "b" });
+    expect([next.picked, next.selected, next.pickAnchor]).toEqual([SET, null, "b"]);
+    const both = patchUi(uiState(), { picked: SET, selected: "c", pickAnchor: "b" });
+    expect([both.picked, both.selected]).toEqual([SET, null]);
+    const settled = patchUi(uiState({ picked: SET }), { picked: new Set(), selected: "a", pickAnchor: "b" });
+    expect([[...settled.picked], settled.selected, settled.pickAnchor]).toEqual([[], "a", "b"]);
+  });
+
+  it("keeps a set through a change of view and drops it, with select mode, on another plan", () => {
+    const was = uiState({ plan: "p1", picked: SET, pickAnchor: "b", selecting: true });
+    const view = patchUi(was, { view: "board" });
+    expect([view.picked, view.pickAnchor, view.selecting]).toEqual([SET, "b", true]);
+    const plan = patchUi(was, { plan: "p2" });
+    expect([[...plan.picked], plan.pickAnchor, plan.selecting]).toEqual([[], null, false]);
+  });
+
+  it("keeps a task the filter hides while it is in the set", () => {
+    const made = uiState({ selected: "n", kept: "n" });
+    expect(patchUi(made, { picked: new Set(["n", "a"]) }).kept).toBe("n");
+    expect(patchUi(made, { picked: SET }).kept).toBeNull();
+    expect(patchUi(uiState({ picked: new Set(["n", "a"]), kept: "n" }), { selected: "a" }).kept).toBeNull();
+  });
+});
+
+describe("the selection of several items", () => {
+  it("is never saved with the place", () => {
+    const { result } = renderHook(() => useUi("list"));
+    act(() => result.current[1]({ plan: "p1" }));
+    act(() => result.current[1]({ picked: new Set(["a", "b"]), pickAnchor: "b", selecting: true, sidebarOpen: false }));
+    expect([...result.current[0].picked]).toEqual(["a", "b"]);
+    expect(JSON.parse(window.localStorage.getItem(PLACE_KEY) ?? "null")).toEqual({ plan: "p1", view: "list", zoom: "W", collapsed: [], sidebarOpen: false, sidebarWidth: null });
+  });
 });
 
 describe("dialogIn", () => {

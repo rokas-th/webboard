@@ -46,6 +46,7 @@ import { useUiValue, type DialogState, type SyncPane, type ViewKind } from "../s
 import { useCanHover } from "../../design/ui/ThemePanel";
 import { Settings, type SettingsCloser } from "../settings/Settings";
 import { Timeline, usePhoneOutline } from "../timeline/Timeline";
+import { usePicks } from "../pick/usePicks";
 import { toastRemoteTrash } from "../trashed";
 import { ChoiceSheet } from "./ChoiceSheet";
 import { RevertDialog } from "../panel/History";
@@ -199,6 +200,7 @@ function OpenPlan(p: { session: PlanSession; registry: Registry; clock: Clock; t
     }).order;
   }, [planView, view, ui.collapsed, ui.query, ui.kept, filter, others, boardPrefs, listPrefs, session, notesSeen, me]);
   const follows = view === "timeline";
+  const picking = usePicks({ ui, setUi, pickable: null, view: planView, opensColumn: () => false, onPruned: () => undefined });
   const detailApi: DetailApi = {
     order,
     press: (m) => setUi(follows ? { selected: m.item, follow: m.item } : { selected: m.item }),
@@ -208,8 +210,9 @@ function OpenPlan(p: { session: PlanSession; registry: Registry; clock: Clock; t
     rename: (item) => {
       throw new Error(`PhoneShell: the phone renames in the item sheet, not from a row, so ${item ?? "the selection"} has no rename here`);
     },
+    pick: picking.api,
     step: (by) => {
-      const patch = stepPatch(order, ui.selected, by, follows);
+      const patch = stepPatch(order, ui.selected ?? ui.pickAnchor, by, follows);
       if (patch !== null) setUi(patch);
     },
   };

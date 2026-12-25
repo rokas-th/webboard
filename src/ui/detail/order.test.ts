@@ -1,12 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PlanView } from "../../store/doc";
 import type { PlanSession } from "../../store/session";
+import { deleteClash } from "../../test/fixtures/deleteClash";
 import { testSession, type SeedItem } from "../../test/session";
 import { EMPTY_BOARD_PREFS } from "../board/prefs";
 import type { NoteText } from "../list/columns";
 import { DEFAULT_LIST_PREFS, type ListPrefs } from "../list/prefs";
 import type { ItemId } from "../../domain/model";
 import { BLANK_FILTER, filterMatcher, type PlanFilter } from "../filter/filter";
+import { ghostIds } from "../ghosts";
 import { rowContext } from "../list/columns";
 import { boardUnfold, stepFrom, tabSearch, type TabInput } from "./order";
 
@@ -131,6 +133,49 @@ describe("the order of a tab", () => {
 
   it("matches without a function when neither a filter nor a search is on", async () => {
     expect(search(await made(), { view: "list" }).match).toBeNull();
+  });
+});
+
+describe("what a tab lets one pick", () => {
+  const picks = (m: { v: PlanView; notes: NoteText }, over: Over): readonly ItemId[] => search(m, over).pickable;
+
+  it("is the Timeline's rows with their groups, without the rows of a collapsed group", async () => {
+    const m = await made();
+    expect(picks(m, { view: "timeline" })).toEqual(["g", "a", "b", "n", "d"]);
+    expect(picks(m, { view: "timeline", collapsed: new Set(["g"]) })).toEqual(["g", "n", "d"]);
+  });
+
+  it("leaves out the Timeline rows a search dims, and every group while a filter is on", async () => {
+    const m = await made();
+    expect(picks(m, { view: "timeline", query: "g" })).toEqual(["g", "a", "b"]);
+    expect(picks(m, { view: "timeline", only: { only: "open" } })).toEqual(["a", "b", "n"]);
+    expect(picks(m, { view: "timeline", only: { only: "open" }, others: "dim" })).toEqual(["a", "b", "n"]);
+    expect(picks(m, { view: "timeline", only: { only: "open" }, kept: "d" })).toEqual(["a", "b", "n", "d"]);
+  });
+
+  it("is the Board's open columns, without the cards in a strip", async () => {
+    const m = await made();
+    expect(picks(m, { view: "board" })).toEqual(["a", "n", "u", "b"]);
+    expect(picks(m, { view: "board", board: { ...EMPTY_BOARD_PREFS, folded: ["next"], doneOpen: true } })).toEqual(["a", "b", "d"]);
+    expect(picks(m, { view: "board", query: "g" })).toEqual(["a", "b"]);
+    expect(picks(m, { view: "board", surface: "phone" })).toEqual(["a", "n", "u", "b"]);
+  });
+
+  it("is the List's rows as they stand, a kept one included", async () => {
+    const m = await made();
+    expect(picks(m, { view: "list" })).toEqual(["a", "b", "n", "u", "d"]);
+    expect(picks(m, { view: "list", only: { only: "open" }, kept: "d" })).toEqual(["a", "b", "n", "u", "d"]);
+    expect(picks(m, { view: "list", query: "g" })).toEqual(["a", "b"]);
+  });
+
+  it.each(["timeline", "board", "list"] as const)("never holds a ghost on the %s", async (view) => {
+    const { t, p } = await deleteClash();
+    sessions.push(t.session, p.session);
+    const found = search({ v: t.session.view(), notes: () => "" }, { view });
+    const ghosts = ghostIds(t.session.view());
+    expect(ghosts.size).toBeGreaterThan(0);
+    expect(found.order.some((id) => ghosts.has(id))).toBe(view !== "board");
+    expect(found.pickable).toEqual(found.order.filter((id) => !ghosts.has(id)));
   });
 });
 
