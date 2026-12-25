@@ -20,6 +20,7 @@ pub use ics::{consumer_calendar_host, ics_days};
 
 const BROWSER_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605.1.15";
 const TIMEOUT_SECS: u64 = 20;
+const BODY_LIMIT: usize = 16 * 1024 * 1024;
 const YEARS: (i32, i32) = (1900, 2200);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -292,6 +293,28 @@ fn decode_text(url: &str, headers: &HeaderMap, bytes: Vec<u8>) -> Result<String>
     })
 }
 
+async fn body_of(url: &str, mut response: reqwest::Response) -> Result<Vec<u8>> {
+    let mut body = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|e| transport_error(url, &e))?
+    {
+        if body.len() + chunk.len() > BODY_LIMIT {
+            return Err(CommandError::new(
+                "holidays.http",
+                format!(
+                    "{} sent more than {} MB. WebBoard reads calendars up to that size.",
+                    host_of(url),
+                    BODY_LIMIT / (1024 * 1024)
+                ),
+            ));
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
+}
+
 fn status_error(url: &str, status: StatusCode, headers: &HeaderMap) -> CommandError {
     let host = host_of(url);
     if status == StatusCode::TOO_MANY_REQUESTS {
@@ -364,11 +387,8 @@ impl Holidays {
             return Err(status_error(url, status, response.headers()));
         }
         let headers = response.headers().clone();
-        let bytes = response
-            .bytes()
-            .await
-            .map_err(|e| transport_error(url, &e))?;
-        decode_text(url, &headers, bytes.to_vec())
+        let bytes = body_of(url, response).await?;
+        decode_text(url, &headers, bytes)
     }
 
     fn cached<T>(

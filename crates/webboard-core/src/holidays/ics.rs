@@ -11,6 +11,7 @@ use super::{covers, iso, out_of_range, HolidayDay, HolidayKind, Holidays, Meta, 
 use crate::error::{CommandError, Result};
 
 const REPEAT_LIMIT: u16 = 400;
+const DAY_LIMIT: usize = 20_000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Span {
@@ -96,17 +97,14 @@ fn duration_days(value: &str) -> Option<u64> {
 }
 
 impl Span {
-    fn dates(&self, who: &str, uid: &str) -> Result<Vec<NaiveDate>> {
-        (0..self.len)
-            .map(|k| {
-                self.start.checked_add_days(Days::new(k)).ok_or_else(|| {
-                    parse_error(format!(
-                        "{who} has an all-day event ({uid}) that lasts {} days.",
-                        self.len
-                    ))
-                })
-            })
-            .collect()
+    fn dates_in(&self, year: i32, who: &str, uid: &str) -> Result<Vec<NaiveDate>> {
+        let first = self.start.max(year_start(year)?);
+        let last = self.last(who, uid)?;
+        let next = year_start(year + 1)?;
+        Ok(first
+            .iter_days()
+            .take_while(|d| *d <= last && *d < next)
+            .collect())
     }
 
     fn last(&self, who: &str, uid: &str) -> Result<NaiveDate> {
@@ -393,7 +391,7 @@ impl Feed {
         self.coverage
     }
 
-    fn occurrences(&self, s: &Series, year: i32) -> Result<Vec<NaiveDate>> {
+    fn occurrences(&self, s: &Series, year: i32) -> Result<Vec<Span>> {
         let first = year_start(year)?;
         let next = year_start(year + 1)?;
         let window = first
@@ -417,47 +415,35 @@ impl Feed {
             )));
         }
         let skip = self.excluded.get(&s.uid);
-        let starts = found
+        Ok(found
             .dates
             .iter()
             .map(|occurrence| occurrence.naive_local().date())
-            .filter(|d| skip.is_none_or(|x| !x.contains(d)));
-        let mut dates = Vec::new();
-        for start in starts {
-            let span = Span {
+            .filter(|d| skip.is_none_or(|x| !x.contains(d)))
+            .map(|start| Span {
                 start,
                 len: s.span.len,
-            };
-            dates.extend(span.dates(&self.who, &s.uid)?);
-        }
-        Ok(dates)
+            })
+            .collect())
     }
 
-    pub(super) fn days(&self, year: i32, consumer: bool) -> Result<Vec<HolidayDay>> {
-        let kind = if consumer {
-            HolidayKind::Optional
-        } else {
-            HolidayKind::Public
-        };
-        let mut named: Vec<(NaiveDate, &str, &str)> = Vec::new();
-        for s in &self.series {
-            named.extend(
-                self.occurrences(s, year)?
-                    .into_iter()
-                    .map(|d| (d, s.uid.as_str(), s.name.as_str())),
-            );
-        }
-        for x in &self.extras {
-            named.extend(
-                x.span
-                    .dates(&self.who, &x.uid)?
-                    .into_iter()
-                    .map(|d| (d, x.uid.as_str(), x.name.as_str())),
-            );
-        }
-        let mut found: BTreeMap<(NaiveDate, &str), &str> = BTreeMap::new();
-        for (date, uid, name) in named.into_iter().filter(|(d, _, _)| d.year() == year) {
+    fn collect<'a>(
+        &self,
+        found: &mut BTreeMap<(NaiveDate, &'a str), &'a str>,
+        span: &Span,
+        year: i32,
+        uid: &'a str,
+        name: &'a str,
+    ) -> Result<()> {
+        for date in span.dates_in(year, &self.who, uid)? {
+            let full = found.len() == DAY_LIMIT;
             match found.entry((date, uid)) {
+                Entry::Vacant(_) if full => {
+                    return Err(parse_error(format!(
+                        "{} has more than {DAY_LIMIT} all-day entries in {year}.",
+                        self.who
+                    )));
+                }
                 Entry::Vacant(slot) => {
                     slot.insert(name);
                 }
@@ -471,6 +457,24 @@ impl Feed {
                     )));
                 }
             }
+        }
+        Ok(())
+    }
+
+    pub(super) fn days(&self, year: i32, consumer: bool) -> Result<Vec<HolidayDay>> {
+        let kind = if consumer {
+            HolidayKind::Optional
+        } else {
+            HolidayKind::Public
+        };
+        let mut found = BTreeMap::new();
+        for s in &self.series {
+            for span in self.occurrences(s, year)? {
+                self.collect(&mut found, &span, year, &s.uid, &s.name)?;
+            }
+        }
+        for x in &self.extras {
+            self.collect(&mut found, &x.span, year, &x.uid, &x.name)?;
         }
         let mut days: Vec<HolidayDay> = found
             .into_iter()

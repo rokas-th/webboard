@@ -715,6 +715,98 @@ fn ics_lengths_and_limits() {
 }
 
 #[test]
+fn ics_an_event_over_a_new_year_shows_its_days_in_both_years() {
+    let text = calendar(&[&[
+        "UID:break@t",
+        "DTSTART;VALUE=DATE:20251230",
+        "DTEND;VALUE=DATE:20260103",
+        "SUMMARY:Break",
+    ]]);
+    assert_eq!(
+        dates(&ics_days(&text, 2025, false).expect("2025")),
+        ["2025-12-30", "2025-12-31"]
+    );
+    assert_eq!(
+        dates(&ics_days(&text, 2026, false).expect("2026")),
+        ["2026-01-01", "2026-01-02"]
+    );
+}
+
+#[test]
+fn ics_a_very_long_event_fills_only_the_year_that_is_shown() {
+    let text = calendar(&[
+        &[
+            "UID:long@t",
+            "DTSTART;VALUE=DATE:20200101",
+            "DURATION:P90000000D",
+            "SUMMARY:Long",
+        ],
+        &[
+            "UID:moved@t",
+            "RECURRENCE-ID;VALUE=DATE:20200101",
+            "DTSTART;VALUE=DATE:20200101",
+            "DURATION:P90000000D",
+            "SUMMARY:Moved",
+        ],
+    ]);
+    let days = ics_days(&text, 2026, false).expect("2026");
+    ["Long", "Moved"].iter().for_each(|name| {
+        let of: Vec<&str> = days
+            .iter()
+            .filter(|d| d.name == *name)
+            .map(|d| d.date.as_str())
+            .collect();
+        assert_eq!(of.len(), 365, "{name}");
+        assert_eq!((of[0], of[364]), ("2026-01-01", "2026-12-31"), "{name}");
+    });
+}
+
+fn whole_years(count: usize) -> String {
+    let uids: Vec<String> = (0..count).map(|n| format!("UID:whole-{n}@t")).collect();
+    let events: Vec<[&str; 4]> = uids
+        .iter()
+        .map(|uid| {
+            [
+                uid.as_str(),
+                "DTSTART;VALUE=DATE:20250101",
+                "DTEND;VALUE=DATE:20280101",
+                "SUMMARY:Whole",
+            ]
+        })
+        .collect();
+    calendar(&events.iter().map(<[&str; 4]>::as_slice).collect::<Vec<_>>())
+}
+
+#[test]
+fn ics_more_days_than_the_limit_are_refused() {
+    assert_eq!(
+        ics_days(&whole_years(54), 2026, false)
+            .expect("54 events")
+            .len(),
+        54 * 365
+    );
+    assert_eq!(
+        ics_days(&whole_years(60), 2026, false).unwrap_err(),
+        err(
+            "holidays.parse",
+            "The calendar has more than 20000 all-day entries in 2026."
+        )
+    );
+}
+
+#[test]
+fn ics_days_that_one_event_covers_twice_count_once() {
+    let text = calendar(&[&[
+        "UID:overlap@t",
+        "DTSTART;VALUE=DATE:20260101",
+        "DURATION:P300D",
+        "RRULE:FREQ=DAILY;COUNT=300",
+        "SUMMARY:Overlap",
+    ]]);
+    assert_eq!(ics_days(&text, 2026, false).expect("2026").len(), 365);
+}
+
+#[test]
 fn consumer_hosts_optional() {
     let hosts: Vec<Value> =
         serde_json::from_slice(&fixture("consumer-hosts.json")).expect("consumer hosts parse");
@@ -966,6 +1058,66 @@ async fn text_that_is_not_utf8_is_parse_error() {
         ),
         ["2026-03-01", "2026-12-28", "2026-12-29", "2026-12-30"]
     );
+}
+
+const BODY_LIMIT: usize = 16 * 1024 * 1024;
+
+fn padded_calendar(len: usize) -> Vec<u8> {
+    let head = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//t//t//EN\r\nBEGIN:VEVENT\r\nDTSTAMP:20240101T000000Z\r\nUID:big@t\r\nDTSTART;VALUE=DATE:20260504\r\nSUMMARY:Big\r\nDESCRIPTION:";
+    let tail = "\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+    let text = format!("{head}{}{tail}", "x".repeat(len - head.len() - tail.len()));
+    assert_eq!(text.len(), len);
+    text.into_bytes()
+}
+
+#[tokio::test]
+async fn a_calendar_above_16_mb_is_refused_and_not_cached() {
+    let stub = Stub::recorded();
+    stub.set(
+        "/ics/over.ics",
+        Reply::body("text/calendar", padded_calendar(BODY_LIMIT + 1)),
+    );
+    stub.set(
+        "/ics/packed.ics",
+        Reply::body("text/calendar", fixture("ics-over-16-mb.ics.gz"))
+            .header("Content-Encoding", "gzip"),
+    );
+    let (dir, h) = service(&stub);
+    for path in ["/ics/over.ics", "/ics/packed.ics"] {
+        let region = RegionRef::Ics {
+            url: format!("{}{path}", stub.base()),
+            name: "Big".into(),
+        };
+        assert_eq!(
+            h.year(&region, 2026, false).await.map(|y| y.days.len()),
+            Err(err(
+                "holidays.http",
+                "127.0.0.1 sent more than 16 MB. WebBoard reads calendars up to that size."
+            )),
+            "{path}"
+        );
+        assert_eq!(stub.requests_to(path), 1);
+    }
+    assert!(
+        !dir.path().join("holidays/ics").exists(),
+        "a refused answer is never cached"
+    );
+}
+
+#[tokio::test]
+async fn a_calendar_of_exactly_16_mb_is_read() {
+    let stub = Stub::recorded();
+    stub.set(
+        "/ics/full.ics",
+        Reply::body("text/calendar", padded_calendar(BODY_LIMIT)),
+    );
+    let (_dir, h) = service(&stub);
+    let region = RegionRef::Ics {
+        url: format!("{}/ics/full.ics", stub.base()),
+        name: "Big".into(),
+    };
+    let out = h.year(&region, 2026, false).await.expect("16 MB");
+    assert_eq!(dates(&out.days), ["2026-05-04"]);
 }
 
 fn raw_server(reply: &'static [u8], wait_for_head: bool) -> (String, std::thread::JoinHandle<()>) {
