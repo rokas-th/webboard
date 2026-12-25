@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { listWindow, ROW_PX, rowPx } from "./window";
+import { listSpans, listWindow, ROW_PX, rowPx, type Span } from "./window";
 
 describe("listWindow", () => {
   it("rows are 34 px", () => {
@@ -44,5 +44,49 @@ describe("listWindow", () => {
     expect(() => listWindow(-1, 680, 10)).toThrow("listWindow: scrollTop -1");
     expect(() => listWindow(0, Number.NaN, 10)).toThrow("listWindow: height NaN");
     expect(() => listWindow(0, 680, 1.5)).toThrow("listWindow: count 1.5");
+  });
+});
+
+describe("listSpans", () => {
+  const total = (spans: readonly Span[], row: number): number => spans.reduce((sum, s) => sum + (s.k === "pad" ? s.height : (s.last - s.first) * row), 0);
+
+  it("is a pad, the rows and a pad when nothing is pinned, or the pinned row is in the window", () => {
+    const win = listWindow(3400, 680, 1000);
+    const plain: Span[] = [
+      { k: "pad", key: "pad:top", height: 90 * 34 },
+      { k: "rows", first: 90, last: 130 },
+      { k: "pad", key: "pad:bottom", height: 870 * 34 },
+    ];
+    expect([listSpans(win, 1000, 34, null), listSpans(win, 1000, 34, 90), listSpans(win, 1000, 34, 129)]).toEqual([plain, plain, plain]);
+  });
+
+  it("has no pad of no height, and nothing for an empty list", () => {
+    expect(listSpans(listWindow(0, 680, 7), 7, 34, 3)).toEqual([{ k: "rows", first: 0, last: 7 }]);
+    expect(listSpans(listWindow(0, 680, 0), 0, 34, null)).toEqual([]);
+  });
+
+  it("splits the pad above or below around a pinned row", () => {
+    const win = listWindow(3400, 680, 1000);
+    expect(listSpans(win, 1000, 34, 20)).toEqual([
+      { k: "pad", key: "pad:top", height: 20 * 34 },
+      { k: "rows", first: 20, last: 21 },
+      { k: "pad", key: "pad:above", height: 69 * 34 },
+      { k: "rows", first: 90, last: 130 },
+      { k: "pad", key: "pad:bottom", height: 870 * 34 },
+    ]);
+    expect(listSpans(win, 1000, 34, 999)).toEqual([
+      { k: "pad", key: "pad:top", height: 90 * 34 },
+      { k: "rows", first: 90, last: 130 },
+      { k: "pad", key: "pad:below", height: 869 * 34 },
+      { k: "rows", first: 999, last: 1000 },
+    ]);
+  });
+
+  it("always adds up to the height of all rows", () => {
+    [0, 5, 89, 90, 100, 129, 130, 131, 999].forEach((pinned) => expect(total(listSpans(listWindow(3400, 680, 1000), 1000, 34, pinned), 34)).toBe(1000 * 34));
+  });
+
+  it("refuses a pinned row outside the list", () => {
+    expect(() => listSpans(listWindow(0, 680, 7), 7, 34, 7)).toThrow("listSpans: pinned 7");
   });
 });

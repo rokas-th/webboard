@@ -98,7 +98,7 @@ const one = (sel: string): HTMLElement => {
 
 const shown = (): string[] => all("tbody tr[data-lrow], tbody tr[data-group-row]").map((e) => e.dataset.lrow ?? `[${e.dataset.groupRow}]`);
 const at = (name: string): number => {
-  const i = shown().indexOf(name);
+  const i = all("tbody tr").findIndex((e) => [e.dataset.lrow, `[${e.dataset.groupRow}]`, `+${e.dataset.add}`].includes(name));
   if (i < 0) throw new Error(`no row ${name}`);
   return WRAP_TOP + HEAD + i * ROW - one(".list-wrap").scrollTop;
 };
@@ -176,6 +176,22 @@ describe("dragging a row by its handle", () => {
     expect([orderIn(t, "D"), toastText()]).toEqual([["d", "a"], ["“Survey” is now in group Dome."]]);
   });
 
+  it("drops on the field at the end of a group after that group's last row", async () => {
+    const t = await list([...SEED, { id: "E", name: "Optics", kind: "group" }]);
+    lift("a", upper("+outline:D"));
+    expect([lines(), lit()]).toEqual([[lineAt("d", "below")], []]);
+    fire("pointerUp", window, upper("+outline:D"));
+    expect(orderIn(t, "D")).toEqual(["d", "a"]);
+    lift("b", lower("+outline:S"));
+    expect(lines()).toEqual([lineAt("c", "below")]);
+    fire("pointerUp", window, lower("+outline:S"));
+    expect(orderIn(t, "S")).toEqual(["c", "b"]);
+    const before = t.session.nextUndo();
+    drop("b", upper("+outline:E"));
+    drop("b", upper("[outline:E]"));
+    expect([orderIn(t, "S"), t.session.nextUndo()]).toEqual([["c", "b"], before]);
+  });
+
   it("clears everything on Escape, a cancelled pointer and a hidden window, and moves nothing", async () => {
     const t = await list();
     const before = t.session.nextUndo();
@@ -217,7 +233,7 @@ describe("dragging a row by its handle", () => {
     const many = Array.from({ length: 80 }, (_, i): SeedItem => ({ id: `t${i}`, name: `Task ${i}`, start: "2026-11-10" }));
     const t = await list(many);
     const wrap = one(".list-wrap");
-    const max = 81 * ROW + HEAD - WRAP_H;
+    const max = 82 * ROW + HEAD - WRAP_H;
     let top = 0;
     Object.defineProperty(wrap, "scrollTop", {
       configurable: true,
@@ -258,7 +274,7 @@ describe("dragging a row by its handle", () => {
       phone.sync();
     });
     expect(shown()).toEqual(["[outline:S]", "a", "b", "[outline:D]", "d"]);
-    expect(lit()).toEqual(["outline:D"]);
+    expect([lines(), lit()]).toEqual([[lineAt("b", "below")], []]);
     act(() => {
       phone.session.apply({ t: "trash", items: ["a"] });
       phone.sync();

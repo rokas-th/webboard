@@ -13,46 +13,61 @@ export const OpenChoice = createContext<OpenChoiceFn | null>(null);
 
 export type Say = string | ((built: Built) => string);
 
+type Done = { k: "done"; built: Built };
+
+type Stopped = { k: "refused"; message: string } | { k: "choice" };
+
+type Nothing = { k: "nothing" };
+
+export type Attempt = Done | Stopped;
+
 export interface Run {
   run(i: Intent, say?: Say): Built | null;
+  attempt(i: Intent): Attempt;
   undo(): Built | null;
+  attemptUndo(): Attempt | Nothing;
   redo(): Built | null;
 }
 
 export const UNDO = "Undo";
 
-type Exec = (write: () => Built | null, done?: (built: Built) => void) => Built | null;
+type Exec = (write: () => Built | null, say?: (built: Built) => void) => Built | null;
 
-const execWith =
-  (session: PlanSession, open: OpenChoiceFn): Exec =>
-  (write, done) => {
+const done = (built: Built): Done => ({ k: "done", built });
+
+const doneOrNothing = (built: Built | null): Done | Nothing => (built === null ? { k: "nothing" } : done(built));
+
+const attemptWith =
+  (session: PlanSession, open: OpenChoiceFn) =>
+  <T>(write: () => T): T | Stopped => {
     const reason = session.readOnlyReason;
-    if (reason !== null) {
-      toast(reason, "bad");
-      return null;
-    }
-    let built: Built | null;
+    if (reason !== null) return { k: "refused", message: reason };
     try {
-      built = write();
+      return write();
     } catch (e) {
       if (e instanceof HeldRefused) {
         open(e.choice);
-        return null;
+        return { k: "choice" };
       }
       if (e instanceof OfferRefused) {
         open(e.offer.choice, e.offer.side);
-        return null;
+        return { k: "choice" };
       }
-      if (e instanceof Refused) {
-        toast(e.message, "bad");
-        return null;
-      }
+      if (e instanceof Refused) return { k: "refused", message: e.message };
       throw e;
     }
-    if (built !== null && done === undefined) toast(built.toast);
-    if (built !== null) done?.(built);
-    return built;
   };
+
+const execWith = (session: PlanSession, open: OpenChoiceFn): Exec => {
+  const attempt = attemptWith(session, open);
+  return (write, say = (built) => toast(built.toast)) => {
+    const got = attempt(() => doneOrNothing(write()));
+    if (got.k === "refused") toast(got.message, "bad");
+    if (got.k !== "done") return null;
+    say(got.built);
+    return got.built;
+  };
+};
 
 function useOpenChoice(): OpenChoiceFn {
   const open = useContext(OpenChoice);
@@ -75,10 +90,14 @@ const offerUndo = (session: PlanSession, built: Built, text: string, undo: () =>
 
 export function runWith(session: PlanSession, open: OpenChoiceFn): Run {
   const exec = execWith(session, open);
-  const undo = (): Built | null => exec(() => requestUndo(session, (o) => open(o.choice, o.side)));
+  const attempt = attemptWith(session, open);
+  const askUndo = (): Built | null => requestUndo(session, (o) => open(o.choice, o.side));
+  const undo = (): Built | null => exec(askUndo);
   return {
     run: (i, say) => exec(() => session.apply(i), say === undefined ? undefined : (built) => offerUndo(session, built, toastOf(typeof say === "string" ? say : say(built), built.sentences), undo)),
+    attempt: (i) => attempt(() => done(session.apply(i))),
     undo,
+    attemptUndo: () => attempt(() => doneOrNothing(askUndo())),
     redo: () => exec(() => session.redo()),
   };
 }

@@ -22,7 +22,7 @@ afterEach(async () => {
   await Promise.all(sessions.splice(0).map((s) => s.close()));
 });
 
-const run: Run = { run: () => null, undo: () => null, redo: () => null };
+const run: Run = { run: () => null, attempt: () => ({ k: "choice" }), undo: () => null, attemptUndo: () => ({ k: "nothing" }), redo: () => null };
 
 function DevicedChoice(p: { children: ReactNode }) {
   return deviced(<OpenChoice.Provider value={() => undefined}>{p.children}</OpenChoice.Provider>);

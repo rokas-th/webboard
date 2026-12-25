@@ -143,7 +143,7 @@ const seedPrefs = (prefs: ListPrefs): void => {
 
 const rowIds = (): (string | undefined)[] => all("tbody tr[data-lrow]").map((r) => r.dataset.lrow);
 
-const sections = (): (string | undefined)[] => all("tbody tr:not(.list-pad)").map((r) => (r.classList.contains("grp") ? `# ${one(".grp-name", r).textContent}` : r.dataset.lrow));
+const sections = (): (string | undefined)[] => all("tbody tr:not(.list-pad, .add-row)").map((r) => (r.classList.contains("grp") ? `# ${one(".grp-name", r).textContent}` : r.dataset.lrow));
 
 const head = (col: string): HTMLElement => one(`thead th[data-col="${col}"]`);
 
@@ -257,7 +257,7 @@ describe("List", () => {
       await list(t);
       expect(all("tbody tr[data-lrow]").length).toBeLessThanOrEqual(60);
       expect(rowIds()[0]).toBe("i0");
-      expect(all("tbody tr.list-pad").map((r) => r.style.height)).toEqual([`${(1001 - 30) * 34}px`]);
+      expect(all("tbody tr.list-pad").map((r) => r.style.height)).toEqual([`${(1002 - 30) * 34}px`]);
       const wrap = one(".list-wrap");
       act(() => {
         wrap.scrollTop = 500 * 34;
@@ -279,7 +279,7 @@ describe("List", () => {
     try {
       const t = await made(THOUSAND);
       await list(t);
-      expect(all("tbody tr.list-pad").map((r) => r.style.height)).toEqual([`${(1001 - 35) * 28}px`]);
+      expect(all("tbody tr.list-pad").map((r) => r.style.height)).toEqual([`${(1002 - 35) * 28}px`]);
     } finally {
       restore();
     }
@@ -292,7 +292,7 @@ describe("List", () => {
     try {
       const t = await made(THOUSAND);
       await list(t);
-      expect(all("tbody tr.list-pad").map((r) => r.style.height)).toEqual([`${(1001 - 30) * 34}px`]);
+      expect(all("tbody tr.list-pad").map((r) => r.style.height)).toEqual([`${(1002 - 30) * 34}px`]);
     } finally {
       restore();
     }
@@ -602,7 +602,7 @@ describe("List", () => {
     const t = await made([]);
     await list(t);
     expect(all(".list-wrap .note").map((e) => e.textContent)).toEqual(["No items yet. Add one with + New."]);
-    expect(all("tbody tr")).toHaveLength(0);
+    expect(all("tbody tr").map((r) => r.className)).toEqual(["add-row"]);
   });
 
   it("drops the empty line once there is an item", async () => {

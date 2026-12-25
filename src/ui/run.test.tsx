@@ -1,5 +1,6 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { HeldRefused } from "../actions/intents";
 import { OfferRefused } from "../actions/undo";
 import type { Conflict } from "../domain/schedule";
 import { NEWER_PLAN, READ_ONLY, type PlanSession } from "../store/session";
@@ -215,6 +216,35 @@ describe("useRun", () => {
     ).toThrow(boom);
     expect(box.exec?.(() => null)).toBeNull();
     expect(toasts()).toEqual([]);
+  });
+
+  it("hands an attempt's result back instead of a toast", async () => {
+    const t = await made([{ name: "A", start: "2026-11-10", dur: 3 }]);
+    const p = probe(t.session);
+    const done = now(() => p.run().attempt({ t: "rename", item: "A", name: "Pier" }));
+    expect([done.k, done.k === "done" && done.built.toast]).toEqual(["done", "Renamed “A” to “Pier”."]);
+    expect(now(() => p.run().attempt({ t: "rename", item: "A", name: "  " }))).toEqual({ k: "refused", message: "The name is empty. Type at least one character." });
+    const undone = now(() => p.run().attemptUndo());
+    expect([undone.k, t.session.view().plan.items.get("A")?.name]).toEqual(["done", "A"]);
+    expect(now(() => p.run().attemptUndo())).toEqual({ k: "nothing" });
+    act(() => t.session.setReadOnly(READ_ONLY));
+    expect(now(() => p.run().attempt({ t: "rename", item: "A", name: "Pier" }))).toEqual({ k: "refused", message: READ_ONLY });
+    expect([toasts(), p.open.mock.calls]).toEqual([[], []]);
+  });
+
+  it("opens the choice for an attempt too, and lets its other errors through", async () => {
+    const t = await made([{ name: "A", start: "2026-11-10", dur: 3 }]);
+    const p = probe(t.session);
+    vi.spyOn(t.session, "apply").mockImplementationOnce(() => {
+      throw new HeldRefused("held", "c1");
+    });
+    expect(now(() => p.run().attempt({ t: "rename", item: "A", name: "Pier" }))).toEqual({ k: "choice" });
+    expect([p.open.mock.calls, toasts()]).toEqual([[["c1"]], []]);
+    const boom = new Error("boom");
+    vi.spyOn(t.session, "apply").mockImplementationOnce(() => {
+      throw boom;
+    });
+    expect(() => p.run().attempt({ t: "rename", item: "A", name: "Pier" })).toThrow(boom);
   });
 
   it("needs an OpenChoice provider", async () => {

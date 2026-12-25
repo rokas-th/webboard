@@ -98,10 +98,14 @@ interface Bucket {
   test(id: ItemId): boolean;
 }
 
+export const outlineSectionKey = (group: ItemId | null): string => (group === null ? "outline:none" : `outline:${group}`);
+
+export const ALL_KEY = "all";
+
 const outlineBuckets = (ctx: RowContext): Bucket[] =>
   listGroups(ctx.view).map((s) => {
     const members = new Set(s.items);
-    return { key: s.group === null ? "outline:none" : `outline:${s.group}`, of: { k: "group", group: s.group }, title: s.name, swatch: null, group: s.group, test: (id: ItemId) => members.has(id) };
+    return { key: outlineSectionKey(s.group), of: { k: "group", group: s.group }, title: s.name, swatch: null, group: s.group, test: (id: ItemId) => members.has(id) };
   });
 
 const stepBuckets = (ctx: RowContext): Bucket[] => [
@@ -158,7 +162,7 @@ const bucketsOf = (ctx: RowContext, prefs: ListPrefs, rows: readonly ItemId[]): 
   if (prefs.group === "outline") return outlineBuckets(ctx);
   if (prefs.group === "step") return stepBuckets(ctx);
   if (prefs.group === "assignee") return personBuckets(ctx, rows);
-  return [{ key: "all", of: { k: "all" }, title: "", swatch: null, group: null, test: () => true }];
+  return [{ key: ALL_KEY, of: { k: "all" }, title: "", swatch: null, group: null, test: () => true }];
 };
 
 export function listModel(ctx: RowContext, prefs: ListPrefs, narrow: Narrow): ListModel {

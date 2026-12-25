@@ -38,14 +38,16 @@ import { COLUMN_MENU, COLUMNS_TITLE, itemsText, notShownText, resizeLabel, SORT_
 import type { RowSpot } from "./rowDrop";
 import { nearBox } from "./useRowDrag";
 import { useRowMoves } from "./useRowMoves";
-import { listWindow, rowPx } from "./window";
+import { addKey, focusAdd, useEditState, useListEdit, type EditState } from "./useListEdit";
+import { useRowFlash } from "./useRowFlash";
+import { listSpans, listWindow, rowPx } from "./window";
 import { searchMatcher } from "../search/match";
 import { countText } from "../search/text";
 import { NoneFits } from "../filter/NoneFits";
 import { emptyListText, type Filtered } from "../filter/useFiltered";
 import { toast } from "../../design/ui/Toast";
 
-type Entry = { kind: "group"; section: ListSection; count: number } | { kind: "row"; id: ItemId };
+type Entry = { kind: "group"; section: ListSection; count: number } | { kind: "row"; id: ItemId } | { kind: "add"; section: ListSection };
 
 interface Port {
   head: number;
@@ -116,10 +118,11 @@ const RESIZING = "col-resizing";
 const EDGE_STEP = 8;
 const EDGE_STEP_BIG = 32;
 
-const entriesOf = (sections: readonly ListSection[], ghosts: ReadonlySet<ItemId>): Entry[] =>
+const entriesOf = (sections: readonly ListSection[], ghosts: ReadonlySet<ItemId>, adds: ReadonlySet<string>): Entry[] =>
   sections.flatMap((s): Entry[] => {
     const heading: Entry[] = s.title === "" ? [] : [{ kind: "group", section: s, count: s.rows.filter((id) => !ghosts.has(id)).length }];
-    return [...heading, ...s.rows.map((id): Entry => ({ kind: "row", id }))];
+    const add: Entry[] = adds.has(s.key) ? [{ kind: "add", section: s }] : [];
+    return [...heading, ...s.rows.map((id): Entry => ({ kind: "row", id })), ...add];
   });
 
 const ariaSort = (prefs: ListPrefs, id: ColumnId): "ascending" | "descending" | undefined => {
@@ -285,7 +288,11 @@ interface ListProps {
   filtered: Filtered;
 }
 
-function ListTable(p: ListProps) {
+interface ListTableProps extends ListProps {
+  state: EditState;
+}
+
+function ListTable(p: ListTableProps) {
   const view = usePlanView(p.session);
   const plan = view.plan.id;
   const prefs = useListPrefs(plan);
@@ -337,7 +344,10 @@ function ListTable(p: ListProps) {
     return slots.map((s, i) => ({ spec: s.spec, w: ws[i], min: s.min }));
   }, [prefs, live, touchOs, style.format, port.width]);
   const width = cols.reduce((sum, c) => sum + c.w, 0);
-  const entries = useMemo(() => entriesOf(model.sections, ctx.ghosts), [model, ctx]);
+  const flash = useRowFlash();
+  const edit = useListEdit({ session, state: p.state, ctx, prefs, filtered, query: q, model, selecting: ui.selecting, flash });
+  const entries = useMemo(() => entriesOf(edit.sections, ctx.ghosts, edit.adds), [edit.sections, ctx, edit.adds]);
+  const focusedAt = edit.focused === null ? -1 : entries.findIndex((e) => e.kind === "add" && e.section.key === edit.focused);
   const rowH = rowPx(useLook().density);
   const win = listWindow(port.top, port.height, entries.length, rowH);
   const lastPicked = ui.selected === null || ui.selected === ui.pickAnchor ? ui.pickAnchor : null;
@@ -385,6 +395,23 @@ function ListTable(p: ListProps) {
     if (button === null || button === undefined) throw new Error(`List: no header ${id} to focus`);
     button.focus();
   }, [prefs]);
+
+  const brought = useRef(edit.bring);
+  const refocused = useRef(edit.refocus);
+
+  useLayoutEffect(() => {
+    if (brought.current === edit.bring) return;
+    brought.current = edit.bring;
+    if (focusedAt < 0) return;
+    const el = scroller();
+    if (scrollToEntry(el, headHeight(), focusedAt, rowH)) setPort(portOf(el));
+  }, [edit.bring, focusedAt, rowH]);
+
+  useLayoutEffect(() => {
+    if (refocused.current === edit.refocus) return;
+    refocused.current = edit.refocus;
+    if (edit.focused !== null) focusAdd(scroller(), edit.focused);
+  }, [edit.refocus, edit.focused]);
 
   const dropPress = (): boolean => {
     const h = headPress.current;
@@ -463,7 +490,9 @@ function ListTable(p: ListProps) {
     const rows = (clamp(y, top, r.bottom) - top + el.scrollTop) / rowH;
     const at = Math.min(Math.floor(rows), entries.length - 1);
     const e = entries[at];
-    return e.kind === "group" ? { k: "head", section: e.section.key } : { k: "row", item: e.id, after: rows - at >= 0.5 };
+    if (e.kind === "row") return { k: "row", item: e.id, after: rows - at >= 0.5 };
+    const last = e.kind === "add" ? e.section.rows[e.section.rows.length - 1] : undefined;
+    return last === undefined ? { k: "head", section: e.section.key } : { k: "row", item: last, after: true };
   };
 
   const settle = (item: ItemId, focus: boolean, scroll: boolean): boolean => {
@@ -485,6 +514,8 @@ function ListTable(p: ListProps) {
     prefs,
     model,
     pick: picks,
+    flash,
+    onGrip: edit.onGrip,
     onPrefs: setPrefs,
     scroller,
     bounds: () => {
@@ -827,7 +858,7 @@ function ListTable(p: ListProps) {
         key={id}
         className={classes === "" ? undefined : classes}
         data-lrow={id}
-        data-flash={moves.flashOf(id)}
+        data-flash={flash.of(id)}
         tabIndex={0}
         onPointerDown={(e) => onDown(e, id)}
         onMouseDown={(e) => {
@@ -855,18 +886,32 @@ function ListTable(p: ListProps) {
     );
   };
 
-  const pad = (key: string, height: number) =>
-    height === 0 ? null : (
-      <tr key={key} className="list-pad" aria-hidden="true" style={{ height }}>
-        <td colSpan={cols.length} />
-      </tr>
-    );
+  const addRow = (s: ListSection) => (
+    <tr key={addKey(plan, s)} className="add-row" data-add={s.key}>
+      <td colSpan={cols.length}>
+        <div className="add-cell" style={{ width: Math.min(width, port.width) }}>
+          {edit.field(s)}
+        </div>
+      </td>
+    </tr>
+  );
+
+  const pad = (key: string, height: number) => (
+    <tr key={key} className="list-pad" aria-hidden="true" style={{ height }}>
+      <td colSpan={cols.length} />
+    </tr>
+  );
+
+  const entryRow = (e: Entry) => {
+    if (e.kind === "group") return groupRow(e.section, e.count);
+    return e.kind === "add" ? addRow(e.section) : row(e.id);
+  };
 
   const tableStyle: CSSProperties = { width };
   const line = lineTop();
   const tableClass = ["list", moves.movable ? "rows-move" : "", picks === null ? "" : "rows-pick", picks?.active === true ? "picking" : ""].filter((c) => c !== "").join(" ");
 
-  const empty = emptyListText(filtered, EMPTY_PLAN, listed, model.order.length, q);
+  const empty = emptyListText(filtered, EMPTY_PLAN, listed, edit.rows, q);
   const count = filter !== null ? null : q === "" ? itemsText(model.fits) : countText(model.shown, model.fits);
 
   return (
@@ -883,9 +928,7 @@ function ListTable(p: ListProps) {
             </colgroup>
             <Head cols={cols} prefs={prefs} dragging={drop === null ? null : drop.id} lifted={lifted} headRef={head} on={handlers} />
             <tbody>
-              {pad("pad:top", win.top)}
-              {entries.slice(win.first, win.last).map((e) => (e.kind === "group" ? groupRow(e.section, e.count) : row(e.id)))}
-              {pad("pad:bottom", win.bottom)}
+              {listSpans(win, entries.length, rowH, focusedAt < 0 ? null : focusedAt).flatMap((s) => (s.k === "pad" ? [pad(s.key, s.height)] : entries.slice(s.first, s.last).map(entryRow)))}
             </tbody>
           </table>
           {drop !== null && <div className="th-drop" style={{ left: drop.left, top: drop.top }} />}
@@ -912,6 +955,7 @@ function ListTable(p: ListProps) {
           </div>
         </div>
       </div>
+      {edit.notice}
       {colsAt !== null && <ColumnsPopover prefs={prefs} anchor={colsAt} onPrefs={setPrefs} onClose={() => setColsAt(null)} />}
       {moves.label}
       {menu.node}
@@ -955,5 +999,6 @@ function ListNoneFits(p: ListProps) {
 
 export function List(p: ListProps) {
   const { ui } = useUiValue();
-  return p.filtered.empty && ui.kept === null ? <ListNoneFits {...p} /> : <ListTable {...p} />;
+  const state = useEditState(usePlanView(p.session).plan.id);
+  return p.filtered.empty && ui.kept === null && state.edit.hold === null ? <ListNoneFits {...p} /> : <ListTable {...p} state={state} />;
 }

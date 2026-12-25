@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore, type KeyboardEvent } from "react";
 import { keyboardShrinks, readPlatform } from "../../platform";
 import { isField } from "../palette/keymap";
 
@@ -23,3 +23,7 @@ export function useFieldAboveKeyboard(): void {
     });
   }, []);
 }
+
+const COMPOSING_CODE = 229;
+
+export const isComposingKey = (e: KeyboardEvent): boolean => e.nativeEvent.isComposing || e.keyCode === COMPOSING_CODE;

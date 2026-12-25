@@ -56,6 +56,22 @@ export const intoText = (name: string, group: string): string => `${name} → ${
 
 export const notShownText = (name: string): string => `${q(name)} is not shown in this List, so it cannot be moved here.`;
 
+export const ADD_TASK = "Add a task";
+
+export const addTaskLabel = (section: string): string => (section === "" ? ADD_TASK : `${ADD_TASK} to ${section}`);
+
+export const tooManyLinesText = (n: number): string => `That is ${n.toLocaleString("en-GB")} lines. Paste at most 200 at a time.`;
+
+export const groupLostText = (text: string): string => `The group is gone. Not added: ${q(text)}`;
+
+export const stepLostText = (text: string): string => `The step is gone. Not added: ${q(text)}`;
+
+export const personLostText = (text: string): string => `The person is no longer in the plan. Not added: ${q(text)}`;
+
+export const savedHiddenText = (name: string): string => `${q(name)} is saved. This view does not show it.`;
+
+export const savedHiddenManyText = (n: number): string => `${n.toLocaleString("en-GB")} tasks are saved. This view does not show them.`;
+
 export const SORT_ASC = "↑";
 
 export const SORT_DESC = "↓";

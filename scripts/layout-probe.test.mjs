@@ -49,6 +49,16 @@ async function act(body, action) {
 const hit44 = (body, selectors) => act(body, { hit44: selectors });
 const fontMin = (body, selector, px) => act(body, { fontMin: [selector, px] });
 
+test("paste hands the page a clipboard it can read, and fails when the page leaves it to the browser", async () => {
+  const field = '<input id="f"><p id="got"></p>';
+  await act(field, { count: ["#f", 1] });
+  await evaluate(page.cdp, page.sessionId, 'f.addEventListener("paste", (e) => { e.preventDefault(); got.textContent = JSON.stringify(e.clipboardData.getData("text/plain")); })');
+  assert.deepEqual(await evaluate(page.cdp, page.sessionId, 'window.__probeAct({ paste: ["#f", "Coat\\nAlign"] })', true), { ok: true });
+  assert.equal(await evaluate(page.cdp, page.sessionId, "got.textContent"), '"Coat\\nAlign"');
+  assert.match((await act(field, { paste: ["#f", "Coat"] })).fail, /^#f left the pasted text to the browser/);
+  assert.equal((await act(field, { paste: ["#none", "Coat"] })).fail, "no #none input to paste into");
+});
+
 test("hit44 fails a 30 x 30 button and names its selector, text and size", async () => {
   const got = await hit44('<button class="small" style="width: 30px; height: 30px">Add</button>', [".small"]);
   assert.equal(got.fail, '.small "Add" has a hit area of 30x30 px, under 44x44');

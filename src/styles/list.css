@@ -659,6 +659,90 @@ table.list tr[data-flash="back"] td {
   background: linear-gradient(rgba(var(--amber-rgb), 0.18), rgba(var(--amber-rgb), 0.18)), var(--void);
 }
 
+table.list tr.add-row td {
+  padding: 0;
+  overflow: visible;
+}
+
+table.list tr.add-row:focus-within td {
+  box-shadow: inset 0 0 0 1px var(--cyan-dim);
+}
+
+.add-cell {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+}
+
+.add-in {
+  display: flex;
+  align-items: flex-start;
+  height: calc(var(--list-row-h) - 1px);
+  cursor: text;
+}
+
+.add-plus {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: calc(var(--list-row-h) - 1px);
+  margin-left: 26px;
+  color: var(--dim);
+}
+
+.add-in input[type="text"] {
+  flex: 1 1 0;
+  box-sizing: border-box;
+  height: 100%;
+  padding: 0 10px 0 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  font-family: inherit;
+  font-size: inherit;
+}
+
+.add-in input::placeholder {
+  color: var(--dim);
+  opacity: 1;
+}
+
+.list-notice {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 8px 24px;
+  padding: 6px 6px 6px 12px;
+  border: 1px solid var(--cyan-dim);
+  border-radius: var(--r-control);
+  background: var(--panel-2);
+  font-family: var(--prose);
+  font-size: var(--fs-body);
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.list-notice[data-tone="bad"] {
+  border-color: var(--magenta);
+}
+
+.list-notice-text {
+  flex: 1 1 200px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.list-notice-undo {
+  flex: none;
+}
+
+html[data-selbar] .list-body + .list-notice {
+  margin-bottom: calc(30px + var(--selbar-h));
+}
+
 @media (pointer: coarse) {
   .list-body {
     margin-right: 22px;
@@ -681,6 +765,24 @@ html:is([data-os="ios"], [data-os="android"]) .row-grip {
 }
 
 html:is([data-os="ios"], [data-os="android"]) .sorted-note-arrange {
+  min-height: var(--tap);
+}
+
+html:is([data-os="ios"], [data-os="android"]) .add-row .add-in {
+  height: var(--tap);
+  margin-bottom: -11px;
+}
+
+html:is([data-os="ios"], [data-os="android"]) .add-row .add-plus {
+  width: var(--tap);
+  margin-left: var(--tap);
+}
+
+html:is([data-os="ios"], [data-os="android"]) .add-row .add-in input[type="text"] {
+  padding-bottom: 11px;
+}
+
+html:is([data-os="ios"], [data-os="android"]) .list-notice-undo {
   min-height: var(--tap);
 }
 

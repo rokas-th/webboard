@@ -9,6 +9,7 @@ import { groupOfRow, groupSection, ListBar } from "../list/ListBar";
 import { listModel, planOrder, sortClick, type ListSection } from "../list/model";
 import type { RowSpot } from "../list/rowDrop";
 import { nearBox } from "../list/useRowDrag";
+import { useRowFlash } from "../list/useRowFlash";
 import { useRowMoves } from "../list/useRowMoves";
 import { useListPrefs, writeListPrefs, type ColumnId, type ListPrefs } from "../list/prefs";
 import { itemsText, META_SEP, NO_DATES, BY_HAND, SORT_AND_GROUP, SORT_ASC, SORT_BY, SORT_DESC, spanText } from "../list/text";
@@ -142,12 +143,16 @@ export function PhoneList(p: PhoneListProps) {
     return { k: "row", item, after: y >= (r.top + r.bottom) / 2 };
   };
 
+  const flash = useRowFlash();
+
   const moves = useRowMoves({
     session,
     ctx,
     prefs,
     model,
     pick: p.pick,
+    flash,
+    onGrip: () => undefined,
     onPrefs: setPrefs,
     scroller,
     bounds: () => scroller().getBoundingClientRect(),
@@ -190,7 +195,7 @@ export function PhoneList(p: PhoneListProps) {
     const nameId = `${base}-name-${id}`;
     const metaId = `${base}-meta-${id}`;
     return (
-      <li key={id} data-lrow={id} data-insert={line !== null && line.row === id ? line.side : undefined} data-flash={moves.flashOf(id)}>
+      <li key={id} data-lrow={id} data-insert={line !== null && line.row === id ? line.side : undefined} data-flash={flash.of(id)}>
         {moves.grip(id)}
         <button type="button" className={classes} aria-labelledby={nameId} aria-describedby={metaId} {...pressOf(id)}>
           {p.pick?.can(id) === true && <DrawnMark on={on} />}

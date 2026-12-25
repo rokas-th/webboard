@@ -18,11 +18,8 @@ import { aimRow, aimRows, nudgeRow, type RowAim, type RowMove, type RowSpot } fr
 import { RowGrip } from "./RowGrip";
 import { SortedNote } from "./SortedNote";
 import { intoText, notShownText, sortedRefusal } from "./text";
+import type { RowFlash } from "./useRowFlash";
 import { useRowDrag } from "./useRowDrag";
-
-export const FLASH_MS = 700;
-
-export type Flash = "land" | "back";
 
 export interface RowMovesHost {
   scroller(): HTMLElement;
@@ -37,6 +34,8 @@ export interface RowMovesInput extends RowMovesHost {
   prefs: ListPrefs;
   model: ListModel;
   pick: PickApi | null;
+  flash: RowFlash;
+  onGrip(): void;
   onPrefs(next: ListPrefs): void;
 }
 
@@ -46,7 +45,6 @@ export interface RowMoves {
   onKey(e: ReactKeyboardEvent<HTMLElement>, item: ItemId): boolean;
   isLifted(item: ItemId): boolean;
   aim: Pick<RowMove, "line" | "lit" | "into"> | null;
-  flashOf(item: ItemId): Flash | undefined;
   note: ReactNode;
   label: ReactNode;
   movable: boolean;
@@ -65,12 +63,11 @@ const nameOf = (ctx: RowContext, id: ItemId): string => {
 };
 
 export function useRowMoves(p: RowMovesInput): RowMoves {
-  const { ctx, prefs, model } = p;
+  const { ctx, prefs, model, flash } = p;
   const readOnly = useReadOnly(p.session);
   const { run } = useRun(p.session);
   const { ui } = useUiValue();
   const [note, setNote] = useState<{ item: ItemId; key: string } | null>(null);
-  const [flash, setFlash] = useState<{ item: ItemId; k: Flash } | null>(null);
   const pending = useRef<Pending | null>(null);
   const asked = useRef(ui.rowAsk);
   const shown = useMemo(() => new Set(model.order), [model]);
@@ -81,11 +78,11 @@ export function useRowMoves(p: RowMovesInput): RowMoves {
 
   const landed = (item: ItemId, built: Built | null, after: Omit<Pending, "item">): void => {
     if (built === null) {
-      setFlash({ item, k: "back" });
+      flash.show([item], "back");
       return;
     }
     setNote(null);
-    setFlash({ item, k: "land" });
+    flash.show([item], "land");
     pending.current = { item, ...after };
   };
 
@@ -93,7 +90,7 @@ export function useRowMoves(p: RowMovesInput): RowMoves {
     if (aim.k === "none") return;
     if (aim.k === "sorted") {
       setNote({ item, key: noteKey });
-      setFlash({ item, k: "back" });
+      flash.show([item], "back");
       return;
     }
     landed(item, run(aim.intent, aim.say), after);
@@ -140,12 +137,6 @@ export function useRowMoves(p: RowMovesInput): RowMoves {
     if (canMove(ask.item)) act(ask.item, nudgeRow(ctx, prefs, model, ask.item, ask.by), { focus: false, scroll: true });
   });
 
-  useEffect(() => {
-    if (flash === null) return;
-    const t = window.setTimeout(() => setFlash(null), FLASH_MS);
-    return () => window.clearTimeout(t);
-  }, [flash]);
-
   const set = drag === null ? null : carriedBy(drag.item);
   const inHand: ReadonlySet<ItemId> = new Set(drag === null ? [] : (set ?? [drag.item]));
 
@@ -173,7 +164,16 @@ export function useRowMoves(p: RowMovesInput): RowMoves {
   return {
     canMove,
     movable: !readOnly,
-    grip: (item) => (canMove(item) ? <RowGrip name={nameOf(ctx, item)} onDown={(e: ReactPointerEvent<HTMLButtonElement>) => onGrip(e, item)} /> : null),
+    grip: (item) =>
+      canMove(item) ? (
+        <RowGrip
+          name={nameOf(ctx, item)}
+          onDown={(e: ReactPointerEvent<HTMLButtonElement>) => {
+            p.onGrip();
+            onGrip(e, item);
+          }}
+        />
+      ) : null,
     onKey: (e, item) => {
       if (!e.altKey || e.metaKey || e.ctrlKey || e.shiftKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return false;
       if (readOnly) return false;
@@ -183,7 +183,6 @@ export function useRowMoves(p: RowMovesInput): RowMoves {
     },
     isLifted: (item) => inHand.has(item),
     aim,
-    flashOf: (item) => (flash !== null && flash.item === item ? flash.k : undefined),
     note:
       note === null ? null : (
         <SortedNote
