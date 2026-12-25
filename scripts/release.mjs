@@ -21,6 +21,7 @@ const GRADLE = join("src-tauri", "gen", "android", "gradle.properties");
 const APK = "WebBoard.apk";
 const APK_INFO = "android.json";
 const APPLICATION_ID = "org.rokass.webboard";
+const LIBRARY = "libwebboard_lib.so";
 const MIN_SDK = 29;
 const RELEASES = join("server", "public", "releases");
 const CONF = join("src-tauri", "tauri.conf.json");
@@ -307,10 +308,31 @@ function cutAll(buf) {
 }
 
 /** @param {Buffer} apk */
-function apkParts(apk) {
+function zipEnd(apk) {
   let end = apk.length - 22;
   while (end >= 0 && (apk.readUInt32LE(end) !== 0x06054b50 || end + 22 + apk.readUInt16LE(end + 20) !== apk.length)) end -= 1;
   if (end < 0) throw new Error("it is no zip file: it has no End of Central Directory");
+  return end;
+}
+
+/** @param {Buffer} apk */
+function zipNames(apk) {
+  const end = zipEnd(apk);
+  const names = [];
+  let at = apk.readUInt32LE(end + 16);
+  while (at < end) {
+    if (apk.readUInt32LE(at) !== 0x02014b50) throw new Error(`its zip directory has no entry at byte ${at}`);
+    const name = at + 46;
+    const after = name + apk.readUInt16LE(at + 28);
+    names.push(apk.subarray(name, after).toString("utf8"));
+    at = after + apk.readUInt16LE(at + 30) + apk.readUInt16LE(at + 32);
+  }
+  return names;
+}
+
+/** @param {Buffer} apk */
+function apkParts(apk) {
+  const end = zipEnd(apk);
   const directory = apk.readUInt32LE(end + 16);
   if (directory < 32 || apk.subarray(directory - 16, directory).toString("latin1") !== "APK Sig Block 42") return { signed: [], schemes: [] };
   const size = apk.readBigUInt64LE(directory - 24);
@@ -393,6 +415,15 @@ function checkApkSignature(file, apk, pin) {
   if (signers.length === 0) fail(`${file} has no APK Signature Scheme v2 or v3 block: ${again}`);
   const other = signers.find((c) => plainHex(c.fingerprint256) !== plainHex(pin));
   if (other !== undefined) fail(`${file} was signed with the certificate ${other.fingerprint256}, but webboard.certificate in ${GRADLE} is ${pin}: ${again}`);
+}
+
+/** @param {string} root @param {string} file @param {Buffer} apk */
+async function checkProcessorTypes(root, file, apk) {
+  const list = await gradleProperty(root, "abiList");
+  if (list === "") fail(`abiList in ${join(root, GRADLE)} is empty: name the processor types the APK is built for`);
+  const names = new Set(zipNames(apk));
+  const missing = list.split(",").map((abi) => abi.trim()).filter((abi) => !names.has(`lib/${abi}/${LIBRARY}`));
+  if (missing.length > 0) fail(`${file} has no ${LIBRARY} for ${missing.join(", ")}, which abiList in ${GRADLE} names: ${BUILD_APK} without --target`);
 }
 
 /** @param {string} root @param {string} version */
@@ -494,6 +525,7 @@ async function android(root, version) {
   await underLimit(file);
   const apk = await readFile(file);
   checkApkSignature(file, apk, pin);
+  await checkProcessorTypes(root, file, apk);
 
   const releases = join(root, RELEASES);
   const info = join(releases, APK_INFO);

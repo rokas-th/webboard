@@ -26,6 +26,7 @@ const RELEASES = join("server", "public", "releases");
 const ANDROID = join("src-tauri", "gen", "android");
 const APKS = join(ANDROID, "app", "build", "outputs", "apk", "universal", "release");
 const APK_NAME = "app-universal-release.apk";
+const ABIS = /^abiList=(.*)$/m.exec(await readFile(join(REPO, ANDROID, "gradle.properties"), "utf8"))[1].split(",");
 const VERSION_CODE = (MAJOR * 1_000_000 + MINOR * 1000 + PATCH) * 100 + 1;
 const TARBALL = `WebBoard_${CURRENT}_aarch64.app.tar.gz`;
 const DEB_NAME = `WebBoard_${CURRENT}_amd64.deb`;
@@ -668,18 +669,26 @@ const V3 = 0xf05368c0;
 const PADDING = 0x42726577;
 const CHUNK = 1024 * 1024;
 
-function zip(data) {
-  const name = Buffer.from("classes.dex");
-  const facts = Buffer.alloc(26);
-  facts.writeUInt16LE(20, 0);
-  facts.writeUInt16LE(0x21, 8);
-  facts.writeUInt32LE(crc32(data), 10);
-  facts.writeUInt32LE(data.length, 14);
-  facts.writeUInt32LE(data.length, 18);
-  facts.writeUInt16LE(name.length, 22);
-  const entries = Buffer.concat([u32(0x04034b50), facts, name, data]);
-  const directory = Buffer.concat([u32(0x02014b50), Buffer.from([20, 0]), facts, Buffer.alloc(14), name]);
-  const end = (at) => Buffer.concat([u32(0x06054b50, 0), Buffer.from([1, 0, 1, 0]), u32(directory.length, at), Buffer.alloc(2)]);
+const libraryOf = (abi) => `lib/${abi}/libwebboard_lib.so`;
+
+/** @param {Buffer} data @param {string[]} libraries */
+function zip(data, libraries) {
+  let entries = Buffer.alloc(0);
+  let directory = Buffer.alloc(0);
+  const files = [["classes.dex", data], ...libraries.map((name) => [name, Buffer.from(name)])];
+  for (const [path, content] of files) {
+    const name = Buffer.from(path);
+    const facts = Buffer.alloc(26);
+    facts.writeUInt16LE(20, 0);
+    facts.writeUInt16LE(0x21, 8);
+    facts.writeUInt32LE(crc32(content), 10);
+    facts.writeUInt32LE(content.length, 14);
+    facts.writeUInt32LE(content.length, 18);
+    facts.writeUInt16LE(name.length, 22);
+    directory = Buffer.concat([directory, u32(0x02014b50), Buffer.from([20, 0]), facts, Buffer.alloc(10), u32(entries.length), name]);
+    entries = Buffer.concat([entries, u32(0x04034b50), facts, name, content]);
+  }
+  const end = (at) => Buffer.concat([u32(0x06054b50, 0), Buffer.from([files.length, 0, files.length, 0]), u32(directory.length, at), Buffer.alloc(2)]);
   return { entries, directory, end };
 }
 
@@ -705,8 +714,8 @@ function signer({ id, key, by = key }, parts) {
 
 const DATA = Buffer.alloc(2 * CHUNK + 7, "webboard");
 
-function apkOf(blocks, data = DATA) {
-  const { entries, directory, end } = zip(data);
+function apkOf(blocks, libraries = ABIS.map(libraryOf)) {
+  const { entries, directory, end } = zip(DATA, libraries);
   const parts = [entries, directory, end(entries.length)];
   const pairs = blocks.map((b) => {
     const value = b.value ?? prefixed(...(b.signers ?? [b]).map((one) => signer({ ...one, id: b.id }, parts)));
@@ -717,8 +726,8 @@ function apkOf(blocks, data = DATA) {
   return Buffer.concat([entries, block, directory, end(entries.length + block.length)]);
 }
 
-const unsignedApk = (data = DATA) => {
-  const { entries, directory, end } = zip(data);
+const unsignedApk = () => {
+  const { entries, directory, end } = zip(DATA, ABIS.map(libraryOf));
   return Buffer.concat([entries, directory, end(entries.length)]);
 };
 const GOOD_APK = apkOf([{ id: V2, key: EC }, { id: V3, key: EC }, { id: PADDING, value: Buffer.alloc(300) }]);
@@ -731,7 +740,8 @@ async function withApk(p, o = {}) {
     assert.match(text, new RegExp(`^${name}=.*$`, "m"));
     return text.replace(new RegExp(`^${name}=.*$`, "m"), `${name}=${value}`);
   };
-  await writeFile(join(p.root, ANDROID, "gradle.properties"), set(set(properties, "webboard.certificate", o.pin ?? EC.pin), "webboard.build", o.build ?? 1));
+  const values = [["webboard.certificate", o.pin ?? EC.pin], ["webboard.build", o.build ?? 1], ["abiList", o.abiList ?? ABIS.join(",")]];
+  await writeFile(join(p.root, ANDROID, "gradle.properties"), values.reduce((text, [key, value]) => set(text, key, value), properties));
   const name = o.name ?? APK_NAME;
   const apk = join(dir, name);
   await writeFile(apk, o.apk ?? GOOD_APK);
@@ -833,6 +843,27 @@ test("android takes v2 or v3 alone, RSA or EC, and a pin without colons", async 
   };
   await taken({ apk: apkOf([{ id: V2, key: RSA }]), pin: RSA.pin });
   await taken({ apk: apkOf([{ id: V3, key: EC }]), pin: EC.pin.replaceAll(":", "").toLowerCase() });
+});
+
+test("android refuses an APK that lacks a processor type the project ships, and names what is missing", async () => {
+  const cargo = await readFile(join(REPO, "src-tauri", "Cargo.toml"), "utf8");
+  assert.equal(libraryOf("x86_64"), `lib/x86_64/lib${/^\[lib\]\nname = "(.*)"$/m.exec(cargo)[1]}.so`);
+  assert.deepEqual(ABIS, ["arm64-v8a", "armeabi-v7a", "x86_64"]);
+  const holding = (...libraries) => apkOf([{ id: V2, key: EC }], libraries);
+  const [arm64, arm, x86] = ABIS.map(libraryOf);
+  const listed = "abiList in src-tauri/gen/android/gradle.properties";
+  await androidRefuses({ apk: holding(arm64) }, `has no libwebboard_lib.so for armeabi-v7a, x86_64, which ${listed} names`, "npm run tauri -- android build --apk without --target");
+  await androidRefuses({ apk: holding(arm64, x86) }, `has no libwebboard_lib.so for armeabi-v7a, which ${listed} names`);
+  await androidRefuses({ apk: holding() }, "has no libwebboard_lib.so for arm64-v8a, armeabi-v7a, x86_64, which");
+  await androidRefuses({ apk: holding(arm64, arm, "lib/x86_64/libother.so") }, "has no libwebboard_lib.so for x86_64, which");
+});
+
+test("android takes the processor types from gradle.properties, and an APK that holds more", async () => {
+  const p = await withApk(await checkout(), { abiList: "arm64-v8a, x86_64", apk: apkOf([{ id: V2, key: EC }], ["x86_64", "x86", "arm64-v8a"].map(libraryOf)) });
+  const r = release(p.root, "android", CURRENT);
+  assert.equal(r.status, 0, r.stderr);
+  await androidRefuses({ abiList: "riscv64,x86_64" }, "has no libwebboard_lib.so for riscv64, which");
+  await androidRefuses({ abiList: "" }, `abiList in `, `${join(ANDROID, "gradle.properties")} is empty`);
 });
 
 test("android without a pinned certificate says how to print it and where it goes", async () => {
