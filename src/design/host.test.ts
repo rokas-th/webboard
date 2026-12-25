@@ -81,8 +81,8 @@ afterEach(() => {
 describe("the design folder", () => {
   it("is read whole: the theme code, the components, the sheets and the check", () => {
     expect(SHARED.filter((f) => f.startsWith("./theme/"))).toHaveLength(9);
-    expect(SHARED.filter((f) => f.startsWith("./ui/"))).toHaveLength(17);
-    expect(SHARED).toHaveLength(26);
+    expect(SHARED.filter((f) => f.startsWith("./ui/"))).toHaveLength(18);
+    expect(SHARED).toHaveLength(27);
     expect(FOLDER.filter((f) => f.endsWith(".css")).sort()).toEqual(["./base.css", "./controls.css", "./ios.css", "./settings.css", "./shell.css", "./theme.css", "./tokens.css"]);
     expect(FOLDER).toContain("./check.mjs");
     expect(SOURCES[HOST]).toBeTypeOf("string");

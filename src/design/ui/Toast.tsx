@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { haptic } from "../host";
 import { CloseGlyph } from "./CloseGlyph";
+import { copyText } from "./copyText";
 
 export type Tone = "ok" | "bad";
 
@@ -95,11 +96,7 @@ const copyFailed = (e: unknown): void => {
 };
 
 const copy = (details: string): void => {
-  try {
-    navigator.clipboard.writeText(details).then(() => toast(DETAILS_COPIED, "ok"), copyFailed);
-  } catch (e) {
-    copyFailed(e);
-  }
+  copyText(details).then(() => toast(DETAILS_COPIED, "ok"), copyFailed);
 };
 
 function Held(p: { entry: Entry }) {

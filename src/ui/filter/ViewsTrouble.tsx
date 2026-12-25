@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import type { PlanId } from "../../domain/model";
 import { CANCEL_LABEL, usesNativeAlert, type NativeAsk } from "../../services/alert";
+import { copyText } from "../../design/ui/copyText";
 import { COPY_DETAILS, DETAILS_COPIED, toast } from "../../design/ui/Toast";
 import { Dialog } from "../common/Dialog";
 import { NativeConfirm } from "../common/NativeConfirm";
@@ -17,11 +18,7 @@ const copyDetails = (details: string): void => {
     console.error(e);
     toast(copyFailed(e instanceof Error ? e.message : String(e)), "bad");
   };
-  try {
-    navigator.clipboard.writeText(details).then(() => toast(DETAILS_COPIED, "ok"), failed);
-  } catch (e) {
-    failed(e);
-  }
+  copyText(details).then(() => toast(DETAILS_COPIED, "ok"), failed);
 };
 
 function StartOver(p: { frame: "dialog" | "sheet"; run(): void; onClose(): void }) {

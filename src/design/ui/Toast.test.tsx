@@ -88,13 +88,15 @@ describe("Toasts", () => {
     expect(log.mock.calls).toEqual([[refused]]);
   });
 
-  it("says the copy failed when the webview has no clipboard, and logs the cause", () => {
+  it("says the copy failed when the webview has no clipboard, and logs the cause", async () => {
     vi.stubGlobal("navigator", { ...navigator, clipboard: undefined });
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     render(<Toasts />);
     act(() => toast("Boom", "bad", "stack"));
-    act(() => {
+    await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: COPY_DETAILS }));
+      await Promise.resolve();
+      await Promise.resolve();
     });
     const shown = screen.getAllByRole("alert").map((e) => e.textContent);
     expect(shown[0]).toBe("Boom");
