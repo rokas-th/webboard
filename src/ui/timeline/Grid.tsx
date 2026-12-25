@@ -32,7 +32,7 @@ const dotOf = (view: PlanView, marks: Marks, id: ItemId): string => {
   return status === "done" ? "dot dot-done" : status === "doing" ? "dot dot-doing" : "dot";
 };
 
-function GridRow(p: { placed: Placed; view: PlanView; geo: Geometry; marks: Marks; ui: UiState; setUi: SetUi; picks: PickApi | null; tabStop: boolean; dimmed: boolean }) {
+function GridRow(p: { placed: Placed; view: PlanView; geo: Geometry; marks: Marks; ui: UiState; setUi: SetUi; picks: PickApi | null; pad: number; tabStop: boolean; dimmed: boolean }) {
   const { row, index } = p.placed;
   const item = p.view.plan.items.get(row.id);
   if (item === undefined) throw new Error(`Timeline row ${row.id} is not in the plan`);
@@ -41,8 +41,7 @@ function GridRow(p: { placed: Placed; view: PlanView; geo: Geometry; marks: Mark
   const selected = p.ui.selected === row.id || pick?.has(row.id) === true;
   const dim = row.aside ? " aside" : p.dimmed ? " dimmed" : "";
   const { press } = useDetail();
-  const base = p.picks === null ? PAD : isTouchOs(os) ? PICK_PAD.touch : PICK_PAD.desk;
-  const pad = base + row.depth * 16;
+  const pad = p.pad + row.depth * 16;
   const place = {
     "data-index": index,
     role: "option",
@@ -110,8 +109,9 @@ function GridRow(p: { placed: Placed; view: PlanView; geo: Geometry; marks: Mark
   );
 }
 
-export function Grid(p: { id: string; mounted: readonly Placed[]; count: number; view: PlanView; geo: Geometry; marks: Marks; ui: UiState; setUi: SetUi; match: Matcher | null }) {
+export function Grid(p: { id: string; mounted: readonly Placed[]; count: number; view: PlanView; geo: Geometry; marks: Marks; ui: UiState; setUi: SetUi; match: Matcher | null; phone: boolean }) {
   const { pick } = useDetail();
+  const pad = pick === null ? PAD : isTouchOs(readPlatform(window).os) && !p.phone ? PICK_PAD.touch : PICK_PAD.desk;
   const live = p.mounted.filter((m) => !m.row.aside);
   const last = p.ui.selected ?? p.ui.pickAnchor;
   const stop = live.some((m) => m.row.id === last) ? last : live.length === 0 ? null : live[0].row.id;
@@ -127,7 +127,7 @@ export function Grid(p: { id: string; mounted: readonly Placed[]; count: number;
     <div id={p.id} className="tl-grid">
       <div className="tl-rows" ref={list} role="listbox" aria-label="Plan rows" aria-multiselectable={pick === null ? undefined : true} style={{ height: p.count * ROW }}>
         {p.mounted.map((placed) => (
-          <GridRow key={placed.row.id} placed={placed} view={p.view} geo={p.geo} marks={p.marks} ui={p.ui} setUi={p.setUi} picks={pick} tabStop={placed.row.id === stop} dimmed={p.match !== null && !p.match(placed.row.id)} />
+          <GridRow key={placed.row.id} placed={placed} view={p.view} geo={p.geo} marks={p.marks} ui={p.ui} setUi={p.setUi} picks={pick} pad={pad} tabStop={placed.row.id === stop} dimmed={p.match !== null && !p.match(placed.row.id)} />
         ))}
       </div>
     </div>

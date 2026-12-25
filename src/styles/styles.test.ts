@@ -599,6 +599,7 @@ describe("the Cyberdeck look", () => {
       [".phone-filter ~ .filter-notes", { display: "none" }],
       [".phone-status", { display: "none" }],
       [".phone-views", { display: "none" }],
+      [".phone .selbar-host", { display: "none" }],
     ]);
   });
 
@@ -1225,12 +1226,44 @@ describe("selecting several tasks", () => {
     expect([of(".app")["padding"], of(".selbar")["bottom"]]).toEqual(["env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)", "calc(18px + var(--tray-h, 0px))"]);
     expect(of("html[data-selbar] .toasts")["bottom"]).toBe("calc(30px + env(safe-area-inset-bottom) + var(--tray-h, 0px) + var(--selbar-h))");
     const clear = "calc(30px + var(--selbar-h))";
-    expect([".list-wrap", ".col-body", ".tl-scroll"].map((sel) => of(`html[data-selbar] ${sel}`)).map((d) => [d["padding-bottom"], d["scroll-padding-bottom"]])).toEqual([
+    expect([".list-wrap", ".col-body", ".view .tl-scroll"].map((sel) => of(`html[data-selbar] ${sel}`)).map((d) => [d["padding-bottom"], d["scroll-padding-bottom"]])).toEqual([
       [clear, clear],
       [clear, clear],
       [clear, clear],
     ]);
-    expect(sheet.rules.filter((r) => r.selector === "html[data-selbar] .toasts" && r.conditions.includes("@media (max-height: 280px)")).map((r) => r.decls["bottom"])).toEqual(["calc(12px + env(safe-area-inset-bottom))"]);
+    const low = (sel: string): (string | undefined)[] => sheet.rules.filter((r) => r.selector === sel && r.conditions.includes("@media (max-height: 280px)")).map((r) => r.decls["bottom"]);
+    expect(['html[data-selbar] .toasts', 'html[data-form="phone"][data-selbar] .toasts', "html[data-tabbar][data-selbar] .toasts"].map(low)).toEqual(Array(3).fill(["calc(12px + env(safe-area-inset-bottom))"]));
+  });
+
+  it("puts the phone's bar into the page, the count and the close control on one line and five buttons of 44 px below", () => {
+    const bar = of(".phone .selbar");
+    expect([bar["position"], bar["max-width"], bar["border-width"], bar["border-radius"], bar["box-shadow"], of(".phone .selbar-host")["flex"]]).toEqual(["static", "none", "1px 0 0", "0", "none", "none"]);
+    expect(of(".phone .selbar-count")["flex"]).toBe("1 0 calc(100% - 44px - 20px)");
+    expect([of(".phone .selbar-close")["width"], of(".phone .selbar-close")["height"]]).toEqual(["44px", "44px"]);
+    const buttons = of(".phone .selbar .tool-btn");
+    expect([buttons["order"], buttons["flex"], buttons["height"], buttons["justify-content"]]).toEqual(["1", "1 0 auto", "44px", "center"]);
+  });
+
+  it("lifts the phone's toasts over the bar and what stands below it", () => {
+    expect(of('html[data-form="phone"][data-selbar] .toasts')["bottom"]).toBe("calc(26px + env(safe-area-inset-bottom) + var(--views-h, 0px) + var(--selbar-h))");
+    expect(of("html[data-tabbar][data-selbar] .toasts")["bottom"]).toBe("calc(10px + var(--tabbar-h) + var(--selbar-h))");
+  });
+
+  it("puts the mark of a phone row left of its grip and its name", () => {
+    expect([".phone-list.rows-pick .prow:not(.ghost-row)", ".phone-list.rows-move.rows-pick .prow:not(.ghost-row)"].map((sel) => of(sel)["padding-left"])).toEqual(["44px", "calc(2 * 44px)"]);
+    expect([of(".prow > .pick-box")["width"], of(".phone-list.rows-pick .prows > li > .row-grip")["left"], of(".board-page .card > .pick-box")["height"]]).toEqual(["44px", "44px", "calc(1.55 * 16px)"]);
+  });
+
+  it("keeps the phone's marks narrow in its narrow outline, and gives the names the place of the days", () => {
+    const corner = `${TOUCH} .phone .tl-frame.rows-pick .tl-corner > span:first-child`;
+    expect([of(corner)["padding-left"], of(`${TOUCH} .phone .tl-row > .pick-box`)["width"]]).toEqual(["34px", "26px"]);
+    expect([".phone .tl-frame.rows-pick .tl-corner .days", ".phone .tl-frame.rows-pick .tl-row .days"].map((sel) => of(sel)["display"])).toEqual(["none", "none"]);
+  });
+
+  it("cuts the name and the count of the phone's filter line, and never its buttons", () => {
+    const count = of(".phone-filter .filter-count");
+    expect([of(".phone-filter .tool-btn")["flex"], of(".phone-filter-name")["min-width"]]).toEqual(["none", "0"]);
+    expect([count["flex"], count["min-width"], count["overflow"], count["text-overflow"], count["white-space"]]).toEqual(["0 1 auto", "0", "hidden", "ellipsis", "nowrap"]);
   });
 
   it("has a close button of 28 px, 44 px on touch", () => {

@@ -572,7 +572,7 @@ export function Timeline(p: { session: PlanSession; filtered: Filtered; outline:
           <div className="tl-canvas" style={{ width: shut ? `${geo.width}px` : `calc(var(--grid-w) + ${geo.width}px)` }}>
             <Scale geo={geo} today={today} missing={view.derived.missingYears} onHide={hideOutline} />
             <div className="tl-body">
-              <Grid id={OUTLINE_ID} mounted={mounted} count={rows.length} view={view} geo={geo} marks={marks} ui={ui} setUi={setUi} match={match} />
+              <Grid id={OUTLINE_ID} mounted={mounted} count={rows.length} view={view} geo={geo} marks={marks} ui={ui} setUi={setUi} match={match} phone={outline.phone} />
               <Chart
                 view={view}
                 geo={geo}

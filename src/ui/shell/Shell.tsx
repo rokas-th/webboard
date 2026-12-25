@@ -1276,8 +1276,13 @@ export function Shell(p: ShellProps) {
   const onSwitch = useCallback(
     (to: ShellKind): void => {
       flushSync(letGoOfFocus);
-      const { view, dialog, review } = latest.current;
-      setUi({ dialog: dialogIn(to, dialog), review: reviewIn(review), ...(to === "phone" && view === "timeline" ? { query: "" } : {}) });
+      const { view, dialog, review, picked } = latest.current;
+      setUi({
+        dialog: dialogIn(to, dialog),
+        review: reviewIn(review),
+        ...(to === "phone" && view === "timeline" ? { query: "" } : {}),
+        ...(to === "phone" && picked.size > 0 ? { selecting: true } : {}),
+      });
     },
     [setUi],
   );

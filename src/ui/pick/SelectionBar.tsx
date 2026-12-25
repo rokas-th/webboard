@@ -5,6 +5,7 @@ import type { PlanView } from "../../store/doc";
 import { usePlanView, type PlanSession } from "../../store/session";
 import type { PickRow, PickSection } from "../common/ContextMenu";
 import { CloseGlyph, useBackLayer } from "../common/dismiss";
+import { useHeightVar } from "../common/heightVar";
 import { pointAbove, usePickMenu } from "../common/pickMenu";
 import { planGroupPath } from "../list/groups";
 import { NOT_IN_A_GROUP } from "../list/text";
@@ -100,19 +101,12 @@ export function SelectionBar(p: SelectionBarProps) {
   });
   useBackLayer(bar, true, p.onClear);
 
+  useHeightVar(bar, SELBAR_HEIGHT);
   useLayoutEffect(() => {
-    const el = bar.current;
-    if (el === null) throw new Error("Select: the bar rendered without its element");
-    const root = document.documentElement;
-    const measure = (): void => root.style.setProperty(SELBAR_HEIGHT, `${el.offsetHeight}px`);
-    measure();
-    root.dataset.selbar = "";
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
+    const { dataset } = document.documentElement;
+    dataset.selbar = "";
     return () => {
-      observer.disconnect();
-      root.style.removeProperty(SELBAR_HEIGHT);
-      delete root.dataset.selbar;
+      delete dataset.selbar;
     };
   }, []);
 

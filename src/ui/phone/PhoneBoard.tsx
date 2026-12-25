@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type HTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { newItemIntent } from "../../actions/newItem";
 import type { Item, ItemId, StepId } from "../../domain/model";
 import { projectBoard, type Step } from "../../domain/steps";
@@ -42,6 +42,8 @@ import { createdItem, NEW_NAME } from "../palette/commands";
 import { showItem } from "../filter/show";
 import { noTaskFits, useViewer, type Filtered } from "../filter/useFiltered";
 import { useRun } from "../run";
+import { DrawnMark, keysOf } from "../pick/PickBox";
+import { NO_KEYS, type PressKeys } from "../pick/picks";
 import { planMatcher } from "../search/match";
 import { useUiValue } from "../state";
 import { isClick } from "../timeline/gesture";
@@ -109,6 +111,7 @@ function BoardPages(p: PhoneBoardProps) {
   const readOnly = useReadOnly(p.session);
   const { ui, setUi } = useUiValue();
   const detail = useDetail();
+  const { pick } = detail;
   const { run } = useRun(p.session);
   const prefs = useBoardPrefs(view.plan.id);
   const base = useId();
@@ -284,11 +287,13 @@ function BoardPages(p: PhoneBoardProps) {
     down.current = { id, x: e.clientX, y: e.clientY };
   };
 
+  const press = (id: ItemId, x: number, y: number, keys: PressKeys): void => detail.press({ item: id, x, y, at: performance.now() }, keys);
+
   const onUp = (e: ReactPointerEvent<HTMLDivElement>, id: ItemId): void => {
     const d = down.current;
     down.current = null;
     if (d === null || d.id !== id || !isClick(d, { x: e.clientX, y: e.clientY })) return;
-    detail.press({ item: id, x: e.clientX, y: e.clientY, at: performance.now() });
+    press(id, e.clientX, e.clientY, keysOf(e));
   };
 
   const blockScroll = (): void => {
@@ -438,7 +443,7 @@ function BoardPages(p: PhoneBoardProps) {
           cards.open(h.item, h.anchor, pointBelow(h.anchor));
           return;
         case "tap":
-          detail.press({ item: h.item, x: h.x, y: h.y, at: performance.now() });
+          press(h.item, h.x, h.y, NO_KEYS);
           return;
       }
     });
@@ -530,18 +535,22 @@ function BoardPages(p: PhoneBoardProps) {
   const onCardKey = (e: ReactKeyboardEvent<HTMLDivElement>, id: ItemId): void => {
     if (e.target !== e.currentTarget || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || (e.key !== "Enter" && e.key !== " ")) return;
     e.preventDefault();
-    setUi({ selected: id });
+    if (pick !== null && pick.can(id)) pick.box(id, NO_KEYS);
+    else if (pick === null) setUi({ selected: id });
+  };
+
+  const roleOf = (id: ItemId): HTMLAttributes<HTMLDivElement> => {
+    if (pick === null) return { role: "button", "aria-haspopup": "menu", "aria-expanded": cards.openFor === id };
+    return pick.can(id) ? { role: "checkbox", "aria-checked": pick.has(id) } : { role: "button", "aria-disabled": true };
   };
 
   const card = (item: Item) => (
     <div
       key={item.id}
-      className={["card", ...(ui.selected === item.id ? ["selected"] : []), ...(lifted === item.id ? ["lifted"] : [])].join(" ")}
+      className={["card", ...(ui.selected === item.id || pick?.has(item.id) === true ? ["selected"] : []), ...(lifted === item.id ? ["lifted"] : [])].join(" ")}
       data-card={item.id}
       data-insert={mark !== null && mark.card === item.id ? mark.side : undefined}
-      role="button"
-      aria-haspopup="menu"
-      aria-expanded={cards.openFor === item.id}
+      {...roleOf(item.id)}
       tabIndex={0}
       onPointerDown={(e) => {
         if (touched(e)) holdDown(e, item.id);
@@ -565,6 +574,7 @@ function BoardPages(p: PhoneBoardProps) {
       }}
       onKeyDown={(e) => onCardKey(e, item.id)}
     >
+      {pick?.can(item.id) === true && <DrawnMark on={pick.has(item.id)} />}
       <CardBody view={view} layout={layout} item={item} />
     </div>
   );
@@ -688,7 +698,7 @@ function BoardPages(p: PhoneBoardProps) {
   );
 
   return (
-    <div className="phone-board">
+    <div className={pick === null ? "phone-board" : "phone-board cards-pick picking"}>
       <BoardLine layout={layout} completing={projection.completing !== null} query={query} byDates={BY_DATES_PHONE} onClear={() => setUi({ query: "" })} />
       {layout.empty !== null && (
         <p className="note" data-empty-board="">

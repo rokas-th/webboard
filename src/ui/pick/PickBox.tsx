@@ -18,6 +18,14 @@ function Mark() {
   );
 }
 
+export function DrawnMark({ on }: { on: boolean }) {
+  return (
+    <span className={on ? "pick-box on" : "pick-box"} aria-hidden="true">
+      <Mark />
+    </span>
+  );
+}
+
 export function OptionMark(p: { id: ItemId; pick: PickApi }) {
   return (
     <span

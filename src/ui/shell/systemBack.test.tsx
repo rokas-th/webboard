@@ -304,6 +304,35 @@ describe("Back on a phone", () => {
   });
 });
 
+describe("Back in the phone's select mode", () => {
+  const menu = (): Element | null => document.querySelector('[role="menu"]');
+
+  it("closes a menu of the bar, then clears the selection with select mode, then leaves", async () => {
+    await start("list");
+    const bar = (): HTMLElement | null => screen.queryByRole("toolbar", { name: "Selected tasks" });
+    fireEvent.click(button("Select"));
+    screen
+      .getAllByRole("checkbox")
+      .slice(0, 2)
+      .forEach((row) => fireEvent.click(row));
+    fireEvent.click(button("Move dates"));
+    expect([menu() !== null, bar() !== null]).toEqual([true, true]);
+    await back();
+    expect([menu(), bar() !== null, left()]).toEqual([null, true, 0]);
+    await back();
+    expect([bar(), ui().picked.size, ui().selecting, left()]).toEqual([null, 0, false, 0]);
+    await back();
+    expect(left()).toBe(1);
+  });
+
+  it("ends select mode with nothing ticked", async () => {
+    await start("list");
+    fireEvent.click(button("Select"));
+    await back();
+    expect([button("Select").getAttribute("aria-pressed"), left()]).toEqual(["false", 0]);
+  });
+});
+
 describe("Back on a tablet", () => {
   beforeEach(() => tablet());
 

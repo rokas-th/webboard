@@ -9,12 +9,13 @@ import { partsInUse } from "../filter/values";
 import { ViewName } from "../filter/ViewName";
 import { ViewRows } from "../filter/ViewRows";
 import { useFocusAfterSave, useViewEdit, type TabPatch } from "../filter/views";
+import { SelectButton, type SelectMode } from "../pick/SelectButton";
 import { useUiValue } from "../state";
 import { phoneViewPatch } from "./views";
 
 const phoneTab: TabPatch = (from, to) => phoneViewPatch(from, to) ?? {};
 
-export function PhoneFilter({ filtered }: { filtered: Filtered }) {
+export function PhoneFilter({ filtered, select }: { filtered: Filtered; select: SelectMode | null }) {
   const [open, setOpen] = useState(false);
   const parts = useRef<HTMLDivElement>(null);
   const { ui } = useUiValue();
@@ -40,6 +41,7 @@ export function PhoneFilter({ filtered }: { filtered: Filtered }) {
         <button type="button" className={match === null ? "tool-btn" : "tool-btn on"} data-filter="open" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
           {filterButton(partsInUse(ctx, record.filter))}
         </button>
+        {select !== null && <SelectButton {...select} />}
         {match !== null && (
           <span className="filter-count" role="status">
             {tasksText(count.shown, count.total)}

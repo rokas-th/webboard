@@ -399,6 +399,14 @@ html:is([data-os="ios"], [data-os="android"]) .filter-others .seg button {
   flex: none;
 }
 
+.phone-filter .filter-count {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .phone-filter ~ .filter-notes {
   padding-left: 16px;
   padding-right: 16px;

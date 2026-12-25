@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactElement, type RefObject } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type RefObject } from "react";
 import type { ItemId, PlanId } from "../../domain/model";
 import { usesNativeAlert } from "../../services/alert";
 import { haptic } from "../../services/haptics";
@@ -12,6 +12,9 @@ import { useNotes, usePlanView, type PlanSession } from "../../store/session";
 import type { SyncState } from "../../sync/manager";
 import { canReload, stopsArrival } from "../../sync/reload";
 import { docName, useSyncState } from "../../sync/SyncProvider";
+import { useBackLayer } from "../common/dismiss";
+import { useHeightVar } from "../common/heightVar";
+import { useReadOnly } from "../common/readOnly";
 import { useSheetOpen } from "../common/Sheet";
 import { toast, Toasts } from "../../design/ui/Toast";
 import { DetailContext, type DetailApi } from "../detail/DetailContext";
@@ -46,7 +49,9 @@ import { useUiValue, type DialogState, type SyncPane, type ViewKind } from "../s
 import { useCanHover } from "../../design/ui/ThemePanel";
 import { Settings, type SettingsCloser } from "../settings/Settings";
 import { Timeline, usePhoneOutline } from "../timeline/Timeline";
-import { usePicks } from "../pick/usePicks";
+import { barShown, NO_KEYS } from "../pick/picks";
+import { SelectionBar } from "../pick/SelectionBar";
+import { usePicks, usePicksLetGo, type PickApi } from "../pick/usePicks";
 import { toastRemoteTrash } from "../trashed";
 import { ChoiceSheet } from "./ChoiceSheet";
 import { RevertDialog } from "../panel/History";
@@ -56,7 +61,7 @@ import { SaveView } from "../filter/SaveView";
 import { PhoneFilter, PhoneNoneFits } from "./PhoneFilter";
 import { PhoneList } from "./PhoneList";
 import { useNativeTabBar } from "./nativeTabBar";
-import { PHONE_VIEWS, phoneViewPatch, scrollToStart } from "./views";
+import { PHONE_VIEWS, phoneViewPatch, scrollToStart, VIEWS_HEIGHT } from "./views";
 import { PhoneStatus } from "./PhoneStatus";
 import { PhoneTopBar } from "./PhoneTopBar";
 import { CreateError, ImportButton, NEW_PLAN, PlansSheet } from "./PlansSheet";
@@ -125,8 +130,10 @@ const useViewIds = (): string => {
 
 function PhoneViews(p: { value: ViewKind; onPick(v: ViewKind): void }) {
   const base = useViewIds();
+  const tabs = useRef<HTMLDivElement>(null);
+  useHeightVar(tabs, VIEWS_HEIGHT);
   return (
-    <div className="seg phone-views" role="tablist" aria-label="Views">
+    <div ref={tabs} className="seg phone-views" role="tablist" aria-label="Views">
       {PHONE_VIEWS.map(([v, label]) => (
         <button
           key={v}
@@ -145,14 +152,14 @@ function PhoneViews(p: { value: ViewKind; onPick(v: ViewKind): void }) {
   );
 }
 
-function ViewPanel(p: { view: ViewKind; session: PlanSession; filtered: Filtered; outline: ReturnType<typeof usePhoneOutline>; onOpen(id: ItemId): void }) {
+function ViewPanel(p: { view: ViewKind; session: PlanSession; filtered: Filtered; outline: ReturnType<typeof usePhoneOutline>; pick: PickApi | null; onOpen(id: ItemId): void }) {
   switch (p.view) {
     case "timeline":
       return <Timeline session={p.session} filtered={p.filtered} outline={p.outline} readOnly noneFits={<PhoneNoneFits filtered={p.filtered} />} />;
     case "board":
       return <PhoneBoard session={p.session} filtered={p.filtered} />;
     case "list":
-      return <PhoneList session={p.session} filtered={p.filtered} onOpen={p.onOpen} />;
+      return <PhoneList session={p.session} filtered={p.filtered} pick={p.pick} onOpen={p.onOpen} />;
   }
 }
 
@@ -185,7 +192,7 @@ function OpenPlan(p: { session: PlanSession; registry: Registry; clock: Clock; t
   const filtered = useFiltered(planView);
   const filter = filtered.match;
   const { others } = filtered.record;
-  const order = useMemo(() => {
+  const { order, pickable } = useMemo(() => {
     const notes: NoteText = (id) => session.note(id).toString();
     return tabSearch({
       view: planView,
@@ -197,38 +204,66 @@ function OpenPlan(p: { session: PlanSession; registry: Registry; clock: Clock; t
       notes,
       me,
       surface: "phone",
-    }).order;
+    });
   }, [planView, view, ui.collapsed, ui.query, ui.kept, filter, others, boardPrefs, listPrefs, session, notesSeen, me]);
   const follows = view === "timeline";
-  const picking = usePicks({ ui, setUi, pickable: null, view: planView, opensColumn: () => false, onPruned: () => undefined });
+  const readOnly = useReadOnly(session);
+  const picking = usePicks({ ui, setUi, pickable: readOnly ? null : pickable, view: planView, opensColumn: () => false, onPruned: () => undefined });
+  const { selecting, picked, pickAnchor } = picking.state;
+  const pick = selecting ? picking.api : null;
+  usePicksLetGo(session, picked, p.registry.device.deviceId);
+  const main = useRef<HTMLDivElement>(null);
+  useBackLayer(main, selecting, picking.clear);
+  const barLeft = useRef(false);
+  useLayoutEffect(() => {
+    if (!barLeft.current) return;
+    barLeft.current = false;
+    const back = document.querySelector<HTMLElement>(".phone-filter [data-select-mode]") ?? document.querySelector<HTMLElement>(".phone-head button");
+    if (back === null) throw new Error("PhoneShell: nothing takes the focus of the selection bar");
+    back.focus({ preventScroll: true });
+  });
   const detailApi: DetailApi = {
     order,
-    press: (m) => setUi(follows ? { selected: m.item, follow: m.item } : { selected: m.item }),
+    press: (m, keys = NO_KEYS) => {
+      if (selecting) picking.press(m.item, keys);
+      else setUi(follows ? { selected: m.item, follow: m.item } : { selected: m.item });
+    },
     promote: (id) => {
       throw new Error(`PhoneShell: the phone has no item modal to open ${id} in`);
     },
     rename: (item) => {
       throw new Error(`PhoneShell: the phone renames in the item sheet, not from a row, so ${item ?? "the selection"} has no rename here`);
     },
-    pick: picking.api,
+    pick,
     step: (by) => {
       const patch = stepPatch(order, ui.selected ?? ui.pickAnchor, by, follows);
       if (patch !== null) setUi(patch);
     },
   };
   const web = webSwitch(p.tabBar);
-  const panel = <ViewPanel view={view} session={p.session} filtered={filtered} outline={outline} onOpen={(id) => setUi({ selected: id })} />;
+  const panel = <ViewPanel view={view} session={p.session} filtered={filtered} outline={outline} pick={pick} onOpen={(id) => setUi({ selected: id })} />;
   return (
     <DetailContext.Provider value={detailApi}>
-      <PhoneFilter filtered={filtered} />
+      <PhoneFilter filtered={filtered} select={picking.api === null ? null : { on: selecting, onToggle: picking.toggleMode }} />
       {web ? (
-        <div id={viewPanelId(base)} className="phone-main" role="tabpanel" aria-labelledby={viewTabId(base, view)}>
+        <div ref={main} id={viewPanelId(base)} className="phone-main" role="tabpanel" aria-labelledby={viewTabId(base, view)}>
           {panel}
         </div>
       ) : (
-        <div className="phone-main" role="region" aria-label={viewTitle(view)}>
+        <div ref={main} className="phone-main" role="region" aria-label={viewTitle(view)}>
           {panel}
         </div>
+      )}
+      {barShown(picking.state) && (
+        <SelectionBar
+          session={session}
+          picks={picked}
+          anchor={pickAnchor}
+          onClear={picking.clear}
+          onFocusLost={() => {
+            barLeft.current = true;
+          }}
+        />
       )}
       {web && (
         <ViewIds.Provider value={base}>

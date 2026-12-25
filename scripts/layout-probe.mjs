@@ -3697,6 +3697,47 @@ function states() {
       actions: [expect(".none-fits p", NONE_FIT_TEXT), count(".step-bar", 0), inWindow(".none-fits"), { hit44: [".none-fits button"] }, click(".none-fits button", "Clear"), focusOn('.phone-filter [data-filter="open"]'), count(".step-bar > .step-tab", 6)],
     });
   });
+  const PROW = (id) => `[data-lrow="${id}"] .prow`;
+  const PHONE_CARD = (id) => `.board-page [data-card="${id}"]`;
+  const PHONE_SELECT = ".phone-filter [data-select-mode]";
+  const selectOn = [count(".pick-mark", 0), click(PHONE_SELECT, "Select"), expect(PHONE_SELECT, "Done selecting"), count(".selbar", 0), oneLine(".phone-filter")];
+  const phoneBar = (n, below) => [
+    expect(".phone .selbar .selbar-count", `${n} selected`),
+    count('[role="dialog"]', 0),
+    endsAbove(".phone-main", ".selbar"),
+    ...(below === null ? [] : [endsAbove(".selbar", below)]),
+    inWindow(".selbar"),
+    inWindow(".selbar button"),
+    uncovered(".selbar button"),
+    { hit44: [".selbar button", ".phone-filter button"] },
+  ];
+  const phoneRows = (below) => [...selectOn, click(PROW("t2")), click(PROW("t3")), count('.prow[role="checkbox"][aria-checked="true"]', 2), count(".prow.selected", 2), widths(".prow .pick-mark", 18, 18), meets(`${PROW("t2")} > .pick-box`, "right", `${ROW("t2")} > .row-grip`, "left"), ...phoneBar(2, below)];
+  const phoneCards = (below) => [paged("now"), ...selectOn, clickWith(PHONE_CARD("t2"), 0), clickWith(PHONE_CARD("t3"), 0), count('.card[role="checkbox"][aria-checked="true"]', 2), count(".card.selected", 2), ...phoneBar(2, below)];
+  const phoneLines = (below) => [...selectOn, click('.tl-row[data-row="t2"]'), click('.tl-row[data-row="t3"]'), count(".tl-row > .pick-box.on", 2), widths(".tl-row > .pick-box", 26, 26), count("[data-bar].selected.picked", 2), ...phoneBar(2, below)];
+  const phoneToast = (below) => [...phoneRows(below), click(BULK("trash")), count(".selbar", 0), expect(PHONE_SELECT, "Done selecting"), click(PROW("t4")), click(PROW("m1")), count(".toasts .toast", 1), endsAbove(".toasts", ".selbar"), inWindow(".toasts"), ...phoneBar(2, below)];
+  [
+    ["", "mesa-ios-phone", "phone", null],
+    ["/tabbar", "mesa-ios-phone", "phone-tabbar", null],
+    ["/android", "mesa-android-phone", "android-phones", ".phone-views"],
+  ].forEach(([suffix, fixture, sizes, below]) => {
+    add(`select/phone/list${suffix}`, fixture, { place: listPlace, sizes, list: byHand, actions: phoneRows(below) });
+    add(`select/phone/board${suffix}`, fixture, { place: phoneBoardPlace, sizes, actions: phoneCards(below) });
+    add(`select/phone/timeline${suffix}`, fixture, { place: timelinePlace, sizes, actions: phoneLines(below) });
+    add(`select/phone/toast${suffix}`, fixture, { place: listPlace, sizes, list: byHand, actions: phoneToast(below) });
+  });
+  add("select/phone/step-menu", "mesa-android-phone", {
+    place: listPlace,
+    sizes: "android-phones",
+    list: byHand,
+    actions: [...phoneRows(".phone-views"), click(BULK("step")), ...bulkMenu("Set the step", BULK_STEPS), uncovered(BULK_ROW)],
+  });
+  add("select/phone/filter-line", "mesa-people-android-phone", {
+    place: listPlace,
+    sizes: "android-phones",
+    views: viewsOf([savedView("view0", LONG_VIEWS[0], "list", { only: "open" })]),
+    filter: shownView("view0", { only: "open", values: [{ f: "kind", v: "task" }] }),
+    actions: [click(PHONE_SELECT, "Select"), ellipsed(".phone-filter .view-name"), oneLine(".phone-filter"), inWindow(".phone-filter button"), inWindow(".phone-filter .filter-count"), { hit44: [".phone-filter button"] }],
+  });
   add("phone-board/step-bar-scrolled", "mesa-steps-ios-phone", {
     place: phoneBoardPlace,
     sizes: "phone",

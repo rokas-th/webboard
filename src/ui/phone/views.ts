@@ -1,5 +1,7 @@
 import type { UiState, ViewKind } from "../state";
 
+export const VIEWS_HEIGHT = "--views-h";
+
 export const PHONE_VIEWS: readonly (readonly [ViewKind, string])[] = [
   ["timeline", "Timeline"],
   ["board", "Board"],

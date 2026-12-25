@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, type MouseEvent as ReactMouseEvent } from "react";
+import { useId, useMemo, useRef, type ButtonHTMLAttributes, type MouseEvent as ReactMouseEvent } from "react";
 import type { ItemId } from "../../domain/model";
 import { useNotes, usePlanView, type PlanSession } from "../../store/session";
 import type { PickSection } from "../common/ContextMenu";
@@ -16,6 +16,8 @@ import { assigneeName } from "../people/assign";
 import { moreText, UNASSIGNED } from "../people/text";
 import { Highlight } from "../search/Highlight";
 import { searchMatcher } from "../search/match";
+import { DrawnMark, keysOf } from "../pick/PickBox";
+import type { PickApi } from "../pick/usePicks";
 import { SearchBox } from "../search/SearchField";
 import { countText } from "../search/text";
 import { emptyListText, type Filtered } from "../filter/useFiltered";
@@ -81,7 +83,14 @@ function SortGlyph() {
   );
 }
 
-export function PhoneList(p: { session: PlanSession; filtered: Filtered; onOpen: (item: ItemId) => void }) {
+interface PhoneListProps {
+  session: PlanSession;
+  filtered: Filtered;
+  pick: PickApi | null;
+  onOpen(item: ItemId): void;
+}
+
+export function PhoneList(p: PhoneListProps) {
   const view = usePlanView(p.session);
   const plan = view.plan.id;
   const prefs = useListPrefs(plan);
@@ -162,11 +171,19 @@ export function PhoneList(p: { session: PlanSession; filtered: Filtered; onOpen:
 
   const line = moves.aim === null ? null : moves.aim.line;
 
+  const pressOf = (id: ItemId): ButtonHTMLAttributes<HTMLButtonElement> => {
+    const { pick } = p;
+    if (pick === null) return { onClick: () => p.onOpen(id), onKeyDown: (e) => moves.onKey(e, id) };
+    if (!pick.can(id)) return { "aria-disabled": true };
+    return { role: "checkbox", "aria-checked": pick.has(id), onClick: (e) => pick.box(id, keysOf(e)) };
+  };
+
   const row = (id: ItemId) => {
     const item = ctx.view.plan.items.get(id);
     if (item === undefined) throw new Error(`PhoneList: no item ${id}`);
+    const on = p.pick?.has(id) === true;
     const ghost = ctx.ghosts.has(id);
-    const classes = ["prow", ghost ? "ghost-row" : "", dayoff.has(id) ? "dayoff" : "", ui.selected === id ? "selected" : "", moves.lifted === id ? "row-lifted" : ""].filter((c) => c !== "").join(" ");
+    const classes = ["prow", ghost ? "ghost-row" : "", dayoff.has(id) ? "dayoff" : "", ui.selected === id || on ? "selected" : "", moves.lifted === id ? "row-lifted" : ""].filter((c) => c !== "").join(" ");
     const label = statusLabel(ctx.view, id);
     const alarm = ghost ? undefined : ALARMS[label];
     const nameId = `${base}-name-${id}`;
@@ -174,7 +191,8 @@ export function PhoneList(p: { session: PlanSession; filtered: Filtered; onOpen:
     return (
       <li key={id} data-lrow={id} data-insert={line !== null && line.row === id ? line.side : undefined} data-flash={moves.flashOf(id)}>
         {moves.grip(id)}
-        <button type="button" className={classes} aria-labelledby={nameId} aria-describedby={metaId} onClick={() => p.onOpen(id)} onKeyDown={(e) => moves.onKey(e, id)}>
+        <button type="button" className={classes} aria-labelledby={nameId} aria-describedby={metaId} {...pressOf(id)}>
+          {p.pick?.can(id) === true && <DrawnMark on={on} />}
           <span id={nameId} className="prow-name">
             {item.kind === "milestone" ? "◆ " : null}
             <Highlight text={item.name} q={q} />
@@ -197,7 +215,7 @@ export function PhoneList(p: { session: PlanSession; filtered: Filtered; onOpen:
     if (s.title === "") return null;
     const group = s.group;
     const classes = moves.aim !== null && moves.aim.lit === s.key ? "psec-title lit" : "psec-title";
-    if (group !== null) {
+    if (group !== null && p.pick === null) {
       return (
         <button type="button" className={classes} data-psec-head={s.key} onClick={() => p.onOpen(group)}>
           {s.title}
@@ -217,7 +235,7 @@ export function PhoneList(p: { session: PlanSession; filtered: Filtered; onOpen:
   const count = q !== "" ? countText(model.shown, model.fits) : filter === null ? itemsText(model.fits) : null;
 
   return (
-    <div className={moves.movable ? "phone-list rows-move" : "phone-list"} ref={root}>
+    <div className={["phone-list", ...(moves.movable ? ["rows-move"] : []), ...(p.pick === null ? [] : ["rows-pick", "picking"])].join(" ")} ref={root}>
       <div className="plist-top">
         <SearchBox
           query={ui.query}

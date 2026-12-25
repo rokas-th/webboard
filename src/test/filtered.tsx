@@ -11,8 +11,8 @@ export function FilteredList(p: { session: PlanSession; onOpen: (item: ItemId) =
   const filtered = useFiltered(usePlanView(p.session));
   return (
     <>
-      <PhoneFilter filtered={filtered} />
-      <PhoneList session={p.session} filtered={filtered} onOpen={p.onOpen} />
+      <PhoneFilter filtered={filtered} select={null} />
+      <PhoneList session={p.session} filtered={filtered} pick={null} onOpen={p.onOpen} />
     </>
   );
 }
@@ -21,7 +21,7 @@ export function FilteredBoard(p: { session: PlanSession }) {
   const filtered = useFiltered(usePlanView(p.session));
   return (
     <>
-      <PhoneFilter filtered={filtered} />
+      <PhoneFilter filtered={filtered} select={null} />
       <PhoneBoard session={p.session} filtered={filtered} />
     </>
   );

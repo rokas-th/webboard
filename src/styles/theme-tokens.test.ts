@@ -6,6 +6,7 @@ import { GLASS_ALPHA, glassTokens, HEX_TOKENS, type Tokens } from "../design/the
 import { PRESETS, tokensOf } from "../design/theme/presets";
 import { paint, swatch } from "../design/ui/ThemeCards";
 import { TABBAR_HEIGHT } from "../ui/phone/nativeTabBar";
+import { VIEWS_HEIGHT } from "../ui/phone/views";
 import { SELBAR_HEIGHT } from "../ui/pick/SelectionBar";
 import { TRAY_HEIGHT } from "../ui/shell/Tray";
 
@@ -28,7 +29,7 @@ const cyberdeckTheme = PRESETS.find((t) => t.id === "cyberdeck");
 if (cyberdeckTheme === undefined) throw new Error("no cyberdeck preset");
 const CYBERDECK = tokensOf(cyberdeckTheme);
 
-const INLINE = [...Object.keys(paint(CYBERDECK)), ...Object.keys(swatch(CYBERDECK.void)), TABBAR_HEIGHT, SELBAR_HEIGHT, TRAY_HEIGHT];
+const INLINE = [...Object.keys(paint(CYBERDECK)), ...Object.keys(swatch(CYBERDECK.void)), TABBAR_HEIGHT, SELBAR_HEIGHT, TRAY_HEIGHT, VIEWS_HEIGHT];
 
 const DECLARED = new Set([...[...stripComments(tokensCss).matchAll(/(--[a-z0-9-]+)\s*:/g)].map((m) => m[1]), ...INLINE]);
 

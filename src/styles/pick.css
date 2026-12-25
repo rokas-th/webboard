@@ -110,6 +110,19 @@ html:is([data-os="ios"], [data-os="android"]) .tl-frame.rows-pick .tl-corner > s
   padding-left: 46px;
 }
 
+html:is([data-os="ios"], [data-os="android"]) .phone .tl-frame.rows-pick .tl-corner > span:first-child {
+  padding-left: 34px;
+}
+
+html:is([data-os="ios"], [data-os="android"]) .phone .tl-row > .pick-box {
+  width: 26px;
+}
+
+.phone .tl-frame.rows-pick .tl-corner .days,
+.phone .tl-frame.rows-pick .tl-row .days {
+  display: none;
+}
+
 .cards-pick .card:not(.card-draft) {
   display: grid;
   grid-template-columns: 18px minmax(0, 1fr);
@@ -232,9 +245,60 @@ html:is([data-os="ios"], [data-os="android"]) .selbar-close svg {
   height: 14px;
 }
 
+.phone-list.rows-pick .prow:not(.ghost-row) {
+  padding-left: var(--tap);
+}
+
+.phone-list.rows-move.rows-pick .prow:not(.ghost-row) {
+  padding-left: calc(2 * var(--tap));
+}
+
+.phone-list.rows-pick .prows > li > .row-grip {
+  left: var(--tap);
+}
+
+.prow > .pick-box {
+  width: var(--tap);
+}
+
+.board-page .card > .pick-box {
+  height: calc(1.55 * var(--fs-touch));
+}
+
+.phone .selbar-host {
+  flex: none;
+}
+
+.phone .selbar {
+  position: static;
+  width: auto;
+  max-width: none;
+  margin: 0;
+  border-width: 1px 0 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.phone .selbar-count {
+  flex: 1 0 calc(100% - var(--tap) - 20px);
+  margin: 0;
+}
+
+.phone .selbar-close {
+  width: var(--tap);
+  height: var(--tap);
+}
+
+.phone .selbar .tool-btn {
+  flex: 1 0 auto;
+  order: 1;
+  justify-content: center;
+  height: var(--tap);
+}
+
 html[data-selbar] .list-wrap,
 html[data-selbar] .col-body,
-html[data-selbar] .tl-scroll {
+html[data-selbar] .view .tl-scroll {
   scroll-padding-bottom: calc(30px + var(--selbar-h));
   padding-bottom: calc(30px + var(--selbar-h));
 }
@@ -243,8 +307,18 @@ html[data-selbar] .toasts {
   bottom: calc(30px + env(safe-area-inset-bottom) + var(--tray-h, 0px) + var(--selbar-h));
 }
 
+html[data-form="phone"][data-selbar] .toasts {
+  bottom: calc(26px + env(safe-area-inset-bottom) + var(--views-h, 0px) + var(--selbar-h));
+}
+
+html[data-tabbar][data-selbar] .toasts {
+  bottom: calc(10px + var(--tabbar-h) + var(--selbar-h));
+}
+
 @media (max-height: 280px) {
-  html[data-selbar] .toasts {
+  html[data-selbar] .toasts,
+  html[data-form="phone"][data-selbar] .toasts,
+  html[data-tabbar][data-selbar] .toasts {
     bottom: calc(12px + env(safe-area-inset-bottom));
   }
 }

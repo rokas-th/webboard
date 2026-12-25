@@ -701,7 +701,8 @@ html:is([data-os="ios"], [data-os="android"]) .plans-new {
   .phone-filter,
   .phone-filter ~ .filter-notes,
   .phone-status,
-  .phone-views {
+  .phone-views,
+  .phone .selbar-host {
     display: none;
   }
 }

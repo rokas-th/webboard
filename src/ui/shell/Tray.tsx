@@ -3,6 +3,7 @@ import { toIso } from "../../domain/dates";
 import type { ItemId } from "../../domain/model";
 import type { PlanSession } from "../../store/session";
 import { useNotes } from "../../store/session";
+import { useHeightVar } from "../common/heightVar";
 import { useDevice } from "../DeviceProvider";
 import { fitting, narrowMatcher, type Narrow } from "../filter/filter";
 import type { Filtered } from "../filter/useFiltered";
@@ -51,19 +52,7 @@ export function Tray(p: { session: PlanSession; filtered: Filtered; readOnly: bo
   const fit = unscheduled.filter((i) => fitting(narrow, i.id));
   const chosen = useRef<HTMLSpanElement>(null);
   const tray = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const el = tray.current;
-    if (el === null) throw new Error("Tray: rendered without its element");
-    const { style } = document.documentElement;
-    const measure = (): void => style.setProperty(TRAY_HEIGHT, `${el.offsetHeight}px`);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => {
-      observer.disconnect();
-      style.removeProperty(TRAY_HEIGHT);
-    };
-  }, []);
+  useHeightVar(tray, TRAY_HEIGHT);
   const selected = ui.selected;
   useLayoutEffect(() => {
     if (selected !== null) chosen.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
