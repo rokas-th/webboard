@@ -5,7 +5,7 @@ import { mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ACT, Cdp, devtoolsUrl, evaluate, findShell, logFaults, partOf, stopChild, unexpectedAlerts } from "./layout-probe.mjs";
+import { ACT, Cdp, devtoolsUrl, evaluate, findShell, logFaults, MEASURE, partOf, stopChild, unexpectedAlerts } from "./layout-probe.mjs";
 
 const page = {};
 
@@ -666,4 +666,62 @@ test("nothing near the refused reconnect is accepted, and no other state accepts
   other.forEach((e) => assert.deepEqual(logFaults(logs, [e]), { missing: [REFUSED], unexpected: [e] }));
   assert.deepEqual(logFaults([], [TRACE]), { missing: [], unexpected: [TRACE] });
   assert.deepEqual(logFaults([REFUSED], [TRACE]), { missing: [REFUSED], unexpected: [TRACE] });
+});
+
+test("oneLine with parts passes a text and a button on one line, and fails one on the next line or one part alone", async () => {
+  const body = (top) => `<div class="b" style="position: relative; width: 300px; height: 80px"><span style="position: absolute; left: 0; top: 0; height: 30px">By hand</span><button style="position: absolute; left: 100px; top: ${top}px; width: 60px; height: 30px; margin: 0">Group</button></div>`;
+  assert.deepEqual(await act(body(0), { oneLine: ".b", parts: true }), { ok: true });
+  assert.match((await act(body(40), { oneLine: ".b", parts: true })).fail, /sit off the first part's line$/);
+  assert.equal((await act('<div class="b"><button>Group</button></div>', { oneLine: ".b", parts: true })).fail, ".b shows 1 parts, too few to tell a row");
+  assert.equal((await act(body(0), { oneLine: ".b" })).fail, ".b shows 1 controls, too few to tell a row");
+});
+
+test("eachWidth passes boxes of different widths in the range and names the first one out of it", async () => {
+  const body = (w) => `<div class="v" style="width: 80px">A</div><div class="v" style="width: ${w}px">B</div>`;
+  assert.deepEqual(await act(body(260), { eachWidth: [".v", 0, 260] }), { ok: true });
+  assert.equal((await act(body(262), { eachWidth: [".v", 0, 260] })).fail, "1 of 2 .v are not 0..260 px wide, first 262 px");
+  assert.equal((await act("<p>x</p>", { eachWidth: [".v", 0, 260] })).fail, "no .v on screen to measure");
+});
+
+async function measured(body, state = {}) {
+  const { frameTree } = await page.cdp.send("Page.getFrameTree", {}, page.sessionId);
+  await page.cdp.send("Page.setDocumentContent", { frameId: frameTree.frame.id, html: `<!doctype html><html><head><style>${CSS}</style></head><body><div id="root"><div class="app">${body}</div></div></body></html>` }, page.sessionId);
+  const probe = { dialog: false, across: [], clip: [], clipIn: [], fonts: [], fixture: { platform: null }, ...state };
+  await evaluate(page.cdp, page.sessionId, `Object.assign(window, { __PROBE__: ${JSON.stringify(probe)}, __PROBE_MISSING__: [], __PROBE_ALERTS__: [], __PROBE_TICKETS__: {} }); true`);
+  return evaluate(page.cdp, page.sessionId, MEASURE);
+}
+
+test("a dialog's area that scrolls sideways fails until the state declares it, and a declared area must scroll", async () => {
+  const body = (overflow, wide) => `<div role="dialog" style="width: 200px; height: 100px"><div class="w" style="width: 180px; overflow-x: ${overflow}"><div style="width: ${wide}px; height: 20px">x</div></div></div>`;
+  const faults = async (html, across) => (await measured(html, { dialog: true, across })).dialogs.faults;
+  assert.match((await faults(body("auto", 400), []))[0], /div\.w overflows horizontally by 220px/);
+  assert.deepEqual(await faults(body("auto", 400), [".w"]), []);
+  assert.match((await faults(body("hidden", 400), [".w"]))[0], /div\.w overflows horizontally by 220px/);
+  assert.deepEqual(await faults(body("auto", 100), [".w"]), ["no .w scrolls sideways inside div, though the state declares it"]);
+});
+
+test("a state names the dialogs it shows, and one more, one fewer or another one fails", async () => {
+  const one = (name) => `<div role="dialog" class="${name}" style="width: 100px; height: 40px">x</div>`;
+  const faults = async (html, dialog) => (await measured(html, { dialog })).dialogs.faults;
+  assert.deepEqual(await faults(one("s") + one("p"), [".s", ".p"]), []);
+  assert.deepEqual(await faults(one("s"), true), []);
+  assert.deepEqual(await faults(one("s") + one("p"), true), ['2 elements have role="dialog", not one']);
+  assert.deepEqual(await faults(one("s"), [".s", ".p"]), ['1 elements have role="dialog" (div.s), not one each of .s and .p']);
+  assert.deepEqual(await faults(one("s") + one("p") + one("q"), [".s", ".p"]), ['3 elements have role="dialog" (div.s, div.p, div.q), not one each of .s and .p']);
+  assert.deepEqual(await faults(one("s") + one("q"), [".s", ".p"]), ['2 elements have role="dialog" (div.s, div.q), not one each of .s and .p']);
+});
+
+test("a pane reaches its last element through a pane inside it, and one that is cut off still fails", async () => {
+  const body = (inner) => `<div class="o" style="display: flex; width: 200px; height: 100px; overflow-x: auto; overflow-y: hidden"><div style="flex: none; width: 200px; height: 80px"></div><div style="flex: none; width: 200px; height: 80px; overflow-y: ${inner}"><div style="height: 300px"></div><p style="margin: 0; height: 20px">Last</p></div></div>`;
+  const reached = async (html) => (await measured(html)).panes.map((p) => p.reached);
+  assert.deepEqual(await reached(body("auto")), [true, true]);
+  assert.deepEqual(await reached(body("hidden")), [false]);
+});
+
+test("a head whose visible sliver rounds onto the window's edge is not asked for, and one under a box is", async () => {
+  const head = (top) => `<div style="position: absolute; left: 0; top: ${top}px; width: 100px; height: 40px" class="col-head">Head</div>`;
+  const covered = async (html) => (await measured(html)).covered.length;
+  assert.equal(await covered(`<div style="position: relative; height: 300px; overflow: hidden">${head(299.4)}</div>`), 0);
+  assert.equal(await covered(`<div style="position: relative; height: 300px; overflow: hidden">${head(100)}</div>`), 0);
+  assert.equal(await covered(`<div style="position: relative; height: 300px; overflow: hidden">${head(100)}<div style="position: absolute; left: 0; top: 90px; width: 200px; height: 80px"></div></div>`), 1);
 });

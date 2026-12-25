@@ -389,10 +389,14 @@ describe("the palette list", () => {
     expect(uiNow()[0].view).toBe("board");
   });
 
-  it("caps the list at 46", () => {
-    const many: Command[] = Array.from({ length: 50 }, (_, i) => ({ id: `goto:${i}`, group: "Go to", label: `Item ${i}`, run: () => undefined }));
-    expect(shownCommands(many, "item")).toHaveLength(46);
-    expect(shownCommands(many, "")).toEqual([]);
+  it("caps the items at 46 and never drops a command", () => {
+    const row = (group: string, i: number): Command => ({ id: `${group}:${i}`, group, label: `Item ${i}`, run: () => undefined });
+    const items = Array.from({ length: 50 }, (_, i) => row("Go to", i));
+    const commands = Array.from({ length: 50 }, (_, i) => row("File", i));
+    expect(shownCommands(items, "item")).toEqual(items.slice(0, 46));
+    expect(shownCommands(items, "")).toEqual([]);
+    expect(shownCommands([...items, ...commands], "")).toEqual(commands);
+    expect(shownCommands([...items, ...commands], "item")).toEqual([...items.slice(0, 46), ...commands]);
   });
 
   it("selects and reveals an item from Go to, expanding its group", async () => {

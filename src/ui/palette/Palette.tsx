@@ -3,12 +3,14 @@ import { useModalFocus } from "../common/Dialog";
 import { CloseButton, useOverlayEntry, useScrimPress } from "../common/dismiss";
 import type { Command } from "./commands";
 
-const LIMIT = 46;
+const ITEMS = "Go to";
+const ITEM_LIMIT = 46;
 
 export function shownCommands(all: readonly Command[], query: string): Command[] {
   const q = query.trim().toLowerCase();
-  const hits = q === "" ? all.filter((c) => c.group !== "Go to") : all.filter((c) => c.label.toLowerCase().includes(q) || c.group.toLowerCase().includes(q));
-  return hits.slice(0, LIMIT);
+  const hits = q === "" ? all.filter((c) => c.group !== ITEMS) : all.filter((c) => c.label.toLowerCase().includes(q) || c.group.toLowerCase().includes(q));
+  const items = new Set(hits.filter((c) => c.group === ITEMS).slice(0, ITEM_LIMIT));
+  return hits.filter((c) => c.group !== ITEMS || items.has(c));
 }
 
 export function Palette(p: { commands: readonly Command[]; onClose(): void }) {

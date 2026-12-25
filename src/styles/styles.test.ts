@@ -318,6 +318,33 @@ describe("the Cyberdeck look", () => {
     expect([".list-count", ".list-tools", ".list-count + .list-tools"].map((sel) => decls(sel)["margin-left"])).toEqual(["auto", "auto", "0"]);
   });
 
+  it("keeps the focus ring of a popover's row inside the box that scrolls", () => {
+    const decls = (sel: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 0).map((r) => r.decls));
+    const [scroll, row] = [decls(".filter-scroll"), decls(".filter-pop .filter-when")];
+    expect([scroll["overflow-y"], scroll["margin-left"], scroll["padding-left"]]).toEqual(["auto", "-8px", "8px"]);
+    expect([row["margin-left"], row["padding"], row["width"], decls(".filter-pop .filter-when:focus-visible")["outline-offset"]]).toEqual(["-8px", "0 8px", "calc(100% + 8px)", "-2px"]);
+  });
+
+  it("keeps the Timeline's head off the filter above it, and its divider with it", () => {
+    const decls = (sel: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 0).map((r) => r.decls));
+    expect([decls(".tl-frame")["margin-top"], decls(".tl-frame")["position"], decls('.tl-frame > [data-pane-divider="outline"]')["top"]]).toEqual(["12px", "relative", "0"]);
+  });
+
+  it("starts the empty note of a Board column under the hint above it", () => {
+    const decls = (sel: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 0).map((r) => r.decls));
+    expect([decls(".col-note")["padding"], decls(".col-body")["padding"], decls(".col-note + .col-body .note")["padding"]]).toEqual(["8px 14px 0", "10px", "0 4px"]);
+  });
+
+  it("holds a name's refusal off the field in a dialog and in a sheet", () => {
+    const decls = (sel: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 0).map((r) => r.decls));
+    expect(decls(".view-form .sync-error")["margin"]).toBe("8px 0 0");
+  });
+
+  it("ends a name too long for a dialog's field in an ellipsis", () => {
+    const decls = (sel: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 0).map((r) => r.decls));
+    expect(decls(".sync-field input")["text-overflow"]).toBe("ellipsis");
+  });
+
   it("holds the phone's filter button beside the name, and only the count at the right end", () => {
     expect(sheet.rules.filter((r) => /\.phone-filter|^\.filter-count/.test(r.selector) && r.decls["margin-left"] !== undefined).map((r) => [r.selector, r.decls["margin-left"]])).toEqual([[".filter-count", "auto"]]);
   });
@@ -563,6 +590,8 @@ describe("the Cyberdeck look", () => {
     expect(heights.sort()).toEqual(["@media (max-height: 219px)", "@media (max-height: 280px)"]);
     expect(sheet.rules.filter((r) => r.conditions.includes("@media (max-height: 219px)")).map((r) => [r.selector, r.decls])).toEqual([
       [".phone-head:not(:has(.overlay))", { display: "none" }],
+      [".phone-filter", { display: "none" }],
+      [".phone-filter ~ .filter-notes", { display: "none" }],
       [".phone-status", { display: "none" }],
       [".phone-views", { display: "none" }],
     ]);

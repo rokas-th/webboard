@@ -1082,6 +1082,11 @@ html:is([data-os="ios"], [data-os="android"])[data-idiom="pad"] .toolbar {
   color: var(--dim);
 }
 
+.copy-take input {
+  margin: 0;
+  accent-color: var(--cyan);
+}
+
 .copy-take label {
   display: inline-flex;
   align-items: center;

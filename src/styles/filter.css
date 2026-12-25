@@ -141,6 +141,10 @@
   flex: none;
 }
 
+.view-form .sync-error {
+  margin: 8px 0 0;
+}
+
 .view-form .view-note {
   margin: 12px 0 0;
   font-size: var(--fs-small);
@@ -275,6 +279,8 @@ html:is([data-os="ios"], [data-os="android"]) .filter-others .seg button {
 .filter-scroll {
   flex: 1 1 auto;
   min-height: 0;
+  margin-left: -8px;
+  padding-left: 8px;
   padding-right: 8px;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -322,6 +328,16 @@ html:is([data-os="ios"], [data-os="android"]) .filter-others .seg button {
   letter-spacing: 0;
   text-align: left;
   text-transform: none;
+}
+
+.filter-pop .filter-when {
+  width: calc(100% + 8px);
+  margin-left: -8px;
+  padding: 0 8px;
+}
+
+.filter-pop .filter-when:focus-visible {
+  outline-offset: -2px;
 }
 
 .filter-check {

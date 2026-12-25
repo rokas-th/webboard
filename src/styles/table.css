@@ -179,6 +179,12 @@
   white-space: nowrap;
 }
 
+.table-preview td {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .table-preview th {
   border-top: 0;
   font-weight: 400;

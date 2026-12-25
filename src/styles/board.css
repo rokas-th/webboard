@@ -201,6 +201,10 @@
   color: var(--dim);
 }
 
+.col-note + .col-body .note {
+  padding: 0 4px;
+}
+
 .col-strip {
   flex: 0 0 40px;
   width: 40px;
@@ -533,6 +537,11 @@ html:is([data-os="ios"], [data-os="android"]) .col-head .col-rename {
   font-size: var(--fs-body);
   color: var(--text);
   cursor: pointer;
+}
+
+.step-pick-row input {
+  margin: 0;
+  accent-color: var(--cyan);
 }
 
 .step-pick-row.on {

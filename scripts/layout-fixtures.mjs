@@ -1112,6 +1112,7 @@ export function buildFixtures() {
     "mesa-defaults-ios-phone": onIosPhone(mesaDefaults),
     "mesa-defaults-ios-pad": onIosPad(mesaDefaults),
     scale,
+    "mesa-print": { ...mesaOnMac, ipc: { ...mesaOnMac.ipc, print_window: null } },
     "scale-print": { ...scale, ipc: { ...scale.ipc, print_window: null } },
     choices,
     "choices-ios-pad": onIosPad(choices),

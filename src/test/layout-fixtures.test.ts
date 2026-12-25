@@ -279,6 +279,7 @@ describe("layout fixtures", () => {
       "mesa-people-android-phone",
       "mesa-people-ios-pad",
       "mesa-people-ios-phone",
+      "mesa-print",
       "mesa-steps",
       "mesa-steps-android-pad",
       "mesa-steps-android-phone",
@@ -345,9 +346,10 @@ describe("layout fixtures", () => {
     ]);
   });
 
-  it("answers print_window only in the print state, on the scale plan", () => {
-    expect(Object.entries(FIXTURES).filter(([, f]) => "print_window" in f.ipc).map(([name]) => name)).toEqual(["scale-print"]);
-    expect(fixture("scale-print").ipc.print_window).toBeNull();
+  it("answers print_window only in the print states, on the scale plan and the test plan", () => {
+    expect(Object.entries(FIXTURES).filter(([, f]) => "print_window" in f.ipc).map(([name]) => name)).toEqual(["mesa-print", "scale-print"]);
+    expect([fixture("mesa-print").ipc.print_window, fixture("scale-print").ipc.print_window]).toEqual([null, null]);
+    expect(fixture("mesa-print").docs).toEqual(fixture("mesa").docs);
     expect(fixture("scale-print").docs).toEqual(fixture("scale").docs);
   });
 

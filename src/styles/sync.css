@@ -117,6 +117,7 @@ button.sync-chip {
   font-family: var(--mono);
   font-size: var(--fs-body-l);
   letter-spacing: 0;
+  text-overflow: ellipsis;
   text-transform: none;
 }
 
