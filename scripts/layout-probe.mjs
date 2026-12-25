@@ -1040,6 +1040,24 @@ function states() {
       style("body > .print-sheet", "display", "none"),
     ],
   });
+  add("print/filtered", "mesa", {
+    sizes: "standard",
+    shotMedia: "print",
+    filter: filterOf({ when: "now" }),
+    actions: [
+      expect(".filter-bar .filter-count", "4 of 22 tasks"),
+      key("p", "KeyP", 4),
+      count("body > .print-sheet", 1),
+      media("print"),
+      count(".print-sheet .print-sub", 2),
+      expect(".print-sheet .print-sub", "Filter: Dates Running this week · 4 of 22 tasks"),
+      style(".print-sheet .print-sub", "margin-bottom", "0px"),
+      count(".print-sheet tbody tr:not(.print-group)", 4),
+      count(".print-sheet tbody tr.print-group", 2),
+      media("screen"),
+      style("body > .print-sheet", "display", "none"),
+    ],
+  });
   VIEWS.forEach(([slug, place]) =>
     add(`long-names/${slug}`, "long-names", {
       place,

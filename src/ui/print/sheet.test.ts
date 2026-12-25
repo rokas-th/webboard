@@ -33,7 +33,7 @@ describe("printRows (product-8)", () => {
     const t = await testSession(SEED);
     sessions.push(t.session);
     t.session.apply({ t: "trash", items: ["x", "g3"] });
-    const rows = printRows(t.session.view());
+    const rows = printRows(t.session.view(), null);
     expect(rows.map((r) => [r.id, r.depth, r.kind])).toEqual([
       ["g1", 0, "group"],
       ["a", 1, "task"],
@@ -54,7 +54,28 @@ describe("printRows (product-8)", () => {
     sessions.push(t.session, p.session);
     const view = t.session.view();
     expect([...ghostIds(view)]).toEqual(["A"]);
-    expect(printRows(view).map((r) => r.id)).toEqual(["B"]);
+    expect(printRows(view, null).map((r) => r.id)).toEqual(["B"]);
+  });
+});
+
+describe("printRows with a filter", () => {
+  it("leaves out what does not fit, keeps the groups above what does, and never asks about a group", async () => {
+    const t = await testSession(SEED);
+    sessions.push(t.session);
+    const asked: string[] = [];
+    const only = (...fits: string[]) =>
+      printRows(t.session.view(), (id) => {
+        asked.push(id);
+        return fits.includes(id);
+      }).map((r) => [r.id, r.depth]);
+    expect(only("b", "u")).toEqual([
+      ["g1", 0],
+      ["g2", 1],
+      ["b", 2],
+      ["u", 0],
+    ]);
+    expect(only()).toEqual([]);
+    expect(asked.filter((id) => id.startsWith("g"))).toEqual([]);
   });
 });
 

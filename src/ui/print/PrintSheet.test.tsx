@@ -2,10 +2,12 @@ import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { toDay } from "../../domain/dates";
 import type { PlanSession } from "../../store/session";
+import { FilteredPrint } from "../../test/filtered";
 import { fs, testSession, type SeedItem } from "../../test/session";
 import { deviced } from "../../test/theme";
 import { fitSpan } from "../timeline/geometry";
-import { PrintSheet } from "./PrintSheet";
+import { BLANK_FILTER, type PlanFilter } from "../filter/filter";
+import { BLANK_RECORD, writeFilter } from "../filter/store";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
 
@@ -13,6 +15,7 @@ const sessions: PlanSession[] = [];
 
 afterEach(async () => {
   cleanup();
+  window.localStorage.clear();
   await Promise.all(sessions.splice(0).map((s) => s.close()));
 });
 
@@ -47,7 +50,7 @@ const cells = (id: string): string[] => Array.from(row(id).querySelectorAll("td"
 describe("PrintSheet (product-8)", () => {
   it("renders into the body, outside the app root, with the plan name, its date range and the print day", async () => {
     const t = await made();
-    const { container } = render(deviced(<PrintSheet view={t.session.view()} onDone={() => undefined} />));
+    const { container } = render(deviced(<FilteredPrint session={t.session} onDone={() => undefined} />));
     expect(container.querySelector(".print-sheet")).toBeNull();
     expect(sheet().parentElement).toBe(document.body);
     expect(sheet().querySelector("h1")?.textContent).toBe(t.session.view().plan.name);
@@ -57,13 +60,13 @@ describe("PrintSheet (product-8)", () => {
   it("counts conflicts in the heading when there are some", async () => {
     const t = await made();
     t.session.apply({ t: "schedule", item: "b", set: { start: "2026-11-11" } });
-    render(deviced(<PrintSheet view={t.session.view()} onDone={() => undefined} />));
+    render(deviced(<FilteredPrint session={t.session} onDone={() => undefined} />));
     expect(sheet().querySelector(".print-sub")?.textContent).toBe("10 Nov → 20 Nov · printed 9 Nov · 1 conflict");
   });
 
   it("prints one row per item with its columns, groups bold, milestones with a diamond and unscheduled rows bare", async () => {
     const t = await made();
-    render(deviced(<PrintSheet view={t.session.view()} onDone={() => undefined} />));
+    render(deviced(<FilteredPrint session={t.session} onDone={() => undefined} />));
     expect(Array.from(sheet().querySelectorAll("tbody tr")).map((r) => r.getAttribute("data-prow"))).toEqual(["g1", "a", "b", "m", "u"]);
     expect(Array.from(sheet().querySelectorAll("thead th")).map((th) => th.textContent).slice(0, 6)).toEqual(["Item", "Start", "End", "Days", "Status", "Waits for"]);
     expect(row("g1").classList.contains("print-group")).toBe(true);
@@ -83,7 +86,7 @@ describe("PrintSheet (product-8)", () => {
   it("draws a done task's bar lighter even when its incoming link does not hold", async () => {
     const t = await made();
     t.session.apply({ t: "schedule", item: "b", set: { start: "2026-11-11", status: "done" } });
-    render(deviced(<PrintSheet view={t.session.view()} onDone={() => undefined} />));
+    render(deviced(<FilteredPrint session={t.session} onDone={() => undefined} />));
     expect(cells("b")[4]).toBe("conflict");
     expect(row("b").querySelector(".print-bar")?.classList.contains("done")).toBe(true);
   });
@@ -91,7 +94,7 @@ describe("PrintSheet (product-8)", () => {
   it("places bars by percent of the fit span, the group thin, the done bar lighter", async () => {
     const t = await made();
     const view = t.session.view();
-    render(deviced(<PrintSheet view={view} onDone={() => undefined} />));
+    render(deviced(<FilteredPrint session={t.session} onDone={() => undefined} />));
     const { first, last } = fitSpan(view);
     const days = last - first + 1;
     const at = (iso: string): string => `${((toDay(iso) - first) / days) * 100}%`;
@@ -110,18 +113,18 @@ describe("PrintSheet (product-8)", () => {
 
   it("draws the today line only when today is inside the span", async () => {
     const t = await made();
-    render(deviced(<PrintSheet view={t.session.view()} onDone={() => undefined} />));
+    render(deviced(<FilteredPrint session={t.session} onDone={() => undefined} />));
     expect(sheet().querySelectorAll("tbody .print-today")).toHaveLength(5);
     cleanup();
     const far = await made("2027-06-01");
-    render(deviced(<PrintSheet view={far.session.view()} onDone={() => undefined} />));
+    render(deviced(<FilteredPrint session={far.session} onDone={() => undefined} />));
     expect(sheet().querySelectorAll(".print-today")).toHaveLength(0);
   });
 
   it("ends printing on afterprint and stops listening once unmounted", async () => {
     const t = await made();
     const onDone = vi.fn();
-    const { unmount } = render(deviced(<PrintSheet view={t.session.view()} onDone={onDone} />));
+    const { unmount } = render(deviced(<FilteredPrint session={t.session} onDone={onDone} />));
     act(() => {
       window.dispatchEvent(new Event("afterprint"));
     });
@@ -129,5 +132,64 @@ describe("PrintSheet (product-8)", () => {
     unmount();
     window.dispatchEvent(new Event("afterprint"));
     expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  describe("while a filter is on", () => {
+    const printed = async (filter: Partial<PlanFilter>, change: (t: Awaited<ReturnType<typeof made>>) => void = () => undefined) => {
+      const t = await made();
+      change(t);
+      writeFilter(window.localStorage, t.session.view().plan.id, { ...BLANK_RECORD, filter: { ...BLANK_FILTER, ...filter } });
+      render(deviced(<FilteredPrint session={t.session} onDone={() => undefined} />));
+      return t;
+    };
+    const subs = (): (string | null)[] => Array.from(sheet().querySelectorAll(".print-sub")).map((p) => p.textContent);
+    const ids = (): (string | null)[] => Array.from(sheet().querySelectorAll("tbody tr")).map((r) => r.getAttribute("data-prow"));
+
+    it("prints the tasks that fit with their groups, and names the filter and the count under the title", async () => {
+      await printed({ values: [{ f: "kind", v: "task" }, { f: "group", v: "g1" }], only: "open" });
+      expect(ids()).toEqual(["g1", "b"]);
+      expect(subs()).toEqual(["16 Nov → 17 Nov · printed 9 Nov", "Filter: Show Open · Kind Task · Group Kitchen · 1 of 4 tasks"]);
+    });
+
+    it("joins several choices of one part with or, and keeps an undated task", async () => {
+      await printed({ values: [{ f: "kind", v: "milestone" }, { f: "group", v: null }] });
+      expect([ids(), subs()[1]]).toEqual([["m"], "Filter: Kind Milestone · Group Not in a group · 1 of 4 tasks"]);
+      cleanup();
+      await printed({ values: [{ f: "kind", v: "task" }, { f: "kind", v: "milestone" }, { f: "group", v: null }] });
+      expect([ids(), subs()[1]]).toEqual([["m", "u"], "Filter: Kind Task or Milestone · Group Not in a group · 2 of 4 tasks"]);
+    });
+
+    it("names the dates, and prints no range when nothing that fits has dates", async () => {
+      await printed({ only: "unscheduled" });
+      expect([ids(), subs()]).toEqual([["u"], ["printed 9 Nov", "Filter: Show Unscheduled · 1 of 4 tasks"]]);
+      cleanup();
+      await printed({ when: "now" });
+      expect(subs()[1]).toBe("Filter: Dates Running this week · 1 of 4 tasks");
+    });
+
+    it("keeps the scale and the bars of the whole plan", async () => {
+      const t = await made();
+      render(deviced(<FilteredPrint session={t.session} onDone={() => undefined} />));
+      const look = () => {
+        const bar = row("b").querySelector(".print-bar");
+        if (!(bar instanceof HTMLElement)) throw new Error("no bar");
+        return [bar.style.left, bar.style.width, ...Array.from(sheet().querySelectorAll(".print-tick")).map((x) => x.textContent)];
+      };
+      const all = look();
+      cleanup();
+      await printed({ only: "open" });
+      expect([ids(), look()]).toEqual([["g1", "b", "m", "u"], all]);
+    });
+
+    it("counts only the conflicts of the tasks it prints", async () => {
+      const early = (t: Awaited<ReturnType<typeof made>>): void => {
+        t.session.apply({ t: "schedule", item: "b", set: { start: "2026-11-11" } });
+      };
+      await printed({ values: [{ f: "kind", v: "milestone" }] }, early);
+      expect(subs()[0]).toBe("20 Nov → 20 Nov · printed 9 Nov");
+      cleanup();
+      await printed({ only: "open" }, early);
+      expect(subs()[0]).toBe("11 Nov → 20 Nov · printed 9 Nov · 1 conflict");
+    });
   });
 });

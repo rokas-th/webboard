@@ -7,6 +7,11 @@ export const VALUE_LIMIT = `A filter holds at most ${MAX_VALUES} values.`;
 
 export const FILTER = "Filter";
 
+export const PRINT_NONE_FITS = "No task fits the filter, so there is nothing to print.";
+
+export const printedFilter = (parts: readonly (readonly [string, readonly string[]])[], shown: number, total: number): string =>
+  `Filter: ${[...parts.map(([title, labels]) => `${title} ${labels.join(" or ")}`), tasksText(shown, total)].join(" · ")}`;
+
 export const CLEAR = "Clear";
 
 export const PERSON = "Person";

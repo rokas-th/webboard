@@ -33,7 +33,8 @@ import { ChoiceStashes, type ChoiceStash } from "../choices/pick";
 import { FilterBar } from "../filter/FilterBar";
 import { SaveView } from "../filter/SaveView";
 import { BLANK_RECORD } from "../filter/store";
-import { useFiltered } from "../filter/useFiltered";
+import { PRINT_NONE_FITS } from "../filter/text";
+import { noTaskFits, useFiltered } from "../filter/useFiltered";
 import { ghostIds } from "../ghosts";
 import { List } from "../list/List";
 import { RevertDialog } from "../panel/History";
@@ -488,6 +489,10 @@ function WideShell(p: WideProps) {
   const mac = platform === "macos";
   const command = shortcutsUseCommand(readPlatform(window).os);
   const print = (): void => {
+    if (filtered !== null && noTaskFits(filtered)) {
+      toast(PRINT_NONE_FITS);
+      return;
+    }
     void startPrint(platform, setPrinting);
   };
 
@@ -1128,7 +1133,7 @@ function WideShell(p: WideProps) {
         <ConvertedReport />
         <UpdatePreview session={session} />
         {purging !== null && <PurgeConfirm registry={registry} id={purging} onClose={() => setPurging((cur) => (cur === purging ? null : cur))} />}
-        {printing && session !== null && <PrintSheet view={session.view()} onDone={() => setPrinting(false)} />}
+        {printing && filtered !== null && <PrintSheet filtered={filtered} onDone={() => setPrinting(false)} />}
         <Toasts />
       </div>
     </OpenChoice.Provider>

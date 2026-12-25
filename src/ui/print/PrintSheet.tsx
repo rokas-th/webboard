@@ -4,8 +4,11 @@ import { fmtNear, toDay, toIso, type DateStyle, type Day } from "../../domain/da
 import type { Item, ItemId } from "../../domain/model";
 import { liveLinks } from "../../plan/project";
 import type { PlanView } from "../../store/doc";
-import { countedConflicts } from "../choices/HeadCounts";
+import { conflictSuccessor, countedConflicts } from "../choices/HeadCounts";
 import { useDateStyle, useDevice } from "../DeviceProvider";
+import { printedFilter } from "../filter/text";
+import type { Filtered } from "../filter/useFiltered";
+import { saidParts } from "../filter/values";
 import { statusLabel } from "../list/groups";
 import { derivedStatus } from "../status";
 import { depsOf } from "../list/columns";
@@ -32,11 +35,18 @@ const itemOf = (view: PlanView, id: ItemId): Item => {
 
 const conflictsText = (n: number): string => (n === 0 ? "" : ` · ${n} ${n === 1 ? "conflict" : "conflicts"}`);
 
-function subtitle(view: PlanView, rows: readonly PrintRow[], style: DateStyle): string {
-  const spans = rows.flatMap((r) => (r.span === null ? [] : [r.span]));
+const conflictsOn = (view: PlanView, rows: readonly PrintRow[]): number => {
+  const printed = new Set(rows.map((r) => r.id));
+  return countedConflicts(view).filter((c) => printed.has(conflictSuccessor(view, c))).length;
+};
+
+function subtitle({ ctx, match }: Filtered, rows: readonly PrintRow[], style: DateStyle): string {
+  const { view } = ctx;
+  const conflicts = match === null ? countedConflicts(view).length : conflictsOn(view, rows);
+  const spans = rows.flatMap((r) => (r.span === null || (match !== null && r.kind === "group") ? [] : [r.span]));
   const near = (d: Day): string => fmtNear(toIso(d), view.today, style);
   const range = spans.length === 0 ? "" : `${near(Math.min(...spans.map((s) => s.start)))} → ${near(Math.max(...spans.map((s) => s.end)))} · `;
-  return `${range}printed ${fmtNear(view.today, view.today, style)}${conflictsText(countedConflicts(view).length)}`;
+  return `${range}printed ${fmtNear(view.today, view.today, style)}${conflictsText(conflicts)}`;
 }
 
 function Bar(p: { row: PrintRow; done: boolean; first: Day; days: number }) {
@@ -58,11 +68,12 @@ function Bar(p: { row: PrintRow; done: boolean; first: Day; days: number }) {
   );
 }
 
-function SheetBody(p: { view: PlanView }) {
-  const { view } = p;
+function SheetBody({ filtered }: { filtered: Filtered }) {
+  const { ctx, record, match, count } = filtered;
+  const { view } = ctx;
   const style = useDateStyle();
   const week = useDevice().prefs.week;
-  const rows = printRows(view);
+  const rows = printRows(view, match);
   const links = liveLinks(view.plan);
   const { first, last } = fitSpan(view);
   const days = last - first + 1;
@@ -98,7 +109,8 @@ function SheetBody(p: { view: PlanView }) {
   return (
     <>
       <h1>{view.plan.name}</h1>
-      <p className="print-sub">{subtitle(view, rows, style)}</p>
+      <p className="print-sub">{subtitle(filtered, rows, style)}</p>
+      {match !== null && <p className="print-sub">{printedFilter(saidParts(ctx, record.filter), count.shown, count.total)}</p>}
       <table className="print-table">
         <thead>
           <tr>
@@ -124,7 +136,7 @@ function SheetBody(p: { view: PlanView }) {
   );
 }
 
-export function PrintSheet(p: { view: PlanView; onDone(): void }) {
+export function PrintSheet(p: { filtered: Filtered; onDone(): void }) {
   const done = useRef(p.onDone);
   done.current = p.onDone;
   useEffect(() => {
@@ -134,7 +146,7 @@ export function PrintSheet(p: { view: PlanView; onDone(): void }) {
   }, []);
   return createPortal(
     <div className="print-sheet">
-      <SheetBody view={p.view} />
+      <SheetBody filtered={p.filtered} />
     </div>,
     document.body,
   );

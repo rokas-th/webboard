@@ -6,7 +6,7 @@ import { planGroupPath } from "../list/groups";
 import { MILESTONE, NO_STEP, NOT_IN_A_GROUP, TASK } from "../list/text";
 import { UNASSIGNED } from "../people/text";
 import { FILTER_FIELDS, sameValue, type FilterField, type FilterValue, type PlanFilter } from "./filter";
-import { ALL, chosenText, MORE, moreButton, ONLY_LABELS, personButton, REMOVED_GROUP, REMOVED_STEP, stepButton, WHEN_LABELS } from "./text";
+import { ALL, chosenText, DATES, MORE, MORE_TITLES, moreButton, ONLY_LABELS, PERSON, personButton, REMOVED_GROUP, REMOVED_STEP, SHOW, STEP, stepButton, WHEN_LABELS } from "./text";
 
 export interface Choice {
   value: FilterValue;
@@ -59,18 +59,35 @@ export type FilterPart = "person" | "step" | "dates" | "more";
 
 export const FILTER_PARTS: readonly FilterPart[] = ["person", "step", "dates", "more"];
 
+const namesOf = (ctx: RowContext, filter: PlanFilter, f: FilterField): readonly string[] => chosenIn(ctx, filter, f).map((c) => c.label);
+
+const whenOf = ({ when }: PlanFilter): readonly string[] => (when === "any" ? [] : [WHEN_LABELS[when]]);
+
+const onlyOf = ({ only }: PlanFilter): readonly string[] => (only === "any" ? [] : [ONLY_LABELS[only]]);
+
 const labelsOf = (ctx: RowContext, filter: PlanFilter, part: FilterPart): readonly string[] => {
-  const labels = (f: FilterField): string[] => chosenIn(ctx, filter, f).map((c) => c.label);
   switch (part) {
     case "person":
-      return labels("assignee");
+      return namesOf(ctx, filter, "assignee");
     case "step":
-      return labels("step");
+      return namesOf(ctx, filter, "step");
     case "dates":
-      return filter.when === "any" ? [] : [WHEN_LABELS[filter.when]];
+      return whenOf(filter);
     case "more":
-      return [...(filter.only === "any" ? [] : [ONLY_LABELS[filter.only]]), ...labels("kind"), ...labels("group")];
+      return [...onlyOf(filter), ...namesOf(ctx, filter, "kind"), ...namesOf(ctx, filter, "group")];
   }
+};
+
+export const saidParts = (ctx: RowContext, filter: PlanFilter): readonly (readonly [string, readonly string[]])[] => {
+  const parts: readonly (readonly [string, readonly string[]])[] = [
+    [PERSON, namesOf(ctx, filter, "assignee")],
+    [STEP, namesOf(ctx, filter, "step")],
+    [DATES, whenOf(filter)],
+    [SHOW, onlyOf(filter)],
+    [MORE_TITLES.kind, namesOf(ctx, filter, "kind")],
+    [MORE_TITLES.group, namesOf(ctx, filter, "group")],
+  ];
+  return parts.filter(([, labels]) => labels.length > 0);
 };
 
 export interface PartLabel {

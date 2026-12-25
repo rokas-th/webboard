@@ -28,6 +28,8 @@ import { DEFAULT_LIST_PREFS, listKey } from "../list/prefs";
 import { forgetLastPlan, NO_PLAN_KEY, PLACE_KEY, PLACE_UNREADABLE, pickPlan, useUi, type UiState } from "../state";
 import { closeConverted, CONVERTED_TITLE, OPEN_PLAN, showConverted, shownConverted } from "./ConvertedReport";
 import { exportFlow, importFlow, updateFlow } from "./fileFlows";
+import { BLANK_FILTER } from "../filter/filter";
+import { BLANK_RECORD, writeFilter } from "../filter/store";
 import { printNow } from "../print/print";
 import { OpenChoice } from "../run";
 import { deviced } from "../../test/theme";
@@ -2473,6 +2475,25 @@ describe("Shell: print (product-8)", () => {
     await settle();
     expect(vi.mocked(printNow)).toHaveBeenCalledTimes(2);
     expect(document.body.querySelectorAll(":scope > .print-sheet")).toHaveLength(1);
+  });
+
+  it("prints what the filter shows, and nothing but a toast when no task fits", async () => {
+    const t = await made(MESA_SEED);
+    const plan = t.session.view().plan.id;
+    const { ui } = shellFor(t);
+    writeFilter(window.localStorage, plan, { ...BLANK_RECORD, filter: { ...BLANK_FILTER, values: [{ f: "kind", v: "milestone" }], only: "done" } });
+    render(withSync(ui));
+    await settle();
+    pressPrint();
+    await settle();
+    expect([vi.mocked(printNow).mock.calls.length, printSheet(), toastTexts()]).toEqual([0, null, ["No task fits the filter, so there is nothing to print."]]);
+    act(() => writeFilter(window.localStorage, plan, { ...BLANK_RECORD, filter: { ...BLANK_FILTER, values: [{ f: "kind", v: "milestone" }] } }));
+    pressPrint();
+    await settle();
+    expect(vi.mocked(printNow)).toHaveBeenCalledTimes(1);
+    const items = t.session.view().plan.items;
+    const kinds = Array.from(document.querySelectorAll(".print-sheet [data-prow]")).map((r) => items.get(r.getAttribute("data-prow") ?? "")?.kind);
+    expect([kinds.includes("milestone"), kinds.includes("task")]).toEqual([true, false]);
   });
 
   it("toasts a refused print and unmounts the sheet", async () => {

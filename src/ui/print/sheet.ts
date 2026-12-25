@@ -3,6 +3,7 @@ import { goneSet } from "../../domain/derive";
 import type { ItemId, ItemKind } from "../../domain/model";
 import { childrenOf } from "../../plan/project";
 import type { PlanView } from "../../store/doc";
+import type { Matcher } from "../search/match";
 
 export interface PrintRow {
   id: ItemId;
@@ -29,12 +30,17 @@ const spanOf = (view: PlanView, id: ItemId): PrintRow["span"] => {
   return { start, end };
 };
 
-export function printRows(view: PlanView): PrintRow[] {
+export function printRows(view: PlanView, match: Matcher | null): PrintRow[] {
   const gone = goneSet(view.plan);
   const walk = (parent: ItemId | null, depth: number): PrintRow[] =>
     childrenOf(view.plan, parent)
       .filter((it) => !gone.has(it.id))
-      .flatMap((it) => [{ id: it.id, depth, kind: it.kind, span: spanOf(view, it.id) }, ...(it.kind === "group" ? walk(it.id, depth + 1) : [])]);
+      .flatMap((it) => {
+        const row: PrintRow = { id: it.id, depth, kind: it.kind, span: spanOf(view, it.id) };
+        if (it.kind !== "group") return match === null || match(it.id) ? [row] : [];
+        const inside = walk(it.id, depth + 1);
+        return match === null || inside.length > 0 ? [row, ...inside] : [];
+      });
   return walk(null, 0);
 }
 

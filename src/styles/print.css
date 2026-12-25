@@ -45,6 +45,10 @@
     color: #4A5260;
   }
 
+  .print-sub:has(+ .print-sub) {
+    margin-bottom: 0;
+  }
+
   .print-table {
     width: 100%;
     border-collapse: collapse;
