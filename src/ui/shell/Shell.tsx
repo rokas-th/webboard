@@ -619,7 +619,7 @@ function WideShell(p: WideProps) {
       if (target !== null && target.closest('[role="menu"]') !== null && e.key !== "Escape") return;
       const typing = isTyping(e.target, e.key);
       const modals = [...document.querySelectorAll(`[aria-modal="true"]${NOT_A_PANE_OVERLAY}`)];
-      const dialog = c.ui.dialog !== null || modals.length > 0;
+      const dialog = c.ui.dialog !== null || modals.length > 0 || document.querySelector("[data-keys-off]") !== null;
       const id = keyToCommand(e, { command: c.command, typing, dialog, selected: c.ui.selected !== null, control: isControl(e.target), listMode: c.listMode, timeline: c.session !== null && c.ui.view === "timeline" });
       if (id === null || !drawerPasses(drawerRef.current, dialog, id)) return;
       if (id === "settings") {

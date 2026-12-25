@@ -55,6 +55,18 @@ describe("the popover", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps the shell's keys off while it is open, unless its owner lets them through", () => {
+    const { unmount } = shown(vi.fn());
+    expect(popover().matches("[data-keys-off]")).toBe(true);
+    unmount();
+    render(
+      <Popover label="Open choices" className="search-pop" keys onClose={vi.fn()}>
+        <input />
+      </Popover>,
+    );
+    expect(popover().matches("[data-keys-off]")).toBe(false);
+  });
+
   it("sits behind a transparent scrim that comes first", () => {
     shown(vi.fn());
     expect(scrim().nextElementSibling).toBe(popover());

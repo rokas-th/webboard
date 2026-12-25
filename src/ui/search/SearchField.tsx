@@ -89,7 +89,7 @@ function SearchPopover(p: SearchProps & { anchor: HTMLElement; onClose(): void }
   }, [anchor]);
   return createPortal(
     <div className="search-pop-host" style={place}>
-      <Popover label={SEARCH} className="search-pop" returnFocus={anchor} onClose={p.onClose}>
+      <Popover label={SEARCH} className="search-pop" returnFocus={anchor} keys onClose={p.onClose}>
         <div className="search-pop-body">
           <SearchInput {...p} input={input} className="search-input" onEmptyEscape={() => undefined} onPicked={p.onClose} />
           <Count count={p.count} />

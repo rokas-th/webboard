@@ -2810,6 +2810,34 @@ describe("Shell: ⌥⌘1-9 moves the selection to a step", () => {
   });
 });
 
+describe("keys while a popover is open", () => {
+  const columns = (): HTMLElement | null => screen.queryByRole("dialog", { name: "Columns" });
+
+  it("leave the plan and the view alone with a tick of the List's Columns focused, and Escape closes it and keeps the selection", async () => {
+    const t = await made(MESA_SEED);
+    window.localStorage.setItem(PLACE_KEY, JSON.stringify({ plan: t.session.view().plan.id, view: "list", zoom: "W" }));
+    render(withSync(shellFor(t).ui));
+    await settle();
+    setUiNow({ selected: "t4", columnsAsk: 1 });
+    await settle();
+    const tick = document.activeElement;
+    if (!(tick instanceof HTMLInputElement) || tick.type !== "checkbox" || columns()?.contains(tick) !== true) throw new Error("no tick of the Columns popover has the focus");
+    const heads = t.session.history().length;
+    const press = (init: KeyboardEventInit): void => act(() => void fireEvent.keyDown(document.activeElement ?? document.body, init));
+    [{ key: "Delete" }, { key: "Backspace" }, { key: "2" }, { key: "n" }, { key: "m" }, { key: "ArrowRight" }, { key: "ArrowDown" }, { key: "d", metaKey: true }, { key: "k", metaKey: true }, { key: "f", metaKey: true }, { key: "x", code: "Digit2", metaKey: true, altKey: true }].forEach(press);
+    await settle();
+    expect(t.session.history()).toHaveLength(heads);
+    expect([lastUi().view, lastUi().selected, lastUi().dialog, document.activeElement === tick]).toEqual(["list", "t4", null, true]);
+    expect(columns()).not.toBeNull();
+    press({ key: "Escape" });
+    expect([columns(), lastUi().selected]).toEqual([null, "t4"]);
+    press({ key: "2" });
+    expect(lastUi().view).toBe("board");
+    press({ key: "Delete" });
+    expect(t.session.history()).toHaveLength(heads + 1);
+  });
+});
+
 describe("search in the shell", () => {
   const glass = (): HTMLElement => within(screen.getByRole("banner")).getByRole("button", { name: "Search" });
 

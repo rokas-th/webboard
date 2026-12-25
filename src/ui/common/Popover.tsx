@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { CloseButton, useBackLayer, useScrimPress } from "./dismiss";
 
-export function Popover(p: { label: string; className: string; returnFocus?: HTMLElement; onClose(): void; children: ReactNode }) {
+export function Popover(p: { label: string; className: string; returnFocus?: HTMLElement; keys?: boolean; onClose(): void; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   const onClose = useRef(p.onClose);
   useLayoutEffect(() => {
@@ -35,7 +35,7 @@ export function Popover(p: { label: string; className: string; returnFocus?: HTM
   return (
     <>
       <div className="popover-scrim" {...scrim} onMouseDown={(e) => e.preventDefault()} />
-      <div ref={box} className={`popover ${p.className}`} role="dialog" aria-label={p.label}>
+      <div ref={box} className={`popover ${p.className}`} role="dialog" aria-label={p.label} data-keys-off={p.keys === true ? undefined : ""}>
         {p.children}
         <CloseButton className="popover-close" onPress={() => onClose.current()} />
       </div>
