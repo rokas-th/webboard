@@ -3684,6 +3684,25 @@ function states() {
     dialog: true,
     actions: [...glassShown, count(".tl-row", TL_ROWS), count(".tl-row.dimmed", 0), keep('.tl-row[data-index="3"]'), click(SEARCH_GLASS), fill(`${SEARCH_POP} input`, "camera"), count(".tl-row", TL_ROWS), atMost(".tl-row.dimmed", TL_ROWS - 1), atMost("[data-bar].dimmed", TL_ROWS - 1), kept('.tl-row[data-index="3"]')],
   });
+  add("search/timeline/tray", "mesa", {
+    sizes: "search-glass-desk",
+    dialog: true,
+    actions: [
+      ...glassShown,
+      expect(".tray-title", "Unscheduled · 5"),
+      click(SEARCH_GLASS),
+      fill(`${SEARCH_POP} input`, "solar"),
+      expect(`${SEARCH_POP} [data-search-count]`, "1 of 22"),
+      expect(".tray-title", "Unscheduled · 1 of 5"),
+      count(".tray-chip", 1),
+      expect('.tray-chip[data-chip="u2"]'),
+      unclipped(".tray-title"),
+      fill(`${SEARCH_POP} input`, "camera"),
+      count(".tray-chip", 0),
+      expect(".tray-hint", "No unscheduled task fits."),
+      unclipped(".tray-hint"),
+    ],
+  });
   add("ipad-toolbar/settings-over-overlay", "mesa-ios-pad", {
     sizes: "ipad-more-open",
     actions: [...overlayOpened, click(MORE), chooseNative("Settings"), ...sectionOn("General"), still(), count(`${TOGGLE}[aria-expanded="true"]`, 1), uncovered(`${SETTINGS_MODAL} .modal-head ${CONTROL}`)],

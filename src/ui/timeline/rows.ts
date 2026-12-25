@@ -1,5 +1,5 @@
 import { goneSet } from "../../domain/derive";
-import type { ItemId, ItemKind } from "../../domain/model";
+import type { Item, ItemId, ItemKind } from "../../domain/model";
 import { childrenOf } from "../../plan/project";
 import type { PlanView } from "../../store/doc";
 import { ghostIds } from "../ghosts";
@@ -23,6 +23,12 @@ export function timelineRows(view: PlanView, collapsed: ReadonlySet<ItemId>): Ro
       return item.schedule !== null && item.schedule.start !== null ? [{ id: item.id, depth, kind: item.kind }] : [];
     });
   return walk(null, 0);
+}
+
+export function outlineItems(view: PlanView): Item[] {
+  const gone = goneSet(view.plan);
+  const walk = (parent: ItemId | null): Item[] => childrenOf(view.plan, parent).flatMap((item) => (gone.has(item.id) ? [] : [item, ...(item.kind === "group" ? walk(item.id) : [])]));
+  return walk(null);
 }
 
 export function visibleRange(scrollTop: number, height: number, count: number, overscan = 8): [number, number] {

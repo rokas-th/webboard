@@ -6,7 +6,7 @@ import { EMPTY_BOARD_PREFS } from "../board/prefs";
 import type { NoteText } from "../list/columns";
 import { DEFAULT_LIST_PREFS, type ListPrefs } from "../list/prefs";
 import { planMatcher } from "../search/match";
-import { boardUnfold, stepFrom, tabOrder } from "./order";
+import { boardUnfold, stepFrom, tabOrder, tabSearch } from "./order";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
 
@@ -83,6 +83,38 @@ describe("tabOrder", () => {
     const { v, notes } = await made();
     const match = planMatcher(v, notes, "g");
     expect(tabOrder(v, { view: "list", collapsed: new Set() }, EMPTY_BOARD_PREFS, DEFAULT_LIST_PREFS, notes, null, match, "desk")).toEqual(["a", "b"]);
+  });
+});
+
+describe("tabSearch", () => {
+  const COLLAPSED = new Set(["g"]);
+
+  const firstOf = async (view: "timeline" | "board" | "list", query: string, prefs = EMPTY_BOARD_PREFS) => {
+    const { v, notes } = await made();
+    const found = tabSearch(v, { view, collapsed: COLLAPSED, query }, prefs, DEFAULT_LIST_PREFS, notes, null, "desk");
+    return { first: found.first, count: found.count };
+  };
+
+  it("reaches the first matching Timeline task in outline order, in a collapsed group or without dates", async () => {
+    expect(await firstOf("timeline", "b")).toEqual({ first: "b", count: { shown: 1, total: 5 } });
+    expect(await firstOf("timeline", "u")).toEqual({ first: "u", count: { shown: 1, total: 5 } });
+    expect(await firstOf("timeline", "zzz")).toEqual({ first: null, count: { shown: 0, total: 5 } });
+  });
+
+  it("reaches a Timeline group only when no task or milestone matches", async () => {
+    const t = await testSession([{ id: "h", name: "Harbour", kind: "group" }, { id: "k", name: "Keel", kind: "group" }, { id: "w", name: "Walk the harbour" }]);
+    sessions.push(t.session);
+    const first = (query: string) => tabSearch(t.session.view(), { view: "timeline", collapsed: new Set(), query }, EMPTY_BOARD_PREFS, DEFAULT_LIST_PREFS, () => "", null, "desk").first;
+    expect([first("harbour"), first("keel")]).toEqual(["w", "k"]);
+  });
+
+  it("is the first of the order without a query, and the first match of the Board and the List with one", async () => {
+    expect([await firstOf("timeline", ""), await firstOf("board", ""), await firstOf("list", "")].map((f) => f.first)).toEqual(["g", "a", "a"]);
+    expect([await firstOf("board", "d"), await firstOf("list", "b")].map((f) => f.first)).toEqual(["d", "b"]);
+  });
+
+  it("reaches nothing on the Board when every match is in a hidden step, but counts it", async () => {
+    expect(await firstOf("board", "u", { ...EMPTY_BOARD_PREFS, hidden: ["next"] })).toEqual({ first: null, count: { shown: 1, total: 5 } });
   });
 });
 

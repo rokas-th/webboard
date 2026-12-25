@@ -1,17 +1,16 @@
-import { useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { toIso } from "../../domain/dates";
 import type { ItemId } from "../../domain/model";
 import type { PlanSession } from "../../store/session";
-import { usePlanView } from "../../store/session";
+import { useNotes, usePlanView } from "../../store/session";
 import { useDevice } from "../DeviceProvider";
 import { useRun } from "../run";
+import { planMatcher } from "../search/match";
 import { useUiValue } from "../state";
 import { geometry } from "../timeline/geometry";
 import { isClick } from "../timeline/gesture";
 import { chartWidth } from "../timeline/Timeline";
-
-export const DRAG_HINT = "Drag one onto the timeline to give it dates.";
-export const TAP_HINT = "Tap one to open it and give it dates.";
+import { ALL_DATED, DRAG_HINT, NONE_FITS, TAP_HINT, trayTitle } from "./trayText";
 
 const COARSE_QUERY = "(pointer: coarse)";
 
@@ -38,6 +37,17 @@ export function Tray(p: { session: PlanSession; readOnly: boolean }) {
   const drag = useRef<ChipDrag | null>(null);
   const [floating, setFloating] = useState<{ name: string; x: number; y: number } | null>(null);
   const unscheduled = [...view.plan.items.values()].filter((i) => !i.trashed && i.schedule !== null && i.schedule.start === null);
+  const session = p.session;
+  const query = ui.query.trim();
+  const notesSeen = useNotes(session, query !== "");
+  const match = useMemo(() => planMatcher(view, (id) => session.note(id).toString(), query), [view, session, query, notesSeen]);
+  const chips = match === null ? unscheduled : unscheduled.filter((i) => match(i.id));
+  const chosen = useRef<HTMLSpanElement>(null);
+  const selected = ui.selected;
+  useLayoutEffect(() => {
+    if (selected !== null) chosen.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [selected]);
+  const hint = unscheduled.length === 0 ? ALL_DATED : chips.length === 0 ? NONE_FITS : coarse ? TAP_HINT : DRAG_HINT;
 
   const end = (): ChipDrag | null => {
     const d = drag.current;
@@ -86,11 +96,12 @@ export function Tray(p: { session: PlanSession; readOnly: boolean }) {
 
   return (
     <div className="tray">
-      <span className="tray-title">Unscheduled · {unscheduled.length}</span>
-      {unscheduled.map((i) => (
+      <span className="tray-title">{trayTitle(chips.length, unscheduled.length, match !== null)}</span>
+      {chips.map((i) => (
         <span
           key={i.id}
-          className={ui.selected === i.id ? "tray-chip selected" : "tray-chip"}
+          ref={selected === i.id ? chosen : undefined}
+          className={selected === i.id ? "tray-chip selected" : "tray-chip"}
           data-chip={i.id}
           tabIndex={0}
           onPointerDown={(e) => onDown(e, i.id)}
@@ -102,7 +113,7 @@ export function Tray(p: { session: PlanSession; readOnly: boolean }) {
           {i.name}
         </span>
       ))}
-      {!p.readOnly && <span className="tray-hint">{unscheduled.length > 0 ? (coarse ? TAP_HINT : DRAG_HINT) : "Everything has dates."}</span>}
+      {!p.readOnly && <span className="tray-hint">{hint}</span>}
       <span className="tray-spacer" />
       <span className="legend">
         <span>

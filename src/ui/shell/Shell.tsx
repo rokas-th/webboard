@@ -17,7 +17,6 @@ import { useFieldAboveKeyboard } from "../common/keyboard";
 import { inFlight } from "../../design/ui/inFlight";
 import { takeHapticFault } from "../../services/haptics";
 import { toast, Toasts, toastWithoutHaptic, withdrawToastActions } from "../../design/ui/Toast";
-import { revealPatch } from "../choices/HeadCounts";
 import { commands, type CommandCtx } from "../palette/commands";
 import { isControl, isTyping, keyToCommand } from "../palette/keymap";
 import { Palette } from "../palette/Palette";
@@ -43,15 +42,16 @@ import { useBoardPrefs } from "../board/prefs";
 import { useListPrefs } from "../list/prefs";
 import { GROUP_NO_STEP, noStepNumber, SELECTION_GONE } from "../board/text";
 import { stepsOf } from "../../domain/steps";
-import { firstMatch, stepPatch, tabSearch, unfoldOnBoard, type TabSearch } from "../detail/order";
+import { stepPatch, tabSearch, unfoldOnBoard, type TabSearch } from "../detail/order";
 import type { SearchProps } from "../search/SearchField";
-import { countText } from "../search/text";
+import { countText, HIDDEN_MATCHES } from "../search/text";
 import { PrintSheet } from "../print/PrintSheet";
 import { startPrint } from "../print/start";
 import { useCanHover } from "../../design/ui/ThemePanel";
 import { settingsFrame } from "../settings/frame";
 import { lastSection } from "../settings/lastSection";
 import { Settings, type SettingsCloser } from "../settings/Settings";
+import { followPatch, revealPatch } from "../timeline/open";
 import { Timeline, type OutlineControl } from "../timeline/Timeline";
 import { toastRemoteTrash } from "../trashed";
 import { HolidayState } from "./HolidayState";
@@ -120,7 +120,7 @@ const INSPECTOR_DRAWER_PASS: ReadonlySet<string> = new Set(["select-next", "sele
 
 const TO_STEP = /^to-step-([1-9])$/;
 
-const NO_SEARCH: TabSearch = { order: [], match: null, count: null };
+const NO_SEARCH: TabSearch = { order: [], match: null, count: null, first: null };
 
 function toStepByKey(c: CommandCtx, n: number): void {
   if (c.session === null) throw new Error(`Shell: ⌥⌘${n} reached the shell without an open plan`);
@@ -887,9 +887,12 @@ function WideShell(p: WideProps) {
           ask: ui.searchAsk,
           onQuery: (query) => setUi({ query }),
           onFirst: () => {
-            const first = firstMatch(found);
-            if (first === null) return;
-            setUi(follows ? { selected: first, follow: first } : { selected: first });
+            const { first } = found;
+            if (first === null) {
+              if (found.count !== null && found.count.shown > 0) toast(HIDDEN_MATCHES);
+              return;
+            }
+            setUi(follows ? followPatch(session.view(), ui.collapsed, first) : { selected: first });
             unfoldOnBoard(window.localStorage, session.view(), ui.view, boardPrefs, first);
           },
         };

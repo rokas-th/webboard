@@ -9,7 +9,7 @@ import type { ListPrefs } from "../list/prefs";
 import { searchCount, type SearchCount } from "../search/count";
 import { planMatcher, searchMatcher, type Matcher } from "../search/match";
 import type { UiState, ViewKind } from "../state";
-import { timelineRows } from "../timeline/rows";
+import { outlineItems, timelineRows } from "../timeline/rows";
 
 const rowOrder = (view: PlanView, collapsed: ReadonlySet<ItemId>): ItemId[] => timelineRows(view, collapsed).map((r) => r.id);
 
@@ -29,6 +29,18 @@ export interface TabSearch {
   order: readonly ItemId[];
   match: Matcher | null;
   count: SearchCount | null;
+  first: ItemId | null;
+}
+
+function firstOnTimeline(view: PlanView, order: readonly ItemId[], match: Matcher): ItemId | null {
+  const items = outlineItems(view).filter((i) => match(i.id));
+  const live = items.find((i) => i.kind !== "group") ?? items[0];
+  return live === undefined ? (order.find(match) ?? null) : live.id;
+}
+
+function firstOf(view: PlanView, kind: ViewKind, order: readonly ItemId[], match: Matcher | null): ItemId | null {
+  if (match === null) return order[0] ?? null;
+  return kind === "timeline" ? firstOnTimeline(view, order, match) : (order.find(match) ?? null);
 }
 
 export function tabSearch(view: PlanView, ui: Pick<UiState, "view" | "collapsed" | "query">, boardPrefs: BoardPrefs, listPrefs: ListPrefs, notes: NoteText, me: PersonId | null, surface: BoardSurface): TabSearch {
@@ -36,15 +48,11 @@ export function tabSearch(view: PlanView, ui: Pick<UiState, "view" | "collapsed"
     const ctx = rowContext(view, notes, me, null);
     const match = searchMatcher(ctx, ui.query);
     const model = listModel(ctx, listPrefs, match);
-    return { order: model.order, match, count: match === null ? null : { shown: model.shown, total: model.scoped } };
+    return { order: model.order, match, count: match === null ? null : { shown: model.shown, total: model.scoped }, first: firstOf(view, ui.view, model.order, match) };
   }
   const match = planMatcher(view, notes, ui.query);
-  return { order: tabOrder(view, ui, boardPrefs, listPrefs, notes, me, match, surface), match, count: searchCount(view, ui, listPrefs, notes, me, match) };
-}
-
-export function firstMatch(found: TabSearch): ItemId | null {
-  const { match } = found;
-  return (match === null ? found.order[0] : found.order.find(match)) ?? null;
+  const order = tabOrder(view, ui, boardPrefs, listPrefs, notes, me, match, surface);
+  return { order, match, count: searchCount(view, ui, listPrefs, notes, me, match), first: firstOf(view, ui.view, order, match) };
 }
 
 export function stepFrom(order: readonly ItemId[], selected: ItemId | null, by: 1 | -1): ItemId | null {

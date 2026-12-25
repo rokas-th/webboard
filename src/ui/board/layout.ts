@@ -11,7 +11,7 @@ export type BoardColumn =
   | { kind: "step"; step: Step; items: readonly Item[]; shown: readonly Item[]; completing: boolean }
   | { kind: "doneStrip"; step: Step; count: number; items: readonly Item[] }
   | { kind: "foldStrip"; step: Step; count: number; items: readonly Item[] }
-  | { kind: "hiddenStrip"; step: Step; count: number };
+  | { kind: "hiddenStrip"; step: Step; count: number; items: readonly Item[] };
 
 export type BoardSurface = "desk" | "phone";
 
@@ -57,7 +57,7 @@ export function boardLayout(view: PlanView, projection: BoardProjection, prefs: 
   const columnOf = (c: StepColumn): BoardColumn => {
     const step = c.step;
     if (step === null) return { kind: "noStep", items: c.items, shown: c.items };
-    if (hidden.has(step.id)) return { kind: "hiddenStrip", step, count: c.items.length };
+    if (hidden.has(step.id)) return { kind: "hiddenStrip", step, count: c.items.length, items: c.items };
     if (step.id !== completingId) return folded.has(step.id) ? { kind: "foldStrip", step, count: c.items.length, items: c.items } : { kind: "step", step, items: c.items, shown: c.items, completing: false };
     const open = c.items.filter(isOpen);
     if (open.length === 0 && !prefs.doneOpen) return { kind: "doneStrip", step, count: c.items.length, items: c.items };
@@ -79,7 +79,10 @@ export function boardLayout(view: PlanView, projection: BoardProjection, prefs: 
 
 export function filterLayout(layout: BoardLayout, match: Matcher | null): BoardLayout {
   if (match === null) return layout;
-  const keep = (c: BoardColumn): BoardColumn => (c.kind === "noStep" || c.kind === "step" ? { ...c, shown: c.items.filter((i) => match(i.id)) } : c);
+  const keep = (c: BoardColumn): BoardColumn => {
+    const fits = c.items.filter((i) => match(i.id));
+    return c.kind === "noStep" || c.kind === "step" ? { ...c, shown: fits } : { ...c, count: fits.length };
+  };
   return { ...layout, columns: layout.columns.map(keep) };
 }
 

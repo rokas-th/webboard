@@ -23,6 +23,7 @@ import { hold, offeredSettings, resetTauri, tauri, type Call } from "../../test/
 import { orderedSides } from "../choices/order";
 import { CHOICE_TITLE } from "../choices/pick";
 import { clearToasts } from "../../design/ui/Toast";
+import { boardKey, EMPTY_BOARD_PREFS } from "../board/prefs";
 import { DEFAULT_LIST_PREFS, listKey } from "../list/prefs";
 import { forgetLastPlan, NO_PLAN_KEY, PLACE_KEY, PLACE_UNREADABLE, pickPlan, useUi, type UiState } from "../state";
 import { closeConverted, CONVERTED_TITLE, OPEN_PLAN, showConverted, shownConverted } from "./ConvertedReport";
@@ -36,7 +37,7 @@ import { paintNative } from "../../design/theme/apply";
 import { PRESETS, tokensOf, type Theme } from "../../design/theme/presets";
 import { setCoarsePointer } from "../../test/matchMedia";
 import { ANDROID_TABLET, IPAD, LINUX, WINDOWS, setPlatform, stubVisualViewport } from "../../test/platform";
-import { TAP_HINT } from "./Tray";
+import { TAP_HINT } from "./trayText";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
 vi.mock("@tauri-apps/api/event", () => import("../../test/tauriMock"));
@@ -2905,7 +2906,7 @@ describe("search in the shell", () => {
     expect(document.querySelector(".list-count")?.textContent).toBe(`${all} items`);
   });
 
-  it("selects the first matching Timeline row on Return, not the first row", async () => {
+  it("selects the first matching Timeline task on Return, not the first row or its group", async () => {
     const t = await made(MESA_SEED);
     render(withSync(shellFor(t).ui));
     await settle();
@@ -2920,7 +2921,79 @@ describe("search in the shell", () => {
     act(() => {
       fireEvent.keyDown(field(), { key: "Enter" });
     });
-    expect([lastUi().view, lastUi().selected]).toEqual(["timeline", "g2"]);
+    expect([lastUi().view, lastUi().selected]).toEqual(["timeline", "t4"]);
+  });
+
+  const searching = async (query: string, place: Record<string, unknown> = {}, seed: readonly SeedItem[] = MESA_SEED): Promise<TestSession> => {
+    const t = await made(seed);
+    window.localStorage.setItem(PLACE_KEY, JSON.stringify({ plan: t.session.view().plan.id, view: "timeline", zoom: "W", ...place }));
+    render(withSync(shellFor(t).ui));
+    await settle();
+    find();
+    await settle();
+    act(() => {
+      fireEvent.change(field(), { target: { value: query } });
+    });
+    return t;
+  };
+
+  const enter = (): void => {
+    act(() => {
+      fireEvent.keyDown(field(), { key: "Enter" });
+    });
+  };
+
+  const said = (): string | null | undefined => document.querySelector("[data-search-count]")?.textContent;
+
+  const chips = (): (string | undefined)[] => [...document.querySelectorAll<HTMLElement>(".tray-chip")].map((c) => c.dataset.chip);
+
+  it("counts a match under a collapsed group, and Return opens the group and brings the match into view", async () => {
+    await searching("opening", { collapsed: ["g2", "g4"] });
+    expect(document.querySelector('.tl-row[data-row="m4"]')).toBeNull();
+    expect(said()).toBe("1 of 22");
+    enter();
+    const ui = lastUi();
+    expect([ui.selected, [...ui.collapsed], ui.follow]).toEqual(["m4", ["g2"], null]);
+    expect(document.querySelector('.tl-row[data-row="m4"]')).not.toBeNull();
+  });
+
+  it("counts an unscheduled match, and Return selects it in the tray and scrolls to it there", async () => {
+    await searching("solar");
+    expect([said(), chips()]).toEqual(["1 of 22", ["u2"]]);
+    expect(document.querySelector(".tray-title")?.textContent).toBe("Unscheduled · 1 of 5");
+    const scrolled = vi.mocked(Element.prototype.scrollIntoView);
+    scrolled.mockClear();
+    enter();
+    expect([lastUi().selected, lastUi().follow]).toEqual(["u2", null]);
+    expect(scrolled.mock.contexts).toEqual([document.querySelector('.tray-chip.selected[data-chip="u2"]')]);
+  });
+
+  it("says that no unscheduled task fits the search, and that everything has dates only when it has", async () => {
+    await searching("camera");
+    const tray = (): (string | null | undefined)[] => [".tray-title", ".tray-hint"].map((s) => document.querySelector(s)?.textContent);
+    expect([chips(), tray()]).toEqual([[], ["Unscheduled · 0 of 5", "No unscheduled task fits."]]);
+    cleanup();
+    await searching("a", {}, [{ id: "a", name: "A", start: "2026-11-10", dur: 1 }]);
+    expect(tray()).toEqual(["Unscheduled · 0", "Everything has dates."]);
+  });
+
+  it("says that the matches are in hidden steps when Return on the Board finds nothing else", async () => {
+    const seed: readonly SeedItem[] = [{ id: "a", name: "Pour", start: "2026-11-10", dur: 1 }, { id: "u", name: "Kids star parties", horizon: "next" }];
+    const plan = (await made(seed)).session.view().plan.id;
+    window.localStorage.setItem(boardKey(plan), JSON.stringify({ ...EMPTY_BOARD_PREFS, hidden: ["next"] }));
+    const t = await searching("kids", { view: "board" }, seed);
+    expect(t.session.view().plan.id).toBe(plan);
+    expect([said(), document.querySelector('[data-strip="hidden"] .strip-count')?.textContent]).toEqual(["1 of 2", "1"]);
+    enter();
+    expect([lastUi().selected, toastTexts()]).toEqual([null, ["The matches are in steps hidden on this device."]]);
+    clearToasts();
+    find();
+    await settle();
+    act(() => {
+      fireEvent.change(field(), { target: { value: "nothing like it" } });
+    });
+    enter();
+    expect([lastUi().selected, toastTexts()]).toEqual([null, []]);
   });
 
   it("follows a note edit in the inspector's position and Previous while the List sorts by Note and nothing is searched", async () => {

@@ -188,13 +188,21 @@ describe("filterLayout", () => {
     expect(l.columns.map(shownOf)).toEqual(["soon", "mid,u", "w", "doneStrip=2"]);
   });
 
-  it("drops the cards that do not match from what is shown, keeps every column's items and strip counts, and orders only the shown cards", async () => {
+  it("drops the cards that do not match from what is shown, keeps every column's items, and orders only the shown cards", async () => {
     const t = await made(SEED);
     const l = filterLayout(layoutOf(t.session.view(), prefs([], true)), (id) => id === "u" || id === "d2");
     expect(l.columns.map(shownOf)).toEqual(["", "u", "", "d2"]);
     expect(shapes(l)).toEqual(["now[soon]", "next[mid,u]", "later[w]", "done![d1,d2]"]);
     expect(cardOrder(l, (id) => id === "u" || id === "d2", "desk")).toEqual(["u", "d2"]);
-    expect(filterLayout(layoutOf(t.session.view()), () => false).columns.map(shownOf)).toEqual(["", "", "", "doneStrip=2"]);
+  });
+
+  it("counts only the matches in the Done, folded and hidden strips, and folds and unfolds no column", async () => {
+    const t = await made(SEED);
+    const p = prefs(["next"], false, ["now", "later"]);
+    const all = layoutOf(t.session.view(), p);
+    expect(all.columns.map(shownOf)).toEqual(["foldStrip=1", "hiddenStrip=2", "foldStrip=1", "doneStrip=2"]);
+    expect(filterLayout(all, (id) => id === "u" || id === "d2" || id === "w").columns.map(shownOf)).toEqual(["foldStrip=0", "hiddenStrip=1", "foldStrip=1", "doneStrip=1"]);
+    expect(filterLayout(all, () => false).columns.map(shownOf)).toEqual(["foldStrip=0", "hiddenStrip=0", "foldStrip=0", "doneStrip=0"]);
   });
 });
 
