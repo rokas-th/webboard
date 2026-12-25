@@ -93,8 +93,8 @@ export const calendar: CalendarText = {
     notLoaded: (year) => `${year} · nicht geladen – Termine rechnen nur mit Wochentagen und Betriebsferien`,
     tried: (time) => `Letzter Versuch: ${time}`,
     none: "In diesem Zeitraum ist nichts aufgeführt.",
-    work: "Arbeiten",
-    off: "Freinehmen",
+    work: "Arbeitstag",
+    off: "Freier Tag",
     remove: "Entfernen",
   },
   origin: {

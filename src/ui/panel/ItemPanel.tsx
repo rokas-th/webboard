@@ -83,7 +83,7 @@ const scheduleOf = (it: Item): Schedule => {
 function ProgressField(p: { value: number; readOnly: boolean; onCommit(v: number): boolean }) {
   const [draft, setDraft] = useState(p.value);
   useEffect(() => setDraft(p.value), [p.value]);
-  if (p.readOnly) return <span className="val">{p.value} %</span>;
+  if (p.readOnly) return <span className="val">{`${p.value}\u00a0%`}</span>;
   const commit = (): void => {
     if (draft === p.value) return;
     if (!p.onCommit(draft)) setDraft(p.value);
@@ -105,7 +105,7 @@ function ProgressField(p: { value: number; readOnly: boolean; onCommit(v: number
           if (e.key === "Enter") commit();
         }}
       />
-      <span className="val">{draft} %</span>
+      <span className="val">{`${draft}\u00a0%`}</span>
     </span>
   );
 }

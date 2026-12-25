@@ -457,7 +457,7 @@ describe("ItemPanel fields", () => {
       input("Progress").focus();
       fireEvent.change(input("Progress"), { target: { value: "45" } });
     });
-    expect(panel().textContent).toContain("45 %");
+    expect(panel().textContent).toContain("45\u00a0%");
     act(() => input("Progress").blur());
     expect(apply.mock.calls).toEqual([
       [{ t: "schedule", item: "X", set: { status: "done" } }],
@@ -479,7 +479,7 @@ describe("ItemPanel fields", () => {
       }),
     );
     expect(apply).not.toHaveBeenCalled();
-    expect(panel().textContent).toContain("55 %");
+    expect(panel().textContent).toContain("55\u00a0%");
     act(() => input("Progress").blur());
     expect(apply.mock.calls).toEqual([[{ t: "schedule", item: "X", set: { progress: 55 } }]]);
     expect(t.session.history()).toHaveLength(2);
@@ -499,7 +499,7 @@ describe("ItemPanel fields", () => {
       fireEvent.pointerUp(input("Progress"));
     });
     expect(input("Progress").value).toBe("40");
-    expect(panel().textContent).toContain("40 %");
+    expect(panel().textContent).toContain("40\u00a0%");
     act(() => input("Progress").blur());
     act(() => {
       fireEvent.keyDown(input("Progress"), { key: "Enter" });
@@ -837,13 +837,13 @@ describe("ItemPanel read-only", () => {
       input("Start").value,
       "3 working days",
       selected(selectOf("Status")),
-      "40 %",
+      "40\u00a0%",
       selected(selectOf("Group")),
       "This starts after it finishes.",
     ];
-    expect(values).toEqual(["X", "2026-11-16", "3 working days", "In progress", "40 %", "Top level", "This starts after it finishes."]);
+    expect(values).toEqual(["X", "2026-11-16", "3 working days", "In progress", "40\u00a0%", "Top level", "This starts after it finishes."]);
     expect([input("Duration").value, input("End").value, lagOf("W").value]).toEqual(["3", "2026-11-18", "0"]);
-    expect(panel().textContent).toContain("40 %");
+    expect(panel().textContent).toContain("40\u00a0%");
     const note = inPanel().getByLabelText("Notes");
     const apply = vi.spyOn(t.session, "apply");
     act(() => t.session.setReadOnly(READ_ONLY));
