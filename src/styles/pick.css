@@ -52,7 +52,8 @@
     border-color: transparent;
   }
 
-  tr:hover > td > .pick-box .pick-mark {
+  tr:hover > td > .pick-box .pick-mark,
+  .card:hover > .pick-box .pick-mark {
     opacity: 1;
   }
 
@@ -99,6 +100,42 @@ html:is([data-os="ios"], [data-os="android"]) table.list.rows-pick .row-grip {
   left: var(--tap);
 }
 
+.cards-pick .card:not(.card-draft) {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  column-gap: 8px;
+}
+
+.cards-pick .card-top,
+.cards-pick .card-meta {
+  grid-column: 2;
+}
+
+.card > .pick-box {
+  position: relative;
+  inset: auto;
+  width: 18px;
+  height: calc(1.55 * var(--fs-body-l));
+}
+
+.card > .pick-box:focus-visible {
+  outline-offset: 2px;
+}
+
+.card > .pick-box::before {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+
+html:is([data-os="ios"], [data-os="android"]) .card > .pick-box {
+  width: 18px;
+}
+
+html:is([data-os="ios"], [data-os="android"]) .card > .pick-box::before {
+  inset: -13px;
+}
+
 .filter-bar [data-select-mode] {
   flex: none;
 }
@@ -106,7 +143,7 @@ html:is([data-os="ios"], [data-os="android"]) table.list.rows-pick .row-grip {
 .selbar {
   position: absolute;
   right: 0;
-  bottom: calc(18px + env(safe-area-inset-bottom));
+  bottom: 18px;
   left: 0;
   z-index: var(--z-float);
   display: flex;
@@ -185,9 +222,10 @@ html:is([data-os="ios"], [data-os="android"]) .selbar-close svg {
   height: 14px;
 }
 
-html[data-selbar] .list-wrap {
-  scroll-padding-bottom: calc(30px + env(safe-area-inset-bottom) + var(--selbar-h));
-  padding-bottom: calc(30px + env(safe-area-inset-bottom) + var(--selbar-h));
+html[data-selbar] .list-wrap,
+html[data-selbar] .col-body {
+  scroll-padding-bottom: calc(30px + var(--selbar-h));
+  padding-bottom: calc(30px + var(--selbar-h));
 }
 
 html[data-selbar] .toasts {

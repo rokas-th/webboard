@@ -2728,6 +2728,38 @@ function states() {
       count("[data-insert]", 1),
     ],
   });
+  const CARD_BOX = (id) => `[data-card="${id}"] > .pick-box`;
+  const CARD_NAME = (id) => `[data-card="${id}"] .card-name`;
+  const cardsPicked = (n) => [expect(".selbar .selbar-count", `${n} selected`), count('.card > .pick-box[aria-checked="true"]', n), count(".card.selected", n), count(".board.cards-pick.picking", 1)];
+  const threeCards = [viewExpect("board"), count(".selbar", 0), ...["t2", "t3", "t4"].map((id) => click(CARD_BOX(id))), ...cardsPicked(3), ...selbarPlaced];
+  const cardBoxes = [widths(".card > .pick-box", 18, 18), widths(".card .pick-mark", 18, 18), centreOn(`${T4} .pick-mark`, `${T4} .card-top .dot`, "y")];
+  add("select/board/three", "mesa", {
+    place: boardPlace,
+    sizes: "standard-and-smallest",
+    actions: [
+      viewExpect("board"),
+      tap(CARD_NAME("t2"), "Dome shell delivery, crane and bolts"),
+      count(".card.selected", 1),
+      count(".selbar", 0),
+      clickWith(CARD_NAME("t3"), 4),
+      clickWith(CARD_NAME("t4"), 4),
+      ...cardsPicked(3),
+      expect(".slot-panel .panel h2", "Plan"),
+      ...cardBoxes,
+      oneLine(".selbar"),
+      ...selbarPlaced,
+    ],
+  });
+  const BOARD_HITS = [viewExpect("board"), { hit44: [".card > .pick-box", ".filter-bar [data-select-mode]"] }];
+  add("select/board/three/ipad", "mesa-ios-pad", { place: boardPlace, sizes: "ipad-11-portrait", actions: [...BOARD_HITS, ...threeCards, count(".inspector-overlay-layer", 0), ...cardBoxes, { hit44: [".selbar button"] }] });
+  add("select/board/three/android", "mesa-android-pad", { place: boardPlace, sizes: "android-tablet-portrait", actions: [...BOARD_HITS, ...threeCards, count(".inspector-overlay-layer", 0), ...cardBoxes, { hit44: [".selbar button"] }] });
+  const LAST_LATER = '[data-col="later"] .col-body > .card:last-child';
+  add("select/board/all", "mesa", {
+    place: boardPlace,
+    sizes: "standard-and-smallest",
+    actions: [viewExpect("board"), key("a", "KeyA", 4), ...cardsPicked(20), reveal(LAST_LATER), endsAbove(LAST_LATER, ".selbar"), ...selbarPlaced],
+  });
+  add("select/board/density-compact", "mesa", { place: boardPlace, sizes: "standard", device: compact, actions: [...threeCards, ...cardBoxes, style(".card", "padding-left", "9px")] });
   add("example/list", "example", {
     sizes: "standard",
     place: { view: "list", zoom: "W" },

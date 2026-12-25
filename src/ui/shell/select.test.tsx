@@ -192,13 +192,15 @@ const ticked = (): (string | null)[] => boxes().filter((b) => b.getAttribute("ar
 
 type Mods = { metaKey?: boolean; ctrlKey?: boolean; shiftKey?: boolean };
 
-const press = (id: ItemId, mods: Mods = {}): void => {
+const pressOn = (el: Element, mods: Mods & { pointerType?: string } = {}): void => {
   const at = { bubbles: true, button: 0, pointerId: 1, pointerType: "mouse", clientX: 60, clientY: 60, ...mods };
   act(() => {
-    row(id).dispatchEvent(new PointerEvent("pointerdown", at));
-    row(id).dispatchEvent(new PointerEvent("pointerup", at));
+    el.dispatchEvent(new PointerEvent("pointerdown", at));
+    el.dispatchEvent(new PointerEvent("pointerup", at));
   });
 };
+
+const press = (id: ItemId, mods: Mods = {}): void => pressOn(row(id), mods);
 
 const bar = (): HTMLElement | null => screen.queryByRole("toolbar", { name: "Selected tasks" });
 
@@ -545,5 +547,125 @@ describe("the selection bar", () => {
     const apply = vi.spyOn(t.session, "apply");
     fireEvent.click(screen.getByRole("menuitem", { name: "Later" }), { detail: 0 });
     expect(apply.mock.calls.map(([i]) => i)).toEqual([{ t: "toStep", items: ["a", "c"], step: "later" }]);
+  });
+});
+
+const DONE: SeedItem = { id: "d", name: "Survey site", start: "2026-11-02", dur: 1, status: "done", progress: 100 };
+
+const card = (id: ItemId): HTMLElement => {
+  const el = document.querySelector<HTMLElement>(`[data-card="${id}"]`);
+  if (el === null) throw new Error(`no card ${id}`);
+  return el;
+};
+
+const cardIds = (sel: string): (string | undefined)[] => [...document.querySelectorAll<HTMLElement>(sel)].map((c) => c.dataset.card);
+
+describe("picking cards on the Board", () => {
+  it("gives every card a tick box, and the bar shows from the second tick on", async () => {
+    await shown({ view: "board" });
+    expect(cardIds("[data-card]")).toEqual(["a", "b", "c", "u"]);
+    expect(boxes().map((b) => b.closest<HTMLElement>("[data-card]")?.dataset.card)).toEqual(["a", "b", "c", "u"]);
+    expect(document.querySelector(".board.cards-pick:not(.picking)")).not.toBeNull();
+    fireEvent.click(box("Pour footings"));
+    expect([uiNow().selected, ticked(), bar()]).toEqual(["a", ["Select “Pour footings”"], null]);
+    fireEvent.click(box("Plan opening"));
+    expect([picked(), said(), panelTitle(), cardIds(".card.selected")]).toEqual([["a", "u"], "2 selected", "Plan", ["a", "u"]]);
+    expect(document.querySelector(".board.cards-pick.picking")).not.toBeNull();
+  });
+
+  it("adds with ⌘, takes a range in the shown order across columns, and ends the set on a plain click", async () => {
+    await shown({ view: "board" });
+    pressOn(card("b"));
+    pressOn(card("u"), { shiftKey: true });
+    expect(picked()).toEqual(["b", "c", "u"]);
+    pressOn(card("c"), { metaKey: true });
+    expect(picked()).toEqual(["b", "u"]);
+    pressOn(card("c"));
+    expect([picked(), uiNow().selected, bar()]).toEqual([[], "c", null]);
+  });
+
+  it("leaves a macOS Ctrl click to the card menu", async () => {
+    await shown({ view: "board" });
+    pressOn(card("a"));
+    pressOn(card("c"), { ctrlKey: true });
+    expect([picked(), uiNow().selected]).toEqual([[], "a"]);
+  });
+
+  it("marks no page text on a Shift click, and focuses the card instead", async () => {
+    await shown({ view: "board" });
+    expect(fireEvent.mouseDown(card("b"), { shiftKey: true })).toBe(false);
+    expect(document.activeElement).toBe(card("b"));
+    expect(fireEvent.mouseDown(card("c"))).toBe(true);
+  });
+
+  it("does nothing on a card for Space and Return while several are picked", async () => {
+    await shown({ view: "board" });
+    pick("a", "b");
+    expect([key(" ", {}, card("b")), key("Enter", {}, card("b"))]).toEqual([false, false]);
+    expect([picked(), uiNow().dialog, uiNow().naming]).toEqual([["a", "b"], null, null]);
+  });
+
+  it("toggles with a tap in select mode, and a touch on the box neither lifts nor opens the card", async () => {
+    setPlatform(IPAD);
+    await shown({ view: "board", ipad: true });
+    fireEvent.click(screen.getByRole("button", { name: "Select" }));
+    pressOn(card("a"), { pointerType: "touch" });
+    pressOn(card("b"), { pointerType: "touch" });
+    expect([picked(), said(), uiNow().dialog]).toEqual([["a", "b"], "2 selected", null]);
+    pressOn(card("a"), { pointerType: "touch" });
+    pressOn(box("Raise walls"), { pointerType: "touch" });
+    expect(picked()).toEqual(["b"]);
+    fireEvent.click(box("Raise walls"));
+    expect([picked(), uiNow().selecting]).toEqual([[], true]);
+  });
+
+  it("takes ⌘ with a touch tap", async () => {
+    setPlatform(IPAD);
+    await shown({ view: "board", ipad: true });
+    pressOn(card("a"), { pointerType: "touch" });
+    pressOn(card("c"), { pointerType: "touch", metaKey: true });
+    expect(picked()).toEqual(["a", "c"]);
+  });
+
+  it("takes ⌘A for the cards on screen, not for those in a strip", async () => {
+    await shown({ view: "board", seed: [...SEED, DONE] });
+    expect(document.querySelector('[data-strip="done"]')).not.toBeNull();
+    key("a", { metaKey: true, code: "KeyA" });
+    expect(picked()).toEqual(["a", "b", "c", "u"]);
+  });
+
+  it("keeps the set between the List and the Board, less what the Board has in a strip", async () => {
+    await shown({ seed: [...SEED, DONE] });
+    pick("a", "d", "u");
+    setUiNow({ view: "board" });
+    expect(picked()).toEqual(["a", "u"]);
+    setUiNow({ view: "list" });
+    expect(picked()).toEqual(["a", "u"]);
+  });
+
+  it("lets go of cards that a bulk step puts into a strip, and hands the focus to a card", async () => {
+    const t = await shown({ view: "board" });
+    pick("a", "b");
+    const apply = vi.spyOn(t.session, "apply");
+    choose("Step", "Done");
+    expect(apply.mock.calls.map(([i]) => i)).toEqual([{ t: "toStep", items: ["a", "b"], step: "done" }]);
+    expect([picked(), bar(), document.activeElement]).toEqual([[], null, card("c")]);
+  });
+
+  it("hands the focus to the last picked card when the bar is closed", async () => {
+    await shown({ view: "board" });
+    pick("a", "b");
+    act(() => barButton("Clear selection").focus());
+    fireEvent.click(barButton("Clear selection"));
+    expect([picked(), document.activeElement]).toEqual([[], card("b")]);
+  });
+
+  it("offers nothing to pick in a read-only plan", async () => {
+    const t = await shown({ view: "board" });
+    act(() => t.session.setReadOnly(READ_ONLY));
+    expect([boxes(), screen.queryByRole("button", { name: "Select" }), document.querySelector(".cards-pick")]).toEqual([[], null, null]);
+    pressOn(card("a"));
+    pressOn(card("c"), { metaKey: true });
+    expect([picked(), uiNow().selected]).toEqual([[], "c"]);
   });
 });

@@ -427,6 +427,7 @@ describe("the Cyberdeck look", () => {
       ".th-drop": ".list-wrap",
       ".row-grip": "table.list td.item",
       ".pick-box": "table.list td.item",
+      ".card > .pick-box::before": ".card > .pick-box",
       ".selbar": ".view",
       [`${TOUCH} .selbar-close::after`]: `${TOUCH} .selbar-close`,
       ".row-line": ".list-wrap",
@@ -1193,10 +1194,24 @@ describe("selecting several tasks", () => {
     expect([of(`${TOUCH} .pick-box`)["width"], of(`${TOUCH} table.list.rows-pick .row-grip`)["left"]]).toEqual(["44px", "44px"]);
   });
 
+  it("puts the box of a card in a column of its own, on the line of the name, with a larger area to hit", () => {
+    const board = ".cards-pick .card:not(.card-draft)";
+    expect([of(board)["display"], of(board)["grid-template-columns"], of(board)["column-gap"]]).toEqual(["grid", "18px minmax(0, 1fr)", "8px"]);
+    expect([".cards-pick .card-top", ".cards-pick .card-meta"].map((sel) => of(sel)["grid-column"])).toEqual(["2", "2"]);
+    const box = of(".card > .pick-box");
+    expect([box["position"], box["inset"], box["width"], box["height"]]).toEqual(["relative", "auto", "18px", "calc(1.55 * 12.5px)"]);
+    expect([of(`${TOUCH} .card > .pick-box`)["width"], of(".card > .pick-box::before")["inset"], of(`${TOUCH} .card > .pick-box::before`)["inset"]]).toEqual(["18px", "-6px", "-13px"]);
+  });
+
   it("wraps the bar inside the view, and lifts the toasts and the last row clear of it", () => {
     expect([of(".view")["position"], of(".selbar")["flex-wrap"], of(".selbar")["max-width"], of(".selbar")["z-index"]]).toEqual(["relative", "wrap", "calc(100% - 20px)", "20"]);
-    const clear = "calc(30px + env(safe-area-inset-bottom) + var(--selbar-h))";
-    expect([of("html[data-selbar] .toasts")["bottom"], of("html[data-selbar] .list-wrap")["padding-bottom"], of("html[data-selbar] .list-wrap")["scroll-padding-bottom"]]).toEqual([clear, clear, clear]);
+    expect([of(".app")["padding"], of(".selbar")["bottom"]]).toEqual(["env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)", "18px"]);
+    expect(of("html[data-selbar] .toasts")["bottom"]).toBe("calc(30px + env(safe-area-inset-bottom) + var(--selbar-h))");
+    const clear = "calc(30px + var(--selbar-h))";
+    expect([".list-wrap", ".col-body"].map((sel) => of(`html[data-selbar] ${sel}`)).map((d) => [d["padding-bottom"], d["scroll-padding-bottom"]])).toEqual([
+      [clear, clear],
+      [clear, clear],
+    ]);
     expect(sheet.rules.filter((r) => r.selector === "html[data-selbar] .toasts" && r.conditions.includes("@media (max-height: 280px)")).map((r) => r.decls["bottom"])).toEqual(["calc(12px + env(safe-area-inset-bottom))"]);
   });
 

@@ -138,7 +138,7 @@ const INSPECTOR_DRAWER_PASS: ReadonlySet<string> = new Set(["select-all", "selec
 
 const TO_STEP = /^to-step-([1-9])$/;
 
-const PICK_ROWS = "tr[data-lrow]";
+const PICK_ROWS = "tr[data-lrow], [data-card]";
 
 const NO_SEARCH: TabSearch = { order: [], match: null, count: null, first: null, pickable: [] };
 
@@ -430,7 +430,7 @@ function WideShell(p: WideProps) {
     if (left === null) return;
     barLeft.current = null;
     const rows = [...document.querySelectorAll<HTMLElement>(PICK_ROWS)];
-    const back = rows.find((r) => r.dataset.lrow === left.anchor) ?? rows[0] ?? document.querySelector<HTMLElement>(".plan-head button");
+    const back = rows.find((r) => (r.dataset.lrow ?? r.dataset.card) === left.anchor) ?? rows[0] ?? document.querySelector<HTMLElement>(".plan-head button");
     back?.focus({ preventScroll: true });
   });
   useBackLayer(root, picking.state.selecting, picking.clear);

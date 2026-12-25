@@ -403,12 +403,14 @@ describe("the filter bar", () => {
 });
 
 describe("the Select button", () => {
-  it("stands after Save as view and before the count, in the List alone for now", async () => {
+  it("stands after Save as view and before the count, in the List and on the Board for now", async () => {
     const { t, ada } = await assigned();
     store({ values: [{ f: "assignee", v: ada }] });
     await show(t);
     expect([...one(".filter-bar").children].map((e) => e.textContent).slice(-3)).toEqual(["Save as view…", "Select", "2 of 5 tasks"]);
     fireEvent.click(screen.getByRole("tab", { name: "Board" }));
+    expect(screen.queryByRole("button", { name: "Select" })).not.toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: "Timeline" }));
     expect(screen.queryByRole("button", { name: "Select" })).toBeNull();
   });
 });

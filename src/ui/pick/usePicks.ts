@@ -8,7 +8,7 @@ import type { SetUi, UiState, ViewKind } from "../state";
 import { toastRemoteTrashOf } from "../trashed";
 import { clearPicks, howOf, livePicks, pickAll, pickPress, startSelecting, type PickState, type PressKeys } from "./picks";
 
-export const PICK_VIEWS: ReadonlySet<ViewKind> = new Set(["list"]);
+export const PICK_VIEWS: ReadonlySet<ViewKind> = new Set(["list", "board"]);
 
 export interface PickApi {
   picks: ReadonlySet<ItemId>;

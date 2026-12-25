@@ -15,6 +15,8 @@ import { createdItem } from "../palette/commands";
 import { useRun } from "../run";
 import { useUiValue } from "../state";
 import { useDetail } from "../detail/DetailContext";
+import { keysOf, PickBox } from "../pick/PickBox";
+import type { PressKeys } from "../pick/picks";
 import { NoneFits } from "../filter/NoneFits";
 import { showItem } from "../filter/show";
 import { noTaskFits, useViewer, type Filtered } from "../filter/useFiltered";
@@ -77,7 +79,7 @@ type StripKind = "done" | "folded" | "hidden";
 
 const STRIPS: Readonly<Record<"doneStrip" | "foldStrip" | "hiddenStrip", StripKind>> = { doneStrip: "done", foldStrip: "folded", hiddenStrip: "hidden" };
 
-type HoldTarget = { k: "step"; step: StepId } | { k: "card"; item: ItemId; x: number; y: number };
+type HoldTarget = { k: "step"; step: StepId } | { k: "card"; item: ItemId; x: number; y: number; keys: PressKeys };
 
 type Holding = { target: HoldTarget; anchor: HTMLElement; pointer: number; held: boolean };
 
@@ -193,6 +195,7 @@ export function Board(p: { session: PlanSession; readOnly: boolean; filtered: Fi
   const viewer = useViewer(view.plan.id);
   const { ui, setUi } = useUiValue();
   const detail = useDetail();
+  const picks = detail.pick;
   const { run } = useRun(p.session);
   const prefs = useBoardPrefs(view.plan.id);
   const menu = usePickMenu(STEP_MENU);
@@ -451,7 +454,7 @@ export function Board(p: { session: PlanSession; readOnly: boolean; filtered: Fi
           endLift();
           return;
         case "tap":
-          if (target.k === "card") detail.press({ item: target.item, x: target.x, y: target.y, at: performance.now() });
+          if (target.k === "card") detail.press({ item: target.item, x: target.x, y: target.y, at: performance.now() }, target.keys);
           return;
       }
     });
@@ -547,12 +550,15 @@ export function Board(p: { session: PlanSession; readOnly: boolean; filtered: Fi
     const d = down.current;
     down.current = null;
     if (d === null || d.id !== id || !isClick(d, { x: e.clientX, y: e.clientY })) return;
-    detail.press({ item: id, x: e.clientX, y: e.clientY, at: performance.now() });
+    detail.press({ item: id, x: e.clientX, y: e.clientY, at: performance.now() }, keysOf(e));
   };
 
   const onKey = (e: ReactKeyboardEvent<HTMLDivElement>, id: ItemId): void => {
-    if (e.target !== e.currentTarget || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || (e.key !== "Enter" && e.key !== " ")) return;
+    if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+    const several = picks !== null && picks.picks.size > 0;
+    if (!several && (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey)) return;
     e.preventDefault();
+    if (several) return;
     if (e.key === "Enter") detail.rename(id);
     else detail.promote(id);
   };
@@ -654,17 +660,24 @@ export function Board(p: { session: PlanSession; readOnly: boolean; filtered: Fi
 
   const card = (item: Item) => {
     const drags = !p.readOnly && !touchOs;
+    const pick = picks !== null && picks.can(item.id) ? picks : null;
+    const chosen = ui.selected === item.id || pick?.has(item.id) === true;
     return (
       <div
         key={item.id}
-        className={["card", ...(ui.selected === item.id ? ["selected"] : []), ...(liftedCard === item.id ? ["lifted"] : [])].join(" ")}
+        className={["card", ...(chosen ? ["selected"] : []), ...(liftedCard === item.id ? ["lifted"] : [])].join(" ")}
         data-card={item.id}
         data-insert={mark !== null && mark.card === item.id ? mark.side : undefined}
         tabIndex={0}
         draggable={drags}
         onPointerDown={(e) => {
-          if (byTouch(e)) holdDown(e, { k: "card", item: item.id, x: e.clientX, y: e.clientY });
+          if (byTouch(e)) holdDown(e, { k: "card", item: item.id, x: e.clientX, y: e.clientY, keys: keysOf(e) });
           else onDown(e, item.id);
+        }}
+        onMouseDown={(e) => {
+          if (pick === null || !e.shiftKey) return;
+          e.preventDefault();
+          e.currentTarget.focus({ preventScroll: true });
         }}
         onPointerMove={(e) => {
           if (byTouch(e)) holdMove(e);
@@ -682,6 +695,7 @@ export function Board(p: { session: PlanSession; readOnly: boolean; filtered: Fi
         onDragStart={drags ? (e) => onDragStart(e, item.id) : undefined}
         onDragEnd={drags ? onDragEnd : undefined}
       >
+        {pick !== null && <PickBox id={item.id} name={item.name} pick={pick} />}
         <CardBody view={view} layout={layout} item={item} />
       </div>
     );
@@ -838,7 +852,7 @@ export function Board(p: { session: PlanSession; readOnly: boolean; filtered: Fi
   const noneFits = noTaskFits(p.filtered) && ui.kept === null && draft === null && renaming === null;
 
   return (
-    <div className="board">
+    <div className={["board", ...(picks === null ? [] : ["cards-pick"]), ...(picks?.active === true ? ["picking"] : [])].join(" ")}>
       {noneFits ? (
         <NoneFits />
       ) : (
