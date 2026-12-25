@@ -667,7 +667,8 @@ html:is([data-os="ios"], [data-os="android"]) .plans-new {
 
 .page-body > .note,
 .page-folded,
-.page-hidden {
+.page-hidden,
+.page-matches {
   margin: 0;
   font-family: var(--prose);
   font-size: var(--fs-small);

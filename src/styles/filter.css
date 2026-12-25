@@ -194,6 +194,10 @@
   color: var(--dim);
 }
 
+.filter-sheet {
+  padding: 16px 20px 24px;
+}
+
 .filter-sheet .actions {
   margin-top: 16px;
 }
@@ -219,10 +223,6 @@
 
 .phone-filter .tool-btn {
   flex: none;
-}
-
-.phone-filter-name + .tool-btn {
-  margin-left: auto;
 }
 
 .phone-filter ~ .filter-notes {

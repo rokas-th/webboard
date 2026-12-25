@@ -308,6 +308,20 @@ describe("the Cyberdeck look", () => {
     expect(decls(`${TOUCH} .tool-btn`)["height"]).toBe("44px");
   });
 
+  it("pads the phone's filter sheet as the plan sheet", () => {
+    const decls = (sel: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 0).map((r) => r.decls));
+    expect([decls(".filter-sheet")["padding"], decls(".plan-sheet")["padding"]]).toEqual(["16px 20px 24px", "16px 20px 24px"]);
+  });
+
+  it("keeps Group at the right end of the List's status row with and without the count", () => {
+    const decls = (sel: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 0).map((r) => r.decls));
+    expect([".list-count", ".list-tools", ".list-count + .list-tools"].map((sel) => decls(sel)["margin-left"])).toEqual(["auto", "auto", "0"]);
+  });
+
+  it("holds the phone's filter button beside the name, and only the count at the right end", () => {
+    expect(sheet.rules.filter((r) => /\.phone-filter|^\.filter-count/.test(r.selector) && r.decls["margin-left"] !== undefined).map((r) => [r.selector, r.decls["margin-left"]])).toEqual([[".filter-count", "auto"]]);
+  });
+
   it("says itself that a theme card's preview fills the card, which older WebViews do not do for a button", () => {
     const card = Object.assign({}, ...sheet.rules.filter((r) => r.selector === ".theme-card" && r.conditions.length === 0).map((r) => r.decls)) as Decls;
     expect([card["display"], card["flex-direction"], card["align-items"]]).toEqual(["flex", "column", "stretch"]);

@@ -23,6 +23,7 @@ import {
   foldedText,
   hiddenPageText,
   hiddenStripLabel,
+  matchesHereText,
   NO_STEP,
   NO_STEP_LINE,
   NO_STEP_TAB,
@@ -596,6 +597,8 @@ export function PhoneBoard(p: { session: PlanSession }) {
     );
   };
 
+  const matches = (pg: BoardPage) => (match === null || pg.count === 0 ? null : <p className="page-matches">{matchesHereText(pg.found, query)}</p>);
+
   const body = (pg: BoardPage) => {
     const step = pg.step;
     switch (pg.kind) {
@@ -616,6 +619,7 @@ export function PhoneBoard(p: { session: PlanSession }) {
         return (
           <>
             <p className="page-folded">{foldedText(pg.count)}</p>
+            {matches(pg)}
             <button type="button" className="page-show" aria-label={doneStripLabel(step.name, pg.count)} onClick={() => setPrefs({ ...prefs, doneOpen: true })}>
               {EXPAND}
             </button>
@@ -626,6 +630,7 @@ export function PhoneBoard(p: { session: PlanSession }) {
         return (
           <>
             <p className="page-hidden">{hiddenPageText(pg.count)}</p>
+            {matches(pg)}
             <button
               type="button"
               className="page-show"

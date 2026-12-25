@@ -37,7 +37,7 @@ const pagesOf = (view: PlanView, p: BoardPrefs = EMPTY_BOARD_PREFS): readonly Bo
 const shape = (page: BoardPage): string =>
   `${page.key}:${page.kind}${page.completing ? "!" : ""}=${page.count}/${page.limit === null ? "-" : page.limit}[${page.items.map((i) => i.id).join(",")}|${page.shown.map((i) => i.id).join(",")}]`;
 
-const keyed = (keys: readonly string[]): readonly BoardPage[] => keys.map((key) => ({ key, kind: "step", step: null, count: 0, limit: null, items: [], shown: [], completing: false }));
+const keyed = (keys: readonly string[]): readonly BoardPage[] => keys.map((key) => ({ key, kind: "step", step: null, count: 0, found: 0, limit: null, items: [], shown: [], completing: false }));
 
 describe("boardPages", () => {
   it("makes one page per column, a folded Done with its count and no items", async () => {
@@ -74,6 +74,19 @@ describe("boardPages", () => {
     const view = t.session.view();
     const layout = filterLayout(boardLayout(view, projectBoard(view.plan, view.derived), EMPTY_BOARD_PREFS), (id) => id === "u");
     expect(boardPages(layout).map(shape)[1]).toBe("next:step=2/-[mid,u|u]");
+  });
+
+  it("counts every card of a hidden step over its limit and of a folded Done under a search, with the matches beside", async () => {
+    const t = await made(SEED);
+    t.session.apply({ t: "step", op: "limit", step: "next", limit: 1 });
+    const view = t.session.view();
+    const layout = filterLayout(boardLayout(view, projectBoard(view.plan, view.derived), prefs(["next"])), (id) => id === "d2");
+    expect(boardPages(layout).map((p) => [p.key, p.count, p.limit, p.found])).toEqual([
+      ["now", 1, null, 0],
+      ["next", 2, 1, 0],
+      ["later", 1, null, 0],
+      ["done", 2, null, 1],
+    ]);
   });
 });
 

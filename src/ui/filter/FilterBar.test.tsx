@@ -185,6 +185,16 @@ describe("the filter bar", () => {
     expect([all(".filter-pop"), document.activeElement]).toEqual([[], button("person")]);
   });
 
+  it("goes from one open popover straight to another, which returns the focus to its own button", async () => {
+    const { t } = await assigned();
+    await show(t);
+    open("person");
+    open("step");
+    expect([all(".filter-pop").length, one(".filter-pop").getAttribute("aria-label")]).toEqual([1, "Step"]);
+    fireEvent.click(one('.filter-pop button[aria-label="Close"]'));
+    expect(document.activeElement).toBe(button("step"));
+  });
+
   it("leaves the plan and the view alone when Delete or 2 is pressed on a tick", async () => {
     const { t } = await assigned();
     await show(t);

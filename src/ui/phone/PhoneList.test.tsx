@@ -189,7 +189,7 @@ describe("PhoneList", () => {
     filterBy({ when: "late" });
     expect([one(".none-fits p").textContent, sections(), dims(), all(".plist-top").length]).toEqual(["No task fits this filter. Press Clear to see all tasks.", [], [], 1]);
     fireEvent.click(within(one(".none-fits")).getByRole("button", { name: "Clear" }));
-    expect([stored(), sections().length]).toEqual([BLANK_FILTER, 1]);
+    expect([stored(), sections().length, document.activeElement]).toEqual([BLANK_FILTER, 1, within(one(".phone-filter")).getByRole("button", { name: "Filter" })]);
   });
 
   it("an empty search says whether a filter is on", async () => {
@@ -417,7 +417,7 @@ describe("the phone's filter line", () => {
     expect(line()).toBe("All tasksFilter");
     filterBy({ only: "open", when: "next", values: [{ f: "kind", v: "task" }] });
     expect([line(), sections()]).toEqual([
-      "All tasks (changed)3 of 6 tasksFilter · 2",
+      "All tasks (changed)Filter · 23 of 6 tasks",
       [
         ["Sprint 4", ["Review"]],
         ["Sprint 4 › QA", ["Test"]],
@@ -436,7 +436,7 @@ describe("the phone's filter line", () => {
     tick(sheet, "Running this week");
     tick(sheet, "Open");
     expect(stored()).toEqual({ values: [{ f: "assignee", v: null }], when: "now", only: "open" });
-    expect([line(), sheet.isConnected]).toEqual(["All tasks (changed)3 of 6 tasksFilter · 3", true]);
+    expect([line(), sheet.isConnected]).toEqual(["All tasks (changed)Filter · 33 of 6 tasks", true]);
     fireEvent.click(within(sheet).getByRole("button", { name: "Clear" }));
     expect([stored(), line(), within(sheet).queryByRole("button", { name: "Clear" })]).toEqual([BLANK_FILTER, "All tasksFilter", null]);
     expect(sheet.contains(document.activeElement)).toBe(true);

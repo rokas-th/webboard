@@ -79,6 +79,11 @@
   flex: none;
   align-items: center;
   gap: 8px;
+  margin-left: auto;
+}
+
+.list-count + .list-tools {
+  margin-left: 0;
 }
 
 .tool-btn {

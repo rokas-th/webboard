@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { Sheet } from "../common/Sheet";
 import { FilterNotes } from "../filter/FilterNotes";
 import { MoreParts, ValueTicks, WhenRadios } from "../filter/FilterParts";
+import { NoneFits } from "../filter/NoneFits";
 import { ALL_TASKS, ALL_TASKS_CHANGED, CLEAR, DATES, FILTER, filterButton, PERSON, STEP, tasksText } from "../filter/text";
 import { useFilterEdit, type Filtered } from "../filter/useFiltered";
 import { partsInUse } from "../filter/values";
@@ -24,14 +25,14 @@ export function PhoneFilter({ filtered }: { filtered: Filtered }) {
     <>
       <div className="phone-filter">
         <span className="phone-filter-name">{match === null ? ALL_TASKS : ALL_TASKS_CHANGED}</span>
+        <button type="button" className={match === null ? "tool-btn" : "tool-btn on"} data-filter="open" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
+          {filterButton(partsInUse(ctx, record.filter))}
+        </button>
         {match !== null && (
           <span className="filter-count" role="status">
             {tasksText(count.shown, count.total)}
           </span>
         )}
-        <button type="button" className={match === null ? "tool-btn" : "tool-btn on"} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
-          {filterButton(partsInUse(ctx, record.filter))}
-        </button>
       </div>
       <FilterNotes filtered={filtered} />
       <Sheet open={open} title={FILTER} onClose={() => setOpen(false)}>
@@ -60,4 +61,15 @@ export function PhoneFilter({ filtered }: { filtered: Filtered }) {
       </Sheet>
     </>
   );
+}
+
+export function PhoneNoneFits({ filtered }: { filtered: Filtered }) {
+  const edit = useFilterEdit(filtered);
+  const clear = (): void => {
+    const button = document.querySelector<HTMLElement>('.phone-filter [data-filter="open"]');
+    if (button === null) throw new Error("PhoneFilter: no Filter button to focus");
+    button.focus();
+    edit.clear();
+  };
+  return <NoneFits onClear={clear} />;
 }

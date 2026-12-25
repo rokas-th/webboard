@@ -509,12 +509,14 @@ function states() {
     unclipped(".filter-bar .filter-btn-text"),
     oneLine(".filter-bar"),
     oneLine(".list-status"),
+    trailsIn(".list-status > .list-tools", ".list-status", 0, ".list-status > .list-count"),
   ];
   const filterOn = (shown) => [
     expect('.filter-bar [data-filter="clear"]', "Clear"),
     expect('.filter-bar .filter-count[role="status"]', `${shown} of 22 tasks`),
     count("table.list tbody tr[data-lrow]", shown),
     count(".list-status .list-count", 0),
+    trailsIn(".list-status > .list-tools", ".list-status", 0, ".list-status > .sort-summary"),
     inWindow(".filter-bar .filter-count"),
     uncovered(".filter-bar button"),
   ];
@@ -2437,6 +2439,8 @@ function states() {
     expect(".phone-filter button", "Filter · 2"),
     oneLine(".phone-filter"),
     inWindow(".sheet"),
+    style(".filter-sheet", "padding-left", "20px"),
+    trailsIn(".phone-filter > .filter-count", ".phone-filter", 0, ".phone-filter > button"),
     hitChrome("filterSheet"),
     reveal('.filter-sheet [data-filter="clear"]'),
     { hit44: ['.filter-sheet [data-filter="clear"]'] },
@@ -2451,7 +2455,7 @@ function states() {
       place: listPlace,
       sizes,
       filter: filterOf({ values: [{ f: "kind", v: "milestone" }], only: "done" }),
-      actions: [expect(".none-fits p", "No task fits this filter. Press Clear to see all tasks."), count(".phone-list .prow", 0), inWindow(".none-fits"), { hit44: [".none-fits button"] }, click(".none-fits button", "Clear"), count(".phone-list .prow", 22)],
+      actions: [expect(".none-fits p", "No task fits this filter. Press Clear to see all tasks."), count(".phone-list .prow", 0), inWindow(".none-fits"), { hit44: [".none-fits button"] }, click(".none-fits button", "Clear"), count(".phone-list .prow", 22), focusOn('.phone-filter [data-filter="open"]')],
     });
   });
   add("phone-plans", "phone-plans", {

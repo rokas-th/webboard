@@ -820,6 +820,23 @@ describe("PhoneBoard cards", () => {
     expect(live.ui.query).toBe("");
     expect(document.querySelector("[data-filter-chip]")).toBeNull();
   });
+
+  it("keeps the full count and the limit of a hidden and a folded page under a search, and says beside them how many match", async () => {
+    window.localStorage.setItem(boardKey(TEST_PLAN), JSON.stringify({ v: 2, hidden: ["next"], folded: [], doneOpen: false }));
+    const t = await made(SEED);
+    act(() => {
+      t.session.apply({ t: "toStep", items: ["w"], step: "next" });
+      t.session.apply({ t: "step", op: "limit", step: "next", limit: 2 });
+    });
+    shown(t, { query: "d1" });
+    const texts = (key: string): (string | null)[] => all(".page-body p", page(key)).map((e) => e.textContent);
+    expect(texts("next")).toEqual(["Hidden on this device: 3 items.", "None of them matches “d1”."]);
+    expect(texts("done")).toEqual(["Collapsed on this device: 1 item.", "1 of them matches “d1”."]);
+    const badge = one(".step-tab-count", tab("next"));
+    expect([badge.textContent, badge.classList.contains("over"), tab("next").getAttribute("aria-label")]).toEqual(["3/2", true, "Next, hidden on this device, 3 items"]);
+    act(() => live.setUi({ query: "" }));
+    expect(texts("next")).toEqual(["Hidden on this device: 3 items."]);
+  });
 });
 
 const PAGE_TOP = 100;

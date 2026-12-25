@@ -11,6 +11,8 @@ export const foldedText = (n: number): string => `Collapsed on this device: ${it
 
 export const hiddenPageText = (n: number): string => `Hidden on this device: ${items(n)}.`;
 
+export const matchesHereText = (n: number, query: string): string => `${n === 0 ? "None" : n} of them ${n > 1 ? "match" : "matches"} ${q(query)}.`;
+
 export const stepTabLabel = (name: string, n: number, kind: "noStep" | "step" | "folded" | "hidden", limit: number | null): string => {
   if (kind === "hidden") return `${name}, hidden on this device, ${items(n)}`;
   if (kind === "folded") return `${name}, ${items(n)}, collapsed`;

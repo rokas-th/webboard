@@ -62,7 +62,7 @@ export function FilterBar({ filtered }: { filtered: Filtered }) {
         )}
       </div>
       <FilterNotes filtered={filtered} />
-      {opened !== null && <FilterPopover part={opened.part} anchor={opened.anchor} filtered={filtered} edit={edit} onClose={() => setOpened(null)} />}
+      {opened !== null && <FilterPopover key={opened.part} part={opened.part} anchor={opened.anchor} filtered={filtered} edit={edit} onClose={() => setOpened(null)} />}
     </>
   );
 }

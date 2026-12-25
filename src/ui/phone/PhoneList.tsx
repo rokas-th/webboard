@@ -18,10 +18,10 @@ import { Highlight } from "../search/Highlight";
 import { searchMatcher } from "../search/match";
 import { SearchBox } from "../search/SearchField";
 import { countText } from "../search/text";
-import { NoneFits } from "../filter/NoneFits";
-import { emptyListText, useFilterEdit, type Filtered } from "../filter/useFiltered";
+import { emptyListText, type Filtered } from "../filter/useFiltered";
 import { useDateStyle, useMe } from "../DeviceProvider";
 import { useUiValue } from "../state";
+import { PhoneNoneFits } from "./PhoneFilter";
 
 export const PHONE_EMPTY_PLAN = "No items yet. Add one with +.";
 
@@ -98,7 +98,6 @@ export function PhoneList(p: { session: PlanSession; filtered: Filtered; onOpen:
   const match = useMemo(() => searchMatcher(ctx, q), [ctx, q]);
   const { filtered } = p;
   const filter = filtered.match;
-  const edit = useFilterEdit(filtered);
   const kept = ui.kept;
   const model = useMemo(() => listModel(ctx, prefs, { filter, kept, search: match }), [ctx, prefs, filter, kept, match]);
   const listed = useMemo(() => planOrder(ctx).length, [ctx]);
@@ -245,7 +244,7 @@ export function PhoneList(p: { session: PlanSession; filtered: Filtered; onOpen:
       </div>
       <ListBar prefs={prefs} count={count} tools={false} onPrefs={setPrefs} />
       {moves.note}
-      {noneFits && <NoneFits onClear={edit.clear} />}
+      {noneFits && <PhoneNoneFits filtered={filtered} />}
       {empty !== null && <p className="dim">{empty}</p>}
       {model.sections.map((s) => (
         <section key={s.key} className="psec">
