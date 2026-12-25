@@ -4,12 +4,13 @@ import { clearToasts } from "../../design/ui/Toast";
 import type { ItemId } from "../../domain/model";
 import { READ_ONLY, type PlanSession } from "../../store/session";
 import { seedPanesClosed } from "../../test/panes";
-import { setPlatform, IPAD } from "../../test/platform";
+import { IPAD, LINUX, setPlatform } from "../../test/platform";
 import { testSession, type SeedItem, type TestSession } from "../../test/session";
 import { setScreen } from "../../test/setup";
 import { shellFor } from "../../test/shell";
 import { resetTauri } from "../../test/tauriMock";
 import { withSync } from "../../test/withSync";
+import { STALE_CONFIRM } from "../common/NativeConfirm";
 import type { PaneKey } from "../../design/ui/panes";
 import { PLACE_KEY, useUi, type UiState } from "../state";
 
@@ -174,5 +175,375 @@ describe("picked tasks another device trashed", () => {
     });
     expect(picked()).toEqual(["c", "u"]);
     expect(toastTexts()).toEqual([]);
+  });
+});
+
+const row = (id: ItemId): HTMLElement => {
+  const el = document.querySelector<HTMLElement>(`tr[data-lrow="${id}"]`);
+  if (el === null) throw new Error(`no row ${id}`);
+  return el;
+};
+
+const boxes = (): HTMLElement[] => screen.queryAllByRole("checkbox", { name: /^Select “/ });
+
+const box = (name: string): HTMLElement => screen.getByRole("checkbox", { name: `Select “${name}”` });
+
+const ticked = (): (string | null)[] => boxes().filter((b) => b.getAttribute("aria-checked") === "true").map((b) => b.getAttribute("aria-label"));
+
+type Mods = { metaKey?: boolean; ctrlKey?: boolean; shiftKey?: boolean };
+
+const press = (id: ItemId, mods: Mods = {}): void => {
+  const at = { bubbles: true, button: 0, pointerId: 1, pointerType: "mouse", clientX: 60, clientY: 60, ...mods };
+  act(() => {
+    row(id).dispatchEvent(new PointerEvent("pointerdown", at));
+    row(id).dispatchEvent(new PointerEvent("pointerup", at));
+  });
+};
+
+const bar = (): HTMLElement | null => screen.queryByRole("toolbar", { name: "Selected tasks" });
+
+const barButton = (name: string): HTMLElement => {
+  const el = bar();
+  if (el === null) throw new Error("no selection bar");
+  return within(el).getByRole("button", { name });
+};
+
+const said = (): string | null | undefined => bar()?.querySelector('[role="status"]')?.textContent;
+
+const key = (k: string, mods: Mods & { altKey?: boolean; code?: string } = {}, on: Element = document.body): boolean => fireEvent.keyDown(on, { key: k, code: mods.code ?? k, ...mods });
+
+const menuRows = (): [string | null, string | null][] => [...document.querySelectorAll(".context-menu-row")].map((r) => [r.textContent, r.getAttribute("aria-checked")]);
+
+const choose = (menu: string, name: string): void => {
+  act(() => barButton(menu).focus());
+  fireEvent.click(barButton(menu));
+  const found = [...document.querySelectorAll<HTMLElement>(".context-menu-row")].find((r) => r.textContent === name);
+  if (found === undefined) throw new Error(`no row ${name} in ${menu}`);
+  fireEvent.click(found, { detail: 0 });
+};
+
+const startOf = (t: TestSession, id: ItemId): string | null | undefined => t.session.view().plan.items.get(id)?.schedule?.start;
+
+const parentOf = (t: TestSession, id: ItemId): ItemId | null | undefined => t.session.view().plan.items.get(id)?.place.parent;
+
+const addPerson = (t: TestSession, name: string): string => {
+  act(() => {
+    t.session.apply({ t: "person", op: "add", name, initials: name.slice(0, 2).toUpperCase(), colour: "sky", after: null });
+  });
+  const found = t.session.view().people.people.find((p) => p.name === name);
+  if (found === undefined) throw new Error(`no person ${name}`);
+  clearToasts();
+  return found.id;
+};
+
+describe("picking rows in the List", () => {
+  it("gives every task a tick box, and one tick opens the task as a click does", async () => {
+    await shown();
+    expect(boxes().map((b) => b.getAttribute("aria-label"))).toEqual(["Select “Pour footings”", "Select “Raise walls”", "Select “Order glass”", "Select “Plan opening”"]);
+    expect(ticked()).toEqual([]);
+    fireEvent.click(box("Raise walls"));
+    expect([uiNow().selected, ticked(), bar()]).toEqual(["b", ["Select “Raise walls”"], null]);
+  });
+
+  it("shows the bar and the plan from the second tick on, marks the rows, and hides the bar again at one", async () => {
+    await shown();
+    fireEvent.click(box("Pour footings"));
+    fireEvent.click(box("Order glass"));
+    expect([picked(), said(), panelTitle()]).toEqual([["a", "c"], "2 selected", "Plan"]);
+    expect(["a", "b", "c"].map((id) => row(id).classList.contains("selected"))).toEqual([true, false, true]);
+    fireEvent.click(box("Pour footings"));
+    expect([uiNow().selected, bar()]).toEqual(["c", null]);
+  });
+
+  it("adds with ⌘, takes a range with Shift on a row or a box, and ends the set on a plain click", async () => {
+    await shown();
+    press("a");
+    press("c", { metaKey: true });
+    expect(picked()).toEqual(["a", "c"]);
+    press("a");
+    press("c", { shiftKey: true });
+    expect(picked()).toEqual(["a", "b", "c"]);
+    fireEvent.click(box("Plan opening"), { shiftKey: true });
+    expect(picked()).toEqual(["a", "b", "c", "u"]);
+    press("b");
+    expect([picked(), uiNow().selected, bar()]).toEqual([[], "b", null]);
+  });
+
+  it("never opens the item modal on two quick ⌘ clicks", async () => {
+    await shown();
+    press("a", { metaKey: true });
+    press("a", { metaKey: true });
+    expect([uiNow().dialog, uiNow().selected]).toEqual([null, null]);
+  });
+
+  it("leaves a macOS Ctrl click to the system and takes it as a pick elsewhere", async () => {
+    await shown();
+    press("a");
+    press("c", { ctrlKey: true });
+    expect([picked(), uiNow().selected]).toEqual([[], "a"]);
+    cleanup();
+    setPlatform(LINUX);
+    await shown();
+    press("a");
+    press("c", { ctrlKey: true });
+    expect(picked()).toEqual(["a", "c"]);
+  });
+
+  it("marks no page text on a Shift click, and focuses the row instead", async () => {
+    await shown();
+    expect(fireEvent.mouseDown(row("b"), { shiftKey: true })).toBe(false);
+    expect(document.activeElement).toBe(row("b"));
+    expect(fireEvent.mouseDown(row("c"))).toBe(true);
+  });
+
+  it("offers nothing to pick in a read-only plan", async () => {
+    const t = await shown();
+    act(() => t.session.setReadOnly(READ_ONLY));
+    expect([boxes(), screen.queryByRole("button", { name: "Select" }), document.querySelector("table.rows-pick")]).toEqual([[], null, null]);
+    press("a");
+    press("c", { metaKey: true });
+    expect([picked(), uiNow().selected]).toEqual([[], "c"]);
+    expect(key("a", { metaKey: true })).toBe(true);
+  });
+});
+
+describe("select mode", () => {
+  it("picks with plain clicks, shows the bar for one, and clears when it is done", async () => {
+    await shown();
+    press("a");
+    const button = screen.getByRole("button", { name: "Select" });
+    expect(button.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(button);
+    expect([picked(), said(), panelTitle()]).toEqual([["a"], "1 selected", "Plan"]);
+    press("b");
+    press("a");
+    expect([picked(), said()]).toEqual([["b"], "1 selected"]);
+    const done = screen.getByRole("button", { name: "Done selecting" });
+    expect(done.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(done);
+    expect([picked(), uiNow().selecting, uiNow().selected, bar()]).toEqual([[], false, null, null]);
+  });
+
+  it("starts with a tick where the inspector would cover the rows", async () => {
+    setPlatform(IPAD);
+    setScreen(834, 1194);
+    await shown({ ipad: true });
+    fireEvent.click(box("Pour footings"));
+    expect([picked(), uiNow().selecting, said(), screen.queryByRole("dialog", { name: "Inspector" })]).toEqual([["a"], true, "1 selected", null]);
+  });
+});
+
+describe("keys with several tasks selected", () => {
+  it("takes ⌘A for all shown, and Esc clears the set and select mode", async () => {
+    await shown();
+    expect(key("a", { metaKey: true, code: "KeyA" })).toBe(false);
+    expect(picked()).toEqual(["a", "b", "c", "u"]);
+    setUiNow({ selecting: true });
+    key("Escape");
+    expect([picked(), uiNow().selecting, uiNow().selected]).toEqual([[], false, null]);
+    setUiNow({ query: "site works" });
+    key("a", { metaKey: true, code: "KeyA" });
+    expect(picked()).toEqual(["a", "b"]);
+  });
+
+  it("closes an open menu on Esc before it clears the set", async () => {
+    await shown();
+    pick("a", "b");
+    fireEvent.click(barButton("Step"));
+    key("Escape", {}, document.activeElement ?? document.body);
+    expect([document.querySelector(".context-menu"), picked()]).toEqual([null, ["a", "b"]]);
+    key("Escape", {}, document.activeElement ?? document.body);
+    expect(picked()).toEqual([]);
+  });
+
+  it("closes the inspector drawer on ⌘A", async () => {
+    setPlatform(IPAD);
+    setScreen(834, 1194);
+    await shown({ ipad: true });
+    press("a");
+    const expanded = (): string | null => screen.getByRole("button", { name: "Inspector" }).getAttribute("aria-expanded");
+    expect(expanded()).toBe("true");
+    key("a", { metaKey: true, code: "KeyA" });
+    expect(expanded()).toBe("false");
+    expect([picked(), uiNow().selecting]).toEqual([["a", "b", "c", "u"], true]);
+  });
+
+  it("moves the set by days, sets its step and trashes it, each one undo step", async () => {
+    const t = await shown();
+    pick("a", "c");
+    const apply = vi.spyOn(t.session, "apply");
+    key("ArrowRight");
+    expect([startOf(t, "a"), startOf(t, "c")]).toEqual(["2026-11-11", "2026-11-17"]);
+    key("ArrowLeft", { altKey: true });
+    key("3", { metaKey: true, altKey: true, code: "Digit3" });
+    key("Delete");
+    expect(apply.mock.calls.map(([i]) => i)).toEqual([
+      { t: "move", items: ["a", "c"], days: 1 },
+      { t: "move", items: ["a", "c"], days: -5 },
+      { t: "toStep", items: ["a", "c"], step: "later" },
+      { t: "trash", items: ["a", "c"] },
+    ]);
+    act(() => {
+      t.session.undo();
+    });
+    expect(["a", "c"].map((id) => t.session.view().plan.items.get(id)?.trashed)).toEqual([false, false]);
+  });
+
+  it("does nothing on a row for Space, Return and Alt with the arrows", async () => {
+    const t = await shown();
+    pick("a", "b");
+    const apply = vi.spyOn(t.session, "apply");
+    act(() => row("b").focus());
+    expect([key(" ", {}, row("b")), key("Enter", {}, row("b"))]).toEqual([false, false]);
+    key("ArrowDown", { altKey: true }, row("b"));
+    key("ArrowDown", { metaKey: true }, row("b"));
+    key("ArrowRight", { shiftKey: true }, row("b"));
+    key("d", { metaKey: true }, row("b"));
+    expect([picked(), uiNow().dialog, uiNow().naming]).toEqual([["a", "b"], null, null]);
+    expect(apply).not.toHaveBeenCalled();
+  });
+});
+
+describe("the selection bar", () => {
+  it("is one Tab stop, and the arrows move between its buttons and move no dates", async () => {
+    const t = await shown();
+    pick("a", "b");
+    const apply = vi.spyOn(t.session, "apply");
+    const el = bar();
+    if (el === null) throw new Error("no selection bar");
+    const buttons = within(el).getAllByRole("button");
+    expect(buttons.map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Step", "Assign", "Move dates", "Group", "Delete", "Clear selection"]);
+    expect(buttons.map((b) => b.tabIndex)).toEqual([0, -1, -1, -1, -1, -1]);
+    act(() => buttons[0].focus());
+    key("ArrowRight", {}, buttons[0]);
+    expect(document.activeElement).toBe(buttons[1]);
+    expect(buttons.map((b) => b.tabIndex)).toEqual([-1, 0, -1, -1, -1, -1]);
+    key("ArrowLeft", {}, buttons[1]);
+    key("ArrowLeft", {}, buttons[0]);
+    expect(document.activeElement).toBe(buttons[5]);
+    key("ArrowLeft", { altKey: true }, buttons[5]);
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  it("tells the page its height while it shows", async () => {
+    await shown();
+    const root = document.documentElement;
+    pick("a", "b");
+    expect([root.dataset.selbar, root.style.getPropertyValue("--selbar-h")]).toEqual(["", "0px"]);
+    setUiNow({ selected: null });
+    expect([root.dataset.selbar, root.style.getPropertyValue("--selbar-h")]).toEqual([undefined, ""]);
+  });
+
+  it("sets the step from a titled menu with a close button, keeps the set, and gives the focus back", async () => {
+    const t = await shown();
+    pick("a", "b");
+    act(() => barButton("Step").focus());
+    fireEvent.click(barButton("Step"));
+    expect(barButton("Step").getAttribute("aria-expanded")).toBe("true");
+    expect([document.querySelector(".context-menu-heading")?.textContent, document.querySelector(".context-menu .menu-close") !== null]).toEqual(["Set the step", true]);
+    expect(menuRows().map(([title]) => title)).toEqual(["Now", "Next", "Later", "Done"]);
+    const apply = vi.spyOn(t.session, "apply");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Later" }), { detail: 0 });
+    expect(apply.mock.calls.map(([i]) => i)).toEqual([{ t: "toStep", items: ["a", "b"], step: "later" }]);
+    expect(toastTexts()[0]).toMatch(/^2 tasks set to Later\./);
+    expect([picked(), document.activeElement]).toEqual([["a", "b"], barButton("Step")]);
+  });
+
+  it("ticks a person every picked task has, adds one to the rest, takes one off all, and clears everybody", async () => {
+    const t = await shown();
+    const ada = addPerson(t, "Ada");
+    addPerson(t, "Noor");
+    act(() => {
+      t.session.apply({ t: "assign", items: ["a"], person: ada });
+    });
+    pick("a", "b");
+    const held = (): (readonly string[])[] => ["a", "b"].map((id) => (t.session.view().people.assignees.get(id) ?? []).flatMap((x) => (x.kind === "live" ? [x.person.name] : [])));
+    fireEvent.click(barButton("Assign"));
+    expect(menuRows().sort()).toEqual([["Ada", "false"], ["Nobody", null], ["Noor", "false"]]);
+    fireEvent.click(barButton("Assign"));
+    choose("Assign", "Ada");
+    expect(held()).toEqual([["Ada"], ["Ada"]]);
+    fireEvent.click(barButton("Assign"));
+    expect(menuRows().sort()).toEqual([["Ada", "true"], ["Nobody", null], ["Noor", "false"]]);
+    fireEvent.click(barButton("Assign"));
+    choose("Assign", "Ada");
+    expect(held()).toEqual([[], []]);
+    choose("Assign", "Noor");
+    choose("Assign", "Nobody");
+    expect(held()).toEqual([[], []]);
+  });
+
+  it("moves dates by days and by the plan's own week", async () => {
+    const t = await shown();
+    pick("a", "c");
+    fireEvent.click(barButton("Move dates"));
+    expect([document.querySelector(".context-menu-heading")?.textContent, menuRows().map(([title]) => title)]).toEqual([
+      "Move by working days",
+      ["1 week earlier", "1 day earlier", "1 day later", "1 week later", "2 weeks later"],
+    ]);
+    fireEvent.click(barButton("Move dates"));
+    choose("Move dates", "1 week later");
+    expect([startOf(t, "a"), startOf(t, "c")]).toEqual(["2026-11-17", "2026-11-23"]);
+  });
+
+  it("moves into a group by its path, and out of every group", async () => {
+    const t = await shown({ seed: [...SEED, { id: "h", name: "North wing", kind: "group", parent: "g" }] });
+    pick("c", "u");
+    fireEvent.click(barButton("Group"));
+    expect(menuRows().map(([title]) => title)).toEqual(["Site works", "Site works › North wing", "Not in a group"]);
+    fireEvent.click(barButton("Group"));
+    choose("Group", "Site works › North wing");
+    expect([parentOf(t, "c"), parentOf(t, "u")]).toEqual(["h", "h"]);
+    choose("Group", "Not in a group");
+    expect([parentOf(t, "c"), parentOf(t, "u")]).toEqual([null, null]);
+  });
+
+  it("deletes the set, goes, and hands the focus to the first row", async () => {
+    const t = await shown();
+    pick("a", "b");
+    act(() => barButton("Delete").focus());
+    fireEvent.click(barButton("Delete"));
+    expect(["a", "b"].map((id) => t.session.view().plan.items.get(id)?.trashed)).toEqual([true, true]);
+    expect([picked(), bar(), document.activeElement]).toEqual([[], null, row("c")]);
+    expect(toastTexts()).toEqual([expect.stringMatching(/^2 tasks moved to the Trash\./)]);
+    fireEvent.click(within(document.querySelector<HTMLElement>(".toasts") ?? document.body).getByRole("button", { name: "Undo" }));
+    expect(["a", "b"].map((id) => t.session.view().plan.items.get(id)?.trashed)).toEqual([false, false]);
+  });
+
+  it("clears on its close button and hands the focus to the last picked row", async () => {
+    await shown();
+    pick("a", "b");
+    act(() => barButton("Clear selection").focus());
+    fireEvent.click(barButton("Clear selection"));
+    expect([picked(), uiNow().selected, bar(), document.activeElement]).toEqual([[], null, null, row("b")]);
+  });
+
+  it("hands the focus to the plan head when no row is left", async () => {
+    await shown();
+    key("a", { metaKey: true, code: "KeyA" });
+    act(() => barButton("Delete").focus());
+    fireEvent.click(barButton("Delete"));
+    expect(document.activeElement?.closest(".plan-head")).not.toBeNull();
+  });
+
+  it("changes nothing when the chosen group went to the Trash while the menu was open", async () => {
+    const t = await shown({ seed: [...SEED, { id: "h", name: "North wing", kind: "group" }] });
+    pick("c", "u");
+    fireEvent.click(barButton("Group"));
+    await otherDevice(t, ["h"]);
+    const apply = vi.spyOn(t.session, "apply");
+    fireEvent.click(screen.getByRole("menuitem", { name: "North wing" }), { detail: 0 });
+    expect(apply).not.toHaveBeenCalled();
+    expect(toastTexts()).toContain(STALE_CONFIRM);
+  });
+
+  it("edits what is still picked when a task left the set while the menu was open", async () => {
+    const t = await shown();
+    pick("a", "b", "c");
+    fireEvent.click(barButton("Step"));
+    await otherDevice(t, ["b"]);
+    const apply = vi.spyOn(t.session, "apply");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Later" }), { detail: 0 });
+    expect(apply.mock.calls.map(([i]) => i)).toEqual([{ t: "toStep", items: ["a", "c"], step: "later" }]);
   });
 });

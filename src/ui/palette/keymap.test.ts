@@ -5,8 +5,44 @@ const codeOf = (key: string): string => (/^[a-z]$/i.test(key) ? `Key${key.toUppe
 
 const k = (key: string, o: Partial<KeyInput> = {}): KeyInput => ({ key, code: codeOf(key), metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, ...o });
 
-const MAC: KeyState = { command: true, typing: false, dialog: false, selected: false, control: false, listMode: "column", timeline: true };
+const MAC: KeyState = { command: true, typing: false, dialog: false, selected: false, picked: false, pickable: true, control: false, listMode: "column", timeline: true };
 const PC: KeyState = { ...MAC, command: false };
+
+describe("keys with several items selected", () => {
+  const SET: KeyState = { ...MAC, picked: true };
+  const all = k("a", { metaKey: true });
+
+  it("selects all shown on ⌘A on the Mac and Ctrl A elsewhere, with or without a set", () => {
+    expect([keyToCommand(all, MAC), keyToCommand(all, SET), keyToCommand(k("a", { ctrlKey: true }), PC)]).toEqual(["select-all", "select-all", "select-all"]);
+    expect([keyToCommand(k("a", { ctrlKey: true }), MAC), keyToCommand(k("a", { metaKey: true }), PC)]).toEqual([null, null]);
+  });
+
+  it("leaves ⌘A to a text field, a dialog, Shift, Alt, and a plan nothing can be picked in", () => {
+    expect([keyToCommand(all, { ...MAC, typing: true }), keyToCommand(all, { ...MAC, dialog: true }), keyToCommand(all, { ...MAC, pickable: false })]).toEqual([null, null, null]);
+    expect([keyToCommand(k("A", { metaKey: true, shiftKey: true }), MAC), keyToCommand(k("å", { code: "KeyA", metaKey: true, altKey: true }), MAC)]).toEqual([null, null]);
+  });
+
+  it("moves, trashes, steps and clears the set", () => {
+    expect([k("ArrowLeft"), k("ArrowRight"), k("ArrowLeft", { altKey: true }), k("ArrowRight", { altKey: true })].map((e) => keyToCommand(e, SET))).toEqual(["nudge-1", "nudge+1", "nudge-5", "nudge+5"]);
+    expect([k("Delete"), k("Backspace"), k("Escape")].map((e) => keyToCommand(e, SET))).toEqual(["trash", "trash", "deselect"]);
+    expect(keyToCommand(k("¡", { code: "Digit3", metaKey: true, altKey: true }), SET)).toBe("to-step-3");
+    expect([k("ArrowDown"), k("ArrowUp"), k("j"), k("k")].map((e) => keyToCommand(e, SET))).toEqual(["select-next", "select-prev", "select-next", "select-prev"]);
+  });
+
+  it("does nothing on the keys of a single item", () => {
+    const single = [
+      k("ArrowLeft", { shiftKey: true }),
+      k("ArrowRight", { shiftKey: true, altKey: true }),
+      k("ArrowUp", { altKey: true }),
+      k("ArrowDown", { altKey: true }),
+      k("ArrowDown", { metaKey: true }),
+      k("d", { metaKey: true }),
+      k(" "),
+      k("Enter"),
+    ];
+    expect(single.map((e) => keyToCommand(e, SET))).toEqual(single.map(() => null));
+  });
+});
 
 describe("keyToCommand on macOS", () => {
   it("opens the palette on ⌘K even while typing, and not while a dialog is open", () => {

@@ -22,6 +22,8 @@ export const OWN_EXCEPTIONS: readonly OwnException[] = [
   { file: "../styles/list.css", property: "padding-right", value: "22px", count: 1, reason: "half-tap" },
   { file: "../styles/list.css", property: "padding-left", value: "22px", count: 1, reason: "half-tap" },
   { file: "../styles/list.css", property: "padding-right", value: "44px", count: 1, reason: "two-half-taps" },
+  { file: "../styles/pick.css", property: "padding-left", value: "calc(2 * var(--tap))", count: 1, reason: "two-taps" },
+  { file: "../styles/pick.css", property: "padding-bottom", value: "calc(30px + env(safe-area-inset-bottom) + var(--selbar-h))", count: 1, reason: "bar-height" },
   { file: "../styles/print.css", property: "margin", value: "12mm", count: 1, reason: "print" },
   { file: "../styles/print.css", property: "margin", value: "0 0 1mm", count: 1, reason: "print" },
   { file: "../styles/print.css", property: "margin", value: "0 0 4mm", count: 1, reason: "print" },

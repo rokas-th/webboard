@@ -463,6 +463,7 @@ html:is([data-os="ios"], [data-os="android"]) .popover > .popover-close {
 }
 
 .view {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;

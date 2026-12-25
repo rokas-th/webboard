@@ -1,0 +1,201 @@
+.pick-box {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  padding: 0;
+  color: transparent;
+  background: transparent;
+  border: none;
+  touch-action: pan-x pan-y;
+}
+
+.pick-box:focus-visible {
+  outline-offset: -2px;
+}
+
+.pick-mark {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--dim);
+  border-radius: var(--r-tag);
+  opacity: 0.55;
+}
+
+.pick-mark svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+
+.picking .pick-mark,
+.pick-box:focus-visible .pick-mark {
+  opacity: 1;
+}
+
+.pick-box[aria-checked="true"] .pick-mark {
+  color: var(--void);
+  background: var(--cyan);
+  border-color: var(--cyan);
+  opacity: 1;
+}
+
+@media (hover: hover) {
+  .pick-box:hover:not(:disabled) {
+    color: transparent;
+    background: transparent;
+    border-color: transparent;
+  }
+
+  tr:hover > td > .pick-box .pick-mark {
+    opacity: 1;
+  }
+
+  .pick-box:hover .pick-mark {
+    border-color: var(--cyan);
+  }
+}
+
+:where(html:is([data-os="ios"], [data-os="android"])) .pick-box:active:not(:disabled) {
+  color: transparent;
+  background: transparent;
+  border-color: transparent;
+}
+
+table.list.rows-pick th:first-child,
+table.list.rows-pick tr[data-lrow] td.item {
+  padding-left: 32px;
+}
+
+table.list.rows-move.rows-pick th:first-child,
+table.list.rows-move.rows-pick tr[data-lrow] td.item {
+  padding-left: 48px;
+}
+
+table.list.rows-pick .row-grip {
+  left: 26px;
+}
+
+html:is([data-os="ios"], [data-os="android"]) .pick-box {
+  width: var(--tap);
+}
+
+html:is([data-os="ios"], [data-os="android"]) table.list.rows-pick th:first-child,
+html:is([data-os="ios"], [data-os="android"]) table.list.rows-pick tr[data-lrow] td.item {
+  padding-left: var(--tap);
+}
+
+html:is([data-os="ios"], [data-os="android"]) table.list.rows-move.rows-pick th:first-child,
+html:is([data-os="ios"], [data-os="android"]) table.list.rows-move.rows-pick tr[data-lrow] td.item {
+  padding-left: calc(2 * var(--tap));
+}
+
+html:is([data-os="ios"], [data-os="android"]) table.list.rows-pick .row-grip {
+  left: var(--tap);
+}
+
+.filter-bar [data-select-mode] {
+  flex: none;
+}
+
+.selbar {
+  position: absolute;
+  right: 0;
+  bottom: calc(18px + env(safe-area-inset-bottom));
+  left: 0;
+  z-index: var(--z-float);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  max-width: calc(100% - 20px);
+  margin-inline: auto;
+  padding: 8px 12px;
+  background: var(--panel-2);
+  border: 1px solid var(--cyan-dim);
+  border-radius: var(--r-sheet);
+  box-shadow: var(--e-pop);
+}
+
+.selbar-count {
+  margin-right: 4px;
+  font-size: var(--fs-body-l);
+  font-weight: 600;
+  color: var(--cyan);
+  white-space: nowrap;
+}
+
+.selbar-close {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--dim);
+  background: transparent;
+  border: none;
+  border-radius: var(--r-round);
+  isolation: isolate;
+}
+
+.selbar-close svg {
+  width: 12px;
+  height: 12px;
+}
+
+@media (hover: hover) {
+  .selbar-close:hover:not(:disabled) {
+    color: var(--cyan);
+    background: transparent;
+    border-color: transparent;
+  }
+}
+
+:where(html:is([data-os="ios"], [data-os="android"])) .selbar-close:active:not(:disabled) {
+  color: var(--cyan);
+  background: transparent;
+  border-color: transparent;
+}
+
+html:is([data-os="ios"], [data-os="android"]) .selbar-close {
+  position: relative;
+  width: var(--tap);
+  height: var(--tap);
+}
+
+html:is([data-os="ios"], [data-os="android"]) .selbar-close::after {
+  content: "";
+  position: absolute;
+  inset: 7px;
+  z-index: -1;
+  border-radius: var(--r-round);
+  background: rgba(var(--line-rgb), 0.9);
+}
+
+html:is([data-os="ios"], [data-os="android"]) .selbar-close svg {
+  width: 14px;
+  height: 14px;
+}
+
+html[data-selbar] .list-wrap {
+  scroll-padding-bottom: calc(30px + env(safe-area-inset-bottom) + var(--selbar-h));
+  padding-bottom: calc(30px + env(safe-area-inset-bottom) + var(--selbar-h));
+}
+
+html[data-selbar] .toasts {
+  bottom: calc(30px + env(safe-area-inset-bottom) + var(--selbar-h));
+}
+
+@media (max-height: 280px) {
+  html[data-selbar] .toasts {
+    bottom: calc(12px + env(safe-area-inset-bottom));
+  }
+}

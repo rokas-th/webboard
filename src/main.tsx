@@ -18,6 +18,7 @@ import "./styles/board.css";
 import "./styles/people.css";
 import "./styles/list.css";
 import "./styles/filter.css";
+import "./styles/pick.css";
 import "./styles/panel.css";
 import "./styles/detail.css";
 import "./styles/calendar.css";

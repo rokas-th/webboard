@@ -449,6 +449,13 @@ describe("rows that cannot be moved", () => {
     expect(orderIn(t, "S")).toEqual(["a", "b", "c"]);
   });
 
+  it("has no tick box on a ghost row, and the box before the handle on the others", async () => {
+    const { t, p } = await deleteClash();
+    sessions.push(p.session);
+    await listOf(t);
+    expect(all(".pick-box").map((e) => [e.closest("tr")?.dataset.lrow, e.nextElementSibling?.classList.contains("row-grip")])).toEqual([["B", true]]);
+  });
+
   it("shows no handle on a ghost row, and Alt on it moves nothing, not even the selected row", async () => {
     const { t, p } = await deleteClash();
     sessions.push(p.session);

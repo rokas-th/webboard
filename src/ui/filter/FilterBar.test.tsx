@@ -402,6 +402,17 @@ describe("the filter bar", () => {
   });
 });
 
+describe("the Select button", () => {
+  it("stands after Save as view and before the count, in the List alone for now", async () => {
+    const { t, ada } = await assigned();
+    store({ values: [{ f: "assignee", v: ada }] });
+    await show(t);
+    expect([...one(".filter-bar").children].map((e) => e.textContent).slice(-3)).toEqual(["Save as view…", "Select", "2 of 5 tasks"]);
+    fireEvent.click(screen.getByRole("tab", { name: "Board" }));
+    expect(screen.queryByRole("button", { name: "Select" })).toBeNull();
+  });
+});
+
 describe("the saved views over the filter", () => {
   const OPEN: SavedView = { id: "view1", name: "Open work", tab: "board", filter: { ...BLANK_FILTER, only: "open" } };
   const LATE: SavedView = { id: "view2", name: "Late", tab: "list", filter: { ...BLANK_FILTER, when: "late" } };

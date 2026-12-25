@@ -547,6 +547,20 @@ test("aligned in chart mode skips the outline rows a collapsed outline does not 
   await assert.rejects(act(body(42), { aligned: "rows" }));
 });
 
+test("clickWith aims at a matched box and carries the modifiers, and fails a covered or missing one", async () => {
+  const box = '<div class="name" style="width: 100px; height: 20px">Dome</div>';
+  assert.deepEqual(await act(box, { clickWith: [".name", 4] }), { at: [6, 10], modifiers: 4 });
+  assert.equal((await act(`${box}<div class="lid" style="position: fixed; inset: 0"></div>`, { clickWith: [".name", 8] })).fail, ".name is covered at 6,10 by div.lid");
+  assert.match((await act("<p>x</p>", { clickWith: [".name", 4] })).fail, /^no \.name/);
+});
+
+test("endsAbove passes a box that stops above another and fails one that reaches it or a missing one", async () => {
+  const at = (top, name) => `<div class="${name}" style="position: fixed; top: ${top}px; left: 0; width: 50px; height: 20px">x</div>`;
+  assert.deepEqual(await act(at(10, "row") + at(30, "bar"), { endsAbove: [".row", ".bar"] }), { ok: true });
+  assert.equal((await act(at(15, "row") + at(30, "bar"), { endsAbove: [".row", ".bar"] })).fail, ".row ends at 35 px, under the top of .bar, 30 px");
+  assert.equal((await act(at(10, "row"), { endsAbove: [".row", ".bar"] })).fail, "no .bar on screen to measure");
+});
+
 test("scrolledTo passes a scroller down or back at the top and fails one that is not", async () => {
   const box = (top) => `<div class="s" style="height: 50px; overflow: auto"><div style="height: 500px"></div></div><script>document.querySelector(".s").scrollTop = ${top};</script>`;
   assert.deepEqual(await act(box(100), { scrolledTo: [".s", "down"] }), { ok: true });

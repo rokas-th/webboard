@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { PULL_CARET } from "../list/text";
+import { SelectButton, type SelectMode } from "../pick/SelectButton";
 import { useUiValue } from "../state";
 import { FilterNotes } from "./FilterNotes";
 import { OthersSwitch } from "./FilterParts";
@@ -16,7 +17,7 @@ interface Opened {
   anchor: HTMLElement;
 }
 
-export function FilterBar({ filtered }: { filtered: Filtered }) {
+export function FilterBar({ filtered, select }: { filtered: Filtered; select: SelectMode | null }) {
   const [opened, setOpened] = useState<Opened | null>(null);
   const bar = useRef<HTMLDivElement>(null);
   const viewsBar = useRef<HTMLDivElement>(null);
@@ -71,6 +72,7 @@ export function FilterBar({ filtered }: { filtered: Filtered }) {
             {SAVE_AS_VIEW}
           </button>
         )}
+        {select !== null && <SelectButton {...select} />}
         {match !== null && (
           <span className="filter-count" role="status">
             {tasksText(count.shown, count.total)}

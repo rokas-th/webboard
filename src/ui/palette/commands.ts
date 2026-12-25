@@ -24,6 +24,10 @@ import { readListPrefs } from "../list/prefs";
 import { stepPatch, tabSearch, unfoldOnBoard } from "../detail/order";
 import { savedMatcher, showItem } from "../filter/show";
 import { readFilter } from "../filter/store";
+import { hasGroup, runBulk } from "../pick/bulkRun";
+import { PICK_TEXT } from "../pick/text";
+import type { Picking } from "../pick/usePicks";
+import type { Run } from "../run";
 import { SEARCH_THIS_PLAN } from "../search/text";
 import { STALE_CONFIRM } from "../common/NativeConfirm";
 import { toast } from "../../design/ui/Toast";
@@ -61,7 +65,7 @@ export interface CommandCtx {
   registry: Registry;
   ui: UiState;
   setUi(p: Partial<UiState>): void;
-  run: ((i: Intent) => Built | null) | null;
+  run: Run["run"] | null;
   undo: (() => Built | null) | null;
   redo: (() => Built | null) | null;
   readOnly: boolean;
@@ -84,6 +88,7 @@ export interface CommandCtx {
   detail: DetailCommands | null;
   me: PersonId | null;
   week: WeekStart;
+  pick: Picking | null;
 }
 
 export const NEW_NAME: Readonly<Record<ItemKind, string>> = { task: "New task", milestone: "New milestone", group: "New group" };
@@ -148,7 +153,28 @@ function resize(session: PlanSession, run: (i: Intent) => Built | null, id: Item
   run({ t: "resize", item: id, dur });
 }
 
-function editCommands(ctx: CommandCtx, session: PlanSession, run: (i: Intent) => Built | null): Command[] {
+function pickCommands(ctx: CommandCtx): Command[] {
+  const { pick } = ctx;
+  if (pick === null || pick.pickable.length === 0) return [];
+  return [{ id: "select-all", group: "Edit", label: PICK_TEXT.selectAll, keys: ctx.command ? "⌘A" : "Ctrl A", run: () => pick.all() }];
+}
+
+function bulkCommands(ctx: CommandCtx, session: PlanSession, run: Run["run"], picks: readonly ItemId[]): Command[] {
+  const what = PICK_TEXT.what(picks.length, hasGroup(session.view(), picks));
+  const nudges = STEPS.map(
+    (n): Command => ({
+      id: `nudge${signed(n)}`,
+      group: "Edit",
+      label: PICK_TEXT.moveCommand(what, n),
+      keys: arrowKeys(ctx.command, n, false),
+      run: () => void runBulk(session, run, picks, { t: "move", days: n }),
+    }),
+  );
+  return [...nudges, { id: "trash", group: "Edit", label: PICK_TEXT.trashCommand(what), keys: "Delete", run: () => void runBulk(session, run, picks, { t: "trash" }) }];
+}
+
+function editCommands(ctx: CommandCtx, session: PlanSession, run: Run["run"]): Command[] {
+  if (ctx.pick !== null && ctx.pick.state.picked.size > 0) return bulkCommands(ctx, session, run, [...ctx.pick.state.picked]);
   const sel = ctx.ui.selected;
   if (sel === null) return [];
   const it = session.view().plan.items.get(sel);
@@ -381,6 +407,7 @@ function planCommands(ctx: CommandCtx, session: PlanSession): Command[] {
         redo();
       },
     },
+    ...pickCommands(ctx),
     ...editCommands(ctx, session, run),
     ...goTo,
   ];

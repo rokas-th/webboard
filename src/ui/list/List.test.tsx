@@ -335,6 +335,9 @@ describe("List", () => {
       act(() => setUi({ selected: "i3" }));
       expect(one(".list-wrap").scrollTop).toBe(4 * 34);
       expect(row("i3").classList.contains("selected")).toBe(true);
+      act(() => setUi({ picked: new Set(["i3", "i700"]), pickAnchor: "i700" }));
+      expect(one(".list-wrap").scrollTop).toBe(702 * 34 - 680);
+      expect(row("i700").classList.contains("selected")).toBe(true);
     } finally {
       restore();
     }

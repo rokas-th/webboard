@@ -61,8 +61,10 @@ import { lastSection } from "../settings/lastSection";
 import { Settings, type SettingsCloser } from "../settings/Settings";
 import { followPatch, revealPatch } from "../timeline/open";
 import { Timeline, type OutlineControl } from "../timeline/Timeline";
-import { NO_KEYS, type PressKeys } from "../pick/picks";
+import { runBulk } from "../pick/bulkRun";
+import { barShown, NO_KEYS, type PressKeys } from "../pick/picks";
 import { PICK_VIEWS, usePicks, usePicksLetGo } from "../pick/usePicks";
+import { SelectionBar } from "../pick/SelectionBar";
 import { toastRemoteTrash } from "../trashed";
 import { HolidayState } from "./HolidayState";
 import { ListEdge } from "./ListEdge";
@@ -132,18 +134,26 @@ const DRAWER_PASS: ReadonlySet<string> = new Set(["sidebar", "inspector", "outli
 
 const SETTINGS_PASSES = "[data-item-modal], [data-settings-modal]";
 
-const INSPECTOR_DRAWER_PASS: ReadonlySet<string> = new Set(["select-next", "select-prev", "detail-modal", "detail-open", "rename"]);
+const INSPECTOR_DRAWER_PASS: ReadonlySet<string> = new Set(["select-all", "select-next", "select-prev", "detail-modal", "detail-open", "rename"]);
 
 const TO_STEP = /^to-step-([1-9])$/;
+
+const PICK_ROWS = "tr[data-lrow]";
 
 const NO_SEARCH: TabSearch = { order: [], match: null, count: null, first: null, pickable: [] };
 
 function toStepByKey(c: CommandCtx, n: number): void {
   if (c.session === null) throw new Error(`Shell: ⌥⌘${n} reached the shell without an open plan`);
   if (c.run === null) throw new Error("Shell: an open plan has no run");
+  const plan = c.session.view().plan;
+  const step = stepsOf(plan)[n - 1];
+  if (c.pick !== null && c.pick.state.picked.size > 0) {
+    if (step === undefined) toast(noStepNumber(n), "bad");
+    else runBulk(c.session, c.run, [...c.pick.state.picked], { t: "step", step: step.id });
+    return;
+  }
   const sel = c.ui.selected;
   if (sel === null) throw new Error(`Shell: ⌥⌘${n} reached the shell without a selection`);
-  const plan = c.session.view().plan;
   const item = plan.items.get(sel);
   if (item === undefined) {
     toast(SELECTION_GONE, "bad");
@@ -153,7 +163,6 @@ function toStepByKey(c: CommandCtx, n: number): void {
     toast(GROUP_NO_STEP, "bad");
     return;
   }
-  const step = stepsOf(plan)[n - 1];
   if (step === undefined) {
     toast(noStepNumber(n), "bad");
     return;
@@ -415,6 +424,16 @@ function WideShell(p: WideProps) {
       seenSelection.current = selected;
     },
   });
+  const barLeft = useRef<{ anchor: ItemId | null } | null>(null);
+  useLayoutEffect(() => {
+    const left = barLeft.current;
+    if (left === null) return;
+    barLeft.current = null;
+    const rows = [...document.querySelectorAll<HTMLElement>(PICK_ROWS)];
+    const back = rows.find((r) => r.dataset.lrow === left.anchor) ?? rows[0] ?? document.querySelector<HTMLElement>(".plan-head button");
+    back?.focus({ preventScroll: true });
+  });
+  useBackLayer(root, picking.state.selecting, picking.clear);
   usePicksLetGo(session, picking.state.picked, registry.device.deviceId);
   useLayoutEffect(() => {
     modalUp.current = itemModal;
@@ -678,6 +697,7 @@ function WideShell(p: WideProps) {
     detail: session === null ? null : { promote, toggleModal, rename },
     me,
     week: devicePrefs.week,
+    pick: picking.api === null ? null : picking,
   };
   const ctxRef = useRef(ctx);
   const openDrawer: Drawer | null = listDrawer ? "list" : inspectorDrawer ? "inspector" : null;
@@ -704,7 +724,7 @@ function WideShell(p: WideProps) {
       const typing = isTyping(e.target, e.key);
       const modals = [...document.querySelectorAll(`[aria-modal="true"]${NOT_A_PANE_OVERLAY}`)];
       const dialog = c.ui.dialog !== null || modals.length > 0 || document.querySelector("[data-keys-off]") !== null;
-      const id = keyToCommand(e, { command: c.command, typing, dialog, selected: c.ui.selected !== null, control: isControl(e.target), listMode: c.listMode, timeline: c.session !== null && c.ui.view === "timeline" });
+      const id = keyToCommand(e, { command: c.command, typing, dialog, selected: c.ui.selected !== null, picked: c.pick !== null && c.pick.state.picked.size > 0, pickable: c.pick !== null, control: isControl(e.target), listMode: c.listMode, timeline: c.session !== null && c.ui.view === "timeline" });
       if (id === null || !drawerPasses(drawerRef.current, dialog, id)) return;
       if (id === "settings") {
         const quiet = c.ui.dialog === null || c.ui.dialog.t === "item";
@@ -723,7 +743,7 @@ function WideShell(p: WideProps) {
         return;
       }
       if (id === "deselect") {
-        c.setUi({ selected: null });
+        c.setUi({ selected: null, selecting: false });
         return;
       }
       const stepKey = TO_STEP.exec(id);
@@ -735,6 +755,7 @@ function WideShell(p: WideProps) {
       const cmd = commands(c).find((x) => x.id === id);
       if (cmd === undefined) return;
       e.preventDefault();
+      if (id === "select-all") setDrawerAsked(null);
       cmd.run();
     };
     window.addEventListener("keydown", onKey);
@@ -825,7 +846,7 @@ function WideShell(p: WideProps) {
         >
           <HolidayState session={session} registry={registry} clock={p.clock} />
         </PlanHead>
-        <FilterBar key={filtered.ctx.view.plan.id} filtered={filtered} />
+        <FilterBar key={filtered.ctx.view.plan.id} filtered={filtered} select={picking.api === null ? null : { on: picking.state.selecting, onToggle: picking.toggleMode }} />
         <div className="view">
           <div className="slot" data-slot={ui.view}>
             {ui.view === "timeline" && <Timeline session={session} filtered={filtered} outline={outline} readOnly={readOnly} />}
@@ -833,6 +854,17 @@ function WideShell(p: WideProps) {
             {ui.view === "list" && <List session={session} filtered={filtered} />}
           </div>
           {ui.view === "timeline" && <Tray session={session} filtered={filtered} readOnly={readOnly} />}
+          {barShown(picking.state) && (
+            <SelectionBar
+              session={session}
+              picks={picking.state.picked}
+              anchor={picking.state.pickAnchor}
+              onClear={picking.clear}
+              onFocusLost={(anchor) => {
+                barLeft.current = { anchor };
+              }}
+            />
+          )}
         </div>
       </>
     );

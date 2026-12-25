@@ -22,6 +22,7 @@ import { pointBelow, usePickMenu } from "../common/pickMenu";
 import { EMPTY_PLAN } from "../copy";
 import { useDetail } from "../detail/DetailContext";
 import { useDateStyle, useLook, useMe } from "../DeviceProvider";
+import { keysOf, PickBox } from "../pick/PickBox";
 import { useUiValue } from "../state";
 import { isClick } from "../timeline/gesture";
 import { dropIndex, fitWidth, minWidthOn, moveColumn, resizeColumn, TOUCH_EDGE_OVERHANG } from "./columnOps";
@@ -142,8 +143,14 @@ const px = (v: string, what: string): number => {
   return n;
 };
 
+const nameOf = (ctx: RowContext, id: ItemId): string => {
+  const item = ctx.view.plan.items.get(id);
+  if (item === undefined) throw new Error(`List: no item ${id}`);
+  return item.name;
+};
+
 const leavesOf = (n: Node): Node[] => {
-  if (n instanceof Element && n.classList.contains("row-grip")) return [];
+  if (n instanceof Element && (n.classList.contains("row-grip") || n.classList.contains("pick-box"))) return [];
   if (n.nodeType === Node.TEXT_NODE) return n.textContent === "" ? [] : [n];
   if (n instanceof Element && n.textContent === "") return [n];
   return [...n.childNodes].flatMap(leavesOf);
@@ -285,6 +292,7 @@ function ListTable(p: ListProps) {
   const q = ui.query.trim();
   const notesSeen = useNotes(p.session, q !== "" || prefs.cols.some((c) => c.id === "note"));
   const detail = useDetail();
+  const picks = detail.pick;
   const menu = usePickMenu(COLUMN_MENU);
   const down = useRef<{ id: ItemId; x: number; y: number } | null>(null);
   const headPress = useRef<HeadPress | null>(null);
@@ -331,7 +339,8 @@ function ListTable(p: ListProps) {
   const entries = useMemo(() => entriesOf(model.sections, ctx.ghosts), [model, ctx]);
   const rowH = rowPx(useLook().density);
   const win = listWindow(port.top, port.height, entries.length, rowH);
-  const selectedAt = ui.selected === null ? -1 : entries.findIndex((e) => e.kind === "row" && e.id === ui.selected);
+  const lastPicked = ui.selected ?? ui.pickAnchor;
+  const selectedAt = lastPicked === null ? -1 : entries.findIndex((e) => e.kind === "row" && e.id === lastPicked);
 
   useLayoutEffect(() => {
     const el = wrap.current;
@@ -344,15 +353,15 @@ function ListTable(p: ListProps) {
   }, []);
 
   useLayoutEffect(() => {
-    if (scrolledFor.current === ui.selected) return;
-    scrolledFor.current = ui.selected;
+    if (scrolledFor.current === lastPicked) return;
+    scrolledFor.current = lastPicked;
     if (selectedAt < 0) return;
     const el = wrap.current;
     if (el === null) throw new Error("List: no scroller");
     const thead = head.current;
     if (thead === null) throw new Error("List: no header");
     if (scrollToEntry(el, thead.offsetHeight, selectedAt, rowH)) setPort(portOf(el));
-  }, [ui.selected, selectedAt, rowH]);
+  }, [lastPicked, selectedAt, rowH]);
 
   useLayoutEffect(() => {
     const id = refocus.current;
@@ -761,18 +770,23 @@ function ListTable(p: ListProps) {
   };
 
   const onDown = (e: ReactPointerEvent<HTMLTableRowElement>, id: ItemId): void => {
-    down.current = e.button === 0 ? { id, x: e.clientX, y: e.clientY } : null;
+    down.current = notPrimary(e) ? null : { id, x: e.clientX, y: e.clientY };
   };
 
   const onUp = (e: ReactPointerEvent<HTMLTableRowElement>, id: ItemId): void => {
     const d = down.current;
     down.current = null;
     if (d === null || d.id !== id || !isClick(d, { x: e.clientX, y: e.clientY })) return;
-    detail.press({ item: id, x: e.clientX, y: e.clientY, at: performance.now() });
+    detail.press({ item: id, x: e.clientX, y: e.clientY, at: performance.now() }, keysOf(e));
   };
 
   const onKey = (e: ReactKeyboardEvent<HTMLTableRowElement>, id: ItemId): void => {
-    if (e.target !== e.currentTarget || moves.onKey(e, id)) return;
+    if (e.target !== e.currentTarget) return;
+    if (picks !== null && picks.picks.size > 0) {
+      if (e.key === "Enter" || e.key === " ") e.preventDefault();
+      return;
+    }
+    if (moves.onKey(e, id)) return;
     if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || (e.key !== "Enter" && e.key !== " ")) return;
     e.preventDefault();
     if (e.key === "Enter") detail.rename(id);
@@ -791,7 +805,8 @@ function ListTable(p: ListProps) {
 
   const row = (id: ItemId) => {
     const ghost = ctx.ghosts.has(id);
-    const classes = [ghost ? "ghost-row" : "", ui.selected === id ? "selected" : "", moves.lifted === id ? "row-lifted" : ""].filter((c) => c !== "").join(" ");
+    const pick = picks !== null && picks.can(id) ? picks : null;
+    const classes = [ghost ? "ghost-row" : "", ui.selected === id || pick?.has(id) === true ? "selected" : "", moves.lifted === id ? "row-lifted" : ""].filter((c) => c !== "").join(" ");
     return (
       <tr
         key={id}
@@ -800,6 +815,11 @@ function ListTable(p: ListProps) {
         data-flash={moves.flashOf(id)}
         tabIndex={0}
         onPointerDown={(e) => onDown(e, id)}
+        onMouseDown={(e) => {
+          if (pick === null || !e.shiftKey) return;
+          e.preventDefault();
+          e.currentTarget.focus({ preventScroll: true });
+        }}
         onPointerUp={(e) => onUp(e, id)}
         onPointerCancel={() => {
           down.current = null;
@@ -810,6 +830,7 @@ function ListTable(p: ListProps) {
           const empty = spec.value(ctx, id) === "";
           return (
             <td key={spec.id} className={cellClass(spec, empty)}>
+              {spec.id === "name" && pick !== null && <PickBox id={id} name={nameOf(ctx, id)} pick={pick} />}
               {spec.id === "name" && moves.grip(id)}
               {empty ? null : spec.render(ctx, id, q)}
             </td>
@@ -828,6 +849,7 @@ function ListTable(p: ListProps) {
 
   const tableStyle: CSSProperties = { width };
   const line = lineTop();
+  const tableClass = ["list", moves.movable ? "rows-move" : "", picks === null ? "" : "rows-pick", picks?.active === true ? "picking" : ""].filter((c) => c !== "").join(" ");
 
   const empty = emptyListText(filtered, EMPTY_PLAN, listed, model.order.length, q);
   const count = filter !== null ? null : q === "" ? itemsText(model.fits) : countText(model.shown, model.fits);
@@ -838,7 +860,7 @@ function ListTable(p: ListProps) {
       {moves.note}
       <div className="list-body">
         <div className="list-wrap" ref={wrap} onScroll={(e) => setPort(portOf(e.currentTarget))}>
-          <table className={moves.movable ? "list rows-move" : "list"} style={tableStyle}>
+          <table className={tableClass} style={tableStyle}>
             <colgroup>
               {cols.map(({ spec, w }) => (
                 <col key={spec.id} style={{ width: w }} />

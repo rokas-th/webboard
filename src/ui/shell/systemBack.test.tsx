@@ -479,6 +479,29 @@ describe("Back on a tablet", () => {
     });
   });
 
+  it("closes a menu of the selection bar, then clears the selection, then leaves", async () => {
+    await start("list");
+    const bar = (): HTMLElement | null => screen.queryByRole("toolbar", { name: "Selected tasks" });
+    const boxes = screen.getAllByRole("checkbox", { name: /^Select “/ });
+    fireEvent.click(boxes[0]);
+    fireEvent.click(boxes[1]);
+    fireEvent.click(button("Move dates"));
+    expect([menu() !== null, bar() !== null]).toEqual([true, true]);
+    await back();
+    expect([menu(), bar() !== null, left()]).toEqual([null, true, 0]);
+    await back();
+    expect([bar(), ui().picked.size, ui().selected, left()]).toEqual([null, 0, null, 0]);
+    await back();
+    expect(left()).toBe(1);
+  });
+
+  it("ends select mode with nothing ticked", async () => {
+    await start("list");
+    fireEvent.click(button("Select"));
+    await back();
+    expect([button("Select").getAttribute("aria-pressed"), left()]).toEqual(["false", 0]);
+  });
+
   it("puts a held column header and a held row of the list back", async () => {
     const t = await start("list");
     const apply = vi.spyOn(t.session, "apply");

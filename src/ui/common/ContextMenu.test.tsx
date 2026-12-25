@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ANDROID_PHONE, setPlatform } from "../../test/platform";
 import { setScreen } from "../../test/setup";
 import { clampedAt, ContextMenu, nativeSections, type PickSection, type Point } from "./ContextMenu";
-import { pointBelowEnd } from "./pickMenu";
+import { pointAbove, pointBelowEnd } from "./pickMenu";
 
 afterEach(() => {
   cleanup();
@@ -200,6 +200,19 @@ describe("ContextMenu", () => {
     shown({ x: 500, y: 50, edge: "end" });
     const menu = screen.getByRole("menu");
     expect([menu.style.left, menu.style.top]).toEqual(["240px", "50px"]);
+  });
+
+  it("stands above its point, its bottom edge on it, and no taller than the room there", () => {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 200, 180));
+    shown({ x: 40, y: 500, above: true }, SECTIONS, "Set the step");
+    const menu = document.querySelector<HTMLElement>(".context-menu");
+    expect([menu?.style.left, menu?.style.top, menu?.style.maxHeight]).toEqual(["40px", "320px", "492px"]);
+  });
+
+  it("pointAbove is the opener's left edge, just over the opener", () => {
+    const anchor = document.createElement("button");
+    vi.spyOn(anchor, "getBoundingClientRect").mockReturnValue(new DOMRect(500, 700, 100, 28));
+    expect(pointAbove(anchor)).toEqual({ x: 500, y: 696, above: true });
   });
 
   it("pointBelowEnd marks the opener's right edge as the menu's end, below the opener", () => {

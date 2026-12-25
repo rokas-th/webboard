@@ -11,8 +11,10 @@ export type OpenChoiceFn = (choice: string, side?: string) => void;
 
 export const OpenChoice = createContext<OpenChoiceFn | null>(null);
 
+export type Say = string | ((built: Built) => string);
+
 export interface Run {
-  run(i: Intent, say?: string): Built | null;
+  run(i: Intent, say?: Say): Built | null;
   undo(): Built | null;
   redo(): Built | null;
 }
@@ -75,7 +77,7 @@ export function runWith(session: PlanSession, open: OpenChoiceFn): Run {
   const exec = execWith(session, open);
   const undo = (): Built | null => exec(() => requestUndo(session, (o) => open(o.choice, o.side)));
   return {
-    run: (i, say) => exec(() => session.apply(i), say === undefined ? undefined : (built) => offerUndo(session, built, toastOf(say, built.sentences), undo)),
+    run: (i, say) => exec(() => session.apply(i), say === undefined ? undefined : (built) => offerUndo(session, built, toastOf(typeof say === "string" ? say : say(built), built.sentences), undo)),
     undo,
     redo: () => exec(() => session.redo()),
   };

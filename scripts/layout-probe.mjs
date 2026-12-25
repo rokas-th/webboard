@@ -180,6 +180,7 @@ const count = (selector, n) => ({ count: [selector, n] });
 const atMost = (selector, n) => ({ atMost: [selector, n] });
 const loaded = (selector) => ({ loaded: selector });
 const click = (selector, text) => ({ click: text === undefined ? [selector] : [selector, text] });
+const clickWith = (selector, modifiers) => ({ clickWith: [selector, modifiers] });
 const tap = (selector, text) => ({ tap: [selector, text] });
 const context = (selector, text) => ({ context: text === undefined ? [selector] : [selector, text] });
 const contrastMore = () => ({ contrastMore: true });
@@ -208,6 +209,7 @@ const scrollsX = (selector, scrolls) => ({ scrollsX: [selector, scrolls] });
 const movedBy = (selector, side, dx) => ({ movedBy: [selector, side, dx] });
 const widest = (selector, which) => ({ widest: [selector, which] });
 const shareOf = (selector, box, part, whole) => ({ shareOf: [selector, box, part, whole] });
+const endsAbove = (selector, other) => ({ endsAbove: [selector, other] });
 const endsBefore = (selector, box, gap) => ({ endsBefore: [selector, box, gap] });
 const heightShare = (selector, min, max) => ({ heightShare: [selector, min, max] });
 const peopleKeepHeight = (selector, min) => ({ peopleKeepHeight: [selector, min] });
@@ -1033,6 +1035,87 @@ function states() {
     actions: [rowDrag("m1", ROW("t2"), "touch"), release(), count("[data-insert]", 0), expect(".toast-offer .button-small", "Undo"), inWindow(".toast-offer"), { hit44: [".toast-offer button"] }],
   });
   add("phone-list/sorted-refusal", "mesa-ios-phone", { place: listPlace, sizes: "phone", list: byStart, actions: [...refused("touch").slice(1), NOTE_BUTTONS] });
+  const ROW_NAME = (id) => `${ROW(id)} .list-name`;
+  const BOX = (id) => `${ROW(id)} .pick-box`;
+  const BULK = (name) => `.selbar [data-bulk="${name}"]`;
+  const BULK_ROW = '.context-menu.headed [role="menu"] [role^="menuitem"]';
+  const picks = (...ids) => [viewExpect("list"), count(".selbar", 0), ...ids.map((id) => click(BOX(id)))];
+  const pickedAre = (n) => [expect(".selbar .selbar-count", `${n} selected`), count('.pick-box[aria-checked="true"]', n), count("table.list tr.selected", n), count("table.list.picking", 1)];
+  const selbarPlaced = [inWindow(".selbar"), inWindow(".selbar button"), uncovered(".selbar button"), within_(".selbar", ".view", 1), centredAcross(".selbar", ".view")];
+  const threePicked = [...picks("t2", "t3", "t4"), ...pickedAre(3), ...selbarPlaced];
+  const bulkMenu = (heading, rows) => [
+    expect(".context-menu.headed .context-menu-heading", heading),
+    ...(rows === null ? [] : [htmlMenu(rows)]),
+    count(".context-menu.headed .menu-close", 1),
+    inWindow(".context-menu.headed"),
+    endsAbove(".context-menu.headed", ".selbar"),
+    uncovered(".context-menu.headed .menu-close"),
+  ];
+  const SELECT_HITS = { hit44: [".selbar button", ".filter-bar [data-select-mode]"] };
+  const boxesOnTouch = [widths(".pick-box", 44, 44), widths(".pick-mark", 18, 18), meets(BOX("t2"), "right", `${ROW("t2")} .row-grip`, "left")];
+  const BULK_STEPS = ["Now", "Next", "Later", "Done"];
+  add("select/list/three", "mesa", {
+    place: listPlace,
+    sizes: "standard-and-smallest",
+    actions: [
+      viewExpect("list"),
+      tap(ROW_NAME("t2"), "Dome shell delivery, crane and bolts"),
+      count("table.list tr.selected", 1),
+      count(".selbar", 0),
+      clickWith(ROW_NAME("t3"), 4),
+      clickWith(ROW_NAME("t4"), 4),
+      ...pickedAre(3),
+      expect(".slot-panel .panel h2", "Plan"),
+      widths(".pick-mark", 18, 18),
+      meets(BOX("t2"), "right", `${ROW("t2")} .row-grip`, "left"),
+      oneLine(".selbar"),
+      ...selbarPlaced,
+    ],
+  });
+  add("select/list/range", "mesa", { place: listPlace, sizes: "standard", actions: [viewExpect("list"), clickWith(ROW_NAME("t3"), 0), clickWith(ROW_NAME("t7"), 8), ...pickedAre(4), ...selbarPlaced] });
+  add("select/list/three/ipad", "mesa-ios-pad", { place: listPlace, sizes: "ipad-11-portrait", actions: [...threePicked, count(".inspector-overlay-layer", 0), ...boxesOnTouch, SELECT_HITS] });
+  add("select/list/three/android", "mesa-android-pad", { place: listPlace, sizes: "android-tablet-portrait", actions: [...threePicked, count(".inspector-overlay-layer", 0), ...boxesOnTouch, SELECT_HITS] });
+  add("select/list/all", "mesa", {
+    place: listPlace,
+    sizes: "standard-and-smallest",
+    actions: [viewExpect("list"), key("a", "KeyA", 4), expect(".selbar .selbar-count", "22 selected"), reveal(ROW("u5")), endsAbove(ROW("u5"), ".selbar"), ...selbarPlaced],
+  });
+  add("select/step-menu", "mesa", { place: listPlace, sizes: "smallest", actions: [...threePicked, click(BULK("step")), ...bulkMenu("Set the step", BULK_STEPS), uncovered(BULK_ROW)] });
+  add("select/step-menu/ipad", "mesa-ios-pad", { place: listPlace, sizes: "ipad-11-portrait", actions: [...threePicked, click(BULK("step")), asked(BULK_STEPS)] });
+  add("select/step-menu/android", "mesa-android-pad", {
+    place: listPlace,
+    sizes: "android-tablet-portrait",
+    actions: [...threePicked, click(BULK("step")), ...bulkMenu("Set the step", BULK_STEPS), uncovered(BULK_ROW), { hit44: [BULK_ROW, ".context-menu.headed .menu-close"] }],
+  });
+  add("select/assign-menu", "mesa-people", {
+    place: listPlace,
+    sizes: "smallest",
+    actions: [viewExpect("list"), click(".filter-bar [data-select-mode]", "Select"), click(BOX("t2")), ...pickedAre(1), click(BULK("assign")), ...bulkMenu("Assign to", ["Mira Okafor ✓", "Ole Berg", "Ana Ruiz ✓", "Nobody"]), uncovered(BULK_ROW)],
+  });
+  add("select/dates-menu", "mesa", {
+    place: listPlace,
+    sizes: "smallest",
+    actions: [...threePicked, click(BULK("dates")), ...bulkMenu("Move by working days", ["1 week earlier", "1 day earlier", "1 day later", "1 week later", "2 weeks later"]), uncovered(BULK_ROW)],
+  });
+  add("select/group-menu", "mesa", {
+    place: listPlace,
+    sizes: "smallest",
+    actions: [...threePicked, click(BULK("group")), ...bulkMenu("Move to group", ["Site works · dome and pier", "Commission", "Visitor services", "Debut", "Not in a group"]), uncovered(BULK_ROW)],
+  });
+  add("select/group-menu/many", "scale", {
+    place: listPlace,
+    sizes: "smallest",
+    actions: [viewExpect("list"), click('.pick-box[aria-label="Select “WS01 task 01”"]'), click('.pick-box[aria-label="Select “WS01 task 02”"]'), expect(".selbar .selbar-count", "2 selected"), click(BULK("group")), ...bulkMenu("Move to group", null)],
+  });
+  add("select/toast", "mesa", {
+    place: listPlace,
+    sizes: "standard-and-smallest",
+    actions: [...picks("t2", "m1", "m2"), ...pickedAre(3), click(BULK("step")), click(BULK_ROW, "Done"), ...pickedAre(3), count(".toasts .toast", 1), endsAbove(".toasts", ".selbar"), ...selbarPlaced, inWindow(".toasts")],
+  });
+  add("select/narrow", "mesa", { place: listPlace, sizes: "sheet-desk", actions: [...picks("t2"), ...pickedAre(1), click(BOX("t3")), ...pickedAre(2), count(".inspector-overlay-layer", 0), ...selbarPlaced] });
+  add("select/read-only", "share-viewer", { place: listPlace, sizes: "smallest", net: { ws: "silent" }, actions: [viewExpect("list"), expect(".filter-bar"), count(".pick-box", 0), count("[data-select-mode]", 0), count("table.list.rows-pick", 0)] });
+  add("select/density-compact", "mesa", { place: listPlace, sizes: "standard", device: compact, actions: [...threePicked, height("table.list tbody tr[data-lrow]", 28, 28), height(".pick-mark", 18, 18)] });
+  add("select/text-small", "mesa", { place: listPlace, sizes: "standard", device: small, actions: [...threePicked, oneLine(".selbar")] });
   add("print/scale", "scale-print", {
     sizes: "standard",
     shotMedia: "print",
@@ -5942,7 +6025,7 @@ export const MEASURE = String.raw`
     return out.slice(0, 12);
   }
 
-  var POPUPS = ".overlay, .popover, .context-menu, .popover-scrim, .plan-menu-list, .plan-overlay-layer, .inspector-overlay-layer";
+  var POPUPS = ".overlay, .popover, .context-menu, .popover-scrim, .plan-menu-list, .plan-overlay-layer, .inspector-overlay-layer, .selbar, html[data-selbar] .toasts";
   var ON_TOP = [".tl-head", ".tl-corner", "table.list th", ".col-head"];
   function coveredUp() {
     var out = [];
@@ -6264,6 +6347,20 @@ window.__probeAct = function (a) {
         " by " + (front === null ? "nothing" : front.tagName.toLowerCase() + "." + String(front.className)) };
     }
     return { at: [x, y] };
+  }
+  if (a.clickWith !== undefined) {
+    var cw = matching(a.clickWith[0]);
+    if (cw.hit === undefined) return { fail: missed(a.clickWith[0], undefined, cw.nodes) };
+    cw.hit.scrollIntoView({ block: "nearest", inline: "nearest" });
+    var cwr = cw.hit.getBoundingClientRect();
+    var cwx = Math.min(cwr.left + 6, cwr.right - 1);
+    var cwy = (cwr.top + cwr.bottom) / 2;
+    var cwFront = document.elementFromPoint(cwx, cwy);
+    if (cwFront === null || !(cwFront === cw.hit || cw.hit.contains(cwFront))) {
+      return { fail: a.clickWith[0] + " is covered at " + Math.round(cwx) + "," + Math.round(cwy) +
+        " by " + (cwFront === null ? "nothing" : cwFront.tagName.toLowerCase() + "." + String(cwFront.className)) };
+    }
+    return { at: [cwx, cwy], modifiers: a.clickWith[1] };
   }
   if (a.context !== undefined) {
     var cx = matching(a.context[0], a.context[1]);
@@ -7018,6 +7115,15 @@ window.__probeAct = function (a) {
     var soW = soEl.getBoundingClientRect().width;
     var soWant = (soBox.clientWidth * a.shareOf[2]) / a.shareOf[3];
     if (Math.abs(soW - soWant) > 1) return { fail: a.shareOf[0] + " is " + tenth(soW) + " px wide, not within 1 px of " + a.shareOf[2] + "/" + a.shareOf[3] + " of " + a.shareOf[1] + "'s " + soBox.clientWidth + " px, " + tenth(soWant) + " px" };
+    return { ok: true };
+  }
+  if (a.endsAbove !== undefined) {
+    var eaEl = firstShown(a.endsAbove[0]);
+    var eaOther = firstShown(a.endsAbove[1]);
+    if (eaEl === undefined || eaOther === undefined) return { fail: "no " + (eaEl === undefined ? a.endsAbove[0] : a.endsAbove[1]) + " on screen to measure" };
+    var eaBottom = eaEl.getBoundingClientRect().bottom;
+    var eaTop = eaOther.getBoundingClientRect().top;
+    if (eaBottom > eaTop + 0.5) return { fail: a.endsAbove[0] + " ends at " + tenth(eaBottom) + " px, under the top of " + a.endsAbove[1] + ", " + tenth(eaTop) + " px" };
     return { ok: true };
   }
   if (a.endsBefore !== undefined) {
@@ -7797,10 +7903,10 @@ async function press(cdp, sessionId, k) {
   await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", ...base }, sessionId);
 }
 
-async function pointer(cdp, sessionId, [x, y]) {
-  await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y }, sessionId);
-  await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", buttons: 1, clickCount: 1 }, sessionId);
-  await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", buttons: 0, clickCount: 1 }, sessionId);
+async function pointer(cdp, sessionId, [x, y], modifiers = 0) {
+  await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y, modifiers }, sessionId);
+  await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", buttons: 1, clickCount: 1, modifiers }, sessionId);
+  await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", buttons: 0, clickCount: 1, modifiers }, sessionId);
 }
 
 async function rightClick(cdp, sessionId, [x, y]) {
@@ -7909,7 +8015,7 @@ async function runState(cdp, sessionId, origin, state, errors, traffic) {
     } else {
       const got = await evaluate(cdp, sessionId, `window.__probeAct(${JSON.stringify(action)})`, true);
       if (got.fail !== undefined) return unreached(`${describeAction(action)}: ${got.fail}`);
-      if (got.at !== undefined) await pointer(cdp, sessionId, got.at);
+      if (got.at !== undefined) await pointer(cdp, sessionId, got.at, got.modifiers);
       if (got.context !== undefined) await rightClick(cdp, sessionId, got.context);
       if (got.swipe !== undefined) await touchSwipe(cdp, sessionId, got.swipe);
       if (got.doubleClick !== undefined) await mouseDouble(cdp, sessionId, got.doubleClick);

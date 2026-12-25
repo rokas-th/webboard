@@ -19,6 +19,7 @@ import type { ThemeApi } from "../../design/theme/ThemeContext";
 import { ANDROID_PHONE, LINUX, MAC, MAC_STORE, MAC_STORE_ABSENT, setPlatform, WINDOWS } from "../../test/platform";
 import { uiState } from "../../test/ui";
 import { commands, createdItem, type CommandCtx } from "./commands";
+import type { Picking } from "../pick/usePicks";
 import { keyToCommand } from "./keymap";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
@@ -127,6 +128,7 @@ function harness(t: TestSession, ui: Partial<UiState> = {}, plans: readonly stri
     detail: { promote, toggleModal, rename },
     me: null,
     week: 1,
+    pick: null,
   };
   return { ctx, setUi, select, newPlan, newExample, copyPlan, saveTemplate, useTemplate, reveal, print, open, useCyberdeck, preview, toggleList, promote, toggleModal, rename };
 }
@@ -1088,7 +1090,43 @@ describe("inspector and outline commands", () => {
     const toggle = vi.fn<() => void>();
     const c = find({ ...h.ctx, listMode: "sheet", outline: { open: true, toggle } }, "outline");
     expect([c.label, c.keys]).toEqual(["Hide the outline", "⌥⌘L"]);
-    expect(keyToCommand({ key: "¬", code: "KeyL", metaKey: true, ctrlKey: false, shiftKey: false, altKey: true }, { command: true, typing: false, dialog: false, selected: false, control: false, listMode: "sheet", timeline: true })).toBe(c.id);
+    expect(keyToCommand({ key: "¬", code: "KeyL", metaKey: true, ctrlKey: false, shiftKey: false, altKey: true }, { command: true, typing: false, dialog: false, selected: false, picked: false, pickable: false, control: false, listMode: "sheet", timeline: true })).toBe(c.id);
+  });
+});
+
+describe("commands for several items", () => {
+  const picking = (picked: readonly string[], pickable: readonly string[] = SMALL.map((s) => s.id ?? s.name)) => {
+    const all = vi.fn<() => void>();
+    const pick: Picking = { state: { picked: new Set(picked), pickAnchor: null, selecting: false, selected: null }, pickable, api: null, press: () => false, all, toggleMode: vi.fn(), clear: vi.fn() };
+    return { pick, all };
+  };
+
+  it("offers Select all shown where something can be picked", async () => {
+    const t = await made(SMALL);
+    const { ctx } = harness(t);
+    const { pick, all } = picking([]);
+    const c = find({ ...ctx, pick }, "select-all");
+    expect([c.group, c.label, c.keys, find({ ...ctx, pick, command: false }, "select-all").keys]).toEqual(["Edit", "Select all shown", "⌘A", "Ctrl A"]);
+    c.run();
+    expect(all).toHaveBeenCalledTimes(1);
+    expect(ids(ctx).includes("select-all")).toBe(false);
+    expect(ids({ ...ctx, pick: picking([], []).pick }).includes("select-all")).toBe(false);
+  });
+
+  it("puts the edits of the set in place of those of one item, each one action", async () => {
+    const t = await made(SMALL);
+    const { ctx } = harness(t);
+    const set = { ...ctx, pick: picking(["a", "one"]).pick };
+    expect(ids(set).filter((x) => /^(nudge|resize|trash|duplicate|rename|detail|move)/.test(x))).toEqual(["nudge+1", "nudge-1", "nudge+5", "nudge-5", "trash"]);
+    expect(["nudge+1", "nudge-5", "trash"].map((x) => find(set, x).label)).toEqual(["Move 2 tasks later by 1 working day", "Move 2 tasks earlier by 5 working days", "Move 2 tasks to the Trash"]);
+    expect(find({ ...ctx, pick: picking(["g1", "one"]).pick }, "trash").label).toBe("Move 2 items to the Trash");
+    const apply = vi.spyOn(t.session, "apply");
+    find(set, "nudge+1").run();
+    find(set, "trash").run();
+    expect(created(apply)).toEqual([
+      { t: "move", items: ["a", "one"], days: 1 },
+      { t: "trash", items: ["a", "one"] },
+    ]);
   });
 });
 

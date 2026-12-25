@@ -20,6 +20,7 @@ export interface PickApi {
 
 export interface Picking {
   state: PickState;
+  pickable: readonly ItemId[];
   api: PickApi | null;
   press(id: ItemId, keys: PressKeys): boolean;
   all(): void;
@@ -69,6 +70,7 @@ export function usePicks({ ui, setUi, pickable, view, opensColumn, onPruned }: P
   };
   return {
     state,
+    pickable: pickable ?? [],
     api:
       ids === null
         ? null

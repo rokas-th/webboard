@@ -7,6 +7,8 @@ export interface KeyState {
   typing: boolean;
   dialog: boolean;
   selected: boolean;
+  picked: boolean;
+  pickable: boolean;
   control: boolean;
   listMode: PlanListMode;
   timeline: boolean;
@@ -54,7 +56,7 @@ function paneKey(e: KeyInput, s: KeyState): string | null {
 const STEP_CODE = /^Digit([1-9])$/;
 
 function stepKey(e: KeyInput, s: KeyState): string | null {
-  if (e.shiftKey || s.typing || s.dialog || !s.selected) return null;
+  if (e.shiftKey || s.typing || s.dialog || !(s.selected || s.picked)) return null;
   const m = STEP_CODE.exec(e.code);
   return m === null ? null : `to-step-${m[1]}`;
 }
@@ -75,6 +77,7 @@ function modified(e: KeyInput, s: KeyState): string | null {
   if (e.key === "ArrowDown" && !e.shiftKey) return s.selected ? "detail-open" : null;
   if (key === "b" && !e.shiftKey) return panesShown(s) ? "sidebar" : null;
   if (key === "d" && !e.shiftKey) return s.selected ? "duplicate" : null;
+  if (key === "a" && !e.shiftKey) return s.pickable ? "select-all" : null;
   if (key === "z") return e.shiftKey ? "redo" : "undo";
   if (key === "y" && !s.command && !e.shiftKey) return "redo";
   return null;
@@ -90,7 +93,7 @@ export function keyToCommand(e: KeyInput, s: KeyState): string | null {
   if (e.key === "/") return "find";
   const arrow = ARROWS[e.key];
   if (arrow !== undefined) {
-    if (!s.selected) return null;
+    if (!(s.selected || (s.picked && !e.shiftKey))) return null;
     const days = arrow * (e.altKey ? 5 : 1);
     return `${e.shiftKey ? "resize" : "nudge"}${days > 0 ? "+" : ""}${days}`;
   }
@@ -98,7 +101,7 @@ export function keyToCommand(e: KeyInput, s: KeyState): string | null {
     const step = e.shiftKey || !s.selected ? undefined : STEPS[e.key];
     return step ?? null;
   }
-  if (e.key === "Delete" || e.key === "Backspace") return s.selected ? "trash" : null;
+  if (e.key === "Delete" || e.key === "Backspace") return s.selected || s.picked ? "trash" : null;
   if (e.key.toLowerCase() === "n") return "new-task";
   if (e.key.toLowerCase() === "m") return "new-milestone";
   if (e.shiftKey) return null;

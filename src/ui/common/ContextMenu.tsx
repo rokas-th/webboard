@@ -10,6 +10,7 @@ export interface Point {
   x: number;
   y: number;
   edge?: "end";
+  above?: true;
 }
 
 export interface PickRow extends NativeMenuRow {
@@ -36,6 +37,13 @@ export function clampedAt(at: Point, size: { width: number; height: number }, vi
   return { x: fit(at.x, size.width, bars.left, view.width - bars.right), y: fit(at.y, size.height, bars.top, view.height - bars.bottom) };
 }
 
+const startOf = (at: Point, size: { width: number; height: number }): Point => ({
+  x: at.edge === "end" ? at.x - size.width : at.x,
+  y: at.above === true ? at.y - size.height : at.y,
+});
+
+const roomAbove = (at: Point): string | undefined => (at.above === true ? `${Math.max(0, at.y - systemBars().top - MARGIN)}px` : undefined);
+
 export function ContextMenu(p: {
   label: string;
   heading?: string;
@@ -48,7 +56,7 @@ export function ContextMenu(p: {
   const box = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const headed = p.heading !== undefined;
-  const [placed, setPlaced] = useState<Point>(() => (p.at.edge === "end" ? { x: 0, y: p.at.y } : p.at));
+  const [placed, setPlaced] = useState<Point>(() => ({ x: p.at.edge === "end" ? 0 : p.at.x, y: p.at.above === true ? 0 : p.at.y }));
   const [drift, setDrift] = useState<{ at: Point; y: number } | null>(null);
   const [opener] = useState(() => document.activeElement);
   const onClose = useRef(p.onClose);
@@ -69,7 +77,8 @@ export function ContextMenu(p: {
     const root = box.current;
     if (root === null) throw new Error(`${p.label}: the menu rendered without its element`);
     const r = root.getBoundingClientRect();
-    const start = { x: p.at.edge === "end" ? p.at.x - r.width : p.at.x, y: p.at.y + (drift !== null && drift.at === p.at ? drift.y : 0) };
+    const from = startOf(p.at, r);
+    const start = { x: from.x, y: from.y + (drift !== null && drift.at === p.at ? drift.y : 0) };
     setPlaced(clampedAt(start, { width: r.width, height: r.height }, { width: window.innerWidth, height: window.innerHeight }));
   }, [p.at, p.label, drift]);
 
@@ -189,7 +198,7 @@ export function ContextMenu(p: {
       role={headed ? undefined : "menu"}
       aria-label={headed ? undefined : p.label}
       data-keys-off={headed ? "" : undefined}
-      style={{ left: `${placed.x}px`, top: `${placed.y}px` }}
+      style={{ left: `${placed.x}px`, top: `${placed.y}px`, maxHeight: roomAbove(p.at) }}
       onPointerDown={() => {
         pressed.current = true;
       }}

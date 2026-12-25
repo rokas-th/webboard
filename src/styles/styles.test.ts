@@ -180,7 +180,7 @@ const styled = new Set(sheet.rules.flatMap((r) => (r.selector.match(/\.[A-Za-z][
 
 describe("every class the stylesheets style", () => {
   it("reads the sources and sheets it is asserting against", () => {
-    expect(Object.keys(SHEETS).sort()).toEqual(["../design/base.css", "../design/controls.css", "../design/ios.css", "../design/settings.css", "../design/shell.css", "../design/theme.css", "../design/tokens.css", "./base.css", "./board.css", "./calendar.css", "./choices.css", "./detail.css", "./filter.css", "./list.css", "./palette.css", "./panel.css", "./people.css", "./phone.css", "./print.css", "./settings.css", "./share.css", "./sheet.css", "./shell.css", "./sync.css", "./table.css", "./timeline.css"]);
+    expect(Object.keys(SHEETS).sort()).toEqual(["../design/base.css", "../design/controls.css", "../design/ios.css", "../design/settings.css", "../design/shell.css", "../design/theme.css", "../design/tokens.css", "./base.css", "./board.css", "./calendar.css", "./choices.css", "./detail.css", "./filter.css", "./list.css", "./palette.css", "./panel.css", "./people.css", "./phone.css", "./pick.css", "./print.css", "./settings.css", "./share.css", "./sheet.css", "./shell.css", "./sync.css", "./table.css", "./timeline.css"]);
     expect(Object.keys(SOURCES).length).toBeGreaterThan(40);
     expect(CODE.length).toBeGreaterThan(100000);
     expect(styled.size).toBeGreaterThan(60);
@@ -426,6 +426,9 @@ describe("the Cyberdeck look", () => {
       ".th-edge::after": ".th-edge",
       ".th-drop": ".list-wrap",
       ".row-grip": "table.list td.item",
+      ".pick-box": "table.list td.item",
+      ".selbar": ".view",
+      [`${TOUCH} .selbar-close::after`]: `${TOUCH} .selbar-close`,
       ".row-line": ".list-wrap",
       ".prows > li[data-insert]::after": ".prows > li",
       ".search-field .search-glass": ".search-field",
@@ -1103,6 +1106,8 @@ const BUTTON_HOVERS = [
   ".popover-close:hover:not(:disabled)",
   ".palette-close:hover:not(:disabled)",
   ".menu-close:hover:not(:disabled)",
+  ".pick-box:hover:not(:disabled)",
+  ".selbar-close:hover:not(:disabled)",
   ".view-btn:hover:not(:disabled)",
   '.view-btn[aria-pressed="true"]:hover:not(:disabled)',
 ];
@@ -1164,6 +1169,39 @@ describe("a menu with a heading", () => {
 
   it("has a close button of 28 px, 44 px on touch", () => {
     expect([".menu-close", `${TOUCH} .menu-close`].map((sel) => [of(sel)["width"], of(sel)["height"]])).toEqual([
+      ["28px", "28px"],
+      ["44px", "44px"],
+    ]);
+  });
+});
+
+describe("selecting several tasks", () => {
+  const of = (sel: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 0).map((r) => r.decls));
+  const first = (table: string): (string | undefined)[] => [`${table} th:first-child`, `${table} tr[data-lrow] td.item`].map((sel) => of(sel)["padding-left"]);
+
+  it("draws a faint tick box of 18 px, full once anything is selected", () => {
+    expect([of(".pick-mark")["width"], of(".pick-mark")["height"], of(".pick-mark")["opacity"]]).toEqual(["18px", "18px", "0.55"]);
+    expect([of(".picking .pick-mark")["opacity"], of('.pick-box[aria-checked="true"] .pick-mark')["opacity"]]).toEqual(["1", "1"]);
+  });
+
+  it("keeps the box, the grip and the name side by side, the header with them", () => {
+    expect(first("table.list.rows-pick")).toEqual(["32px", "32px"]);
+    expect(first("table.list.rows-move.rows-pick")).toEqual(["48px", "48px"]);
+    expect([of(".pick-box")["width"], of("table.list.rows-pick .row-grip")["left"], of(".row-grip")["width"]]).toEqual(["26px", "26px", "22px"]);
+    expect(first(`${TOUCH} table.list.rows-pick`)).toEqual(["44px", "44px"]);
+    expect(first(`${TOUCH} table.list.rows-move.rows-pick`)).toEqual(["calc(2 * 44px)", "calc(2 * 44px)"]);
+    expect([of(`${TOUCH} .pick-box`)["width"], of(`${TOUCH} table.list.rows-pick .row-grip`)["left"]]).toEqual(["44px", "44px"]);
+  });
+
+  it("wraps the bar inside the view, and lifts the toasts and the last row clear of it", () => {
+    expect([of(".view")["position"], of(".selbar")["flex-wrap"], of(".selbar")["max-width"], of(".selbar")["z-index"]]).toEqual(["relative", "wrap", "calc(100% - 20px)", "20"]);
+    const clear = "calc(30px + env(safe-area-inset-bottom) + var(--selbar-h))";
+    expect([of("html[data-selbar] .toasts")["bottom"], of("html[data-selbar] .list-wrap")["padding-bottom"], of("html[data-selbar] .list-wrap")["scroll-padding-bottom"]]).toEqual([clear, clear, clear]);
+    expect(sheet.rules.filter((r) => r.selector === "html[data-selbar] .toasts" && r.conditions.includes("@media (max-height: 280px)")).map((r) => r.decls["bottom"])).toEqual(["calc(12px + env(safe-area-inset-bottom))"]);
+  });
+
+  it("has a close button of 28 px, 44 px on touch", () => {
+    expect([".selbar-close", `${TOUCH} .selbar-close`].map((sel) => [of(sel)["width"], of(sel)["height"]])).toEqual([
       ["28px", "28px"],
       ["44px", "44px"],
     ]);
