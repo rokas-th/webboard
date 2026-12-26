@@ -608,7 +608,7 @@ export const SAMPLES: Samples<typeof en> = {
       ["some.thing", "Disk full."],
     ],
     store: [
-      ...["first_space", "held_elsewhere", "server_unreachable", "unavailable", "system", "not_allowed", "network", "unverified", "platform"].map((code): [string, string] => [`licence.${code}`, "Disk full."]),
+      ...["first_space", "held_elsewhere", "server_unreachable", "server_error", "stale_proof", "device_removed", "link_needed", "unavailable", "system", "not_allowed", "network", "unverified", "platform"].map((code): [string, string] => [`licence.${code}`, "Disk full."]),
       ["sync.http", "Disk full."],
     ],
     damagedList: [["local: a record is damaged"]],

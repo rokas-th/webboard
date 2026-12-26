@@ -112,6 +112,7 @@ export const sync: SyncText = {
     retry: "Erneut versuchen",
     renewal: "Verlängert sich, bis Sie kündigen. Kündigen können Sie jederzeit in Ihrem App-Store-Konto.",
     restore: "Käufe wiederherstellen",
+    refreshing: "Der App Store hat eine alte Kopie des Kaufs geliefert. Eine aktuelle wird abgefragt…",
     nothingRestored: "Der App Store hat keinen Kauf zum Wiederherstellen gefunden.",
     haveCode: "Synchronisieren Sie schon auf einem anderen Gerät? Geben Sie dessen Kopplungscode ein",
     linkCode: "Kopplungscode",

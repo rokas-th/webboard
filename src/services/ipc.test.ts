@@ -385,7 +385,7 @@ describe("licence commands", () => {
       resetTauri({
         licence_products: () => ({ products: [{ id: "org.rokass.webboard.sync.month", name: "Monthly", displayPrice: "CHF 2.00", period: { unit: "month", value: 1 } }], missing: [] }),
         licence_purchase: () => ({ outcome: "purchased", entitlement, created: null }),
-        licence_restore: () => ({ outcome: "nothing", entitlement: null, joined: null, unverified: 0 }),
+        licence_restore: () => ({ outcome: "nothing", entitlement: null, joined: null, unverified: 0, failed: [] }),
         licence_manage: () => null,
       });
       await expect(licenceProducts()).resolves.toMatchObject({ missing: [] });
@@ -402,7 +402,7 @@ describe("licence commands", () => {
   });
 
   it("licenceStatus answers what the account holds in a store build, and calls nothing elsewhere", async () => {
-    const answer = { products: [], unverified: 0, entitlement, claimable: false };
+    const answer = { products: [], unverified: 0, entitlement, claimable: false, failed: [] };
     setPlatform(IPHONE);
     resetTauri({ licence_status: () => answer });
     await expect(licenceStatus()).resolves.toEqual(answer);
@@ -436,6 +436,10 @@ describe("licence commands", () => {
       "licence.unverified",
       "licence.server_unreachable",
       "licence.held_elsewhere",
+      "licence.server_error",
+      "licence.stale_proof",
+      "licence.device_removed",
+      "licence.link_needed",
       "licence.system",
       "licence.first_space",
       "sync.bad_proof",

@@ -16,6 +16,7 @@ import {
   syncReset,
   syncTurnOn,
   type Entitlement,
+  type LicenceRestore,
   type ProductAccess,
   type StoreProduct,
   type SyncStatus,
@@ -90,6 +91,8 @@ const knownUnsubscribed = (view: LicenceView): boolean =>
   view.entitlement !== null &&
   view.entitlement.products.webboard === undefined &&
   view.entitlement.sources.every((s) => (s.state === "lapsed" || s.state === "revoked") && !s.renews);
+
+const UNFINISHED: readonly string[] = ["licence.server_unreachable", "licence.server_error"];
 
 const failuresOf = (e: unknown): readonly unknown[] => (e instanceof PaneFailures ? e.failures : [e]);
 
@@ -293,6 +296,7 @@ export function StorePane(p: { frame: "dialog" | "sheet"; claim: boolean; onSpac
   const [nothing, setNothing] = useState(false);
   const [restoreUnverified, setRestoreUnverified] = useState(0);
   const [notApproved, setNotApproved] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const root = useRef<HTMLElement>(null);
   const known = joined !== null;
@@ -318,7 +322,7 @@ export function StorePane(p: { frame: "dialog" | "sheet"; claim: boolean; onSpac
       } catch (e) {
         const said = failuresOf(inWords(e));
         if (!said.every((f) => f instanceof AppError || f instanceof Refused)) throw e;
-        licence.refuse({ lines: said.map(errorWhole), buying, unfinished: said.some((f) => f instanceof AppError && f.code === "licence.server_unreachable") });
+        licence.refuse({ lines: said.map(errorWhole), buying, unfinished: said.some((f) => f instanceof AppError && UNFINISHED.includes(f.code)) });
         if (buying)
           await licence.read().catch((r: unknown) => {
             throw new PaneFailures([...said, r]);
@@ -359,26 +363,41 @@ export function StorePane(p: { frame: "dialog" | "sheet"; claim: boolean; onSpac
       licence.setPending(false);
       setNotApproved(true);
     });
+  const freshRestore = async (name: string): Promise<LicenceRestore> => {
+    const found = await licenceRestore(DEFAULT_SERVER, name);
+    if (!found.failed.some((f) => f.code === "licence.stale_proof")) return found;
+    setRefreshing(true);
+    try {
+      const again = await licenceRestore(DEFAULT_SERVER, name);
+      if (again.outcome === "cancelled") return found;
+      return found.outcome === "restored" ? { ...found, unverified: again.unverified, failed: again.failed } : again;
+    } finally {
+      setRefreshing(false);
+    }
+  };
   const restore = (): void =>
     run(async () => {
       const name = normalizeName(registry.device.name);
       let outcome = "";
       let unverified = 0;
+      let failed: readonly AppError[] = [];
       await enrolThenRestart(
         async () => {
-          const found = await licenceRestore(DEFAULT_SERVER, name);
+          const found = await freshRestore(name);
           outcome = found.outcome;
           unverified = found.unverified;
+          failed = found.failed.map(({ code, message }) => new AppError(code, message));
           if (outcome === "restored") await syncTurnOn();
         },
         async () => {
-          if (outcome === "" || outcome === "restored") await restart();
+          if (outcome !== "cancelled" && outcome !== "nothing") await restart();
         },
       );
       if (outcome === "cancelled") return;
       if (outcome === "restored") toast(STORE_TEXT.restored);
       setNothing(outcome === "nothing");
       setRestoreUnverified(unverified);
+      if (failed.length > 0) throw new PaneFailures(failed);
       await licence.read();
     }, true);
   const claim = (code: string): void =>
@@ -520,6 +539,11 @@ export function StorePane(p: { frame: "dialog" | "sheet"; claim: boolean; onSpac
               </div>
             )}
           </>
+        )}
+        {refreshing && (
+          <p className="sync-store-line" role="status">
+            {STORE_TEXT.refreshing}
+          </p>
         )}
         {safe && (
           <p className="sync-store-line" role="status">

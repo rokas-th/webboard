@@ -607,7 +607,7 @@ describe("SyncProvider on the phone", () => {
   };
   const storePane = (): HTMLElement => within(settingsSheet()).getByRole("region", { name: "WebBoard Sync" });
   const STORE = {
-    licence_status: () => ({ products: [], unverified: 0, entitlement: null, claimable: false }),
+    licence_status: () => ({ products: [], unverified: 0, entitlement: null, claimable: false, failed: [] }),
     licence_products: () => ({ products: [], missing: [] }),
   };
   const EMPTY = ["New plan", "Show an example plan", "Import plan…", "Join with a code", "Set up sync"];

@@ -144,6 +144,7 @@ export class Licence {
     const problems: AppError[] = [];
     const status = await attempt(licenceStatus, problems);
     if (gen !== this.gen) return;
+    problems.push(...(status === null ? [] : status.failed).map(({ code, message }) => new AppError(code, message)));
     const joined = this.manager.joined();
     const account = joined !== null && !joined.revoked && joined.space?.account !== undefined;
     const entitlement = status !== null ? status.entitlement : account ? await attempt(syncEntitlement, problems) : null;

@@ -91,6 +91,7 @@
   "sync.store.retry": "Retry",
   "sync.store.renewal": "Renews until you cancel. You cancel in your App Store account, at any time.",
   "sync.store.restore": "Restore purchases",
+  "sync.store.refreshing": "The App Store gave an old copy of the purchase. Asking it for a current one…",
   "sync.store.nothingRestored": "The App Store found no purchase to restore.",
   "sync.store.haveCode": "Already syncing on another device? Enter its code",
   "sync.store.linkCode": "Pairing or link code",

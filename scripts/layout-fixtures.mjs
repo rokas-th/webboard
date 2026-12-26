@@ -666,7 +666,7 @@ const STORE_PRODUCTS = {
   ],
   missing: [],
 };
-const NO_LICENCE = { products: [], unverified: 0, entitlement: null, claimable: false };
+const NO_LICENCE = { products: [], unverified: 0, entitlement: null, claimable: false, failed: [] };
 const LICENSED = {
   products: ["org.rokass.webboard.sync.year"],
   unverified: 0,
@@ -677,6 +677,7 @@ const LICENSED = {
     deviceLimit: 10,
   },
   claimable: false,
+  failed: [],
 };
 const SYNC_OFF = { space: null, revoked: false };
 const PROBE_TICKET = { ticket: "tk_probe", expiresAt: new Date(2026, 10, 9, 10, 0, 0, 0).getTime() };

@@ -95,6 +95,7 @@ export const sync = {
     retry: "Retry",
     renewal: "Renews until you cancel. You cancel in your App Store account, at any time.",
     restore: "Restore purchases",
+    refreshing: "The App Store gave an old copy of the purchase. Asking it for a current one…",
     nothingRestored: "The App Store found no purchase to restore.",
     haveCode: "Already syncing on another device? Enter its code",
     linkCode: "Pairing or link code",

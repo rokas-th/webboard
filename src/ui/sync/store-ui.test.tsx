@@ -41,7 +41,14 @@ const PAID: Entitlement = {
   deviceLimit: 10,
 };
 const LAPSED: Entitlement = { ...EMPTY, sources: [{ provider: "apple", plan: "webboard.year", state: "lapsed", until: NOW - 1, renews: false }] };
-const status = (entitlement: Entitlement | null, unverified = 0) => ({ products: [], unverified, entitlement, claimable: false });
+interface Failure {
+  code: string;
+  message: string;
+}
+
+const failure = (code: string): Failure => ({ code: `licence.${code}`, message: "raw" });
+const said = (code: string): string => errorSentence(`licence.${code}`, "raw");
+const status = (entitlement: Entitlement | null, unverified = 0) => ({ products: [], unverified, entitlement, claimable: false, failed: [] as Failure[] });
 
 const registries: Registry[] = [];
 
@@ -297,7 +304,7 @@ describe("buying", () => {
       if (JSON.stringify(w.status()) !== JSON.stringify(NONE)) throw { code: "licence.held_elsewhere", message: "x" };
       w.status = () => ON;
       tauri.answers.licence_status = () => status(PAID);
-      return { outcome: "restored", entitlement: PAID, joined: ACCOUNT, unverified: 0 };
+      return { outcome: "restored", entitlement: PAID, joined: ACCOUNT, unverified: 0, failed: [] };
     };
     await buy();
     expect([calls("sync_delete_account").length, kind(), errors(), toasts(), buttons().includes(STORE_TEXT.deleteAccount)]).toEqual([1, "offer", [], [], false]);
@@ -443,6 +450,7 @@ describe("buying", () => {
     ["first_space", /needs no subscription/],
     ["held_elsewhere", /belongs to another sync account/],
     ["server_unreachable", /is not applied yet\. The App Store keeps it/],
+    ["server_error", /could not apply the purchase yet\. The App Store keeps it/],
     ["unavailable", /does not offer this/],
     ["system", /reported a problem\. raw detail/],
     ["not_allowed", /not allowed on this device/],
@@ -455,7 +463,7 @@ describe("buying", () => {
     expect(errors()).toHaveLength(1);
     expect(errors()[0]).toMatch(text);
     expect(toasts()).toEqual([]);
-    expect([buttons().includes("Retry"), store().querySelector(".sync-product") === null]).toEqual([code === "server_unreachable", code === "server_unreachable"]);
+    expect([buttons().includes("Retry"), store().querySelector(".sync-product") === null]).toEqual([code.startsWith("server_"), code.startsWith("server_")]);
     expect(within(store()).queryByText(STORE_TEXT.purchaseSafe)).toBeNull();
   });
 
@@ -500,7 +508,7 @@ describe("buying", () => {
 
   it("a failed restore reads the status again and offers no purchase while one waits to be restored", async () => {
     await mount({ answers: { licence_restore: fail({ code: "sync.rate_limited", message: "Wait." }) } });
-    tauri.answers.licence_status = () => ({ ...status(null), claimable: true });
+    tauri.answers.licence_status = () => ({ ...status(null), claimable: true, failed: [] });
     await press("Restore purchases");
     expect([kind(), safe(), products(), errors(), buttons().includes("Retry")]).toEqual(["offer", true, 0, ["Wait."], true]);
   });
@@ -555,7 +563,7 @@ describe("restoring and linking", () => {
         licence_restore: () => {
           w.status = () => ON;
           tauri.answers.licence_status = () => status(PAID);
-          return { outcome: "restored", entitlement: PAID, joined: ACCOUNT, unverified: 0 };
+          return { outcome: "restored", entitlement: PAID, joined: ACCOUNT, unverified: 0, failed: [] };
         },
       },
     });
@@ -567,13 +575,79 @@ describe("restoring and linking", () => {
     ["nothing", true],
     ["cancelled", false],
   ])("a restore that answers %s", async (outcome, said) => {
-    await mount({ answers: { licence_restore: () => ({ outcome, entitlement: null, joined: null, unverified: 0 }) } });
+    await mount({ answers: { licence_restore: () => ({ outcome, entitlement: null, joined: null, unverified: 0, failed: [] }) } });
     await press("Restore purchases");
     expect([kind(), within(store()).queryByText(STORE_TEXT.nothingRestored) !== null, errors(), toasts()]).toEqual(["offer", said, [], []]);
   });
 
+  const answered = (outcome: string, failed: Failure[]) => ({ outcome, entitlement: null, joined: null, unverified: 0, failed });
+  const refreshing = (): boolean => within(store()).queryByText(STORE_TEXT.refreshing) !== null;
+
+  it("an old copy of the purchase is refreshed once, visibly, and the restore then succeeds", async () => {
+    const { w } = await mount();
+    const first = hold("licence_restore");
+    await press("Restore purchases");
+    expect(refreshing()).toBe(false);
+    const second = hold("licence_restore");
+    act(() => first.resolve(answered("failed", [failure("stale_proof")])));
+    await settle();
+    expect([refreshing(), errors(), calls("licence_restore").length]).toEqual([true, [], 2]);
+    w.status = () => ON;
+    tauri.answers.licence_status = () => status(PAID);
+    act(() => second.resolve({ ...answered("restored", []), entitlement: PAID, joined: ACCOUNT }));
+    await settle();
+    expect([refreshing(), kind(), errors(), toasts()]).toEqual([false, "subscribed", [], [STORE_TEXT.restored]]);
+  });
+
+  it.each(["failed", "cancelled"])("an old copy that stays old is said after the second try (%s), with no third", async (second) => {
+    const answers = [answered("failed", [failure("stale_proof")]), answered(second, second === "failed" ? [failure("stale_proof")] : [])];
+    await mount({ answers: { licence_restore: () => answers.shift() } });
+    await press("Restore purchases");
+    expect([refreshing(), kind(), errors(), calls("licence_restore").length]).toEqual([false, "offer", [said("stale_proof")], 2]);
+  });
+
+  it.each(["failed", "nothing"])("an account joined at the first try stays when the second try answers %s", async (second) => {
+    const { w } = await mount();
+    const tries = [
+      () => {
+        w.status = () => ON;
+        tauri.answers.licence_status = () => status(PAID);
+        return { ...answered("restored", [failure("stale_proof")]), entitlement: PAID, joined: ACCOUNT };
+      },
+      () => answered(second, second === "failed" ? [failure("held_elsewhere")] : []),
+    ];
+    tauri.answers.licence_restore = () => tries.shift()?.();
+    await press("Restore purchases");
+    expect([kind(), errors(), toasts(), calls("sync_turn_on").length]).toEqual(["subscribed", second === "failed" ? [said("held_elsewhere")] : [], [STORE_TEXT.restored], 1]);
+  });
+
+  it("a restore says every purchase that failed, beside the one that worked", async () => {
+    const { w } = await mount({
+      answers: {
+        licence_restore: () => {
+          w.status = () => ON;
+          tauri.answers.licence_status = () => status(PAID);
+          return { ...answered("restored", [failure("held_elsewhere"), failure("server_error")]), entitlement: PAID, joined: ACCOUNT };
+        },
+      },
+    });
+    await press("Restore purchases");
+    expect([kind(), errors(), toasts()]).toEqual(["subscribed", [said("held_elsewhere"), said("server_error")], [STORE_TEXT.restored]]);
+  });
+
+  it.each(["device_removed", "link_needed"])("a restore refused as %s says so beside the field for a link code", async (code) => {
+    await mount({ answers: { licence_restore: () => answered("failed", [failure(code)]) } });
+    await press("Restore purchases");
+    expect([kind(), errors(), buttons().includes(STORE_TEXT.haveCode)]).toEqual(["offer", [said(code)], true]);
+  });
+
+  it("the status says a purchase that failed and still shows the one that holds", async () => {
+    await mount({ space: ON, answers: { licence_status: () => ({ ...status(PAID), failed: [failure("held_elsewhere")] }) } });
+    expect([kind(), errors()]).toEqual(["subscribed", [said("held_elsewhere")]]);
+  });
+
   it("a purchase on this Apple account is told, and Restore comes before the prices", async () => {
-    await mount({ answers: { licence_status: () => ({ ...status(null), claimable: true }) } });
+    await mount({ answers: { licence_status: () => ({ ...status(null), claimable: true, failed: [] }) } });
     expect(within(store()).getByText(STORE_TEXT.found)).toBeTruthy();
     expect(within(store()).getAllByRole("button").slice(0, 2).map((b) => [b.textContent, b.classList.contains("button-primary")])).toEqual([
       ["Restore purchases", true],
@@ -592,7 +666,7 @@ describe("restoring and linking", () => {
   });
 
   it("a restore says its own unverified purchase", async () => {
-    await mount({ answers: { licence_restore: () => ({ outcome: "nothing", entitlement: null, joined: null, unverified: 1 }) } });
+    await mount({ answers: { licence_restore: () => ({ outcome: "nothing", entitlement: null, joined: null, unverified: 1, failed: [] }) } });
     await press("Restore purchases");
     expect([errors(), within(store()).queryByText(STORE_TEXT.nothingRestored)]).toEqual([[errorSentence("licence.unverified", "")], null]);
   });
@@ -777,7 +851,7 @@ describe("a subscribed account", () => {
     ["given by hand beside a running Apple subscription", { ...PAID, products: { webboard: { state: "active", until: null, renews: false, via: "manual" } } }, true],
     ["bought from Apple", PAID, true],
   ] as const)("Manage subscription for an entitlement %s", async (_, entitlement, there) => {
-    await paid({ licence_status: () => ({ products: [], unverified: 0, entitlement, claimable: false }) });
+    await paid({ licence_status: () => ({ products: [], unverified: 0, entitlement, claimable: false, failed: [] }) });
     expect([kind(), buttons().includes("Manage subscription"), buttons().includes(STORE_TEXT.deleteAccount)]).toEqual(["subscribed", there, true]);
   });
 

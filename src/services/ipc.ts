@@ -293,11 +293,17 @@ export interface LicencePurchase {
   created: SpaceInfo | null;
 }
 
+export interface LicenceFailure {
+  code: string;
+  message: string;
+}
+
 export interface LicenceRestore {
-  outcome: "restored" | "nothing" | "cancelled";
+  outcome: "restored" | "nothing" | "cancelled" | "failed";
   entitlement: Entitlement | null;
   joined: SpaceInfo | null;
   unverified: number;
+  failed: LicenceFailure[];
 }
 
 export interface LicenceStatus {
@@ -305,6 +311,7 @@ export interface LicenceStatus {
   unverified: number;
   entitlement: Entitlement | null;
   claimable: boolean;
+  failed: LicenceFailure[];
 }
 
 export type LicenceChanged =
