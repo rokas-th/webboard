@@ -20,6 +20,8 @@ export type ErrorCode =
   | 'lapsed'
   | 'bad_proof'
   | 'held_elsewhere'
+  | 'stale_proof'
+  | 'device_removed'
   | 'apple_not_configured'
   | 'apple_key_refused'
   | 'internal'
@@ -179,6 +181,12 @@ const DEVICE_LIMIT: Failure = {
   status: 409,
   error: 'device_limit',
   message: `This account already has ${MAX_DEVICES} devices. Remove one first.`,
+};
+const DEVICE_REMOVED: Failure = {
+  ok: false,
+  status: 403,
+  error: 'device_removed',
+  message: 'This device was removed from the sync account that holds this purchase. Enter a link code from a device in that account.',
 };
 export const LAPSED: Failure = {
   ok: false,
@@ -804,7 +812,9 @@ export async function createAccount(
   });
 }
 
-export async function join(storage: DurableObjectStorage, now: number, device: DeviceInfo): Promise<Result<Joined>> {
+export type JoinedBy = 'code' | 'purchase';
+
+export async function join(storage: DurableObjectStorage, now: number, device: DeviceInfo, by: JoinedBy): Promise<Result<Joined>> {
   if (!DEVICE_ID.test(device.id)) {
     return BAD_DEVICE_ID;
   }
@@ -815,6 +825,9 @@ export async function join(storage: DurableObjectStorage, now: number, device: D
       return ERASING;
     }
     const spaceId = requireSpaceId(sql);
+    if (by === 'purchase' && (priorDevice(sql, device.id)?.revokedAt ?? null) !== null) {
+      return DEVICE_REMOVED;
+    }
     const others = int(sql.exec('SELECT COUNT(*) AS n FROM devices WHERE revoked_at IS NULL AND id != ?', device.id).one(), 'n');
     if (others >= MAX_DEVICES) {
       return DEVICE_LIMIT;

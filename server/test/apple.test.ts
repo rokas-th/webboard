@@ -311,6 +311,7 @@ describe('fromApple(transaction, renewal, now)', () => {
     productId: YEARLY,
     plan: 'webboard.year',
     environment: 'production',
+    purchaseDate: T - DAY,
     expiresDate: T + DAY,
     revocationDate: null,
     appAccountToken: null,
@@ -414,6 +415,62 @@ describe('POST /v1/apple/claim', () => {
     expect(restored.account).toBe(owner.account);
     expect(await holderOf('apple:' + otid)).toBe(owner.account);
     expect(await sourceRows(owner.account)).toEqual([expect.objectContaining({ state: 'active', renews: 0 })]);
+  });
+
+  it('keeps a removed device out until a link code from the account lets it back in', async () => {
+    const owner = await newAccount();
+    const otid = newTransactionId();
+    const jws = await signJws(chain, transaction({ originalTransactionId: otid }));
+    expect((await attach(owner.token, jws, apple().deps)).status).toBe(200);
+    const phone = device();
+    expect((await claim(jws, apple().deps, configured(), phone)).status).toBe(200);
+    expect((await handle(request('/devices/' + phone.id, { method: 'DELETE', token: owner.token }), env)).status).toBe(200);
+    const refused = await claim(jws, apple().deps, configured(), phone);
+    expect([refused.status, await json(refused)]).toEqual([
+      403,
+      {
+        error: 'device_removed',
+        message: 'This device was removed from the sync account that holds this purchase. Enter a link code from a device in that account.',
+      },
+    ]);
+    expect((await json(await handle(request('/v1/entitlement', { token: owner.token }), env))).devices).toBe(1);
+    const { code } = await json(await handle(request('/v1/link/code', { method: 'POST', token: owner.token }), env));
+    const linked = await handle(request('/v1/link/claim', { method: 'POST', body: { code, device: phone } }), env);
+    expect([linked.status, (await json(linked)).account]).toEqual([200, owner.account]);
+    expect((await claim(jws, apple().deps, configured(), phone)).status).toBe(200);
+  });
+
+  it('refuses a copy of the purchase from an earlier period, and takes one of the current period however old it is', async () => {
+    const now = Date.now();
+    const otid = newTransactionId();
+    const current = transaction({ originalTransactionId: otid, transactionId: '800000000000002', purchaseDate: now - 20 * DAY, expiresDate: now + 345 * DAY });
+    const api = apple(() => statusAnswer(otid, current, renewal({ originalTransactionId: otid })));
+    const earlier = { originalTransactionId: otid, transactionId: '800000000000001', purchaseDate: now - 385 * DAY, expiresDate: now - 20 * DAY };
+    const stale = await claim(await signJws(chain, transaction({ ...earlier, signedDate: now - 380 * DAY })), api.deps);
+    expect([stale.status, await json(stale)]).toEqual([
+      409,
+      { error: 'stale_proof', message: 'This copy of the purchase is from an earlier period. Restore the purchase again to get a current one from the App Store.' },
+    ]);
+    expect(await holderOf('apple:' + otid)).toBeNull();
+    const signedEarly = await claim(await signJws(chain, { ...current, signedDate: now - 20 * DAY - 8 * HOUR }), api.deps);
+    expect(signedEarly.status).toBe(200);
+    const sameTransaction = await claim(await signJws(chain, { ...current, signedDate: now - 200 * DAY }), api.deps);
+    expect(sameTransaction.status).toBe(200);
+    const signedAgain = await claim(await signJws(chain, transaction({ ...earlier, signedDate: now })), api.deps);
+    expect(signedAgain.status).toBe(200);
+  });
+
+  it('while the App Store does not answer, refuses a copy whose period is over by more than the longest grace period', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const ended = async (days: number): Promise<Response> =>
+      claim(
+        await signJws(chain, transaction({ originalTransactionId: newTransactionId(), purchaseDate: Date.now() - 100 * DAY, expiresDate: Date.now() - days * DAY })),
+        apple().deps,
+      );
+    const [over, within] = [await ended(29), await ended(27)];
+    logged.mockRestore();
+    expect([over.status, (await json(over)).error]).toEqual([409, 'stale_proof']);
+    expect(within.status).toBe(200);
   });
 
   it('refuses a device that already holds a token: moving between accounts is not built', async () => {

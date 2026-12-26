@@ -3,6 +3,7 @@ import { addressKey } from './address';
 import {
   appleSecrets,
   asksFirst,
+  ofThisPeriod,
   appleWrite,
   eventTime,
   HANDLED_NOTIFICATIONS,
@@ -69,6 +70,7 @@ const WRONG_METHOD = 'This address does not take that method.';
 const NOT_AN_ACCOUNT = 'The original sync space holds every product and takes no purchase.';
 const HELD_ELSEWHERE = 'Another sync account holds this purchase. Restore Purchases moves this device there.';
 const FOREIGN_PURCHASE = 'This purchase was made for a sync account that is not this one. Use Restore Purchases.';
+const STALE_PROOF = 'This copy of the purchase is from an earlier period. Restore the purchase again to get a current one from the App Store.';
 const PROOF_MESSAGES: Readonly<Record<ProofReason, string>> = {
   malformed: 'The signed transaction is not in the form the App Store signs. Update the app on this device.',
   wrong_algorithm: 'The signed transaction is not signed with ES256.',
@@ -376,16 +378,22 @@ function currentState(apple: AppleDeps, { secrets, transaction }: ProvenPurchase
   return subscriptionStatus(apple, secrets, transaction.environment, transaction.bundleId, transaction.originalTransactionId, now);
 }
 
-async function freshWrite(apple: AppleDeps, purchase: ProvenPurchase, now: number): Promise<Result<AppleWrite>> {
+interface FreshWrite {
+  write: AppleWrite;
+  current: AppleTransaction | null;
+}
+
+async function freshWrite(apple: AppleDeps, purchase: ProvenPurchase, now: number): Promise<Result<FreshWrite>> {
   const { transaction } = purchase;
   const answered = await currentState(apple, purchase, now);
   if (!answered.ok) {
     return answered;
   }
   if (answered.value === null) {
-    return { ok: true, value: appleWrite({ transaction, renewal: null }, now, transaction.signedDate, null, false) };
+    return { ok: true, value: { write: appleWrite({ transaction, renewal: null }, now, transaction.signedDate, null, false), current: null } };
   }
-  return { ok: true, value: appleWrite(answered.value, now, eventTime(answered.value), null, true) };
+  const write = appleWrite(answered.value, now, eventTime(answered.value), null, true);
+  return { ok: true, value: { write, current: answered.value.transaction } };
 }
 
 async function askedWrite(env: Env, apple: AppleDeps, transaction: AppleTransaction, event: AppleNotification, now: number): Promise<AppleWrite | null> {
@@ -638,7 +646,7 @@ const ROUTES: readonly Route[] = [
         return answer(claimed);
       }
       const { account } = claimed.value;
-      return joined(account, await spaceOf(env, account).join(device));
+      return joined(account, await spaceOf(env, account).join(device, 'code'));
     },
   },
   {
@@ -670,7 +678,10 @@ const ROUTES: readonly Route[] = [
       if (!written.ok) {
         return answer(written);
       }
-      const write = written.value;
+      const { write, current } = written.value;
+      if (!ofThisPeriod(purchase.transaction, current, now)) {
+        return refuse(409, 'stale_proof', STALE_PROOF);
+      }
       const fresh = { account: randomBase64url(8), linkId: crypto.randomUUID() };
       const restored = await directory(env).restorePurchase(write.input.id, purchase.transaction.appAccountToken, fresh, ip);
       if (!restored.ok) {
@@ -686,7 +697,7 @@ const ROUTES: readonly Route[] = [
         return joined(account, linked);
       }
       await stub.applyApple(write, now);
-      return joined(account, await stub.join(device));
+      return joined(account, await stub.join(device, 'purchase'));
     },
   },
   {
@@ -726,7 +737,7 @@ const ROUTES: readonly Route[] = [
       if (!written.ok) {
         return answer(written);
       }
-      const write = written.value;
+      const { write } = written.value;
       const attached = await directory(env).attachPurchase(write.input.id, located.account, purchase.transaction.appAccountToken);
       if (attached === 'held_elsewhere') {
         return refuse(409, 'held_elsewhere', HELD_ELSEWHERE);

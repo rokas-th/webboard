@@ -34,6 +34,8 @@ declare global {
 export const APPLE_ROOT_SHA256 = '63343abfb89a6a03ebb57e9b3f5fa7be7c4f5c756f3017b3a8c488c3653e9179';
 export const RECHECK_MS = 3_600_000;
 export const GRACE_CHECK_MS = 86_400_000;
+const EARLY_SIGNED_MS = 86_400_000;
+const LONGEST_GRACE_MS = 28 * 86_400_000;
 
 export const HANDLED_NOTIFICATIONS = [
   'SUBSCRIBED',
@@ -85,6 +87,7 @@ export interface AppleTransaction {
   productId: string;
   plan: string;
   environment: Environment;
+  purchaseDate: number;
   expiresDate: number;
   revocationDate: number | null;
   appAccountToken: string | null;
@@ -269,6 +272,7 @@ function transactionFrom(fields: Fields): AppleTransaction {
     productId,
     plan,
     environment,
+    purchaseDate: timeField(fields, 'purchaseDate'),
     expiresDate: timeField(fields, 'expiresDate'),
     revocationDate: optionalTime(fields, 'revocationDate'),
     appAccountToken: optionalText(fields, 'appAccountToken')?.toLowerCase() ?? null,
@@ -343,6 +347,13 @@ export function fromApple(transaction: AppleTransaction, renewal: AppleRenewal |
     return { state: 'active', until: transaction.expiresDate, renews: renewal?.autoRenews ?? false };
   }
   return { state: 'lapsed', until: transaction.expiresDate, renews: false };
+}
+
+export function ofThisPeriod(posted: AppleTransaction, current: AppleTransaction | null, now: number): boolean {
+  if (current === null) {
+    return posted.expiresDate + LONGEST_GRACE_MS > now;
+  }
+  return posted.transactionId === current.transactionId || posted.signedDate >= current.purchaseDate - EARLY_SIGNED_MS;
 }
 
 export function asksFirst(notificationType: string, transaction: AppleTransaction): boolean {

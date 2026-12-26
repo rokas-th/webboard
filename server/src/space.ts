@@ -13,7 +13,7 @@ import {
   type AppleWrite,
 } from './apple';
 import * as auth from './auth';
-import type { Admission, DeviceEntry, DeviceInfo, EntitlementAnswer, Enrolled, Failure, Joined, Linked, Result } from './auth';
+import type { Admission, DeviceEntry, DeviceInfo, EntitlementAnswer, Enrolled, Failure, Joined, JoinedBy, Linked, Result } from './auth';
 import { directory, ORIGINAL_SPACE, roomOf, shareRoom, spaceOf } from './places';
 import * as purchases from './purchases';
 import type { AppleCheck, SourceInput } from './purchases';
@@ -288,8 +288,8 @@ export class Space extends DurableObject<Env> {
     await this.arm(now);
   }
 
-  async join(device: DeviceInfo): Promise<Result<Linked>> {
-    return this.serialised(device.id, async () => this.linked(await auth.join(this.ctx.storage, Date.now(), device)));
+  async join(device: DeviceInfo, by: JoinedBy): Promise<Result<Linked>> {
+    return this.serialised(device.id, async () => this.linked(await auth.join(this.ctx.storage, Date.now(), device, by)));
   }
 
   async whoIs(token: string): Promise<Result<{ deviceId: string }>> {
