@@ -501,6 +501,72 @@ describe('POST /v1/apple/claim', () => {
     expect((await claim(jws, apple().deps, configured(), phone)).status).toBe(200);
   });
 
+  const unseen = (account: string, days: number): Promise<void> =>
+    runInDurableObject(env.Space.getByName(account), (_space, state) => {
+      state.storage.sql.exec('UPDATE devices SET last_seen_at = ?', Date.now() - days * DAY);
+    });
+  const entitlement = (token: string): Promise<Response> => handle(request('/v1/entitlement', { token }), env);
+
+  it('a removed device that comes back under a new id needs a link code while another device is in use', async () => {
+    const owner = await newAccount();
+    const jws = await signJws(chain, transaction({ originalTransactionId: newTransactionId() }));
+    expect((await attach(owner.token, jws, apple().deps)).status).toBe(200);
+    const phone = device();
+    expect((await claim(jws, apple().deps, configured(), phone)).status).toBe(200);
+    expect((await handle(request('/devices/' + phone.id, { method: 'DELETE', token: owner.token }), env)).status).toBe(200);
+    const reinstalled = device();
+    const refused = await claim(jws, apple().deps, configured(), reinstalled);
+    expect([refused.status, await json(refused)]).toEqual([409, LINK_NEEDED]);
+    expect((await json(await entitlement(owner.token))).devices).toBe(1);
+    const { code } = await json(await handle(request('/v1/link/code', { method: 'POST', token: owner.token }), env));
+    const linked = await handle(request('/v1/link/claim', { method: 'POST', body: { code, device: reinstalled } }), env);
+    expect([linked.status, (await json(linked)).account]).toEqual([200, owner.account]);
+  });
+
+  it('after 30 days without a sign of the other devices the purchase opens the account again, for a new id and for the removed one', async () => {
+    const owner = await newAccount();
+    const jws = await signJws(chain, transaction({ originalTransactionId: newTransactionId() }));
+    expect((await attach(owner.token, jws, apple().deps)).status).toBe(200);
+    const phone = device();
+    expect((await claim(jws, apple().deps, configured(), phone)).status).toBe(200);
+    expect((await handle(request('/devices/' + phone.id, { method: 'DELETE', token: owner.token }), env)).status).toBe(200);
+    const back = async (dev: Record<string, string>): Promise<unknown[]> => {
+      const answered = await claim(jws, apple().deps, configured(), dev);
+      const body = await json(answered);
+      return [answered.status, body.error ?? body.account];
+    };
+    await unseen(owner.account, 29);
+    expect([await back(device()), await back(phone)]).toEqual([
+      [409, 'link_needed'],
+      [403, 'device_removed'],
+    ]);
+    await unseen(owner.account, 31);
+    expect((await entitlement(owner.token)).status).toBe(200);
+    expect(await back(device())).toEqual([409, 'link_needed']);
+    await unseen(owner.account, 31);
+    expect(await back(phone)).toEqual([200, owner.account]);
+    const second = await newAccount();
+    const other = await signJws(chain, transaction({ originalTransactionId: newTransactionId() }));
+    expect((await attach(second.token, other, apple().deps)).status).toBe(200);
+    const tablet = device();
+    expect((await claim(other, apple().deps, configured(), tablet)).status).toBe(200);
+    expect((await handle(request('/devices/' + tablet.id, { method: 'DELETE', token: second.token }), env)).status).toBe(200);
+    await unseen(second.account, 31);
+    const reopened = await claim(other, apple().deps);
+    expect([reopened.status, (await json(reopened)).account]).toEqual([200, second.account]);
+  });
+
+  it('a purchase that only names an account whose other devices were not seen for 30 days opens a new one', async () => {
+    const owner = await newAccount();
+    await syncs(owner);
+    const jws = await signJws(chain, transaction({ originalTransactionId: newTransactionId(), appAccountToken: owner.linkId }));
+    await unseen(owner.account, 29);
+    expect((await claim(jws, apple().deps)).status).toBe(409);
+    await unseen(owner.account, 31);
+    const opened = await claim(jws, apple().deps);
+    expect([opened.status, (await json(opened)).account === owner.account]).toEqual([200, false]);
+  });
+
   it('refuses a copy of the purchase from an earlier period, and takes one of the current period however old it is', async () => {
     const now = Date.now();
     const otid = newTransactionId();

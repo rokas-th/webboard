@@ -227,7 +227,7 @@ export class Space extends DurableObject<Env> {
     const now = Date.now();
     const refusal = this.ctx.storage.transactionSync((): Failure | null => {
       const sql = this.ctx.storage.sql;
-      const refused = auth.releasable(sql, deviceId, used);
+      const refused = auth.releasable(sql, now, deviceId, used);
       if (refused === null) {
         purchases.releaseSource(sql, now, id);
       }

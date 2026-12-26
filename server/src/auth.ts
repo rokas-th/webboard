@@ -113,6 +113,7 @@ const MAX_PLANS_PER_DEVICE = 500;
 const UNTOLD_FIRST_RETRY_MS = 60_000;
 const UNTOLD_MAX_RETRY_MS = 3_600_000;
 const MAX_DEVICES = 10;
+const AWAY_MS = 30 * 86_400_000;
 
 const CODE_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const CODE_LENGTH = 8;
@@ -853,13 +854,26 @@ export function useLink(storage: DurableObjectStorage, linkId: string): void {
   });
 }
 
-export function releasable(sql: SqlStorage, deviceId: string, used: boolean): Failure | null {
+function othersInUse(sql: SqlStorage, now: number, deviceId: string): boolean {
+  return sql.exec('SELECT 1 FROM devices WHERE revoked_at IS NULL AND id != ? AND last_seen_at > ? LIMIT 1', deviceId, now - AWAY_MS).toArray().length > 0;
+}
+
+function shutOut(sql: SqlStorage, now: number, deviceId: string): Failure | null {
+  if (!othersInUse(sql, now, deviceId)) {
+    return null;
+  }
+  if ((priorDevice(sql, deviceId)?.revokedAt ?? null) !== null) {
+    return DEVICE_REMOVED;
+  }
+  return sql.exec('SELECT 1 FROM devices WHERE revoked_at IS NOT NULL LIMIT 1').toArray().length > 0 ? LINK_NEEDED : null;
+}
+
+export function releasable(sql: SqlStorage, now: number, deviceId: string, used: boolean): Failure | null {
   if (isErasing(sql)) {
     return ERASING;
   }
-  const others = sql.exec('SELECT 1 FROM devices WHERE revoked_at IS NULL AND id != ? LIMIT 1', deviceId).toArray().length > 0;
   const synced = sql.exec('SELECT 1 FROM joins LIMIT 1').toArray().length > 0;
-  return others && (used || synced) ? LINK_NEEDED : null;
+  return (used || synced) && othersInUse(sql, now, deviceId) ? LINK_NEEDED : null;
 }
 
 export type JoinedBy = 'code' | 'purchase';
@@ -875,8 +889,9 @@ export async function join(storage: DurableObjectStorage, now: number, device: D
       return ERASING;
     }
     const spaceId = requireSpaceId(sql);
-    if (by === 'purchase' && (priorDevice(sql, device.id)?.revokedAt ?? null) !== null) {
-      return DEVICE_REMOVED;
+    const refusal = by === 'purchase' ? shutOut(sql, now, device.id) : null;
+    if (refusal !== null) {
+      return refusal;
     }
     const others = int(sql.exec('SELECT COUNT(*) AS n FROM devices WHERE revoked_at IS NULL AND id != ?', device.id).one(), 'n');
     if (others >= MAX_DEVICES) {
