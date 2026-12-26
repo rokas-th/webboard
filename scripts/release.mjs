@@ -16,6 +16,12 @@ const MAC_DIR = join("target", "release", "bundle", "macos");
 const DEB_DIR = join("target", "release", "bundle", "deb");
 const WINDOWS_DIR = join("target", "release", "bundle", "nsis");
 const WINDOWS = "windows-x86_64";
+/** @type {ReadonlyMap<string, (version: string) => string>} */
+const ARTIFACTS = new Map([
+  ["darwin-aarch64", (version) => `WebBoard_${version}_aarch64.app.tar.gz`],
+  ["linux-x86_64-deb", (version) => `WebBoard_${version}_amd64.deb`],
+  [WINDOWS, (version) => `WebBoard_${version}_x64-setup.exe`],
+]);
 const APK_DIR = join("src-tauri", "gen", "android", "app", "build", "outputs", "apk", "universal", "release");
 const GRADLE = join("src-tauri", "gen", "android", "gradle.properties");
 const APK = "WebBoard.apk";
@@ -26,9 +32,11 @@ const MIN_SDK = 29;
 const RELEASES = join("server", "public", "releases");
 const CONF = join("src-tauri", "tauri.conf.json");
 const VERSION_TOOL = fileURLToPath(new URL("./version.mjs", import.meta.url));
-const USAGE = 'usage: node scripts/release.mjs tarball | manifest <major.minor.patch> --notes "<text>" | android <major.minor.patch> | check [<major.minor.patch>]';
+const USAGE = 'usage: node scripts/release.mjs tarball | manifest <major.minor.patch> --notes "<text>" | android <major.minor.patch> | check [<major.minor.patch>] | verify-live';
 const CHECK_USAGE = "usage: node scripts/release.mjs check [<major.minor.patch>]: the desktop version this deploy publishes, or none for a deploy that publishes no desktop release";
+const VERIFY_USAGE = "usage: node scripts/release.mjs verify-live: after a deploy, compares every published file with this checkout's";
 const PUBLISH_HINT = "a deploy that publishes a release passes its version instead: node scripts/release.mjs check <major.minor.patch>";
+const VERIFY_HINT = "until it answers, nobody can tell whether the deploy put this checkout's files online";
 const ANDROID_HINT = "until it answers, nobody can tell whether this deploy would take the Android download offline";
 const BUILD_APK = "build it with npm run tauri -- android build --apk";
 const SIGN = (file) => `run npx tauri signer sign -f ~/.tauri/webboard.key ${file}`;
@@ -65,7 +73,7 @@ function parse(argv) {
     else if (["manifest", "android", "check"].includes(opts.command) && opts.version === null) opts.version = a;
     else fail(`unexpected argument ${a}`);
   }
-  if (opts.live !== null && opts.command !== "check") fail("only check takes --live");
+  if (opts.live !== null && opts.command !== "check" && opts.command !== "verify-live") fail("only check and verify-live take --live");
   if (opts.command === "manifest") {
     if (opts.version === null || !SEMVER.test(opts.version)) fail('usage: node scripts/release.mjs manifest <major.minor.patch> --notes "<text>"');
     if (opts.notes === null || opts.notes.trim() === "") fail('manifest needs --notes "<text>": the release notes the update line and latest.json carry');
@@ -77,6 +85,8 @@ function parse(argv) {
   } else if (opts.command === "check") {
     if (opts.version !== null && !SEMVER.test(opts.version)) fail(CHECK_USAGE);
     if (opts.notes !== null) fail("check takes no --notes");
+  } else if (opts.command === "verify-live") {
+    if (opts.notes !== null) fail(VERIFY_USAGE);
   } else {
     fail(USAGE);
   }
@@ -589,8 +599,8 @@ function reason(e) {
 }
 
 /** @param {string} url @param {string} hint */
-async function get(url, hint) {
-  return fetch(url, { signal: AbortSignal.timeout(20_000) }).catch((e) => fail(`could not read ${url}: ${reason(e)}; ${hint}`));
+async function get(url, hint, ms = 20_000) {
+  return fetch(url, { signal: AbortSignal.timeout(ms) }).catch((e) => fail(`could not read ${url}: ${reason(e)}; ${hint}`));
 }
 
 /** @param {string} url */
@@ -656,18 +666,30 @@ function releaseFiles(file, platforms) {
   return ["latest.json", ...files, FIRST_INSTALL];
 }
 
-/** @param {string} root @param {string} releases @param {string} file @param {string} version @param {{ url: string, signature?: unknown }} entry */
-async function checkWindows(root, releases, file, version, entry) {
+/** @param {string} releases @param {string} file @param {string} version @param {string} name @param {{ url: string, signature?: unknown }} entry @param {Pubkey} pubkey */
+async function checkPlatform(releases, file, version, name, entry, pubkey) {
   const again = `run node scripts/release.mjs manifest ${version} --notes "<text>" again in this checkout`;
-  const wanted = `${BASE_URL}/${version}/WebBoard_${version}_x64-setup.exe`;
-  if (entry.url !== wanted) fail(`${file} gives platform ${WINDOWS} the url ${entry.url}, not ${wanted}: ${again}`);
-  const what = `the ${WINDOWS} signature in ${file}`;
+  const artifact = ARTIFACTS.get(name);
+  if (artifact === undefined) fail(`${file} names the platform ${name}, which is none of ${[...ARTIFACTS.keys()].join(", ")}: ${again}`);
+  const wanted = `${BASE_URL}/${version}/${artifact(version)}`;
+  if (entry.url !== wanted) fail(`${file} gives platform ${name} the url ${entry.url}, not ${wanted}: ${again}`);
+  const what = `the ${name} signature in ${file}`;
   if (typeof entry.signature !== "string" || entry.signature === "") fail(`${what} is missing: ${again}`);
-  await checkSignature(entry.signature, what, join(releases, entry.url.slice(BASE_URL.length + 1)), await pubkeyOf(root), again);
+  await checkSignature(entry.signature, what, join(releases, entry.url.slice(BASE_URL.length + 1)), pubkey, again);
 }
 
-/** @param {string} root @param {string | null} version @param {string} liveUrl */
-async function check(root, version, liveUrl) {
+/** @param {string} releases @param {string} version */
+async function checkFirstInstall(releases, version) {
+  const first = join(releases, FIRST_INSTALL);
+  const versioned = join(releases, version, `WebBoard_${version}_amd64.deb`);
+  if (!(await exists(versioned))) fail(`${versioned} is missing, so ${first} cannot be compared with it: run node scripts/release.mjs manifest ${version} --notes "<text>" again in this checkout`);
+  if (!(await readFile(first)).equals(await readFile(versioned))) {
+    fail(`${first} is not the same file as ${versioned}: run node scripts/release.mjs manifest ${version} --notes "<text>" again in this checkout`);
+  }
+}
+
+/** @param {string} root @param {string | null} version */
+async function heldRelease(root, version) {
   const releases = join(root, RELEASES);
   const file = join(releases, "latest.json");
   if (!(await exists(file))) {
@@ -680,9 +702,58 @@ async function check(root, version, liveUrl) {
   if (absent.length > 0) {
     fail(`${join(releases, absent[0])} is missing: the release in ${releases} is incomplete; run node scripts/release.mjs manifest ${latest.version} --notes "<text>" again in this checkout`);
   }
-  const windows = latest.platforms[WINDOWS];
-  if (windows !== undefined) await checkWindows(root, releases, file, latest.version, windows);
+  const pubkey = await pubkeyOf(root);
+  for (const [name, entry] of Object.entries(latest.platforms)) await checkPlatform(releases, file, latest.version, name, entry, pubkey);
+  await checkFirstInstall(releases, latest.version);
   const apk = await heldAndroid(releases);
+  return { releases, file, latest, files, apk };
+}
+
+/** @param {string} url */
+async function download(url) {
+  const res = await get(url, VERIFY_HINT, 300_000);
+  if (res.status !== 200) return { status: res.status, bytes: Buffer.alloc(0) };
+  const bytes = await res.arrayBuffer().catch((e) => fail(`could not read ${url} to its end: ${reason(e)}; ${VERIFY_HINT}`));
+  return { status: 200, bytes: Buffer.from(bytes) };
+}
+
+/** @param {string} root @param {string} liveUrl */
+async function verifyLive(root, liveUrl) {
+  const { releases, file, latest, apk } = await heldRelease(root, null);
+  const at = (rel) => new URL(rel, liveUrl).href;
+  const live = await download(liveUrl);
+  if (live.status !== 200) fail(`${liveUrl} answered ${live.status}, not 200; ${VERIFY_HINT}`);
+  const offer = offered(live.bytes.toString("utf8"), liveUrl);
+  if (offer.version !== latest.version) fail(`${liveUrl} offers ${offer.version}, but ${file} offers ${latest.version}: the live files are not this checkout's; run verify-live in the checkout that was deployed`);
+  const android = await download(at(APK_INFO));
+  if (android.status !== 200 && android.status !== 404) fail(`${at(APK_INFO)} answered ${android.status}, not 200 or 404; ${VERIFY_HINT}`);
+  if (android.status === 404 && apk !== null) fail(`${at(APK_INFO)} answered 404, but ${join(releases, APK_INFO)} offers ${androidName(apk)}: the deploy did not carry the Android download`);
+  if (android.status === 200) {
+    const there = offeredAndroid(android.bytes.toString("utf8"), at(APK_INFO));
+    if (apk === null) fail(`${at(APK_INFO)} offers ${androidName(there)}, but ${join(releases, APK_INFO)} is missing: run verify-live in the checkout that was deployed`);
+  }
+  const named = [...new Set([...releaseFiles(liveUrl, offer.platforms), ...(apk === null ? [] : [APK_INFO, APK])])];
+  const compared = [];
+  for (const rel of named) {
+    const there = rel === "latest.json" ? live : rel === APK_INFO ? android : await download(at(rel));
+    const local = join(releases, rel);
+    if (there.status !== 200) compared.push({ rel, wrong: `${at(rel)} answered ${there.status}, not 200` });
+    else if (!(await exists(local))) compared.push({ rel, wrong: `${at(rel)} is online, but ${local} is missing` });
+    else {
+      const here = await readFile(local);
+      const said = `${there.bytes.length} bytes, SHA-256 ${sha256(there.bytes)}`;
+      compared.push(here.equals(there.bytes) ? { rel, wrong: null, said } : { rel, wrong: `${at(rel)} is not the same file as ${local}: ${said} online, ${here.length} bytes, SHA-256 ${sha256(here)} here` });
+    }
+  }
+  const wrong = compared.flatMap((c) => (c.wrong === null ? [] : [c.wrong]));
+  if (wrong.length > 0) fail(`${wrong.length} of ${compared.length} published files are not this checkout's:\n${wrong.map((w) => `  ${w}`).join("\n")}`);
+  process.stdout.write(`release: ${liveUrl} offers ${latest.version}, and all ${compared.length} published files are the ones in ${releases}\n`);
+  compared.forEach((c) => process.stdout.write(`  /releases/${c.rel}  ${c.said}\n`));
+}
+
+/** @param {string} root @param {string | null} version @param {string} liveUrl */
+async function check(root, version, liveUrl) {
+  const { releases, file, latest, files, apk } = await heldRelease(root, version);
   if (version !== null) {
     if (latest.version !== version) {
       fail(`${file} offers ${latest.version}, not ${version}, the version being published: run node scripts/release.mjs manifest ${version} --notes "<text>" in this checkout first`);
@@ -734,6 +805,7 @@ async function main() {
     if (opts.command === "manifest") await manifest(root, opts.version ?? "", opts.notes ?? "");
     else if (opts.command === "android") await android(root, opts.version ?? "");
     else if (opts.command === "check") await check(root, opts.version, opts.live ?? LIVE);
+    else if (opts.command === "verify-live") await verifyLive(root, opts.live ?? LIVE);
     else await tarball(root);
   } catch (e) {
     if (!(e instanceof ReleaseError)) throw e;

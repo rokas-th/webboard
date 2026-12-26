@@ -133,6 +133,8 @@ async function project(o = {}) {
   return { root, tarball, deb: debFile, releases };
 }
 
+const NOWHERE = "http://127.0.0.1:1/releases/latest.json";
+
 const failsWith = (r, ...parts) => {
   assert.equal(r.status, 1, `expected exit 1, got ${r.status}: ${r.stdout}${r.stderr}`);
   parts.forEach((p) => assert.ok(r.stderr.includes(p), `stderr lacks ${JSON.stringify(p)}:\n${r.stderr}`));
@@ -604,6 +606,131 @@ test("check refuses a release that lacks a file the deploy must carry", async ()
   failsWith(release(q.root, "check", CURRENT), `${join(q.releases, CURRENT, DEB_NAME)} is missing`);
 });
 
+test("check verifies the signature of every platform, not of Windows alone", async () => {
+  for (const [platform, name] of [["darwin-aarch64", TARBALL], ["linux-x86_64-deb", DEB_NAME]]) {
+    const p = await published();
+    const file = join(p.releases, "latest.json");
+    const copy = join(p.releases, CURRENT, name);
+    const good = await readFile(file, "utf8");
+    const edited = async (edit) => {
+      const latest = JSON.parse(good);
+      edit(latest.platforms);
+      await writeFile(file, JSON.stringify(latest));
+    };
+    await edited((all) => delete all[platform].signature);
+    failsWith(release(p.root, "check", CURRENT, "--live", NOWHERE), `the ${platform} signature in ${file} is missing`);
+    await edited((all) => {
+      all[platform].url = `https://webboard.rokass.org/releases/WebBoard_amd64.deb`;
+    });
+    failsWith(release(p.root, "check", CURRENT, "--live", NOWHERE), `gives platform ${platform} the url`, name);
+    await edited((all) => {
+      all["darwin-x86_64"] = all[platform];
+    });
+    failsWith(release(p.root, "check", CURRENT, "--live", NOWHERE), `${file} names the platform darwin-x86_64, which is none of darwin-aarch64, linux-x86_64-deb, windows-x86_64`);
+    await writeFile(file, good);
+    await writeFile(copy, "another build");
+    failsWith(release(p.root, "check", CURRENT, "--live", NOWHERE), `the ${platform} signature in ${file} is not a signature of ${copy}`, `node scripts/release.mjs manifest ${CURRENT}`);
+  }
+});
+
+test("check refuses a first-install .deb that is not the versioned package", async () => {
+  const p = await published();
+  const first = join(p.releases, "WebBoard_amd64.deb");
+  await writeFile(first, "!<arch>\nan older package\n");
+  failsWith(release(p.root, "check", CURRENT, "--live", NOWHERE), `${first} is not the same file as ${join(p.releases, CURRENT, DEB_NAME)}`, `node scripts/release.mjs manifest ${CURRENT}`);
+});
+
+/** Serves a copy of the release folder under /releases/, as a deploy does. */
+async function deployed(p, change = async () => undefined) {
+  const dir = await mkdtemp(join(tmpdir(), "webboard-release-live-"));
+  ROOTS.push(dir);
+  await cp(p.releases, dir, { recursive: true });
+  await change(dir);
+  const requests = [];
+  const server = createServer((req, res) => {
+    requests.push(req.url);
+    readFile(join(dir, req.url.slice("/releases/".length))).then(
+      (bytes) => res.writeHead(200).end(bytes),
+      () => res.writeHead(404).end(),
+    );
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${server.address().port}/releases/`;
+  try {
+    return { r: await releaseAsync(p.root, "verify-live", "--live", `${base}latest.json`), base, requests };
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
+
+test("verify-live downloads every published file and finds each the same as the local one", async () => {
+  const p = await withInstaller(await project());
+  const m = release(p.root, "manifest", CURRENT, "--notes", "n");
+  assert.equal(m.status, 0, m.stderr);
+  const files = ["latest.json", `${CURRENT}/${TARBALL}`, `${CURRENT}/${DEB_NAME}`, `${CURRENT}/${SETUP_NAME}`, "WebBoard_amd64.deb"];
+  const plain = await deployed(p);
+  assert.equal(plain.r.status, 0, plain.r.stderr);
+  assert.deepEqual([...plain.requests].sort(), [...files, "android.json"].map((f) => `/releases/${f}`).sort());
+  assert.ok(plain.r.stdout.includes(`offers ${CURRENT}, and all 5 published files are the ones in ${p.releases}`), plain.r.stdout);
+  const withPhone = await withApk(p);
+  const a = release(p.root, "android", CURRENT);
+  assert.equal(a.status, 0, a.stderr);
+  const both = await deployed(withPhone);
+  assert.equal(both.r.status, 0, both.r.stderr);
+  assert.deepEqual([...both.requests].sort(), [...files, "android.json", "WebBoard.apk"].map((f) => `/releases/${f}`).sort());
+  assert.ok(both.r.stdout.includes(`  /releases/WebBoard.apk  ${GOOD_APK.length} bytes, SHA-256 ${sha256(GOOD_APK)}\n`), both.r.stdout);
+});
+
+test("verify-live names every published file that is changed or missing", async () => {
+  const p = await publishedWithAndroid();
+  const { r, base } = await deployed(p, async (dir) => {
+    await writeFile(join(dir, CURRENT, TARBALL), "damaged");
+    await writeFile(join(dir, "WebBoard.apk"), "damaged");
+    await rm(join(dir, "WebBoard_amd64.deb"));
+  });
+  failsWith(
+    r,
+    "3 of 6 published files are not this checkout's",
+    `${base}${CURRENT}/${TARBALL} is not the same file as ${join(p.releases, CURRENT, TARBALL)}: 7 bytes, SHA-256 ${sha256("damaged")} online`,
+    `${base}WebBoard.apk is not the same file as ${p.copy}`,
+    `${base}WebBoard_amd64.deb answered 404, not 200`,
+  );
+  const same = await deployed(p, async (dir) => {
+    const latest = JSON.parse(await readFile(join(dir, "latest.json"), "utf8"));
+    await writeFile(join(dir, "latest.json"), JSON.stringify({ ...latest, notes: "other" }));
+  });
+  failsWith(same.r, "1 of 6 published files", `${same.base}latest.json is not the same file as`);
+});
+
+test("verify-live refuses a live release or Android download that is not this checkout's, and a damaged local one before it asks", async () => {
+  const p = await publishedWithAndroid();
+  const other = await deployed(p, (dir) => writeFile(join(dir, "latest.json"), JSON.stringify({ version: NEXT, platforms: {} })));
+  failsWith(other.r, `${other.base}latest.json offers ${NEXT}, but ${join(p.releases, "latest.json")} offers ${CURRENT}`);
+  const gone = await deployed(p, (dir) => rm(join(dir, "android.json")));
+  failsWith(gone.r, `${gone.base}android.json answered 404, but ${p.info} offers Android ${CURRENT}`);
+  const none = await deployed(p, (dir) => rm(join(dir, "latest.json")));
+  failsWith(none.r, `${none.base}latest.json answered 404, not 200`);
+  const plain = await published();
+  const extra = await deployed(plain, (dir) => writeFile(join(dir, "android.json"), offering().body));
+  failsWith(extra.r, `${extra.base}android.json offers Android ${CURRENT}`, `${join(plain.releases, "android.json")} is missing`);
+  await writeFile(join(p.releases, CURRENT, TARBALL), "damaged here");
+  const local = await deployed(p);
+  failsWith(local.r, `is not a signature of ${join(p.releases, CURRENT, TARBALL)}`);
+  assert.deepEqual(local.requests, []);
+});
+
+test("verify-live fails loudly when the live server drops the connection, and takes no version and no --notes", async () => {
+  const p = await published();
+  const dropped = await dropping();
+  try {
+    failsWith(await releaseAsync(p.root, "verify-live", "--live", dropped.url), `could not read ${dropped.url}: `);
+  } finally {
+    await dropped.close();
+  }
+  failsWith(release(p.root, "verify-live", CURRENT), `unexpected argument ${CURRENT}`);
+  failsWith(release(p.root, "verify-live", "--notes", "n"), "usage: node scripts/release.mjs verify-live");
+});
+
 test("check fails loudly when the live latest.json cannot be read or names no version", async () => {
   const p = await published();
   const missing = await live(404, JSON.stringify({ error: "not_found" }));
@@ -632,7 +759,7 @@ test("check takes one version at most, and no --notes", async () => {
   failsWith(release(p.root, "check", "1.2"), "usage: node scripts/release.mjs check [<major.minor.patch>]");
   failsWith(release(p.root, "check", CURRENT, NEXT), `unexpected argument ${NEXT}`);
   failsWith(release(p.root, "check", "--notes", "n"), "check takes no --notes");
-  failsWith(release(p.root, "manifest", CURRENT, "--notes", "n", "--live", "http://127.0.0.1:1/"), "only check takes --live");
+  failsWith(release(p.root, "manifest", CURRENT, "--notes", "n", "--live", "http://127.0.0.1:1/"), "only check and verify-live take --live");
 });
 
 const u32 = (...numbers) => {
