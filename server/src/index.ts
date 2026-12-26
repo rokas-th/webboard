@@ -21,7 +21,7 @@ import {
   type AppleWrite,
 } from './apple';
 import type { ProofReason } from './x509';
-import { BAD_DOC as BAD_PLAN, configuredSecret, DEVICE_ID, ERASING, PLAN_DOC, PURCHASE_BUSY, randomBase64url, type DeviceInfo, type ErrorCode, type Failure, type Linked, type Result } from './auth';
+import { BAD_DOC as BAD_PLAN, configuredSecret, DEVICE_ID, ERASING, LINK_NEEDED, PLAN_DOC, PURCHASE_BUSY, randomBase64url, type DeviceInfo, type ErrorCode, type Failure, type Linked, type Result } from './auth';
 import { OPENING_MS } from './directory';
 import { directory, isShareId, ORIGINAL_SPACE, roomJurisdiction, shareIdFrom, shareOfRoom, spaceOf } from './places';
 import { WRONG_SHARE, type InviteAsk, type MemberEdit, type ShareAdmission } from './shares';
@@ -462,6 +462,7 @@ interface Claim {
   linkId: string | null;
   write: AppleWrite;
   device: DeviceInfo;
+  chosen: boolean;
   ip: string;
   now: number;
 }
@@ -470,7 +471,7 @@ async function claimPurchase(env: Env, claim: Claim, released: string | null = n
   if (rounds === 0) {
     return answer(PURCHASE_BUSY);
   }
-  const { key, linkId, write, device, ip, now } = claim;
+  const { key, linkId, write, device, chosen, ip, now } = claim;
   const fresh = { account: randomBase64url(8), linkId: crypto.randomUUID() };
   const openBy = Date.now() + OPENING_MS;
   const found = await directory(env).restorePurchase(key, linkId, fresh, released, ip);
@@ -480,7 +481,7 @@ async function claimPurchase(env: Env, claim: Claim, released: string | null = n
   const { account } = found.value;
   const stub = purchaseHolder(env, account);
   if (found.value.kind === 'named') {
-    const refused = await stub.releasePurchase(key, device.id, found.value.used);
+    const refused = await stub.releasePurchase(key, device.id, found.value.used, chosen);
     return refused.ok ? claimPurchase(env, claim, account, rounds - 1) : answer(refused);
   }
   if (found.value.kind === 'created') {
@@ -497,21 +498,37 @@ async function claimPurchase(env: Env, claim: Claim, released: string | null = n
   return applied === 'erasing' ? answer(ERASING) : joined(account, await stub.join(device, 'purchase'));
 }
 
-async function attachPurchase(env: Env, key: string, account: string, linkId: string | null, rounds: number = HOLDER_ROUNDS): Promise<Response | null> {
+interface Post {
+  key: string;
+  linkId: string | null;
+  account: string;
+  deviceId: string;
+}
+
+async function attachPurchase(env: Env, post: Post, released: string | null = null, rounds: number = HOLDER_ROUNDS): Promise<Response | null> {
   if (rounds === 0) {
     return answer(PURCHASE_BUSY);
   }
-  const attached = await directory(env).attachPurchase(key, account, linkId);
+  const { key, linkId, account, deviceId } = post;
+  const attached = await directory(env).attachPurchase(key, account, linkId, released);
   if (attached.kind === 'attached') {
     return null;
   }
   if (attached.kind === 'wrong_account') {
     return refuse(403, 'wrong_account', FOREIGN_PURCHASE);
   }
-  if (await purchaseHolder(env, attached.account).isAccount()) {
+  const holder = purchaseHolder(env, attached.account);
+  if (attached.kind === 'named') {
+    const given = await holder.releasePurchase(key, deviceId, attached.used, false);
+    if (given.ok) {
+      return attachPurchase(env, post, attached.account, rounds - 1);
+    }
+    return answer(given.error === 'link_choice' ? LINK_NEEDED : given);
+  }
+  if (await holder.isAccount()) {
     return refuse(409, 'held_elsewhere', HELD_ELSEWHERE);
   }
-  return (await directory(env).forgetUnopened(attached.account)) ? attachPurchase(env, key, account, linkId, rounds - 1) : answer(PURCHASE_BUSY);
+  return (await directory(env).forgetUnopened(attached.account)) ? attachPurchase(env, post, null, rounds - 1) : answer(PURCHASE_BUSY);
 }
 
 const ROUTES: readonly Route[] = [
@@ -754,6 +771,10 @@ const ROUTES: readonly Route[] = [
       if (fields === null || typeof fields.jws !== 'string') {
         return refuse(400, 'bad_request', MALFORMED);
       }
+      const { newAccount } = fields;
+      if (newAccount !== undefined && typeof newAccount !== 'boolean') {
+        return refuse(400, 'bad_request', MALFORMED);
+      }
       const device = deviceFrom(fields.device);
       if (device instanceof Response) {
         return device;
@@ -771,7 +792,7 @@ const ROUTES: readonly Route[] = [
       if (!ofThisPeriod(purchase.transaction, current, now)) {
         return refuse(409, 'stale_proof', STALE_PROOF);
       }
-      return claimPurchase(env, { key: write.input.id, linkId: purchase.transaction.appAccountToken, write, device, ip, now });
+      return claimPurchase(env, { key: write.input.id, linkId: purchase.transaction.appAccountToken, write, device, chosen: newAccount === true, ip, now });
     },
   },
   {
@@ -812,7 +833,12 @@ const ROUTES: readonly Route[] = [
         return answer(written);
       }
       const { write } = written.value;
-      const refusal = await attachPurchase(env, write.input.id, located.account, purchase.transaction.appAccountToken);
+      const refusal = await attachPurchase(env, {
+        key: write.input.id,
+        linkId: purchase.transaction.appAccountToken,
+        account: located.account,
+        deviceId: who.value.deviceId,
+      });
       if (refusal !== null) {
         return refusal;
       }

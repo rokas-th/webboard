@@ -75,9 +75,15 @@ function record(sql: SqlStorage, scope: string, now: number): void {
   sql.exec('INSERT INTO attempts (scope, at) VALUES (?, ?)', scope, now);
 }
 
-export type Attached = { kind: 'attached' } | { kind: 'wrong_account' } | { kind: 'held'; account: string };
+interface Named {
+  kind: 'named';
+  account: string;
+  used: boolean;
+}
 
-export type Restored = { kind: 'held' | 'created'; account: string } | { kind: 'named'; account: string; used: boolean };
+export type Attached = { kind: 'attached' } | { kind: 'wrong_account' } | { kind: 'held'; account: string } | Named;
+
+export type Restored = { kind: 'held' | 'created'; account: string } | Named;
 
 interface Holder {
   account: string;
@@ -96,6 +102,14 @@ function holdsProven(sql: SqlStorage, account: string): boolean {
 function linkOwner(sql: SqlStorage, linkId: string): string | null {
   const rows = sql.exec('SELECT account FROM links WHERE link_id = ?', linkId).toArray();
   return rows.length === 0 ? null : text(rows[0], 'account');
+}
+
+function provePurchase(sql: SqlStorage, key: string, account: string): void {
+  sql.exec(
+    'INSERT INTO purchases (key, account, proven) VALUES (?, ?, 1) ON CONFLICT (key) DO UPDATE SET account = excluded.account, proven = 1',
+    key,
+    account,
+  );
 }
 
 function forgetAccount(sql: SqlStorage, account: string): void {
@@ -189,22 +203,21 @@ export class Directory extends DurableObject<Env> {
     });
   }
 
-  async attachPurchase(key: string, account: string, linkId: string | null): Promise<Attached> {
+  async attachPurchase(key: string, account: string, linkId: string | null, released: string | null): Promise<Attached> {
     return this.ctx.storage.transactionSync((): Attached => {
       const sql = this.ctx.storage.sql;
       const holder = holderOf(sql, key);
-      if (holder !== null) {
-        if (holder.account !== account) {
-          return { kind: 'held', account: holder.account };
-        }
-        sql.exec('UPDATE purchases SET proven = 1 WHERE key = ?', key);
-        return { kind: 'attached' };
+      if (holder !== null && holder.proven && holder.account !== account) {
+        return { kind: 'held', account: holder.account };
       }
-      const named = linkId === null ? account : linkOwner(sql, linkId);
-      if (named !== account) {
-        return named === null ? { kind: 'wrong_account' } : { kind: 'held', account: named };
+      const named = holder?.account ?? (linkId === null ? account : linkOwner(sql, linkId));
+      if (named === null) {
+        return { kind: 'wrong_account' };
       }
-      sql.exec('INSERT INTO purchases (key, account) VALUES (?, ?)', key, account);
+      if (named !== account && named !== released) {
+        return { kind: 'named', account: named, used: holdsProven(sql, named) };
+      }
+      provePurchase(sql, key, account);
       return { kind: 'attached' };
     });
   }
@@ -234,11 +247,7 @@ export class Directory extends DurableObject<Env> {
       }
       record(sql, scope, now);
       sql.exec('INSERT INTO links (link_id, account, created_at) VALUES (?, ?, ?)', fresh.linkId, fresh.account, now);
-      sql.exec(
-        'INSERT INTO purchases (key, account, proven) VALUES (?, ?, 1) ON CONFLICT (key) DO UPDATE SET account = excluded.account, proven = 1',
-        key,
-        fresh.account,
-      );
+      provePurchase(sql, key, fresh.account);
       return { ok: true, value: { kind: 'created', account: fresh.account } };
     });
   }

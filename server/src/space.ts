@@ -223,11 +223,11 @@ export class Space extends DurableObject<Env> {
     return outcome;
   }
 
-  async releasePurchase(id: string, deviceId: string, used: boolean): Promise<Result<null>> {
+  async releasePurchase(id: string, deviceId: string, used: boolean, chosen: boolean): Promise<Result<null>> {
     const now = Date.now();
     const refusal = this.ctx.storage.transactionSync((): Failure | null => {
       const sql = this.ctx.storage.sql;
-      const refused = auth.releasable(sql, now, deviceId, used);
+      const refused = auth.releasable(sql, now, deviceId, used, chosen);
       if (refused === null) {
         purchases.releaseSource(sql, now, id);
       }

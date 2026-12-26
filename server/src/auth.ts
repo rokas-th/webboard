@@ -23,6 +23,7 @@ export type ErrorCode =
   | 'stale_proof'
   | 'device_removed'
   | 'link_needed'
+  | 'link_choice'
   | 'purchase_busy'
   | 'apple_not_configured'
   | 'apple_key_refused'
@@ -191,7 +192,14 @@ const DEVICE_REMOVED: Failure = {
   error: 'device_removed',
   message: 'This device was removed from the sync account that holds this purchase. Enter a link code from a device in that account.',
 };
-const LINK_NEEDED: Failure = {
+const LINK_CHOICE: Failure = {
+  ok: false,
+  status: 409,
+  error: 'link_choice',
+  message:
+    'This purchase was made for a sync account that is in use on another device. Enter a link code from a device in that account, or open a new account with this purchase.',
+};
+export const LINK_NEEDED: Failure = {
   ok: false,
   status: 409,
   error: 'link_needed',
@@ -868,12 +876,12 @@ function shutOut(sql: SqlStorage, now: number, deviceId: string): Failure | null
   return sql.exec('SELECT 1 FROM devices WHERE revoked_at IS NOT NULL LIMIT 1').toArray().length > 0 ? LINK_NEEDED : null;
 }
 
-export function releasable(sql: SqlStorage, now: number, deviceId: string, used: boolean): Failure | null {
+export function releasable(sql: SqlStorage, now: number, deviceId: string, used: boolean, chosen: boolean): Failure | null {
   if (isErasing(sql)) {
     return ERASING;
   }
   const synced = sql.exec('SELECT 1 FROM joins LIMIT 1').toArray().length > 0;
-  return (used || synced) && othersInUse(sql, now, deviceId) ? LINK_NEEDED : null;
+  return !chosen && (used || synced) && othersInUse(sql, now, deviceId) ? LINK_CHOICE : null;
 }
 
 export type JoinedBy = 'code' | 'purchase';
