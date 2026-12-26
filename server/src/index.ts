@@ -1,4 +1,5 @@
 import { routePartykitRequest, type Lobby } from 'partyserver';
+import { addressKey } from './address';
 import {
   appleSecrets,
   appleWrite,
@@ -318,7 +319,7 @@ async function readBody(req: Request, limit: number): Promise<Uint8Array | null>
 
 function address(req: Request): string | null {
   const ip = req.headers.get('CF-Connecting-IP');
-  return ip === null || ip === '' ? null : ip;
+  return ip === null || ip === '' ? null : addressKey(ip);
 }
 
 function named(name: string): boolean {
