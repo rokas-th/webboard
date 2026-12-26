@@ -322,7 +322,12 @@ export function StorePane(p: { frame: "dialog" | "sheet"; claim: boolean; onSpac
       } catch (e) {
         const said = failuresOf(inWords(e));
         if (!said.every((f) => f instanceof AppError || f instanceof Refused)) throw e;
-        licence.refuse({ lines: said.map(errorWhole), buying, unfinished: said.some((f) => f instanceof AppError && UNFINISHED.includes(f.code)) });
+        licence.refuse({
+          lines: said.map(errorWhole),
+          buying,
+          unfinished: said.some((f) => f instanceof AppError && UNFINISHED.includes(f.code)),
+          newAccount: said.some((f) => f instanceof AppError && f.code === "licence.link_choice"),
+        });
         if (buying)
           await licence.read().catch((r: unknown) => {
             throw new PaneFailures([...said, r]);
@@ -363,19 +368,22 @@ export function StorePane(p: { frame: "dialog" | "sheet"; claim: boolean; onSpac
       licence.setPending(false);
       setNotApproved(true);
     });
-  const freshRestore = async (name: string): Promise<LicenceRestore> => {
-    const found = await licenceRestore(DEFAULT_SERVER, name);
+  const freshRestore = async (name: string, newAccount: boolean): Promise<LicenceRestore> => {
+    const found = await licenceRestore(DEFAULT_SERVER, name, newAccount);
     if (!found.failed.some((f) => f.code === "licence.stale_proof")) return found;
     setRefreshing(true);
     try {
-      const again = await licenceRestore(DEFAULT_SERVER, name);
+      const again = await licenceRestore(DEFAULT_SERVER, name, newAccount);
       if (again.outcome === "cancelled") return found;
       return found.outcome === "restored" ? { ...found, unverified: again.unverified, failed: again.failed } : again;
+    } catch (e) {
+      if (!(e instanceof AppError)) throw e;
+      return { ...found, failed: [...found.failed, { code: e.code, message: e.message }] };
     } finally {
       setRefreshing(false);
     }
   };
-  const restore = (): void =>
+  const restore = (newAccount: boolean): void =>
     run(async () => {
       const name = normalizeName(registry.device.name);
       let outcome = "";
@@ -383,7 +391,7 @@ export function StorePane(p: { frame: "dialog" | "sheet"; claim: boolean; onSpac
       let failed: readonly AppError[] = [];
       await enrolThenRestart(
         async () => {
-          const found = await freshRestore(name);
+          const found = await freshRestore(name, newAccount);
           outcome = found.outcome;
           unverified = found.unverified;
           failed = found.failed.map(({ code, message }) => new AppError(code, message));
@@ -452,9 +460,10 @@ export function StorePane(p: { frame: "dialog" | "sheet"; claim: boolean; onSpac
   const safe = view.refused?.buying === true && (syncHeld(view.entitlement) || view.claimable);
   const unsure = safe || view.refused?.unfinished === true || view.problems.length > 0 || view.unsettled !== null;
   const retry = shown.k !== "signed-out" && (unsure || view.deaf !== null);
+  const choice = view.refused?.newAccount === true;
   const restoreButton = (
     <div className="sync-buttons">
-      <button type="button" className={view.claimable ? "button-primary" : undefined} {...inFlight(cmd.busy, restore)}>
+      <button type="button" className={view.claimable ? "button-primary" : undefined} {...inFlight(cmd.busy, () => restore(false))}>
         {STORE_TEXT.restore}
       </button>
     </div>
@@ -520,7 +529,17 @@ export function StorePane(p: { frame: "dialog" | "sheet"; claim: boolean; onSpac
               </p>
             )}
             {sharing && <Invited />}
-            {hasAccount(joined) ? <p className="sync-store-line dim">{STORE_TEXT.oneAccount}</p> : <LinkClaim asked={p.claim} busy={cmd.busy} onClaim={claim} />}
+            {hasAccount(joined) ? <p className="sync-store-line dim">{STORE_TEXT.oneAccount}</p> : <LinkClaim asked={p.claim || choice} busy={cmd.busy} onClaim={claim} />}
+            {choice && !hasAccount(joined) && (
+              <>
+                <p className="sync-store-line">{STORE_TEXT.newAccountLine}</p>
+                <div className="sync-buttons">
+                  <button type="button" {...inFlight(cmd.busy, () => restore(true))}>
+                    {STORE_TEXT.newAccount}
+                  </button>
+                </div>
+              </>
+            )}
           </>
         )}
         {shown.k === "subscribed" && (

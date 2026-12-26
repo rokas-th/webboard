@@ -621,6 +621,28 @@ describe("restoring and linking", () => {
     expect([kind(), errors(), toasts(), calls("sync_turn_on").length]).toEqual(["subscribed", second === "failed" ? [said("held_elsewhere")] : [], [STORE_TEXT.restored], 1]);
   });
 
+  it("an account joined at the first try stays, and both failures are said, when the second try fails altogether", async () => {
+    const { w } = await mount();
+    const tries: Answer[] = [
+      () => {
+        w.status = () => ON;
+        tauri.answers.licence_status = () => status(PAID);
+        return { ...answered("restored", [failure("stale_proof")]), entitlement: PAID, joined: ACCOUNT };
+      },
+      fail({ code: "licence.network", message: "raw" }),
+    ];
+    tauri.answers.licence_restore = (args) => tries.shift()?.(args);
+    await press("Restore purchases");
+    expect([refreshing(), kind(), errors(), toasts(), calls("sync_turn_on").length]).toEqual([false, "subscribed", [said("stale_proof"), said("network")], [STORE_TEXT.restored], 1]);
+  });
+
+  it("an old copy and a second try that fails altogether are both said", async () => {
+    const tries: Answer[] = [() => answered("failed", [failure("stale_proof")]), fail({ code: "sync.rate_limited", message: "Wait." })];
+    await mount({ answers: { licence_restore: (args) => tries.shift()?.(args) } });
+    await press("Restore purchases");
+    expect([refreshing(), kind(), errors(), calls("licence_restore").length]).toEqual([false, "offer", [said("stale_proof"), "Wait."], 2]);
+  });
+
   it("a restore says every purchase that failed, beside the one that worked", async () => {
     const { w } = await mount({
       answers: {
@@ -639,6 +661,33 @@ describe("restoring and linking", () => {
     await mount({ answers: { licence_restore: () => answered("failed", [failure(code)]) } });
     await press("Restore purchases");
     expect([kind(), errors(), buttons().includes(STORE_TEXT.haveCode)]).toEqual(["offer", [said(code)], true]);
+  });
+
+  it("a purchase that only names an account in use offers a new account beside the code, and opens it only when chosen", async () => {
+    const { w } = await mount({ answers: { licence_restore: () => answered("failed", [failure("link_choice")]) } });
+    expect(buttons()).not.toContain(STORE_TEXT.newAccount);
+    await press("Restore purchases");
+    expect([kind(), errors(), within(store()).queryByLabelText(STORE_TEXT.linkCode) !== null, buttons().includes(STORE_TEXT.newAccount)]).toEqual(["offer", [said("link_choice")], true, true]);
+    expect(within(store()).getByText(STORE_TEXT.newAccountLine)).toBeTruthy();
+    expect(calls("licence_restore").map((c) => c.newAccount)).toEqual([false]);
+    const tries = [
+      () => answered("failed", [failure("stale_proof")]),
+      () => {
+        w.status = () => ON;
+        tauri.answers.licence_status = () => status(PAID);
+        return { ...answered("restored", []), entitlement: PAID, joined: ACCOUNT };
+      },
+    ];
+    tauri.answers.licence_restore = () => tries.shift()?.();
+    await press(STORE_TEXT.newAccount);
+    expect(calls("licence_restore").map((c) => c.newAccount)).toEqual([false, true, true]);
+    expect([kind(), errors(), toasts(), buttons().includes(STORE_TEXT.newAccount)]).toEqual(["subscribed", [], [STORE_TEXT.restored], false]);
+  });
+
+  it.each(["link_needed", "device_removed", "held_elsewhere"])("a restore refused as %s offers no new account", async (code) => {
+    await mount({ answers: { licence_restore: () => answered("failed", [failure(code)]) } });
+    await press("Restore purchases");
+    expect([errors(), buttons().includes(STORE_TEXT.newAccount)]).toEqual([[said(code)], false]);
   });
 
   it("the status says a purchase that failed and still shows the one that holds", async () => {

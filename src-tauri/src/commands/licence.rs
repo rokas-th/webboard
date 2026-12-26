@@ -34,6 +34,7 @@ pub(crate) trait Server: Send + Sync {
         address: &str,
         jws: &str,
         device_name: &str,
+        new_account: bool,
     ) -> impl Future<Output = Result<SpaceInfo>> + Send;
     fn entitlement(&self) -> impl Future<Output = Result<Entitlement>> + Send;
 }
@@ -60,12 +61,18 @@ impl Server for SyncState {
             .map_err(CommandError::from)
     }
 
-    async fn apple_claim(&self, address: &str, jws: &str, device_name: &str) -> Result<SpaceInfo> {
+    async fn apple_claim(
+        &self,
+        address: &str,
+        jws: &str,
+        device_name: &str,
+        new_account: bool,
+    ) -> Result<SpaceInfo> {
         let device = self
             .device("licence_restore", device_name.to_string())
             .await?;
         self.client
-            .apple_claim(address, jws, &device)
+            .apple_claim(address, jws, &device, new_account)
             .await
             .map_err(CommandError::from)
     }
@@ -183,6 +190,7 @@ fn posted(e: CommandError) -> CommandError {
         "sync.stale_proof" => CommandError::new("licence.stale_proof", e.message),
         "sync.device_removed" => CommandError::new("licence.device_removed", e.message),
         "sync.link_needed" => CommandError::new("licence.link_needed", e.message),
+        "sync.link_choice" => CommandError::new("licence.link_choice", e.message),
         "sync.server_error" => CommandError::new(
             "licence.server_error",
             format!(
@@ -252,6 +260,16 @@ async fn read_if_unknown<S: Server>(server: &S, mut settled: Settled) -> Settled
     settled
 }
 
+const REFUSED_CLAIMS: [&str; 7] = [
+    "sync.bad_proof",
+    "sync.device_limit",
+    "sync.gone",
+    "licence.stale_proof",
+    "licence.device_removed",
+    "licence.link_needed",
+    "licence.link_choice",
+];
+
 struct Claimed {
     at: Option<(usize, SpaceInfo)>,
     failed: Vec<Unsettled>,
@@ -262,17 +280,28 @@ async fn claim_first<S: Server>(
     transactions: &[Signed],
     address: &str,
     device_name: &str,
+    new_account: bool,
 ) -> Claimed {
     let mut failed = vec![];
     for (at, signed) in transactions.iter().enumerate() {
-        match server.apple_claim(address, &signed.jws, device_name).await {
+        match server
+            .apple_claim(address, &signed.jws, device_name, new_account)
+            .await
+        {
             Ok(space) => {
                 return Claimed {
                     at: Some((at, space)),
                     failed: vec![],
                 }
             }
-            Err(e) => failed.push(posted(e).into()),
+            Err(e) => {
+                let e = posted(e);
+                let refused = REFUSED_CLAIMS.contains(&e.code.as_str());
+                failed.push(e.into());
+                if !refused {
+                    break;
+                }
+            }
         }
     }
     Claimed { at: None, failed }
@@ -372,6 +401,7 @@ pub(crate) async fn restore<S: Server, B: StoreBridge>(
     bridge: &B,
     address: &str,
     device_name: &str,
+    new_account: bool,
 ) -> Result<Restore> {
     let Entitled {
         transactions,
@@ -401,7 +431,8 @@ pub(crate) async fn restore<S: Server, B: StoreBridge>(
         Holder::Account(_) => (settle_all(server, bridge, &transactions).await, None),
         Holder::FirstSpace => return Err(first_space()),
         Holder::Nobody => {
-            let claimed = claim_first(server, &transactions, address, device_name).await;
+            let claimed =
+                claim_first(server, &transactions, address, device_name, new_account).await;
             match claimed.at {
                 None => (
                     Settled {
@@ -620,8 +651,9 @@ mod real {
             address: &str,
             jws: &str,
             device_name: &str,
+            new_account: bool,
         ) -> Result<SpaceInfo> {
-            Server::apple_claim(self.sync()?, address, jws, device_name).await
+            Server::apple_claim(self.sync()?, address, jws, device_name, new_account).await
         }
 
         async fn entitlement(&self) -> Result<Entitlement> {
@@ -680,8 +712,16 @@ mod real {
         licence: State<'_, LicenceState>,
         server: String,
         device_name: String,
+        new_account: bool,
     ) -> Result<Restore> {
-        super::restore(sync.get()?, &*licence.bridge, &server, &device_name).await
+        super::restore(
+            sync.get()?,
+            &*licence.bridge,
+            &server,
+            &device_name,
+            new_account,
+        )
+        .await
     }
 
     #[tauri::command]
@@ -861,8 +901,13 @@ mod tests {
             address: &str,
             jws: &str,
             device_name: &str,
+            new_account: bool,
         ) -> Result<SpaceInfo> {
-            note(&self.log, format!("claim {address} {jws} {device_name}"));
+            let choice = if new_account { " new" } else { "" };
+            note(
+                &self.log,
+                format!("claim {address} {jws} {device_name}{choice}"),
+            );
             self.claims
                 .lock()
                 .expect("claims")
@@ -1126,6 +1171,10 @@ mod tests {
                 refusal("licence.link_needed", "In use."),
             ),
             (
+                refusal("sync.link_choice", "Named."),
+                refusal("licence.link_choice", "Named."),
+            ),
+            (
                 refusal("sync.bad_proof", "The App Store does not confirm this purchase."),
                 refusal("sync.bad_proof", "The App Store does not confirm this purchase."),
             ),
@@ -1236,7 +1285,36 @@ mod tests {
     }
 
     fn restoring(desk: &Desk, fake: &Fake) -> Result<Restore> {
-        run(restore(desk, fake, "https://webboard.rokass.org", "Mac"))
+        run(restore(
+            desk,
+            fake,
+            "https://webboard.rokass.org",
+            "Mac",
+            false,
+        ))
+    }
+
+    #[test]
+    fn a_restore_into_a_new_account_carries_the_choice_to_the_server() {
+        let log = Log::default();
+        let desk = Desk::new(&log, alone())
+            .claims(Ok(account()))
+            .reads(Ok(entitlement(1)));
+        let fake = Fake::new(&log).restores(Ok(Restored::Synced {
+            entitled: holding(&[1]),
+        }));
+        let got = run(restore(
+            &desk,
+            &fake,
+            "https://webboard.rokass.org",
+            "Mac",
+            true,
+        ));
+        assert_eq!(got.map(|r| r.joined), Ok(Some(account())));
+        assert_eq!(
+            lines(&log)[2],
+            "claim https://webboard.rokass.org h.tx1.s Mac new"
+        );
     }
 
     #[test]
@@ -1379,6 +1457,54 @@ mod tests {
                 ]
             ))
         );
+    }
+
+    #[test]
+    fn only_a_definite_refusal_of_a_claim_goes_on_to_the_next_purchase() {
+        let cases = [
+            ("sync.bad_proof", "sync.bad_proof", true),
+            ("sync.device_limit", "sync.device_limit", true),
+            ("sync.gone", "sync.gone", true),
+            ("sync.stale_proof", "licence.stale_proof", true),
+            ("sync.device_removed", "licence.device_removed", true),
+            ("sync.link_needed", "licence.link_needed", true),
+            ("sync.link_choice", "licence.link_choice", true),
+            ("sync.http", "licence.server_unreachable", false),
+            ("sync.server_error", "licence.server_error", false),
+            ("sync.rate_limited", "sync.rate_limited", false),
+            (
+                "sync.apple_not_configured",
+                "sync.apple_not_configured",
+                false,
+            ),
+            ("sync.apple_key_refused", "sync.apple_key_refused", false),
+            ("sync.refused", "sync.refused", false),
+            ("sync.forbidden", "sync.forbidden", false),
+            ("sync.io", "sync.io", false),
+        ];
+        for (answer, code, goes_on) in cases {
+            let log = Log::default();
+            let desk = Desk::new(&log, alone())
+                .claims(Err(refusal(answer, "First.")))
+                .claims(Err(refusal("sync.bad_proof", "Second.")));
+            let fake = Fake::new(&log).restores(Ok(Restored::Synced {
+                entitled: holding(&[1, 2]),
+            }));
+            let mut expected = vec![code.to_string()];
+            if goes_on {
+                expected.push("sync.bad_proof".into());
+            }
+            assert_eq!(
+                restoring(&desk, &fake).map(|r| (r.outcome, codes(&r.failed))),
+                Ok((Outcome::Failed, expected)),
+                "{answer}"
+            );
+            let asked = lines(&log)
+                .iter()
+                .filter(|l| l.starts_with("claim"))
+                .count();
+            assert_eq!(asked, if goes_on { 2 } else { 1 }, "{answer}");
+        }
     }
 
     #[test]

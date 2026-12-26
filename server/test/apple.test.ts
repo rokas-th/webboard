@@ -411,6 +411,10 @@ describe('POST /v1/apple/claim', () => {
     error: 'link_needed',
     message: 'This purchase was made for a sync account that is in use on another device. Enter a link code from a device in that account.',
   };
+  const LINK_CHOICE = {
+    error: 'link_choice',
+    message: 'This purchase was made for a sync account that is in use on another device. Enter a link code from a device in that account, or open a new account with this purchase.',
+  };
   const syncs = async (owner: Account): Promise<void> => {
     await runInDurableObject(env.Space.getByName(owner.account), (_space, state) => {
       state.storage.sql.exec('INSERT INTO joins (device, doc) VALUES (?, ?)', owner.deviceId, owner.account + '.' + randomBase64url(8));
@@ -423,17 +427,58 @@ describe('POST /v1/apple/claim', () => {
     const otid = newTransactionId();
     const tx = transaction({ originalTransactionId: otid, appAccountToken: owner.linkId.toUpperCase() });
     const refused = await claim(await signJws(chain, tx), apple().deps);
-    expect([refused.status, await json(refused)]).toEqual([409, LINK_NEEDED]);
+    expect([refused.status, await json(refused)]).toEqual([409, LINK_CHOICE]);
     expect(await holderOf('apple:' + otid)).toBeNull();
     expect(await sourceRows(owner.account)).toEqual([]);
     expect((await notify(await notification('SUBSCRIBED', 'INITIAL_BUY', tx, renewal({ originalTransactionId: otid })), apple().deps)).status).toBe(200);
     expect(await sourceRows(owner.account)).toHaveLength(1);
     const afterNotice = await claim(await signJws(chain, tx), apple().deps);
-    expect([afterNotice.status, await json(afterNotice)]).toEqual([409, LINK_NEEDED]);
+    expect([afterNotice.status, await json(afterNotice)]).toEqual([409, LINK_CHOICE]);
     expect(await sourceRows(owner.account)).toHaveLength(1);
     expect((await attach(owner.token, await signJws(chain, tx), apple().deps)).status).toBe(200);
     const second = await claim(await signJws(chain, tx), apple().deps);
     expect([second.status, (await json(second)).account]).toEqual([200, owner.account]);
+  });
+
+  const claimNew = (jws: string, dev: Record<string, string>, newAccount: unknown = true): Promise<Response> =>
+    handle(request('/v1/apple/claim', { method: 'POST', body: { jws, device: dev, newAccount } }), configured(), apple().deps);
+
+  it('opens a new account on request for a purchase that only names an account in use, also for a device removed from it', async () => {
+    const owner = await newAccount();
+    await syncs(owner);
+    const phone = device();
+    const { code } = await json(await handle(request('/v1/link/code', { method: 'POST', token: owner.token }), env));
+    expect((await handle(request('/v1/link/claim', { method: 'POST', body: { code, device: phone } }), env)).status).toBe(200);
+    expect((await handle(request('/devices/' + phone.id, { method: 'DELETE', token: owner.token }), env)).status).toBe(200);
+    const otid = newTransactionId();
+    const tx = transaction({ originalTransactionId: otid, appAccountToken: owner.linkId });
+    const jws = await signJws(chain, tx);
+    expect((await notify(await notification('SUBSCRIBED', 'INITIAL_BUY', tx, renewal({ originalTransactionId: otid })), apple().deps)).status).toBe(200);
+    const asked = await claim(jws, apple().deps, configured(), phone);
+    expect([asked.status, await json(asked)]).toEqual([409, LINK_CHOICE]);
+    const declined = await claimNew(jws, phone, false);
+    expect([declined.status, await json(declined)]).toEqual([409, LINK_CHOICE]);
+    const opened = await claimNew(jws, phone);
+    const { account } = await json(opened);
+    expect([opened.status, account === owner.account, await holderOf('apple:' + otid)]).toEqual([200, false, account]);
+    expect([await sourceRows(owner.account), (await sourceRows(String(account))).length]).toEqual([[], 1]);
+    expect((await json(await handle(request('/devices', { token: owner.token }), env))).devices).toHaveLength(1);
+  });
+
+  it('gives no new account for a purchase an account has proven, and refuses a choice that is not true or false', async () => {
+    const owner = await newAccount();
+    const otid = newTransactionId();
+    const jws = await signJws(chain, transaction({ originalTransactionId: otid }));
+    expect((await attach(owner.token, jws, apple().deps)).status).toBe(200);
+    const phone = device();
+    expect((await claim(jws, apple().deps, configured(), phone)).status).toBe(200);
+    expect((await handle(request('/devices/' + phone.id, { method: 'DELETE', token: owner.token }), env)).status).toBe(200);
+    const refused = await claimNew(jws, device());
+    expect([refused.status, await json(refused)]).toEqual([409, LINK_NEEDED]);
+    expect((await json(await claimNew(jws, phone))).error).toBe('device_removed');
+    expect(await holderOf('apple:' + otid)).toBe(owner.account);
+    const malformed = await claimNew(jws, device(), 'yes');
+    expect([malformed.status, (await json(malformed)).error]).toEqual([400, 'bad_request']);
   });
 
   it('opens a new account for a buyer whose app lost its token before the purchase was attached, and takes the purchase off the old one', async () => {
@@ -501,6 +546,72 @@ describe('POST /v1/apple/claim', () => {
     expect((await claim(jws, apple().deps, configured(), phone)).status).toBe(200);
   });
 
+  const unseen = (account: string, days: number): Promise<void> =>
+    runInDurableObject(env.Space.getByName(account), (_space, state) => {
+      state.storage.sql.exec('UPDATE devices SET last_seen_at = ?', Date.now() - days * DAY);
+    });
+  const entitlement = (token: string): Promise<Response> => handle(request('/v1/entitlement', { token }), env);
+
+  it('a removed device that comes back under a new id needs a link code while another device is in use', async () => {
+    const owner = await newAccount();
+    const jws = await signJws(chain, transaction({ originalTransactionId: newTransactionId() }));
+    expect((await attach(owner.token, jws, apple().deps)).status).toBe(200);
+    const phone = device();
+    expect((await claim(jws, apple().deps, configured(), phone)).status).toBe(200);
+    expect((await handle(request('/devices/' + phone.id, { method: 'DELETE', token: owner.token }), env)).status).toBe(200);
+    const reinstalled = device();
+    const refused = await claim(jws, apple().deps, configured(), reinstalled);
+    expect([refused.status, await json(refused)]).toEqual([409, LINK_NEEDED]);
+    expect((await json(await entitlement(owner.token))).devices).toBe(1);
+    const { code } = await json(await handle(request('/v1/link/code', { method: 'POST', token: owner.token }), env));
+    const linked = await handle(request('/v1/link/claim', { method: 'POST', body: { code, device: reinstalled } }), env);
+    expect([linked.status, (await json(linked)).account]).toEqual([200, owner.account]);
+  });
+
+  it('after 30 days without a sign of the other devices the purchase opens the account again, for a new id and for the removed one', async () => {
+    const owner = await newAccount();
+    const jws = await signJws(chain, transaction({ originalTransactionId: newTransactionId() }));
+    expect((await attach(owner.token, jws, apple().deps)).status).toBe(200);
+    const phone = device();
+    expect((await claim(jws, apple().deps, configured(), phone)).status).toBe(200);
+    expect((await handle(request('/devices/' + phone.id, { method: 'DELETE', token: owner.token }), env)).status).toBe(200);
+    const back = async (dev: Record<string, string>): Promise<unknown[]> => {
+      const answered = await claim(jws, apple().deps, configured(), dev);
+      const body = await json(answered);
+      return [answered.status, body.error ?? body.account];
+    };
+    await unseen(owner.account, 29);
+    expect([await back(device()), await back(phone)]).toEqual([
+      [409, 'link_needed'],
+      [403, 'device_removed'],
+    ]);
+    await unseen(owner.account, 31);
+    expect((await entitlement(owner.token)).status).toBe(200);
+    expect(await back(device())).toEqual([409, 'link_needed']);
+    await unseen(owner.account, 31);
+    expect(await back(phone)).toEqual([200, owner.account]);
+    const second = await newAccount();
+    const other = await signJws(chain, transaction({ originalTransactionId: newTransactionId() }));
+    expect((await attach(second.token, other, apple().deps)).status).toBe(200);
+    const tablet = device();
+    expect((await claim(other, apple().deps, configured(), tablet)).status).toBe(200);
+    expect((await handle(request('/devices/' + tablet.id, { method: 'DELETE', token: second.token }), env)).status).toBe(200);
+    await unseen(second.account, 31);
+    const reopened = await claim(other, apple().deps);
+    expect([reopened.status, (await json(reopened)).account]).toEqual([200, second.account]);
+  });
+
+  it('a purchase that only names an account whose other devices were not seen for 30 days opens a new one', async () => {
+    const owner = await newAccount();
+    await syncs(owner);
+    const jws = await signJws(chain, transaction({ originalTransactionId: newTransactionId(), appAccountToken: owner.linkId }));
+    await unseen(owner.account, 29);
+    expect((await claim(jws, apple().deps)).status).toBe(409);
+    await unseen(owner.account, 31);
+    const opened = await claim(jws, apple().deps);
+    expect([opened.status, (await json(opened)).account === owner.account]).toEqual([200, false]);
+  });
+
   it('refuses a copy of the purchase from an earlier period, and takes one of the current period however old it is', async () => {
     const now = Date.now();
     const otid = newTransactionId();
@@ -534,6 +645,20 @@ describe('POST /v1/apple/claim', () => {
     logged.mockRestore();
     expect([over.status, (await json(over)).error]).toEqual([409, 'stale_proof']);
     expect(within.status).toBe(200);
+  });
+
+  it('refuses the last purchase of a subscription that ended longer ago than the longest grace period, also while the App Store answers', async () => {
+    const ended = async (days: number): Promise<Response> => {
+      const otid = newTransactionId();
+      const last = transaction({ originalTransactionId: otid, purchaseDate: Date.now() - 100 * DAY, expiresDate: Date.now() - days * DAY });
+      const api = apple(() => statusAnswer(otid, last, renewal({ originalTransactionId: otid, autoRenewStatus: 0 })));
+      return claim(await signJws(chain, last), api.deps);
+    };
+    const [over, within] = [await ended(29), await ended(27)];
+    expect([over.status, (await json(over)).error]).toEqual([409, 'stale_proof']);
+    expect(within.status).toBe(200);
+    const entitled = await json(await handle(request('/v1/entitlement', { token: String((await json(within)).token) }), env));
+    expect(entitled.sources).toEqual([expect.objectContaining({ state: 'lapsed' })]);
   });
 
   it('refuses a device that already holds a token: moving between accounts is not built', async () => {
@@ -623,14 +748,42 @@ describe('POST /v1/apple/transactions', () => {
     expect(after.status).toBe(200);
   });
 
-  it('refuses a purchase made for another account, or for an account that no longer exists, and moves nothing', async () => {
-    const owner = await newAccount();
+  it('takes a purchase that only names another account from it by the same rule as a claim', async () => {
+    const joins = (owner: Account): Promise<void> =>
+      runInDurableObject(env.Space.getByName(owner.account), (_space, state) => {
+        state.storage.sql.exec('INSERT INTO joins (device, doc) VALUES (?, ?)', owner.deviceId, owner.account + '.' + randomBase64url(8));
+      });
+    const purchase = async (noticed: boolean): Promise<{ owner: Account; key: string; jws: string }> => {
+      const owner = await newAccount();
+      const otid = newTransactionId();
+      const tx = transaction({ originalTransactionId: otid, appAccountToken: owner.linkId });
+      if (noticed) {
+        expect((await notify(await notification('SUBSCRIBED', 'INITIAL_BUY', tx, renewal({ originalTransactionId: otid })), apple().deps)).status).toBe(200);
+      }
+      return { owner, key: 'apple:' + otid, jws: await signJws(chain, tx) };
+    };
+    for (const noticed of [false, true]) {
+      const caller = await newAccount();
+      const unused = await purchase(noticed);
+      expect((await attach(caller.token, unused.jws, apple().deps)).status).toBe(200);
+      expect(await holderOf(unused.key)).toBe(caller.account);
+      expect([(await sourceRows(unused.owner.account)).length, (await sourceRows(caller.account)).length]).toEqual([0, 1]);
+      const inUse = await purchase(noticed);
+      await joins(inUse.owner);
+      const refused = await attach(caller.token, inUse.jws, apple().deps);
+      expect([refused.status, await json(refused)]).toEqual([
+        409,
+        { error: 'link_needed', message: 'This purchase was made for a sync account that is in use on another device. Enter a link code from a device in that account.' },
+      ]);
+      expect(await holderOf(inUse.key)).toBe(noticed ? inUse.owner.account : null);
+      expect((await sourceRows(caller.account)).length).toBe(1);
+      expect((await attach(inUse.owner.token, inUse.jws, apple().deps)).status).toBe(200);
+      expect((await json(await attach(caller.token, inUse.jws, apple().deps))).error).toBe('held_elsewhere');
+    }
+  });
+
+  it('refuses a purchase made for an account that no longer exists, and moves nothing', async () => {
     const caller = await newAccount();
-    const elsewhere = newTransactionId();
-    const held = await attach(caller.token, await signJws(chain, transaction({ originalTransactionId: elsewhere, appAccountToken: owner.linkId })), apple().deps);
-    expect(held.status).toBe(409);
-    expect(await json(held)).toEqual({ error: 'held_elsewhere', message: 'Another sync account holds this purchase. Restore Purchases moves this device there.' });
-    expect(await holderOf('apple:' + elsewhere)).toBeNull();
     const orphan = newTransactionId();
     const foreign = await attach(caller.token, await signJws(chain, transaction({ originalTransactionId: orphan, appAccountToken: crypto.randomUUID() })), apple().deps);
     expect(foreign.status).toBe(403);
@@ -695,6 +848,65 @@ describe('POST /v1/apple/transactions', () => {
     expect(await linkId()).not.toBe(owner.linkId);
   });
 
+  const issue = async (owner: Account): Promise<string> => String((await json(await handle(request('/v1/link/code', { method: 'POST', token: owner.token }), env))).code);
+  const link = (code: string, dev: Record<string, string>): Promise<Response> => handle(request('/v1/link/claim', { method: 'POST', body: { code, device: dev } }), env);
+  const drop = (owner: Account, id: string): Promise<Response> => handle(request('/devices/' + id, { method: 'DELETE', token: owner.token }), env);
+  const linksOf = (account: string): Promise<string[]> =>
+    runInDurableObject(env.Directory.getByName(DIRECTORY_NAME), (_directory, state) =>
+      state.storage.sql.exec('SELECT link_id FROM links WHERE account = ? ORDER BY rowid', account).toArray().map((row) => String(row.link_id)),
+    );
+
+  it('keeps the newest ten link ids of an account, and a purchase that names any of them still attaches', async () => {
+    const owner = await newAccount();
+    const names = await Array.from({ length: 12 }).reduce<Promise<string[]>>(async (done) => {
+      const known = await done;
+      const phone = device();
+      expect((await link(await issue(owner), phone)).status).toBe(200);
+      expect((await drop(owner, phone.id)).status).toBe(200);
+      const { linkId } = await json(await handle(request('/v1/entitlement', { token: owner.token }), env));
+      return [...known, String(linkId)];
+    }, Promise.resolve([owner.linkId]));
+    expect(new Set(names).size).toBe(13);
+    expect(await linksOf(owner.account)).toEqual(names.slice(-10));
+    const attached = await attach(owner.token, await signJws(chain, transaction({ originalTransactionId: newTransactionId(), appAccountToken: names[3] })), apple().deps);
+    expect(attached.status).toBe(200);
+  });
+
+  it('keeps the link ids stored before the server knew their age, and drops the oldest of them first', async () => {
+    const owner = await newAccount();
+    const older = Array.from({ length: 10 }, () => crypto.randomUUID());
+    await runInDurableObject(env.Directory.getByName(DIRECTORY_NAME), (_directory, state) => {
+      const { sql } = state.storage;
+      sql.exec('DROP TABLE links');
+      sql.exec('CREATE TABLE links (link_id TEXT PRIMARY KEY, account TEXT NOT NULL)');
+      older.forEach((id) => sql.exec('INSERT INTO links (link_id, account) VALUES (?, ?)', id, owner.account));
+      directorySchema(sql);
+      directorySchema(sql);
+    });
+    const phone = device();
+    expect((await link(await issue(owner), phone)).status).toBe(200);
+    expect((await drop(owner, phone.id)).status).toBe(200);
+    const { linkId } = await json(await handle(request('/v1/entitlement', { token: owner.token }), env));
+    expect(await linksOf(owner.account)).toEqual([...older.slice(1), linkId]);
+  });
+
+  it('takes twenty devices by link code into one account in an hour, and leaves the next code unused', async () => {
+    const owner = await newAccount();
+    const phone = device();
+    const answers = await Array.from({ length: 20 }).reduce<Promise<number[]>>(async (done) => [...(await done), (await link(await issue(owner), phone)).status], Promise.resolve([]));
+    expect(answers).toEqual(Array<number>(20).fill(200));
+    const code = await issue(owner);
+    const refused = await link(code, phone);
+    expect([refused.status, await json(refused)]).toEqual([429, { error: 'rate_limited', message: 'Too many devices joined this account by a link code.' }]);
+    expect(Number(refused.headers.get('Retry-After'))).toBeGreaterThan(3000);
+    await runInDurableObject(env.Directory.getByName(DIRECTORY_NAME), (_directory, state) => {
+      state.storage.sql.exec('UPDATE attempts SET at = at - ? WHERE scope = ?', HOUR, 'linked:' + owner.account);
+    });
+    expect((await link(code, phone)).status).toBe(200);
+    const other = await newAccount();
+    expect((await link(await issue(other), device())).status).toBe(200);
+  });
+
   it('refuses the original space, which takes no purchase', async () => {
     const enrolled = await handle(
       request('/space', { method: 'POST', token: env.SETUP_SECRET, body: { deviceId: randomBase64url(8), deviceName: 'Mac' } }),
@@ -729,13 +941,31 @@ describe('limits on purchases sent by a device', () => {
     expect(answers.map(({ status }) => status)).toEqual([...Array<number>(30).fill(200), 429]);
     expect(Number(answers[30].headers.get('Retry-After'))).toBeGreaterThan(0);
     expect(await json(answers[30])).toEqual({ error: 'rate_limited', message: 'This purchase was sent too often.' });
-    expect((await claim(jws, api.deps)).status).toBe(429);
     expect(api.calls).toHaveLength(30);
+    expect((await claim(jws, api.deps)).status).toBe(200);
     const refunded = transaction({ originalTransactionId: otid, revocationDate: Date.now() });
     const refund = apple(() => statusAnswer(otid, refunded, renewal({ originalTransactionId: otid })));
     expect((await notify(await notification('REFUND', null, refunded, renewal({ originalTransactionId: otid })), refund.deps)).status).toBe(200);
     expect(refund.calls).toHaveLength(1);
     expect(await sourceRows(owner.account)).toEqual([expect.objectContaining({ state: 'revoked' })]);
+  });
+
+  it('an old copy of a purchase that is sent again and again leaves the owner able to restore and to post', async () => {
+    const owner = await newAccount();
+    const stranger = await newAccount();
+    const otid = newTransactionId();
+    const now = Date.now();
+    const current = transaction({ originalTransactionId: otid, purchaseDate: now - 5 * DAY });
+    const api = apple(() => statusAnswer(otid, current, renewal({ originalTransactionId: otid })));
+    expect((await attach(owner.token, await signJws(chain, current), api.deps)).status).toBe(200);
+    const old = await signJws(chain, transaction({ originalTransactionId: otid, purchaseDate: now - 370 * DAY, expiresDate: now - 5 * DAY, signedDate: now - 300 * DAY }));
+    const claims = await repeated(31, () => claim(old, api.deps));
+    expect(claims.map(({ status }) => status)).toEqual([...Array<number>(30).fill(409), 429]);
+    const posts = await repeated(31, () => attach(stranger.token, old, api.deps));
+    expect(posts.map(({ status }) => status)).toEqual([...Array<number>(30).fill(409), 429]);
+    const restored = await claim(await signJws(chain, current), api.deps);
+    expect([restored.status, (await json(restored)).account]).toEqual([200, owner.account]);
+    expect((await attach(owner.token, await signJws(chain, current), api.deps)).status).toBe(200);
   });
 
   it('stops asking after 60 purchases from one address, and never counts notifications against it', async () => {
@@ -1249,14 +1479,211 @@ describe('fix round: reconcile, account creation and summaries', () => {
     const otid = newTransactionId();
     const jws = await signJws(chain, transaction({ originalTransactionId: otid, appAccountToken: owner.linkId }));
     expect((await attach(owner.token, jws, apple().deps)).status).toBe(200);
-    await runInDurableObject(env.Space.getByName(owner.account), (space: Space, state) => {
+    await runInDurableObject(env.Space.getByName(owner.account), (_space, state) => {
       state.storage.sql.exec("INSERT INTO meta (key, value) VALUES ('erasing', '1')");
-      vi.spyOn(space, 'review').mockResolvedValue(undefined);
     });
     const refused = await claim(jws, apple().deps);
     expect([refused.status, await json(refused)]).toEqual([410, { error: 'gone', message: 'This account is being deleted.' }]);
+    expect(await holderOf('apple:' + otid)).toBeNull();
     const renewed = await notification('DID_RENEW', null, transaction({ originalTransactionId: otid }), renewal({ originalTransactionId: otid }));
     expect((await notify(renewed, apple().deps)).status).toBe(200);
+    const opened = await claim(jws, apple().deps);
+    expect([opened.status, (await json(opened)).account === owner.account]).toEqual([200, false]);
+  });
+
+  it('answers a notification while the account is being erased, and a post whose account is erased meanwhile, without a 500', async () => {
+    const owner = await newAccount();
+    const otid = newTransactionId();
+    const tx = transaction({ originalTransactionId: otid, appAccountToken: owner.linkId });
+    const erasing = (): Promise<void> =>
+      runInDurableObject(env.Space.getByName(owner.account), (_space, state) => {
+        state.storage.sql.exec("INSERT INTO meta (key, value) VALUES ('erasing', '1')");
+      });
+    const api = apple(async () => {
+      await erasing();
+      return statusAnswer(otid, tx, renewal({ originalTransactionId: otid }));
+    });
+    const posted = await attach(owner.token, await signJws(chain, tx), api.deps);
+    expect([posted.status, await json(posted)]).toEqual([410, { error: 'gone', message: 'This account is being deleted.' }]);
+    expect(await holderOf('apple:' + otid)).toBeNull();
+    const second = await newAccount();
+    const bought = transaction({ originalTransactionId: newTransactionId(), appAccountToken: second.linkId });
+    await runInDurableObject(env.Space.getByName(second.account), (_space, state) => {
+      state.storage.sql.exec("INSERT INTO meta (key, value) VALUES ('erasing', '1')");
+    });
+    expect((await notify(await notification('SUBSCRIBED', null, bought, renewal({ originalTransactionId: bought.originalTransactionId })), apple().deps)).status).toBe(200);
+  });
+
+  const BUSY = { error: 'purchase_busy', message: 'This purchase is being set up by another request. Try again in a minute.' };
+
+  async function cutOff(partial: Record<string, unknown> = {}): Promise<{ otid: string; tx: Record<string, unknown>; jws: string; dead: string; age: (ms: number) => Promise<void> }> {
+    const otid = newTransactionId();
+    const tx = transaction({ originalTransactionId: otid, ...partial });
+    const jws = await signJws(chain, tx);
+    const creating = vi.spyOn(Space.prototype, 'createAccount').mockRejectedValue(new Error('create failed'));
+    const cleaning = vi.spyOn(Directory.prototype, 'forget').mockRejectedValue(new Error('forget failed'));
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect((await claim(jws, apple().deps)).status).toBe(500);
+    [creating, cleaning, logged].forEach((spy) => spy.mockRestore());
+    const dead = String(await holderOf('apple:' + otid));
+    expect(dead).toMatch(/^[A-Za-z0-9_-]{11}$/);
+    const age = (ms: number): Promise<void> =>
+      runInDurableObject(env.Directory.getByName(DIRECTORY_NAME), (_directory, state) => {
+        state.storage.sql.exec('UPDATE links SET created_at = created_at - ? WHERE account = ?', ms, dead);
+      });
+    return { otid, tx, jws, dead, age };
+  }
+
+  const renewedNotice = async (tx: Record<string, unknown>): Promise<Response> =>
+    notify(await notification('DID_RENEW', null, { ...tx, signedDate: Date.now() }, renewal({ originalTransactionId: tx.originalTransactionId })), apple().deps);
+
+  it('a claim cut off before its account exists is recovered by the next claim', async () => {
+    const { otid, jws, dead, age } = await cutOff();
+    await age(60_000);
+    const opened = await claim(jws, apple().deps);
+    const { account } = await json(opened);
+    expect([opened.status, account === dead, await holderOf('apple:' + otid)]).toEqual([200, false, account]);
+    expect(await sourceRows(String(account))).toHaveLength(1);
+    expect((await json(await claim(jws, apple().deps))).account).toBe(account);
+  });
+
+  it('a claim cut off before its account exists is recovered by a post with a token', async () => {
+    const owner = await newAccount();
+    const { otid, jws, age } = await cutOff({ appAccountToken: owner.linkId });
+    await age(60_000);
+    expect((await attach(owner.token, jws, apple().deps)).status).toBe(200);
+    expect(await holderOf('apple:' + otid)).toBe(owner.account);
+    expect(await sourceRows(owner.account)).toHaveLength(1);
+  });
+
+  it("a claim cut off before its account exists is recovered by Apple's notices", async () => {
+    const owner = await newAccount();
+    const naming = await cutOff({ appAccountToken: owner.linkId });
+    await naming.age(60_000);
+    expect((await renewedNotice(naming.tx)).status).toBe(503);
+    await runInDurableObject(env.Space.getByName(owner.account), (_space, state) => {
+      state.storage.sql.exec('UPDATE released SET at = at - 600000');
+    });
+    expect((await renewedNotice(naming.tx)).status).toBe(200);
+    expect([await holderOf('apple:' + naming.otid), (await sourceRows(owner.account)).length]).toEqual([owner.account, 1]);
+    const alone = await cutOff();
+    await alone.age(60_000);
+    const refunded = apple(() => new Response('', { status: 503 }));
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const signed = await notification('REFUND', null, { ...alone.tx, revocationDate: Date.now() }, renewal({ originalTransactionId: alone.otid }));
+    expect((await notify(signed, refunded.deps)).status).toBe(200);
+    logged.mockRestore();
+    expect(await holderOf('apple:' + alone.otid)).toBeNull();
+  });
+
+  it('an account that is only being opened is not taken for a dead one, by a claim, a post or a notice', async () => {
+    const owner = await newAccount();
+    const { otid, tx, jws, dead, age } = await cutOff();
+    await age(55_000);
+    const answers = [await claim(jws, apple().deps), await attach(owner.token, jws, apple().deps), await renewedNotice(tx)];
+    expect(await Promise.all(answers.map(async (answered) => [answered.status, await json(answered)]))).toEqual([
+      [503, BUSY],
+      [503, BUSY],
+      [503, BUSY],
+    ]);
+    expect(answers[0].headers.get('Retry-After')).toBe('60');
+    expect(await holderOf('apple:' + otid)).toBe(dead);
+  });
+
+  it('two claims at once end in one account', async () => {
+    const otid = newTransactionId();
+    const jws = await signJws(chain, transaction({ originalTransactionId: otid }));
+    const { createAccount } = Space.prototype;
+    let second: Response | null = null;
+    const slow = vi.spyOn(Space.prototype, 'createAccount').mockImplementation(async function (this: Space, ...given) {
+      slow.mockRestore();
+      second = await claim(jws, apple().deps);
+      return createAccount.apply(this, given);
+    });
+    const first = await claim(jws, apple().deps);
+    const { account } = await json(first);
+    expect([first.status, (second as Response | null)?.status, await holderOf('apple:' + otid)]).toEqual([200, 503, account]);
+    expect((await json(await claim(jws, apple().deps))).account).toBe(account);
+  });
+
+  it('an account is not created once its opening may be taken for dead', async () => {
+    const account = randomBase64url(8);
+    const late = await env.Space.getByName(account).createAccount(account, crypto.randomUUID(), { id: randomBase64url(8), name: 'Mac', app: 'webboard', platform: 'macos', channel: 'store' }, Date.now() - 1);
+    expect(late).toEqual(expect.objectContaining({ ok: false, status: 503, error: 'internal', message: 'The account could not be opened in time. Try again.' }));
+    expect(await env.Space.getByName(account).isAccount()).toBe(false);
+  });
+
+  async function named(): Promise<{ owner: Account; otid: string; tx: Record<string, unknown>; key: string }> {
+    const owner = await newAccount();
+    const otid = newTransactionId();
+    const tx = transaction({ originalTransactionId: otid, appAccountToken: owner.linkId });
+    expect((await notify(await notification('SUBSCRIBED', 'INITIAL_BUY', tx, renewal({ originalTransactionId: otid })), apple().deps)).status).toBe(200);
+    expect(await sourceRows(owner.account)).toHaveLength(1);
+    return { owner, otid, tx, key: 'apple:' + otid };
+  }
+
+  it.each([
+    ['answers', 200],
+    ['is down', 503],
+    ['refuses', 404],
+  ])('a reconcile whose purchase moves to another account meanwhile writes nothing back when the App Store %s', async (_name, status) => {
+    const { owner, otid, tx, key } = await named();
+    const jws = await signJws(chain, tx);
+    let taken = '';
+    const api = apple(async () => {
+      taken = String((await json(await claim(jws, apple().deps))).account);
+      return status === 200 ? statusAnswer(otid, { ...tx, signedDate: Date.now() }, renewal({ originalTransactionId: otid })) : new Response('', { status });
+    });
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await runInDurableObject(env.Space.getByName(owner.account), async (space: Space, state) => {
+      state.storage.sql.exec('UPDATE apple_checks SET due = 1');
+      space.apple = api.deps;
+      space.appleKeys = () => ({ ok: true, value: secrets });
+      await space.review(Date.now());
+    });
+    logged.mockRestore();
+    expect([api.calls.length, taken === owner.account, await holderOf(key)]).toEqual([1, false, taken]);
+    expect([await sourceRows(owner.account), await checksOf(owner.account)]).toEqual([[], []]);
+    expect(await sourceRows(taken)).toHaveLength(1);
+  });
+
+  it.each([
+    ['answers', 200, 'revoked'],
+    ['is down', 503, 'active'],
+  ])('a refund notice whose purchase moves to another account meanwhile reaches that account when the App Store %s', async (_name, status, state) => {
+    const { owner, otid, tx, key } = await named();
+    const jws = await signJws(chain, tx);
+    const refunded = { ...tx, revocationDate: Date.now(), signedDate: Date.now() + 1000 };
+    let taken = '';
+    const api = apple(async () => {
+      taken = String((await json(await claim(jws, apple().deps))).account);
+      return status === 200 ? statusAnswer(otid, refunded, renewal({ originalTransactionId: otid })) : new Response('', { status });
+    });
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect((await notify(await notification('REFUND', null, refunded, renewal({ originalTransactionId: otid })), api.deps)).status).toBe(200);
+    logged.mockRestore();
+    expect([api.calls.length, await holderOf(key)]).toEqual([1, taken]);
+    expect([await sourceRows(owner.account), await checksOf(owner.account)]).toEqual([[], []]);
+    expect(await sourceRows(taken)).toEqual([expect.objectContaining({ state })]);
+  });
+
+  it('a notice between the release and the move is sent again by Apple, and an account that proves the purchase takes notices again', async () => {
+    const { owner, otid, tx, key } = await named();
+    const renewed = (): Promise<string> => notification('DID_RENEW', null, { ...tx, signedDate: Date.now() }, renewal({ originalTransactionId: otid }));
+    const release = (): Promise<unknown> => env.Space.getByName(owner.account).releasePurchase(key, randomBase64url(8), false, false);
+    await release();
+    const early = await notify(await renewed(), apple().deps);
+    expect([early.status, await json(early)]).toEqual([503, BUSY]);
+    expect(await sourceRows(owner.account)).toEqual([]);
+    await runInDurableObject(env.Space.getByName(owner.account), (_space, state) => {
+      state.storage.sql.exec('UPDATE released SET at = at - 600000');
+    });
+    expect((await notify(await renewed(), apple().deps)).status).toBe(200);
+    expect(await sourceRows(owner.account)).toHaveLength(1);
+    await release();
+    expect((await attach(owner.token, await signJws(chain, tx), apple().deps)).status).toBe(200);
+    expect((await notify(await renewed(), apple().deps)).status).toBe(200);
+    expect(await sourceRows(owner.account)).toEqual([expect.objectContaining({ renews: 1 })]);
   });
 
   it('answers a summary notification 200 and records it as ignored', async () => {

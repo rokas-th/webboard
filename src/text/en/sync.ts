@@ -109,6 +109,8 @@ export const sync = {
     codeInvite: `This looks like an invite code for a shared plan. Choose ${q("Open a shared plan…")} and enter it there.`,
     codeInviteElsewhere: "This looks like an invite code for a shared plan. Shared plans open in WebBoard on a computer, not on an iPhone or iPad.",
     join: "Join this device",
+    newAccountLine: "Or open a new sync account with this purchase. The plans of the other account do not come along.",
+    newAccount: "Open a new account",
     pendingTitle: "Waiting for approval",
     pendingLine: "The purchase was sent to the family organiser. Sync starts by itself once it is approved. Nothing has been charged yet.",
     found: "This Apple account already has a purchase of WebBoard Sync. Restore it instead of buying again.",
