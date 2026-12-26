@@ -52,6 +52,18 @@ pub(crate) fn now_secs(code: &str) -> webboard_core::error::Result<u64> {
         })
 }
 
+#[cfg(mobile)]
+pub(crate) fn reason(e: tauri::plugin::mobile::PluginInvokeError) -> String {
+    use tauri::plugin::mobile::{ErrorResponse, PluginInvokeError};
+    match e {
+        PluginInvokeError::InvokeRejected(ErrorResponse {
+            message: Some(message),
+            ..
+        }) => message,
+        other => other.to_string(),
+    }
+}
+
 pub(crate) async fn blocking<T: Send + 'static>(
     cmd: &str,
     code: &str,

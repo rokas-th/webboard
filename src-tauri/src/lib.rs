@@ -263,6 +263,9 @@ pub fn run() {
     #[cfg(not(target_os = "android"))]
     let builder = builder.plugin(tauri_plugin_dialog::init());
 
+    #[cfg(target_os = "ios")]
+    let builder = builder.plugin(commands::file::picker());
+
     let glass = platform::glass();
     let stamp = platform::stamp(glass)
         .unwrap_or_else(|e| panic!("WebBoard could not tell which device it runs on: {e}"));
@@ -1371,6 +1374,27 @@ mod tests {
         });
         assert!(source_above_these_tests().contains(&format!("{ANDROID}\nmod android;")));
         assert!(include_str!("commands/mod.rs").contains(&format!("{ANDROID}\npub mod leave;")));
+    }
+
+    #[test]
+    fn ios_asks_the_file_picker_itself_so_that_an_error_is_no_cancel() {
+        const IOS: &str = "#[cfg(target_os = \"ios\")]";
+        let body = run_body();
+        let picker = body
+            .find("let builder = builder.plugin(commands::file::picker());")
+            .expect("run() does not register the file picker");
+        assert_eq!(attribute_above(body, picker, "the file picker"), IOS);
+        let file = include_str!("commands/file.rs");
+        let commands = file.split("#[cfg(test)]\nmod tests").next().unwrap();
+        let ios = commands
+            .split_once(&format!("{IOS}\nmod ios {{"))
+            .and_then(|(_, rest)| rest.split_once("\n}\n"))
+            .expect("commands/file.rs has no iOS part")
+            .0;
+        assert!(!ios.contains("blocking_"));
+        [".blocking_pick_file()", ".blocking_save_file()"]
+            .iter()
+            .for_each(|asked| assert_eq!(commands.matches(asked).count(), 1, "{asked}"));
     }
 
     #[test]

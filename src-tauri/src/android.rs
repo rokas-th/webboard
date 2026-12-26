@@ -1,24 +1,13 @@
 use serde::de::DeserializeOwned;
 use serde::Serialize;
-use tauri::plugin::mobile::PluginInvokeError;
 use tauri::plugin::{Builder, PluginHandle, TauriPlugin};
 use tauri::{Manager, Wry};
 use webboard_core::CommandError;
 
-use crate::commands::Started;
+use crate::commands::{reason, Started};
 
 #[derive(Clone)]
 pub struct Native(PluginHandle<Wry>);
-
-fn reason(e: PluginInvokeError) -> String {
-    match e {
-        PluginInvokeError::InvokeRejected(tauri::plugin::mobile::ErrorResponse {
-            message: Some(message),
-            ..
-        }) => message,
-        other => other.to_string(),
-    }
-}
 
 impl Native {
     pub async fn tell(&self, command: &str, args: impl Serialize) -> Result<(), String> {

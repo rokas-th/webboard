@@ -14,19 +14,21 @@ use objc2_foundation::{
 };
 use percent_encoding::percent_decode_str;
 use tauri::ipc::Request;
-#[cfg(not(target_os = "android"))]
-use tauri::ipc::Response;
-#[cfg(not(target_os = "android"))]
-use tauri::{Runtime, State, WebviewWindow};
 #[cfg(desktop)]
-use tauri_plugin_dialog::MessageDialogButtons;
+use tauri::ipc::Response;
+#[cfg(desktop)]
+use tauri::{Runtime, State, WebviewWindow};
 #[cfg(not(target_os = "android"))]
-use tauri_plugin_dialog::{DialogExt, FilePath};
+use tauri_plugin_dialog::FilePath;
+#[cfg(desktop)]
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 use webboard_core::error::Result;
 use webboard_core::CommandError;
 
-#[cfg(not(target_os = "android"))]
-use super::device::{Language, UiLanguage};
+#[cfg(any(desktop, test))]
+use super::device::Language;
+#[cfg(desktop)]
+use super::device::UiLanguage;
 
 const CODE: &str = "file.io";
 const EXTENSION: &str = "webboard";
@@ -34,9 +36,13 @@ const PLAN_LIMIT: u64 = 100 << 20;
 const TABLE_LIMIT: u64 = 2 << 20;
 const CSV_EXTENSION: &str = "csv";
 const ICS_EXTENSION: &str = "ics";
+#[cfg(not(target_os = "android"))]
+const PLAN_EXTENSIONS: &[&str] = &[EXTENSION, "gantt"];
+#[cfg(not(target_os = "android"))]
+const TABLE_EXTENSIONS: &[&str] = &[CSV_EXTENSION, "tsv", "txt"];
 const ZIP_EXTENSION: &str = "zip";
 
-#[cfg(not(target_os = "android"))]
+#[cfg(any(desktop, test))]
 fn import_filter(lang: Language) -> &'static str {
     match lang {
         Language::English => "WebBoard or GanttProject plan",
@@ -44,7 +50,7 @@ fn import_filter(lang: Language) -> &'static str {
     }
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(any(desktop, test))]
 fn table_filter(lang: Language) -> &'static str {
     match lang {
         Language::English => "Table (CSV, TSV or text)",
@@ -82,7 +88,7 @@ impl Format {
         }
     }
 
-    #[cfg(not(target_os = "android"))]
+    #[cfg(any(desktop, test))]
     fn filter(self, lang: Language) -> &'static str {
         match (self, lang) {
             (Format::Webboard, Language::English) => "WebBoard plan",
@@ -325,6 +331,7 @@ fn export_name(plan: &str, format: Format) -> Result<String> {
 
 struct ExportRequest {
     name: String,
+    #[cfg(not(target_os = "ios"))]
     format: Format,
     bytes: Vec<u8>,
 }
@@ -336,6 +343,7 @@ fn export_request(request: &Request<'_>) -> Result<ExportRequest> {
     let name = export_name(&plan, format)?;
     Ok(ExportRequest {
         name,
+        #[cfg(not(target_os = "ios"))]
         format,
         bytes,
     })
@@ -458,13 +466,15 @@ fn export_staged(
     dir: &Path,
     name: &str,
     bytes: &[u8],
-    dialog: impl FnOnce(&str) -> Option<FilePath>,
+    dialog: impl FnOnce(&str) -> Result<Option<FilePath>>,
 ) -> Result<Option<String>> {
     let staged = dir.join(name);
     write_file(&staged, bytes)?;
-    let answered = dialog(name)
-        .map(|file| picked_path(file).and_then(|path| utf8_name(&path)))
-        .transpose();
+    let answered = dialog(name).and_then(|picked| {
+        picked
+            .map(|file| picked_path(file).and_then(|path| utf8_name(&path)))
+            .transpose()
+    });
     settled(answered, &staged)
 }
 
@@ -531,8 +541,8 @@ fn frame(name: &str, bytes: Vec<u8>) -> Result<Vec<u8>> {
 }
 
 #[cfg(not(target_os = "android"))]
-fn import_with(limit: u64, dialog: impl FnOnce() -> Option<FilePath>) -> Result<Vec<u8>> {
-    let Some(picked) = dialog() else {
+fn import_with(limit: u64, dialog: impl FnOnce() -> Result<Option<FilePath>>) -> Result<Vec<u8>> {
+    let Some(picked) = dialog()? else {
         return Ok(Vec::new());
     };
     let path = picked_path(picked)?;
@@ -580,33 +590,132 @@ pub async fn plan_export<R: Runtime>(
     .await
 }
 
-#[cfg(target_os = "ios")]
-#[tauri::command]
-pub async fn plan_export<R: Runtime>(
-    window: WebviewWindow<R>,
-    language: State<'_, UiLanguage>,
-    staging: State<'_, super::Started<Staging>>,
-    request: Request<'_>,
-) -> Result<Option<String>> {
-    let lang = language.get();
-    let ExportRequest {
-        name,
-        format,
-        bytes,
-    } = export_request(&request)?;
-    let dir = staging.get()?.0.clone();
-    super::blocking("plan_export", CODE, move || {
-        export_staged(&dir, &name, &bytes, |name| {
-            window
-                .dialog()
-                .file()
-                .add_filter(format.filter(lang), &[format.extension()])
-                .set_file_name(name)
-                .blocking_save_file()
-        })
-    })
-    .await
+#[cfg(any(target_os = "ios", test))]
+#[derive(serde::Deserialize)]
+struct PickedFiles {
+    #[serde(deserialize_with = "Option::deserialize")]
+    files: Option<Vec<FilePath>>,
 }
+
+#[cfg(any(target_os = "ios", test))]
+#[derive(serde::Deserialize)]
+struct SavedFile {
+    #[serde(deserialize_with = "Option::deserialize")]
+    file: Option<FilePath>,
+}
+
+#[cfg(any(target_os = "ios", test))]
+fn picker_failed(why: String) -> CommandError {
+    io(format!("The file picker failed: {why}."))
+}
+
+#[cfg(any(target_os = "ios", test))]
+fn picked_file(answer: std::result::Result<PickedFiles, String>) -> Result<Option<FilePath>> {
+    let Some(files) = answer.map_err(picker_failed)?.files else {
+        return Ok(None);
+    };
+    files
+        .into_iter()
+        .next()
+        .map(Some)
+        .ok_or_else(|| picker_failed("it answered no file".to_string()))
+}
+
+#[cfg(any(target_os = "ios", test))]
+fn saved_file(answer: std::result::Result<SavedFile, String>) -> Result<Option<FilePath>> {
+    answer.map(|saved| saved.file).map_err(picker_failed)
+}
+
+#[cfg(target_os = "ios")]
+mod ios {
+    use tauri::ipc::{Request, Response};
+    use tauri::plugin::{Builder, PluginHandle, TauriPlugin};
+    use tauri::{Manager, State, Wry};
+    use webboard_core::error::Result;
+
+    use super::super::{blocking, reason, Started};
+    use super::{
+        export_request, export_staged, import_with, picked_file, picker_failed, saved_file,
+        ExportRequest, Staging, CODE, PLAN_EXTENSIONS, PLAN_LIMIT, TABLE_EXTENSIONS, TABLE_LIMIT,
+    };
+
+    tauri::ios_plugin_binding!(init_plugin_dialog);
+
+    #[derive(Clone)]
+    pub struct Picker(PluginHandle<Wry>);
+
+    pub fn picker() -> TauriPlugin<Wry> {
+        Builder::new("webboard-files")
+            .setup(|app, api| {
+                let picker = api
+                    .register_ios_plugin(init_plugin_dialog)
+                    .map(Picker)
+                    .map_err(|e| picker_failed(reason(e)));
+                app.manage(Started::new(picker));
+                Ok(())
+            })
+            .build()
+    }
+
+    #[tauri::command]
+    pub async fn plan_export(
+        picker: State<'_, Started<Picker>>,
+        staging: State<'_, Started<Staging>>,
+        request: Request<'_>,
+    ) -> Result<Option<String>> {
+        let ExportRequest { name, bytes } = export_request(&request)?;
+        let Picker(picker) = picker.get()?.clone();
+        let dir = staging.get()?.0.clone();
+        blocking("plan_export", CODE, move || {
+            export_staged(&dir, &name, &bytes, |name| {
+                let args = serde_json::json!({ "fileName": name });
+                saved_file(
+                    picker
+                        .run_mobile_plugin("saveFileDialog", args)
+                        .map_err(reason),
+                )
+            })
+        })
+        .await
+    }
+
+    async fn import(
+        cmd: &str,
+        limit: u64,
+        extensions: &'static [&'static str],
+        picker: State<'_, Started<Picker>>,
+    ) -> Result<Response> {
+        let Picker(picker) = picker.get()?.clone();
+        let framed = blocking(cmd, CODE, move || {
+            import_with(limit, || {
+                let args = serde_json::json!({
+                    "multiple": false,
+                    "filters": [{ "extensions": extensions }],
+                });
+                picked_file(
+                    picker
+                        .run_mobile_plugin("showFilePicker", args)
+                        .map_err(reason),
+                )
+            })
+        })
+        .await?;
+        Ok(Response::new(framed))
+    }
+
+    #[tauri::command]
+    pub async fn plan_import(picker: State<'_, Started<Picker>>) -> Result<Response> {
+        import("plan_import", PLAN_LIMIT, PLAN_EXTENSIONS, picker).await
+    }
+
+    #[tauri::command]
+    pub async fn table_import(picker: State<'_, Started<Picker>>) -> Result<Response> {
+        import("table_import", TABLE_LIMIT, TABLE_EXTENSIONS, picker).await
+    }
+}
+
+#[cfg(target_os = "ios")]
+pub use ios::*;
 
 #[cfg(target_os = "android")]
 mod android {
@@ -713,7 +822,7 @@ mod android {
 #[cfg(target_os = "android")]
 pub use android::*;
 
-#[cfg(not(target_os = "android"))]
+#[cfg(desktop)]
 async fn import_picked<R: Runtime>(
     window: WebviewWindow<R>,
     cmd: &str,
@@ -723,39 +832,39 @@ async fn import_picked<R: Runtime>(
 ) -> Result<Response> {
     let framed = super::blocking(cmd, CODE, move || {
         import_with(limit, || {
-            let dialog = window.dialog().file().add_filter(filter, extensions);
-            #[cfg(desktop)]
-            let dialog = dialog.set_parent(&window);
-            dialog.blocking_pick_file()
+            Ok(window
+                .dialog()
+                .file()
+                .add_filter(filter, extensions)
+                .set_parent(&window)
+                .blocking_pick_file())
         })
     })
     .await?;
     Ok(Response::new(framed))
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(desktop)]
 #[tauri::command]
 pub async fn plan_import<R: Runtime>(
     window: WebviewWindow<R>,
     language: State<'_, UiLanguage>,
 ) -> Result<Response> {
     let filter = import_filter(language.get());
-    let extensions = &[EXTENSION, "gantt"];
-    import_picked(window, "plan_import", filter, extensions, PLAN_LIMIT).await
+    import_picked(window, "plan_import", filter, PLAN_EXTENSIONS, PLAN_LIMIT).await
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(desktop)]
 #[tauri::command]
 pub async fn table_import<R: Runtime>(
     window: WebviewWindow<R>,
     language: State<'_, UiLanguage>,
 ) -> Result<Response> {
-    let extensions = &[CSV_EXTENSION, "tsv", "txt"];
     import_picked(
         window,
         "table_import",
         table_filter(language.get()),
-        extensions,
+        TABLE_EXTENSIONS,
         TABLE_LIMIT,
     )
     .await
@@ -1606,7 +1715,7 @@ mod tests {
         let mut seen = None;
         let answer = export_staged(documents.path(), "Bridge.webboard", b"WBX1 plan", |name| {
             seen = Some((name.to_string(), fs::read(&staged).unwrap()));
-            Some(encoded_url(&shared.path().join("Bridge ü.webboard")))
+            Ok(Some(encoded_url(&shared.path().join("Bridge ü.webboard"))))
         });
         assert_eq!(answer, Ok(Some("Bridge ü.webboard".to_string())));
         assert_eq!(
@@ -1615,9 +1724,54 @@ mod tests {
         );
         assert_eq!(names(documents.path()), Vec::<String>::new());
 
-        let answer = export_staged(documents.path(), "Bridge.webboard", b"WBX1", |_| None);
+        let answer = export_staged(documents.path(), "Bridge.webboard", b"WBX1", |_| Ok(None));
         assert_eq!(answer, Ok(None));
         assert_eq!(names(documents.path()), Vec::<String>::new());
+
+        let answer = export_staged(documents.path(), "Bridge.webboard", b"WBX1", |_| {
+            saved_file(Err("no room".to_string()))
+        });
+        assert_eq!(answer, Err(io("The file picker failed: no room.")));
+        assert_eq!(names(documents.path()), Vec::<String>::new());
+    }
+
+    #[test]
+    fn the_ios_picker_tells_a_cancel_from_an_error() {
+        let picked = |answer: Value| {
+            picked_file(
+                serde_json::from_value(answer).map_err(|e: serde_json::Error| e.to_string()),
+            )
+            .map(|file| file.map(|f| f.to_string()))
+        };
+        let saved = |answer: Value| {
+            saved_file(serde_json::from_value(answer).map_err(|e: serde_json::Error| e.to_string()))
+                .map(|file| file.map(|f| f.to_string()))
+        };
+        let url = "file:///tmp/a%CC%88%20b.webboard";
+        assert_eq!(picked(json!({ "files": [url] })), Ok(Some(url.to_string())));
+        assert_eq!(saved(json!({ "file": url })), Ok(Some(url.to_string())));
+        assert_eq!(picked(json!({ "files": null })), Ok(None));
+        assert_eq!(saved(json!({ "file": null })), Ok(None));
+        assert_eq!(
+            picked(json!({ "files": [] })),
+            Err(io("The file picker failed: it answered no file."))
+        );
+        [
+            picked(json!({})),
+            picked(json!("invalidObject")),
+            saved(json!({})),
+        ]
+        .into_iter()
+        .for_each(|answer| {
+            let e = answer.unwrap_err();
+            assert_eq!(e.code, "file.io");
+            assert!(e.message.starts_with("The file picker failed: "));
+        });
+        let copy = "Failed to create a temporary copy of the file";
+        assert_eq!(
+            import_with(PLAN_LIMIT, || picked_file(Err(copy.to_string()))),
+            Err(io(format!("The file picker failed: {copy}.")))
+        );
     }
 
     #[test]
@@ -1811,7 +1965,7 @@ mod tests {
         let documents = TempDir::new().unwrap();
         let e = export_staged(documents.path(), "Bridge.webboard", b"WBX1", |_| {
             fs::set_permissions(documents.path(), fs::Permissions::from_mode(0o555)).unwrap();
-            Some(url("https://x/y"))
+            Ok(Some(url("https://x/y")))
         })
         .unwrap_err();
         fs::set_permissions(documents.path(), fs::Permissions::from_mode(0o755)).unwrap();
@@ -1829,8 +1983,10 @@ mod tests {
     fn import_frames_the_name_and_the_bytes() {
         let tmp = TempDir::new().unwrap();
         fs::write(tmp.path().join("Bridge ü.gantt"), b"<project/>").unwrap();
-        let framed =
-            import_with(PLAN_LIMIT, || Some(in_dir(tmp.path(), "Bridge ü.gantt"))).unwrap();
+        let framed = import_with(PLAN_LIMIT, || {
+            Ok(Some(in_dir(tmp.path(), "Bridge ü.gantt")))
+        })
+        .unwrap();
         let name = "Bridge ü.gantt".as_bytes();
         let mut expected = (name.len() as u32).to_le_bytes().to_vec();
         expected.extend_from_slice(name);
@@ -1841,14 +1997,14 @@ mod tests {
 
     #[test]
     fn import_on_cancel_answers_nothing() {
-        assert_eq!(import_with(PLAN_LIMIT, || None), Ok(Vec::new()));
+        assert_eq!(import_with(PLAN_LIMIT, || Ok(None)), Ok(Vec::new()));
     }
 
     #[test]
     fn import_names_a_file_it_cannot_read() {
         let tmp = TempDir::new().unwrap();
         let missing = tmp.path().join("Gone.webboard");
-        let e = import_with(PLAN_LIMIT, || Some(FilePath::Path(missing.clone()))).unwrap_err();
+        let e = import_with(PLAN_LIMIT, || Ok(Some(FilePath::Path(missing.clone())))).unwrap_err();
         assert_eq!(e.code, "file.io");
         assert!(
             e.message
@@ -1864,7 +2020,7 @@ mod tests {
         let path = tmp.path().join("Night run.csv");
         let sized = |len: u64| {
             fs::File::create(&path).unwrap().set_len(len).unwrap();
-            import_with(TABLE_LIMIT, || Some(FilePath::Path(path.clone())))
+            import_with(TABLE_LIMIT, || Ok(Some(FilePath::Path(path.clone()))))
                 .map(|framed| framed.len() as u64)
         };
         assert_eq!(sized(TABLE_LIMIT), Ok(4 + 13 + TABLE_LIMIT));
@@ -1886,7 +2042,7 @@ mod tests {
             .set_len(PLAN_LIMIT + 1)
             .unwrap();
         assert_eq!(
-            import_with(PLAN_LIMIT, || Some(FilePath::Path(path.clone()))),
+            import_with(PLAN_LIMIT, || Ok(Some(FilePath::Path(path.clone())))),
             Err(CommandError::new(
                 "file.io",
                 format!(
@@ -1899,11 +2055,12 @@ mod tests {
         let commands = source.split("#[cfg(test)]\nmod tests").next().unwrap();
         assert_eq!(
             [
-                "import(\"plan_import\", PLAN_LIMIT, ",
-                "import_picked(window, \"plan_import\", filter, extensions, PLAN_LIMIT)",
+                "import(\"plan_import\", PLAN_LIMIT, &app",
+                "import(\"plan_import\", PLAN_LIMIT, PLAN_EXTENSIONS, picker)",
+                "import_picked(window, \"plan_import\", filter, PLAN_EXTENSIONS, PLAN_LIMIT)",
             ]
             .map(|call| commands.matches(call).count()),
-            [1, 1]
+            [1, 1, 1]
         );
     }
 
@@ -1918,7 +2075,7 @@ mod tests {
             .set_len(TABLE_LIMIT + 1)
             .unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
-        let e = import_with(TABLE_LIMIT, || Some(FilePath::Path(path.clone()))).unwrap_err();
+        let e = import_with(TABLE_LIMIT, || Ok(Some(FilePath::Path(path.clone())))).unwrap_err();
         assert!(
             e.message.ends_with(": it is larger than 2 MB."),
             "{}",
@@ -1930,7 +2087,7 @@ mod tests {
     fn import_with_a_limit_names_a_file_it_cannot_read_and_answers_nothing_on_cancel() {
         let tmp = TempDir::new().unwrap();
         let missing = tmp.path().join("Gone.csv");
-        let e = import_with(TABLE_LIMIT, || Some(FilePath::Path(missing.clone()))).unwrap_err();
+        let e = import_with(TABLE_LIMIT, || Ok(Some(FilePath::Path(missing.clone())))).unwrap_err();
         assert_eq!(e.code, "file.io");
         assert!(
             e.message
@@ -1938,7 +2095,7 @@ mod tests {
             "{}",
             e.message
         );
-        assert_eq!(import_with(TABLE_LIMIT, || None), Ok(Vec::new()));
+        assert_eq!(import_with(TABLE_LIMIT, || Ok(None)), Ok(Vec::new()));
     }
 
     #[cfg(unix)]
@@ -1947,7 +2104,7 @@ mod tests {
         use std::os::unix::ffi::OsStrExt;
         let path = PathBuf::from(std::ffi::OsStr::from_bytes(b"/x/Bridge\xff.webboard"));
         assert_eq!(
-            import_with(PLAN_LIMIT, || Some(FilePath::Path(path))),
+            import_with(PLAN_LIMIT, || Ok(Some(FilePath::Path(path)))),
             Err(CommandError::new(
                 "file.io",
                 "The chosen file name is not UTF-8."

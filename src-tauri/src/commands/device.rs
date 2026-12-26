@@ -143,7 +143,7 @@ impl Language {
 pub struct UiLanguage(Mutex<Language>);
 
 impl UiLanguage {
-    #[cfg(any(not(target_os = "android"), test))]
+    #[cfg(any(desktop, test))]
     pub(crate) fn get(&self) -> Language {
         *self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
