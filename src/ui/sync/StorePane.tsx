@@ -371,6 +371,9 @@ export function StorePane(p: { frame: "dialog" | "sheet"; claim: boolean; onSpac
       const again = await licenceRestore(DEFAULT_SERVER, name);
       if (again.outcome === "cancelled") return found;
       return found.outcome === "restored" ? { ...found, unverified: again.unverified, failed: again.failed } : again;
+    } catch (e) {
+      if (!(e instanceof AppError)) throw e;
+      return { ...found, failed: [...found.failed, { code: e.code, message: e.message }] };
     } finally {
       setRefreshing(false);
     }

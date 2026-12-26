@@ -621,6 +621,28 @@ describe("restoring and linking", () => {
     expect([kind(), errors(), toasts(), calls("sync_turn_on").length]).toEqual(["subscribed", second === "failed" ? [said("held_elsewhere")] : [], [STORE_TEXT.restored], 1]);
   });
 
+  it("an account joined at the first try stays, and both failures are said, when the second try fails altogether", async () => {
+    const { w } = await mount();
+    const tries: Answer[] = [
+      () => {
+        w.status = () => ON;
+        tauri.answers.licence_status = () => status(PAID);
+        return { ...answered("restored", [failure("stale_proof")]), entitlement: PAID, joined: ACCOUNT };
+      },
+      fail({ code: "licence.network", message: "raw" }),
+    ];
+    tauri.answers.licence_restore = (args) => tries.shift()?.(args);
+    await press("Restore purchases");
+    expect([refreshing(), kind(), errors(), toasts(), calls("sync_turn_on").length]).toEqual([false, "subscribed", [said("stale_proof"), said("network")], [STORE_TEXT.restored], 1]);
+  });
+
+  it("an old copy and a second try that fails altogether are both said", async () => {
+    const tries: Answer[] = [() => answered("failed", [failure("stale_proof")]), fail({ code: "sync.rate_limited", message: "Wait." })];
+    await mount({ answers: { licence_restore: (args) => tries.shift()?.(args) } });
+    await press("Restore purchases");
+    expect([refreshing(), kind(), errors(), calls("licence_restore").length]).toEqual([false, "offer", [said("stale_proof"), "Wait."], 2]);
+  });
+
   it("a restore says every purchase that failed, beside the one that worked", async () => {
     const { w } = await mount({
       answers: {
