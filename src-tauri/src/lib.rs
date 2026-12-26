@@ -97,12 +97,12 @@ fn close_every_window<R: tauri::Runtime>(
 }
 
 struct Services {
-    store: webboard_core::store::Store,
-    holidays: webboard_core::holidays::Holidays,
+    store: webboard_core::error::Result<webboard_core::store::Store>,
+    holidays: webboard_core::error::Result<webboard_core::holidays::Holidays>,
     #[cfg(any(feature = "store-sync", not(any(mobile, feature = "store"))))]
-    sync: commands::sync::SyncState,
+    sync: webboard_core::error::Result<commands::sync::SyncState>,
     #[cfg(target_os = "ios")]
-    staging: commands::file::Staging,
+    staging: webboard_core::error::Result<commands::file::Staging>,
 }
 
 fn no_folder(e: tauri::Error) -> webboard_core::CommandError {
@@ -112,14 +112,10 @@ fn no_folder(e: tauri::Error) -> webboard_core::CommandError {
     )
 }
 
-fn services(
-    data: tauri::Result<std::path::PathBuf>,
-    #[cfg(target_os = "ios")] documents: tauri::Result<std::path::PathBuf>,
-) -> webboard_core::error::Result<Services> {
-    use webboard_core::holidays::{Holidays, Sources};
-    let dir = data.map_err(no_folder)?;
-    let holidays = Holidays::new(dir.join("holidays"), Sources::official())?;
-    #[cfg(any(feature = "store-sync", not(any(mobile, feature = "store"))))]
+#[cfg(any(feature = "store-sync", not(any(mobile, feature = "store"))))]
+fn sync_service(
+    dir: std::path::PathBuf,
+) -> webboard_core::error::Result<commands::sync::SyncState> {
     let client = webboard_core::sync::SyncClient::new(
         dir.clone(),
         std::sync::Arc::new(keychain::OsKeychain),
@@ -134,55 +130,68 @@ fn services(
         std::sync::Arc::new(keychain::OsKeychain),
         webboard_core::sync::http_client()?,
     );
-    #[cfg(feature = "probe")]
-    {
-        commands::probe::record(&dir, "ready")?;
-        commands::probe::record(&dir, &format!("app_data_dir {}", dir.display()))?;
-    }
-    Ok(Services {
-        store: webboard_core::store::Store::new(dir.join("docs")),
-        holidays,
-        #[cfg(any(feature = "store-sync", not(any(mobile, feature = "store"))))]
-        sync: commands::sync::SyncState::new(
-            dir,
-            client,
-            #[cfg(any(
-                all(target_os = "macos", feature = "store-sync"),
-                not(any(mobile, feature = "store"))
-            ))]
-            shares,
-        ),
-        #[cfg(target_os = "ios")]
-        staging: commands::file::Staging(documents.map_err(no_folder)?),
-    })
+    Ok(commands::sync::SyncState::new(
+        dir,
+        client,
+        #[cfg(any(
+            all(target_os = "macos", feature = "store-sync"),
+            not(any(mobile, feature = "store"))
+        ))]
+        shares,
+    ))
 }
 
-fn manage_services<R: tauri::Runtime, M: tauri::Manager<R>>(
-    app: &M,
-    built: webboard_core::error::Result<Services>,
-) {
-    use commands::Started;
-    match built {
-        Ok(s) => {
-            app.manage(Started::new(Ok(s.store)));
-            app.manage(Started::new(Ok(s.holidays)));
-            #[cfg(any(feature = "store-sync", not(any(mobile, feature = "store"))))]
-            app.manage(Started::new(Ok(s.sync)));
-            #[cfg(target_os = "ios")]
-            app.manage(Started::new(Ok(s.staging)));
-        }
-        Err(e) => {
-            eprintln!("webboard: setup failed: {}: {}", e.code, e.message);
-            app.manage(Started::<webboard_core::store::Store>::new(Err(e.clone())));
-            app.manage(Started::<webboard_core::holidays::Holidays>::new(Err(
-                e.clone()
-            )));
-            #[cfg(target_os = "ios")]
-            app.manage(Started::<commands::file::Staging>::new(Err(e.clone())));
-            #[cfg(any(feature = "store-sync", not(any(mobile, feature = "store"))))]
-            app.manage(Started::<commands::sync::SyncState>::new(Err(e)));
-        }
+#[cfg(feature = "probe")]
+fn record_ready(dir: &std::path::Path) -> webboard_core::error::Result<()> {
+    commands::probe::record(dir, "ready")?;
+    commands::probe::record(dir, &format!("app_data_dir {}", dir.display()))
+}
+
+fn services(
+    data: tauri::Result<std::path::PathBuf>,
+    #[cfg(target_os = "ios")] documents: tauri::Result<std::path::PathBuf>,
+) -> Services {
+    use webboard_core::holidays::{Holidays, Sources};
+    let dir = data.map_err(no_folder);
+    #[cfg(feature = "probe")]
+    if let Err(e) = dir.clone().and_then(|dir| record_ready(&dir)) {
+        eprintln!(
+            "webboard: the probe has no record: {}: {}",
+            e.code, e.message
+        );
     }
+    Services {
+        store: dir
+            .clone()
+            .map(|dir| webboard_core::store::Store::new(dir.join("docs"))),
+        holidays: dir
+            .clone()
+            .and_then(|dir| Holidays::new(dir.join("holidays"), Sources::official())),
+        #[cfg(any(feature = "store-sync", not(any(mobile, feature = "store"))))]
+        sync: dir.and_then(sync_service),
+        #[cfg(target_os = "ios")]
+        staging: documents.map_err(no_folder).map(commands::file::Staging),
+    }
+}
+
+fn keep_service<R: tauri::Runtime, M: tauri::Manager<R>, T: Send + Sync + 'static>(
+    app: &M,
+    name: &str,
+    built: webboard_core::error::Result<T>,
+) {
+    if let Err(e) = &built {
+        eprintln!("webboard: {name} did not start: {}: {}", e.code, e.message);
+    }
+    app.manage(commands::Started::new(built));
+}
+
+fn manage_services<R: tauri::Runtime, M: tauri::Manager<R>>(app: &M, built: Services) {
+    keep_service(app, "the plan store", built.store);
+    keep_service(app, "the holiday service", built.holidays);
+    #[cfg(any(feature = "store-sync", not(any(mobile, feature = "store"))))]
+    keep_service(app, "sync", built.sync);
+    #[cfg(target_os = "ios")]
+    keep_service(app, "the export folder", built.staging);
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -577,7 +586,7 @@ mod tests {
     }
 
     fn app_with(
-        built: webboard_core::error::Result<super::Services>,
+        built: super::Services,
     ) -> (
         tauri::App<tauri::test::MockRuntime>,
         tauri::WebviewWindow<tauri::test::MockRuntime>,
@@ -605,18 +614,32 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_setup_step_answers_every_command_with_its_error() {
+    fn a_failed_holiday_cache_stops_the_holiday_commands_alone() {
         let tmp = tempfile::TempDir::new().expect("temp dir");
         std::fs::write(tmp.path().join("holidays"), b"")
             .expect("a file where the cache folder goes");
         let built = super::services(Ok(tmp.path().to_path_buf()));
-        let failure = match &built {
-            Ok(_) => panic!("setup succeeded although the holiday cache folder is a file"),
+        let failure = match &built.holidays {
+            Ok(_) => panic!("the holiday service started although its cache folder is a file"),
             Err(e) => e.clone(),
         };
         assert_eq!(failure.code, "holidays.io", "{}", failure.message);
         let (_app, webview) = app_with(built);
-        let answer = serde_json::json!({ "code": failure.code, "message": failure.message });
+        assert_eq!(
+            invoke_on(&webview, "holidays_countries"),
+            Err(serde_json::json!({ "code": failure.code, "message": failure.message }))
+        );
+        assert_eq!(invoke_on(&webview, "store_list"), Ok(serde_json::json!([])));
+        #[cfg(any(feature = "store-sync", not(any(mobile, feature = "store"))))]
+        assert_eq!(
+            invoke_on(&webview, "sync_status"),
+            Ok(serde_json::json!({ "space": null, "revoked": false }))
+        );
+    }
+
+    #[test]
+    fn a_missing_data_folder_is_named_and_kept() {
+        let (_app, webview) = app_with(super::services(Err(tauri::Error::UnknownPath)));
         [
             "store_list",
             "holidays_countries",
@@ -624,28 +647,16 @@ mod tests {
             "sync_status",
         ]
         .into_iter()
-        .for_each(|cmd| assert_eq!(invoke_on(&webview, cmd), Err(answer.clone()), "{cmd}"));
-    }
-
-    #[test]
-    fn a_missing_data_folder_is_named_and_kept() {
-        let built = super::services(Err(tauri::Error::UnknownPath));
-        let failure = match &built {
-            Ok(_) => panic!("setup succeeded without a data folder"),
-            Err(e) => e.clone(),
-        };
-        assert_eq!(
-            failure,
-            webboard_core::CommandError::new(
-                "app.setup",
-                "WebBoard could not find its data folder: unknown path"
+        .for_each(|cmd| {
+            assert_eq!(
+                invoke_on(&webview, cmd),
+                Err(serde_json::json!({
+                    "code": "app.setup",
+                    "message": "WebBoard could not find its data folder: unknown path"
+                })),
+                "{cmd}"
             )
-        );
-        let (_app, webview) = app_with(built);
-        assert_eq!(
-            invoke_on(&webview, "store_list"),
-            Err(serde_json::json!({ "code": failure.code, "message": failure.message }))
-        );
+        });
     }
 
     #[test]
@@ -693,7 +704,14 @@ mod tests {
             .split_once("#[cfg(test)]")
             .expect("glass_linux.rs has a test module")
             .0;
-        let helpers = ["fn attach_glass(", "fn manage_services<", "fn services("].map(|item| {
+        let helpers = [
+            "fn attach_glass(",
+            "fn keep_service<",
+            "fn manage_services<",
+            "fn services(",
+            "fn sync_service(",
+        ]
+        .map(|item| {
             let from = source_above_these_tests()
                 .split_once(item)
                 .unwrap_or_else(|| panic!("lib.rs does not define {item}"))
