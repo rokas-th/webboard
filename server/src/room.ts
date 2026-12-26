@@ -17,9 +17,9 @@ import {
   WARN_SHARE,
 } from './limits';
 import { isListRoom, shareOfRoom, spaceOf } from './places';
-import { deletesIn, growthOf, insertsIn, waitingGrowth, type Sent } from './size';
+import { deletesIn, freedBy, growthOf, insertsIn, measuredGrowth, waitingGrowth, type Sent } from './size';
 import { foldSpans, spansIn, spansWithout, type Span } from './spans';
-import { blob, hasColumn, int, text } from './sql';
+import { blob, hasColumn, hasTable, int, text } from './sql';
 
 const MESSAGE_SYNC = 0;
 const MESSAGE_AWARENESS = 1;
@@ -263,6 +263,12 @@ export class Room extends YServer {
 
   private near = false;
 
+  private untold = false;
+
+  private asking: Promise<boolean> | null = null;
+
+  private readonly lines = new Map<string, Promise<void>>();
+
   private loaded = false;
 
   private tombstone: 'unread' | 'none' | 'erasing' | 'stored' = 'unread';
@@ -343,15 +349,36 @@ export class Room extends YServer {
     );
     this.measured = updates.length === 0;
     this.near = this.measured && this.isNear();
+    this.untold = [...this.getConnections()].length > 0;
     this.loaded = true;
   }
 
   async onLoad(): Promise<undefined> {
     this.load();
+    if (this.isUncounted() && (await this.ctx.storage.getAlarm()) === null) {
+      await this.ctx.storage.setAlarm(Date.now() + COMPACT_DELAY_MS);
+    }
     return undefined;
   }
 
+  private isUncounted(): boolean {
+    return !this.isGone() && this.name.includes('.') && this.stateBytes > 0 && !hasTable(this.ctx.storage.sql, 'noted');
+  }
+
   async onMessage(conn: Connection, message: WSMessage): Promise<void> {
+    const earlier = this.lines.get(conn.id);
+    const turn = earlier === undefined ? this.handle(conn, message) : earlier.then(() => this.handle(conn, message));
+    this.lines.set(conn.id, turn);
+    try {
+      await turn;
+    } finally {
+      if (this.lines.get(conn.id) === turn) {
+        this.lines.delete(conn.id);
+      }
+    }
+  }
+
+  private async handle(conn: Connection, message: WSMessage): Promise<void> {
     try {
       await this.receive(conn, message);
     } catch (error) {
@@ -551,16 +578,38 @@ export class Room extends YServer {
       conn.close(1007, 'Malformed update');
       return;
     }
-    const held = frame.kind === 'step2' ? Y.snapshot(this.document) : null;
-    if (held !== null && Y.snapshotContainsUpdate(held, update)) {
+    let growth = this.growthBy(frame, sent);
+    if (growth === null) {
       return;
     }
-    if (this.accountFull && !isListRoom(this.name)) {
-      conn.close(4413, 'Account full');
-      return;
+    if (this.accountFull && !isListRoom(this.name) && !this.shrinks(growth, sent)) {
+      const full = await this.stillFull();
+      if (conn.readyState !== WebSocket.READY_STATE_OPEN) {
+        return;
+      }
+      if (this.isGone()) {
+        conn.close(this.farewell.code, this.farewell.reason);
+        return;
+      }
+      if (full) {
+        conn.close(4413, 'Account full');
+        return;
+      }
+      growth = this.growthBy(frame, sent);
+      if (growth === null) {
+        return;
+      }
     }
-    const growth = growthOf(update, sent, held === null ? null : deletesIn(held.ds));
-    if (!this.fits(growth)) {
+    if (!this.fits(growth) && this.isEmpty()) {
+      try {
+        growth = measuredGrowth(update);
+      } catch (error) {
+        console.error(`Room ${this.name} could not measure a first update:`, error);
+        conn.close(1007, 'Malformed update');
+        return;
+      }
+    }
+    if (!this.fits(growth) && !(this.stateBytes + growth <= MAX_MESSAGE_BYTES && this.shrinks(growth, sent))) {
       conn.close(4413, 'Plan full');
       return;
     }
@@ -603,6 +652,39 @@ export class Room extends YServer {
     }
   }
 
+  private growthBy(frame: { kind: 'step2' | 'update'; update: Uint8Array }, sent: Sent): number | null {
+    if (frame.kind === 'update') {
+      return growthOf(frame.update, sent, null);
+    }
+    const held = Y.snapshot(this.document);
+    return Y.snapshotContainsUpdate(held, frame.update) ? null : growthOf(frame.update, sent, deletesIn(held.ds));
+  }
+
+  private shrinks(growth: number, { structs, ds }: Sent): boolean {
+    const deletes = deletesIn(ds);
+    return deletes.length > 0 && (structs.length === 0 || growth < freedBy(this.document, deletes));
+  }
+
+  private isEmpty(): boolean {
+    const { store } = this.document;
+    return store.clients.size === 0 && store.pendingStructs === null && store.pendingDs === null;
+  }
+
+  private stillFull(): Promise<boolean> {
+    this.asking ??= this.askAccount().finally(() => {
+      this.asking = null;
+    });
+    return this.asking;
+  }
+
+  private async askAccount(): Promise<boolean> {
+    if (!this.measured) {
+      this.compact();
+    }
+    this.accountFull = await this.account.note(this.heldBytes());
+    return this.accountFull;
+  }
+
   private fits(growth: number): boolean {
     if (this.stateBytes + growth > MAX_PLAN_BYTES && !this.measured) {
       this.compact();
@@ -618,10 +700,11 @@ export class Room extends YServer {
     if (this.isNear() && !this.near && !this.measured) {
       this.compact();
     }
-    if (this.isNear() === this.near) {
+    if (this.isNear() === this.near && !(this.untold && this.measured)) {
       return false;
     }
     this.near = this.isNear();
+    this.untold = false;
     this.broadcastCustomMessage(this.sizeMessage());
     return true;
   }
@@ -692,10 +775,15 @@ export class Room extends YServer {
       await this.ctx.storage.deleteAll();
       return;
     }
-    this.compact();
+    if (!this.measured) {
+      this.compact();
+    }
     this.watchSize();
     if (this.name.includes('.')) {
       this.accountFull = await this.account.note(this.heldBytes());
+      if (!this.isGone()) {
+        this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS noted (at INTEGER NOT NULL)');
+      }
     }
   }
 

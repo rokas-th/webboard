@@ -1,6 +1,6 @@
 import * as encoding from 'lib0/encoding';
 import * as Y from 'yjs';
-import { spansWithout, type Span } from './spans';
+import { foldSpans, spansWithout, type Span } from './spans';
 
 const SPLIT_BYTES = 32;
 const RANGE_BYTES = 16;
@@ -41,6 +41,34 @@ export function growthOf(update: Uint8Array, { structs, ds }: Sent, held: readon
   }
   const fresh = spansWithout(deletes, held).length;
   return update.length - deleteBytes(ds) + splits + fresh * (RANGE_BYTES + 2 * SPLIT_BYTES);
+}
+
+export function freedBy({ store }: Y.Doc, deletes: readonly Span[]): number {
+  return foldSpans(deletes).reduce((sum, [client, clock, length]) => {
+    const structs = store.clients.get(client);
+    const end = Math.min(clock + length, Y.getState(store, client));
+    if (structs === undefined || clock >= end) {
+      return sum;
+    }
+    let freed = 0;
+    for (let at = Y.findIndexSS(structs, clock); at < structs.length && structs[at].id.clock < end; at += 1) {
+      const struct = structs[at];
+      if (struct instanceof Y.Item && !struct.deleted && struct.content instanceof Y.ContentString) {
+        freed += Math.min(end, struct.id.clock + struct.length) - Math.max(clock, struct.id.clock);
+      }
+    }
+    return sum + freed;
+  }, 0);
+}
+
+export function measuredGrowth(update: Uint8Array): number {
+  const trial = new Y.Doc();
+  try {
+    Y.applyUpdate(trial, update);
+    return Y.encodeStateAsUpdate(trial).length + waitingGrowth(trial);
+  } finally {
+    trial.destroy();
+  }
 }
 
 export function waitingGrowth({ store }: Y.Doc): number {

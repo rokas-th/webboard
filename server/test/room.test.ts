@@ -7,6 +7,7 @@ import * as syncProtocol from 'y-protocols/sync';
 import * as Y from 'yjs';
 import { CHUNK_BYTES, DEVICE_HEADER, MAX_MESSAGE_BYTES, MAX_PLAN_BYTES, WARN_SHARE } from '../src/limits';
 import { TOMBSTONE_KEEP_MS, type Room } from '../src/room';
+import { growthOf } from '../src/size';
 import { blob, int } from '../src/sql';
 import { connectDoc, type TestClient } from './client';
 
@@ -744,6 +745,100 @@ describe('Room', () => {
     await until(() => a.errors.length === 2, 'the second message');
     expect(toldOf(a)[1]).toMatchObject({ kind: 'size', near: false });
     await closeAll(a);
+  });
+
+  it('takes the notice back from sockets that slept through the eviction of the room', async () => {
+    const doc = 'near-evicted';
+    const a = await join(doc, DEV_A);
+    Array.from({ length: 13 }, (_, i) => writeMany(a, `m${i}-`, 1, MIB));
+    await until(() => a.errors.length === 1, 'the notice', 30_000);
+    a.ydoc.transact(() => Array.from({ length: 6 }, (_, i) => actions(a).delete(`m${i}-0`)));
+    await until(async () => (await count(doc, 'updates')) > 0, 'the deletion to be stored');
+    await sleep(200);
+    await evictDurableObject(stubOf(doc));
+    expect(await runDurableObjectAlarm(stubOf(doc))).toBe(true);
+    await until(() => a.errors.length === 2, 'the second message');
+    expect(toldOf(a)[1]).toMatchObject({ kind: 'size', near: false });
+    actions(a).set('small', { lbl: 'one more' });
+    await until(async () => (await count(doc, 'updates')) > 0, 'the last write to be stored');
+    expect(await runDurableObjectAlarm(stubOf(doc))).toBe(true);
+    await sleep(200);
+    expect(a.errors).toHaveLength(2);
+    await closeAll(a);
+  });
+
+  async function fillWithNote(doc: string): Promise<TestClient> {
+    const a = await join(doc, DEV_A);
+    a.ydoc.getMap('notes').set('n', new Y.Text(randomText(2 * MIB)));
+    Array.from({ length: 12 }, (_, i) => writeMany(a, `m${i}-`, 1, MIB));
+    await until(async () => (await stateBytes(doc)) > 14 * MIB, 'the plan to fill up', 30_000);
+    await sleep(200);
+    expect(await runDurableObjectAlarm(stubOf(doc))).toBe(true);
+    const left = MAX_PLAN_BYTES - (await stateBytes(doc));
+    writeMany(a, 'rest-', 1, left - 140);
+    await until(async () => (await count(doc, 'updates')) === 1, 'the rest to be stored');
+    expect(await runDurableObjectAlarm(stubOf(doc))).toBe(true);
+    expect(MAX_PLAN_BYTES - (await stateBytes(doc))).toBeLessThan(140);
+    return a;
+  }
+
+  function noteOf(client: TestClient): Y.Text {
+    return client.ydoc.getMap('notes').get('n') as Y.Text;
+  }
+
+  it('takes the deletion of a long note in a full plan, and writes again after it', async () => {
+    const doc = 'full-deletes';
+    const a = await fillWithNote(doc);
+    a.ydoc.transact(() => Array.from({ length: 20 }, (_, i) => noteOf(a).delete(i, 100_000)));
+    actions(a).set('after', { lbl: randomText(MIB) });
+    const c = await connectDoc(opener(doc, DEV_C));
+    await until(() => actions(c).has('after'), 'the write after the deletion');
+    expect(noteOf(c).length).toBe(2 * MIB - 2_000_000);
+    expect(await stateBytes(doc)).toBeLessThan(MAX_PLAN_BYTES);
+    await closeAll(a, c);
+  });
+
+  it('takes a refused write together with the deletions that make room for it', async () => {
+    const doc = 'full-mixed';
+    const a = await fillWithNote(doc);
+    writeMany(a, 'late-', 1, 1_000);
+    expect(await a.closed).toEqual(PLAN_FULL);
+    a.ydoc.transact(() => noteOf(a).delete(0, MIB));
+    const again = await join(doc, DEV_A, a.ydoc);
+    const c = await connectDoc(opener(doc, DEV_C));
+    await until(() => actions(c).has('late-0'), 'the write that was refused before');
+    expect(noteOf(c).length).toBe(MIB);
+    await closeAll(again, c);
+  });
+
+  it('measures a first upload before it refuses it', async () => {
+    const doc = 'first-estimate';
+    const mine = new Y.Doc();
+    const note = new Y.Text('ab');
+    const inserts = 220_000;
+    mine.getMap('notes').set('n', note);
+    mine.transact(() => {
+      for (let i = 0; i < inserts; i += 1) {
+        note.insert(1, 'x');
+      }
+    });
+    const update = Y.encodeStateAsUpdate(mine);
+    expect(update.length).toBeLessThan(MAX_PLAN_BYTES / 2);
+    expect(growthOf(update, Y.decodeUpdate(update), [])).toBeGreaterThan(MAX_PLAN_BYTES);
+    const a = await join(doc, DEV_A, mine);
+    await until(async () => (await stateBytes(doc)) > 0, 'the upload to be stored', 30_000);
+    const c = await join(doc, DEV_C);
+    expect(noteOf(c).length).toBe(inserts + 2);
+    await closeAll(a, c);
+  });
+
+  it('refuses a first upload that is too large in truth', async () => {
+    const doc = 'first-too-large';
+    const mine = new Y.Doc();
+    mine.getMap('actions').set('big', { lbl: randomText(MAX_PLAN_BYTES + 1_000) });
+    const a = await connectDoc(opener(doc, DEV_A), mine);
+    expect(await a.closed).toEqual(PLAN_FULL);
+    expect(await count(doc, 'updates')).toBe(0);
   });
 
   it('sends a first sync just under MAX_MESSAGE_BYTES', async () => {

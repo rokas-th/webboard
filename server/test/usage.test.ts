@@ -1,5 +1,8 @@
 import { env, evictDurableObject, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
+import * as encoding from 'lib0/encoding';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as syncProtocol from 'y-protocols/sync';
+import * as Y from 'yjs';
 import { MAX_ACCOUNT_BYTES } from '../src/limits';
 import type { Room } from '../src/room';
 import { MAX_SHARE_STARTS } from '../src/usage';
@@ -103,6 +106,107 @@ describe('the bytes of an account', () => {
     await fill(owner.account, MAX_ACCOUNT_BYTES - 1_000_000);
     write(await open(owner, doc), 'fits');
     await stored(doc);
+  });
+
+  async function fullRoom(): Promise<{ owner: Owner; doc: string; live: TestClient }> {
+    const owner = await subscriber();
+    const doc = owner.account + '.' + newDoc();
+    const live = await open(owner, doc);
+    write(live, 'before');
+    await stored(doc);
+    await fill(owner.account, MAX_ACCOUNT_BYTES);
+    expect(await runDurableObjectAlarm(roomOf(doc))).toBe(true);
+    return { owner, doc, live };
+  }
+
+  it('takes writes again on an open connection once space was freed, in their order and with one question', async () => {
+    const { owner, doc, live } = await fullRoom();
+    await fill(owner.account, 0);
+    const { promise: gate, resolve: release } = Promise.withResolvers<void>();
+    const asked = await runInDurableObject(roomOf(doc), (room: Room) => {
+      const real = room.account.note;
+      return vi.spyOn(room.account, 'note').mockImplementation(async (bytes) => {
+        await gate;
+        return real(bytes);
+      });
+    });
+    const list = live.ydoc.getArray<number>('order');
+    Array.from({ length: 20 }, (_, i) => list.push([i]));
+    await vi.waitFor(() => expect(asked).toHaveBeenCalledTimes(1));
+    expect(await runInDurableObject(roomOf(doc), (room: Room) => room.document.getArray('order').length)).toBe(0);
+    const applied: number[] = [];
+    await runInDurableObject(roomOf(doc), (room: Room) => {
+      room.document.getArray('order').observe(() => applied.push(room.document.getArray('order').length));
+    });
+    release();
+    await vi.waitFor(() => expect(applied).toEqual(Array.from({ length: 20 }, (_, i) => i + 1)));
+    expect(asked).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks once for a client that keeps sending into an account that is still full, and stores none of it', async () => {
+    const { doc, live } = await fullRoom();
+    const asked = await runInDurableObject(roomOf(doc), (room: Room) => vi.spyOn(room.account, 'note'));
+    asked.mockClear();
+    const list = live.ydoc.getArray<number>('order');
+    Array.from({ length: 20 }, (_, i) => list.push([i]));
+    expect(await live.closed).toEqual(ACCOUNT_FULL);
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(await runInDurableObject(roomOf(doc), (room: Room) => room.document.getArray('order').length)).toBe(0);
+  });
+
+  it('answers a question that follows a waiting write only after that write', async () => {
+    const { owner, doc, live } = await fullRoom();
+    await fill(owner.account, 0);
+    const { promise: gate, resolve: release } = Promise.withResolvers<void>();
+    const asked = await runInDurableObject(roomOf(doc), (room: Room) => vi.spyOn(room.account, 'note').mockImplementation(() => gate.then(() => false)));
+    live.ydoc.getArray<number>('order').push([1]);
+    await vi.waitFor(() => expect(asked).toHaveBeenCalledTimes(1));
+    const seen = await runInDurableObject(roomOf(doc), async (room: Room) => {
+      const [conn] = [...room.getConnections()];
+      const held: number[] = [];
+      vi.spyOn(conn, 'send').mockImplementation((frame) => {
+        if (frame instanceof Uint8Array && frame[1] === syncProtocol.messageYjsSyncStep2) {
+          held.push(room.document.getArray('order').length);
+        }
+      });
+      const encoder = encoding.createEncoder();
+      encoding.writeVarUint(encoder, 0);
+      syncProtocol.writeSyncStep1(encoder, new Y.Doc());
+      const answer = room.onMessage(conn, encoding.toUint8Array(encoder));
+      release();
+      await answer;
+      return held;
+    });
+    expect(seen).toEqual([1]);
+  });
+
+  it('lets a deletion through in a full account', async () => {
+    const { doc, live } = await fullRoom();
+    live.ydoc.getMap('plan').delete('title');
+    await stored(doc);
+    write(live, 'after');
+    expect(await live.closed).toEqual(ACCOUNT_FULL);
+  });
+
+  it('counts a room from before the counting once, when it is loaded for the first time', async () => {
+    const owner = await subscriber();
+    const doc = owner.account + '.' + newDoc();
+    const client = await open(owner, doc);
+    write(client, 'MESA 1.0');
+    await stored(doc);
+    expect(await runDurableObjectAlarm(roomOf(doc))).toBe(true);
+    const counted = await bytesOf(owner.account);
+    await runInDurableObject(roomOf(doc), (_room, state) => state.storage.sql.exec('DROP TABLE noted'));
+    await runInDurableObject(env.Space.getByName(owner.account), (_space, state) => state.storage.sql.exec('DELETE FROM room_bytes'));
+    const alarm = (): Promise<number | null> => runInDurableObject(roomOf(doc), (_room, state) => state.storage.getAlarm());
+    await evictDurableObject(roomOf(doc), { webSockets: 'close' });
+    await open(owner, doc);
+    expect(await alarm()).not.toBeNull();
+    expect(await runDurableObjectAlarm(roomOf(doc))).toBe(true);
+    expect(await bytesOf(owner.account)).toEqual(counted);
+    await evictDurableObject(roomOf(doc), { webSockets: 'close' });
+    await open(owner, doc);
+    expect(await alarm()).toBeNull();
   });
 
   it('has no limit in the original space, whose rooms ask nobody, and ignores a header the client sends', async () => {
