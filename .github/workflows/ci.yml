@@ -99,6 +99,10 @@ jobs:
       - if: runner.os == 'macOS'
         run: cargo test -p webboard --features store,store-sync --no-fail-fast
       - if: runner.os == 'macOS'
+        run: cargo clippy -p webboard --all-targets --features dev-copy -- -D warnings
+      - if: runner.os == 'macOS'
+        run: cargo test -p webboard --features dev-copy --no-fail-fast
+      - if: runner.os == 'macOS'
         run: rustup target add aarch64-apple-ios-sim
       - if: runner.os == 'macOS'
         run: cargo clippy -p webboard --target aarch64-apple-ios-sim -- -D warnings
