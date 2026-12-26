@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { extname, join, normalize } from "node:path";
-import { buildFixtures, CONVERTED_FILE, LONG_NAMES, PLAN_IDS, SHARE_ADOPT_REFUSED, SHARE_CODE, SHARE_END_REFUSED, SHARE_GONE, SHARE_GUEST, SHARE_KEY_KEPT, SHARE_LAPSED, SHARE_OWNER, STEP_QA, TABLE_FILE, TEMPLATE_NAMES, TEMPLATES_UNREAD, UNREADABLE_LINE, UPDATE_CHECK_FAILED, UPDATE_FILE, UPDATE_VERSION } from "./layout-fixtures.mjs";
+import { buildFixtures, CONVERTED_FILE, DEVICE_DAMAGED, LONG_NAMES, PLAN_IDS, SHARE_ADOPT_REFUSED, SHARE_CODE, SHARE_END_REFUSED, SHARE_GONE, SHARE_GUEST, SHARE_KEY_KEPT, SHARE_LAPSED, SHARE_OWNER, SHARES_DAMAGED, STEP_QA, TABLE_FILE, TEMPLATE_NAMES, TEMPLATES_UNREAD, UNREADABLE_LINE, UPDATE_CHECK_FAILED, UPDATE_FILE, UPDATE_VERSION } from "./layout-fixtures.mjs";
 
 const DIST = fileURLToPath(new URL("../dist", import.meta.url));
 
@@ -3159,6 +3159,42 @@ function states() {
   });
   add("toast/uncaught", "mesa", {
     actions: [viewExpect("timeline"), raise(UNCAUGHT), expect('.toast-bad [role="alert"]', UNCAUGHT), width(".toast-bad .toast", TOAST_TEXT_MIN, 640)],
+  });
+  const startScreen = (message, again, button, note) => [
+    count("header.toolbar", 0),
+    expect(".start-failed .start-bad", message),
+    expect(".start-actions button.button-primary", again),
+    expect(".start-actions button", button),
+    expect(".start-note", note),
+    unclipped(".start-failed p"),
+    inWindow(".start-actions button"),
+  ];
+  [
+    ["", "both"],
+    ["-phone", "phone"],
+  ].forEach(([suffix, sizes]) => {
+    add(`start/device-damaged${suffix}`, "start-device-damaged", {
+      sizes,
+      logs: [{ thrown: DEVICE_DAMAGED.message }],
+      actions: startScreen(DEVICE_DAMAGED.message, "Try again", "Give this device a new identity", "This device gets a new identity"),
+    });
+    add(`start/shares-damaged${suffix}`, "start-shares-damaged", {
+      sizes,
+      logs: [{ thrown: SHARES_DAMAGED.message }],
+      actions: startScreen(SHARES_DAMAGED.message, "Try again", "Start a new list of shared plans", "Access to plans that others share with you is lost"),
+    });
+    add(`de/start/device-damaged${suffix}`, "start-device-damaged", {
+      language: "de",
+      sizes,
+      logs: [{ thrown: DEVICE_DAMAGED.message }],
+      actions: startScreen("Die Datei device.json", "Erneut versuchen", "Neue Gerätekennung anlegen", "Dieses Gerät erhält eine neue Kennung"),
+    });
+    add(`de/start/shares-damaged${suffix}`, "start-shares-damaged", {
+      language: "de",
+      sizes,
+      logs: [{ thrown: SHARES_DAMAGED.message }],
+      actions: startScreen("Die Datei shares.json", "Erneut versuchen", "Neue Liste der geteilten Pläne anlegen", "Der Zugriff auf Pläne, die andere mit Ihnen teilen, geht verloren"),
+    });
   });
   add("update/current", "mesa", { panes: OUTLINE_CLOSED, actions: [viewExpect("timeline"), expect(".sidebar .update-line .update-status", "Up to date · checked 09:00")] });
   add("update/available", "update-available", {
@@ -8967,7 +9003,7 @@ async function settle(cdp, sessionId) {
     while (!ready && performance.now() - begun < ${READY_MS}) {
       ready = document.querySelector(".app") !== null &&
         (document.querySelector(".plan-head") !== null || document.querySelector(".empty-state") !== null ||
-          document.querySelector(".phone-head") !== null);
+          document.querySelector(".phone-head") !== null || document.querySelector(".start-failed") !== null);
       if (!ready) await new Promise(function (r) { setTimeout(r, 25); });
     }
     if (!ready) return { ready: false, quiet: false };
@@ -8990,7 +9026,7 @@ async function settle(cdp, sessionId) {
 
 const unsettled = (s) =>
   !s.ready
-    ? `app never rendered .app and .plan-head/.empty-state/.phone-head within ${READY_MS / 1000} s`
+    ? `app never rendered .app and .plan-head/.empty-state/.phone-head/.start-failed within ${READY_MS / 1000} s`
     : !s.quiet
       ? `DOM still changing after ${QUIET_MS / 1000} s`
       : null;
@@ -9232,11 +9268,14 @@ const isRefusedReconnect = (line, error) => {
 };
 
 export function logFaults(logs, errors) {
-  const matches = (l, e) => (typeof l === "string" ? l === e : isRefusedReconnect(l.refusedReconnect, e));
+  const matches = (l, e) => {
+    if (typeof l === "string") return l === e;
+    return l.thrown === undefined ? isRefusedReconnect(l.refusedReconnect, e) : e.split("\n", 1)[0].endsWith(`: ${l.thrown}`);
+  };
   const once = logs.filter((l) => typeof l !== "string");
   const extra = once.flatMap((l) => errors.filter((e) => matches(l, e)).slice(1));
   return {
-    missing: logs.filter((l) => !errors.some((e) => matches(l, e))).map((l) => (typeof l === "string" ? l : l.refusedReconnect)),
+    missing: logs.filter((l) => !errors.some((e) => matches(l, e))).map((l) => (typeof l === "string" ? l : (l.thrown ?? l.refusedReconnect))),
     unexpected: [...errors.filter((e) => !logs.some((l) => matches(l, e))), ...extra],
   };
 }

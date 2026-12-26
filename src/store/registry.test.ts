@@ -2132,6 +2132,12 @@ describe("Registry: spaces", () => {
     expect(r.renamedDevice()).toBe("Studio Mac");
   });
 
+  it("a device that got a new id keeps the name it was given", async () => {
+    env({ settings: { ...SPACE_SETTINGS, deviceName: "Studio Mac" }, answers: { device_info: () => ({ deviceId: "dev-Z", platform: "macos" }) } });
+    const r = await open();
+    expect(r.device).toEqual({ deviceId: "dev-Z", name: "Studio Mac", platform: "macos" });
+  });
+
   it.each([[""], [" Studio"], ["Studio\nMac"], [7]])("refuses the deviceName %j in settings", async (deviceName) => {
     env({ settings: { ...SPACE_SETTINGS, deviceName } });
     const err = appErrorOf(await rejection(Registry.open()));

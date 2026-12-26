@@ -27,6 +27,7 @@ import {
 import type { PersistedDoc } from "../store/persist";
 import { isPlanId, isShareId } from "../store/plan-id";
 import { PlanGone, RegistryClosed, type Registry } from "../store/registry";
+import { shareOffered } from "./offered";
 import { SHARE_TEXT } from "../ui/share/text";
 import { AuthorBook, parseAuthors } from "./authors";
 import { raisedBy } from "./faultSaid";
@@ -95,6 +96,7 @@ const FAULTS: ReadonlyMap<string, ErrorCode> = new Map([
   ["keychain.unavailable", "keychain"],
   ["keychain.io", "keychain"],
   ["share.io", "local-failed"],
+  ["share.corrupt", "local-failed"],
 ]);
 
 const bad = (cmd: string): AppError => new AppError("ipc.shape", `${cmd} answered an unexpected shape`);
@@ -139,6 +141,16 @@ function parseMembership(raw: unknown, cmd: string): Membership {
 function parseShares(raw: unknown): readonly Membership[] {
   if (!Array.isArray(raw)) throw bad("share_list");
   return raw.map((m) => parseMembership(m, "share_list"));
+}
+
+export async function checkShares(): Promise<void> {
+  if (!shareOffered()) return;
+  try {
+    await shareList();
+  } catch (e) {
+    if (!(e instanceof AppError) || e.code === "share.corrupt") throw e;
+    console.error(e);
+  }
 }
 
 const isDevice = (raw: unknown): raw is ShareMember["devices"][number] =>

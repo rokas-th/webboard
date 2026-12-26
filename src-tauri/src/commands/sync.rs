@@ -282,6 +282,16 @@ mod share {
     }
 
     #[tauri::command]
+    pub async fn share_set_aside(sync: State<'_, Started<SyncState>>) -> Result<()> {
+        let sync = sync.get()?;
+        let secs = crate::commands::now_secs("share.io")?;
+        sync.shares
+            .set_aside(secs)
+            .await
+            .map_err(CommandError::from)
+    }
+
+    #[tauri::command]
     pub async fn share_clear_ended_tokens(sync: State<'_, Started<SyncState>>) -> Result<()> {
         let sync = sync.get()?;
         sync.shares
@@ -550,6 +560,11 @@ mod tests {
                     all(target_os = "macos", feature = "store-sync"),
                     not(any(mobile, feature = "store"))
                 ))]
+                share_set_aside,
+                #[cfg(any(
+                    all(target_os = "macos", feature = "store-sync"),
+                    not(any(mobile, feature = "store"))
+                ))]
                 share_clear_ended_tokens,
                 #[cfg(any(
                     all(target_os = "macos", feature = "store-sync"),
@@ -690,7 +705,7 @@ mod tests {
     }
 
     #[test]
-    fn a_corrupt_device_file_stops_setup_with_device_io() {
+    fn a_corrupt_device_file_stops_setup_with_its_own_code() {
         let h = harness();
         fs::write(h.tmp.path().join("device.json"), "{").expect("write");
         for (cmd, args) in [
@@ -704,7 +719,7 @@ mod tests {
             ),
         ] {
             let e = invoke(&h, cmd, args).expect_err("a corrupt device.json");
-            assert_eq!(e["code"], "device.io", "{e}");
+            assert_eq!(e["code"], "device.corrupt", "{e}");
             assert!(
                 e["message"]
                     .as_str()
@@ -798,6 +813,11 @@ mod tests {
             invoke(&h, "share_clear_ended_tokens", json!({})),
             Ok(json!(null))
         );
+        fs::write(h.tmp.path().join("shares.json"), "{").expect("write");
+        let e = invoke(&h, "share_list", json!({})).expect_err("a damaged list");
+        assert_eq!(e["code"], "share.corrupt", "{e}");
+        assert_eq!(invoke(&h, "share_set_aside", json!({})), Ok(Value::Null));
+        assert_eq!(invoke(&h, "share_list", json!({})), Ok(json!([])));
         let membership = json!({
             "server": "https://webboard.rokass.org", "shareId": "s-shareAAAAAA", "plan": "planAAAAAAA",
             "memberId": "memberAAAAA", "deviceId": "deviceAAAAA", "kind": "guest", "role": "viewer", "state": "ended"

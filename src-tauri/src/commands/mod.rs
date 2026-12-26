@@ -42,6 +42,16 @@ pub(crate) fn app_dir(
     })
 }
 
+pub(crate) fn now_secs(code: &str) -> webboard_core::error::Result<u64> {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|since| since.as_secs())
+        .map_err(|e| {
+            webboard_core::CommandError::new(code, format!("The system clock is before 1970: {e}"))
+        })
+}
+
 pub(crate) async fn blocking<T: Send + 'static>(
     cmd: &str,
     code: &str,

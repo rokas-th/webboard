@@ -6,6 +6,7 @@ import * as updater from "./services/updates";
 import { guardWindowClose } from "./services/window";
 import { Registry } from "./store/registry";
 import { createUpdates, type Updates } from "./store/updates";
+import { checkShares } from "./sync/shares";
 import { stopSync, syncPending, SyncProvider } from "./sync/SyncProvider";
 import { followSystemBack } from "./ui/common/systemBack";
 import { dropPlanPrefs } from "./ui/shell/planPrefs";
@@ -24,9 +25,23 @@ export const foreignFolderLine = T.common.start.foreignFolder;
 
 export const closeFailedLine = T.common.start.closeFailed;
 
-type Recovery = "reset" | "rebuild" | null;
+type Recovery = "reset" | "rebuild" | "device" | "shares";
 
-type Start = { k: "opening" } | { k: "open"; registry: Registry } | { k: "failed"; said: Said; recovery: Recovery };
+const RECOVERIES: Readonly<Record<Recovery, { label: string; note: string; run(): Promise<null> }>> = {
+  reset: { label: T.common.start.resetSettings, note: RESET_SETTINGS_LINE, run: () => call<null>("settings_reset") },
+  rebuild: { label: T.common.start.rebuildList, note: REBUILD_LIST_LINE, run: () => call<null>("store_set_aside", { doc: "local" }) },
+  device: { label: T.common.start.newIdentity, note: T.common.start.newIdentityNote, run: () => call<null>("device_reset") },
+  shares: { label: T.common.start.newShareList, note: T.common.start.newShareListNote, run: () => call<null>("share_set_aside") },
+};
+
+const RECOVERY_OF: ReadonlyMap<string, Recovery> = new Map([
+  ["settings.corrupt", "reset"],
+  ["store.corrupt", "rebuild"],
+  ["device.corrupt", "device"],
+  ["share.corrupt", "shares"],
+]);
+
+type Start = { k: "opening" } | { k: "open"; registry: Registry } | { k: "failed"; said: Said; recovery: Recovery | null };
 
 const startSaid = (e: unknown): Said => {
   if (!(e instanceof AppError)) return errorSaid(e);
@@ -35,12 +50,7 @@ const startSaid = (e: unknown): Said => {
   return errorSaid(e);
 };
 
-const recoveryOf = (e: unknown): Recovery => {
-  if (!(e instanceof AppError)) return null;
-  if (e.code === "settings.corrupt") return "reset";
-  if (e.code === "store.corrupt") return "rebuild";
-  return null;
-};
+const recoveryOf = (e: unknown): Recovery | null => (e instanceof AppError ? (RECOVERY_OF.get(e.code) ?? null) : null);
 
 export default function App() {
   const [start, setStart] = useState<Start>({ k: "opening" });
@@ -79,27 +89,26 @@ export default function App() {
 
   const open = (): void => {
     setStart({ k: "opening" });
-    Registry.open({ clock: systemClock, onErased: (id) => dropPlanPrefs(window.localStorage, id) }).then(
-      (registry) => {
-        syncPending(registry);
-        live.current = registry;
-        closable.current = {
-          close: () => {
-            stopSync(registry);
-            return registry.close();
-          },
-        };
-        if (!made.current && readPlatform(window).updates === "self") {
-          made.current = true;
-          setUpdates(makeUpdates());
-        }
-        setStart({ k: "open", registry });
-      },
-      (e: unknown) => {
-        console.error(e);
-        setStart({ k: "failed", said: startSaid(e), recovery: recoveryOf(e) });
-      },
-    );
+    const opened = (registry: Registry): void => {
+      syncPending(registry);
+      live.current = registry;
+      closable.current = {
+        close: () => {
+          stopSync(registry);
+          return registry.close();
+        },
+      };
+      if (!made.current && readPlatform(window).updates === "self") {
+        made.current = true;
+        setUpdates(makeUpdates());
+      }
+      setStart({ k: "open", registry });
+    };
+    const failed = (e: unknown): void => {
+      console.error(e);
+      setStart({ k: "failed", said: startSaid(e), recovery: recoveryOf(e) });
+    };
+    void checkShares().then(() => Registry.open({ clock: systemClock, onErased: (id) => dropPlanPrefs(window.localStorage, id) }).then(opened, failed), failed);
   };
 
   useEffect(() => {
@@ -174,10 +183,7 @@ export default function App() {
   }
 
   const recovery = start.recovery;
-  const recover = (cmd: "settings_reset" | "store_set_aside"): void => {
-    const run = cmd === "settings_reset" ? call<null>("settings_reset") : call<null>("store_set_aside", { doc: "local" });
-    run.then(open, (e: unknown) => setStart({ k: "failed", said: errorSaid(e), recovery }));
-  };
+  const way = recovery === null ? null : RECOVERIES[recovery];
 
   return (
     <div className="app">
@@ -189,19 +195,13 @@ export default function App() {
           <button type="button" className="button-primary" onClick={open}>
             {T.common.tryAgain}
           </button>
-          {recovery === "reset" && (
-            <button type="button" onClick={() => recover("settings_reset")}>
-              {T.common.start.resetSettings}
-            </button>
-          )}
-          {recovery === "rebuild" && (
-            <button type="button" onClick={() => recover("store_set_aside")}>
-              {T.common.start.rebuildList}
+          {way !== null && (
+            <button type="button" onClick={() => void way.run().then(open, (e: unknown) => setStart({ k: "failed", said: errorSaid(e), recovery }))}>
+              {way.label}
             </button>
           )}
         </div>
-        {recovery === "reset" && <p className="start-note">{RESET_SETTINGS_LINE}</p>}
-        {recovery === "rebuild" && <p className="start-note">{REBUILD_LIST_LINE}</p>}
+        {way !== null && <p className="start-note">{way.note}</p>}
       </main>
     </div>
   );

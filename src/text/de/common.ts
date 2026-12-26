@@ -42,6 +42,12 @@ export const common: CommonText = {
     resetSettingsNote: "Plannamen und die letzte Region werden neu aufgebaut; die alte Datei bleibt erhalten.",
     rebuildList: "Planliste neu aufbauen",
     rebuildListNote: "Die Pläne auf diesem Gerät werden neu aufgelistet; Pläne im Papierkorb kommen zurück; die alte Liste bleibt erhalten.",
+    newIdentity: "Neue Gerätekennung anlegen",
+    newIdentityNote:
+      "Dieses Gerät erhält eine neue Kennung: Seine früheren Änderungen gelten als die eines anderen Geräts, und ein Space, mit dem Sie es später verbinden, führt es als neues Gerät. Die Pläne, der Gerätename und eine laufende Synchronisierung bleiben; die beschädigte Datei bleibt erhalten.",
+    newShareList: "Neue Liste der geteilten Pläne anlegen",
+    newShareListNote:
+      "Der Zugriff auf Pläne, die andere mit Ihnen teilen, geht verloren: Die Kopien bleiben schreibgeschützt auf diesem Gerät, bis Sie eine neue Einladung eingeben. Pläne, die Sie selbst teilen, bleiben geteilt. Die beschädigte Datei bleibt erhalten.",
     foreignFolder: (path) => `Im Datenordner von WebBoard liegt ein Ordner, den WebBoard nicht angelegt hat: ${path}. Verschieben Sie ihn an einen anderen Ort und starten Sie WebBoard neu.`,
     closeFailed: (why) => `WebBoard konnte vor dem Schliessen nicht alles speichern: ${ended(why)} Schliessen Sie das Fenster noch einmal, um WebBoard zu beenden.`,
     platform: (why) => `WebBoard konnte nicht starten: Die Plattform liess sich nicht feststellen (${why}).`,

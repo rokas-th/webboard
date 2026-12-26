@@ -433,6 +433,7 @@ describe("SyncProvider", () => {
     render(themed(<App />));
     const closes: string[] = [];
     await act(async () => {
+      for (let i = 0; i < 50 && opened.length === 0; i += 1) await Promise.resolve();
       const r = await registry();
       const close = r.close.bind(r);
       vi.spyOn(r, "close").mockImplementation(() => {

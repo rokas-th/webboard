@@ -1,5 +1,4 @@
 use std::sync::{Mutex, MutexGuard};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use tauri::ipc::{Request, Response};
 use tauri::State;
@@ -95,12 +94,7 @@ pub async fn store_list(store: State<'_, Started<Store>>) -> Result<Vec<String>>
 
 #[tauri::command]
 pub async fn store_set_aside(store: State<'_, Started<Store>>, doc: String) -> Result<()> {
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|e| {
-            CommandError::new("store.io", format!("The system clock is before 1970: {e}"))
-        })?
-        .as_secs();
+    let secs = super::now_secs("store.io")?;
     let store = store.get()?.clone();
     blocking("store_set_aside", move || store.set_aside(&doc, secs)).await
 }

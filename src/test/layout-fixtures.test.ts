@@ -1,7 +1,7 @@
 import * as Y from "yjs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { InvokeArgs } from "@tauri-apps/api/core";
-import { buildFixtures, encodeTuple, HOLIDAYS_OFFLINE, LONG_NAMES, orderKey, OUT_OF_RANGE, SHARE_GONE, SHARE_OLD_SERVER, STEP_GONE, STEP_QA, TABBAR_NO_IMAGE, TABLE_FILE, TABLE_TEXT, TEMPLATE_NAMES, TEMPLATES_UNREAD, UNREADABLE_ID, UNREADABLE_LINE, UPDATE_CHECK_FAILED, UPDATE_NO_ENTRY, UPDATE_VERSION } from "../../scripts/layout-fixtures.mjs";
+import { buildFixtures, DEVICE_DAMAGED, encodeTuple, HOLIDAYS_OFFLINE, LONG_NAMES, orderKey, OUT_OF_RANGE, SHARE_GONE, SHARE_OLD_SERVER, SHARES_DAMAGED, STEP_GONE, STEP_QA, TABBAR_NO_IMAGE, TABLE_FILE, TABLE_TEXT, TEMPLATE_NAMES, TEMPLATES_UNREAD, UNREADABLE_ID, UNREADABLE_LINE, UPDATE_CHECK_FAILED, UPDATE_NO_ENTRY, UPDATE_VERSION } from "../../scripts/layout-fixtures.mjs";
 import { normalizeName } from "../actions/build";
 import { projectDefaults } from "../domain/defaults";
 import { derive } from "../domain/derive";
@@ -117,6 +117,7 @@ function answerOf(value: unknown): Answer {
       if (isRecord(hit) && "__reject" in hit) throw structuredClone(hit.__reject);
       return structuredClone(hit);
     }
+    if (isRecord(value) && "__reject" in value) throw structuredClone(value.__reject);
     return structuredClone(value);
   };
 }
@@ -325,6 +326,8 @@ describe("layout fixtures", () => {
       "share-owner-store",
       "share-removed",
       "share-viewer",
+      "start-device-damaged",
+      "start-shares-damaged",
       "store-offer",
       "store-offer-ios-phone",
       "store-subscribed",
@@ -638,6 +641,10 @@ describe("layout fixtures", () => {
     Object.entries(FIXTURES).forEach(([name, f]) => {
       expect([name, parsePlatform(Object.freeze({ ...f.platform }))]).toEqual([name, f.platform]);
       const device = ipcOf(f, "device_info");
+      if (name === "start-device-damaged") {
+        expect(device).toEqual({ __reject: DEVICE_DAMAGED });
+        return;
+      }
       expect([name, isRecord(device) ? device.platform : device]).toEqual([name, f.platform.os]);
     });
   });
@@ -791,6 +798,14 @@ describe("layout fixtures", () => {
       expect([...notes.values()].filter((n) => n !== "")).toHaveLength(1);
       expect(copySpan(plan, "2026-11-16", "2026-11-09", plan.calendar).missing.every((y) => [2026, 2027].includes(y))).toBe(true);
     });
+  });
+
+  it("the start states are mesa with one damaged file each and the command that sets it aside", () => {
+    const { ipc, ...mesa } = fixture("mesa");
+    const { share_list: _list, ...rest } = ipc;
+    const { device_info: _device, ...others } = ipc;
+    expect(fixture("start-device-damaged")).toEqual({ ...mesa, ipc: { ...others, device_info: { __reject: DEVICE_DAMAGED }, device_reset: null } });
+    expect(fixture("start-shares-damaged")).toEqual({ ...mesa, ipc: { ...rest, share_list: { __reject: SHARES_DAMAGED }, share_set_aside: null } });
   });
 
   it("mesa-templates-failed is mesa with a templates file that can only be set aside", async () => {
@@ -1067,8 +1082,10 @@ describe("layout fixtures", () => {
     expect(() => answersOf(fixture("empty")).store_load?.({ doc: "planOther01" })).toThrow("fixture has no doc planOther01");
   });
 
-  it("opens every plan through the Registry with the fixture's answers, the plan names cached", async () => {
-    for (const [name, f] of Object.entries(FIXTURES).filter(([n]) => n !== "example")) {
+  it("opens every plan through the Registry with the fixture's answers, the plan names cached, except on the device whose id is damaged", async () => {
+    resetTauri(answersOf(fixture("start-device-damaged")));
+    await expect(Registry.open({ clock: fixedClock("2026-11-09") })).rejects.toMatchObject(DEVICE_DAMAGED);
+    for (const [name, f] of Object.entries(FIXTURES).filter(([n]) => n !== "example" && n !== "start-device-damaged")) {
       resetTauri(answersOf(f));
       setPlatform(f.platform);
       if (name === "mesa-ios-phone" || name === "mesa-steps-ios-phone" || name === "mesa-people-ios-phone" || name === "mesa-defaults-ios-phone" || name === "mesa-table-ios-phone") setScreen(390, 844);

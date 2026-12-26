@@ -292,6 +292,7 @@ pub fn run() {
             commands::holidays::holidays_year,
             commands::holidays::holidays_ics_preview,
             commands::device::device_info,
+            commands::device::device_reset,
             commands::device::ui_language,
             commands::file::plan_export,
             commands::file::plan_import,
@@ -343,6 +344,11 @@ pub fn run() {
                 not(any(mobile, feature = "store"))
             ))]
             commands::sync::share_list,
+            #[cfg(any(
+                all(target_os = "macos", feature = "store-sync"),
+                not(any(mobile, feature = "store"))
+            ))]
+            commands::sync::share_set_aside,
             #[cfg(any(
                 all(target_os = "macos", feature = "store-sync"),
                 not(any(mobile, feature = "store"))
@@ -1093,7 +1099,7 @@ mod tests {
         let body = run_body();
         let lines: Vec<&str> = body.lines().map(str::trim).collect();
         let named: Vec<(usize, &str)> = body.match_indices("commands::sync::share_").collect();
-        assert_eq!(named.len(), 17);
+        assert_eq!(named.len(), 18);
         named.into_iter().for_each(|(at, _)| {
             let command = body[at..].lines().next().unwrap_or_default();
             assert_eq!(
@@ -1107,7 +1113,7 @@ mod tests {
                 .iter()
                 .filter(|l| l.starts_with("commands::sync::"))
                 .count(),
-            33,
+            34,
             "a command in commands/sync.rs is neither a sync nor a share command"
         );
     }

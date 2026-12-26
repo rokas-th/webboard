@@ -358,7 +358,7 @@ export class Registry {
     const local = await this.openIndex(LOCAL_INDEX);
     this.localIx = local;
     if (!local.devices().has(this.deviceId)) {
-      local.nameDevice(this.deviceId, defaultDeviceName(this.platform, screenShort(window)));
+      local.nameDevice(this.deviceId, this.settings.deviceName ?? defaultDeviceName(this.platform, screenShort(window)));
     }
     this.lastDevices = local.devices();
     this.offLocal = local.subscribe(() => this.onIndexChange());

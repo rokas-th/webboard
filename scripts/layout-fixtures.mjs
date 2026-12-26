@@ -645,6 +645,9 @@ const UIKIT_ANSWERS = {
   tabbar_install: { height: 83 },
   tabbar_set: null,
 };
+export const DEVICE_DAMAGED = { code: "device.corrupt", message: "device.json is not valid: EOF while parsing an object at line 1 column 1" };
+export const SHARES_DAMAGED = { code: "share.corrupt", message: "shares.json is not valid: EOF while parsing an object at line 1 column 1" };
+
 export const TABBAR_NO_IMAGE = { code: "tabbar.no_image", message: "The system image calendar.day.timeline.left does not exist." };
 const onIosPhone = (f) => ({ ...f, platform: { os: "ios", idiom: "phone", updates: "store", glass: "none", sync: "offered" }, ipc: { ...offMac(f.ipc), device_info: { deviceId: "iphone", platform: "ios" }, ...UIKIT_ANSWERS } });
 const onIosPad = (f) => ({ ...f, platform: { os: "ios", idiom: "pad", updates: "store", glass: "none", sync: "offered" }, ipc: { ...offMac(f.ipc), device_info: { deviceId: "ipad", platform: "ios" }, ...UIKIT_ANSWERS } });
@@ -1165,6 +1168,8 @@ export function buildFixtures() {
     "phone-sync-sheet": copyOf(mesaOnMac),
     "phone-removed-banner": phoneRemoved,
     "phone-removed-banner-ios": onIosPhone(phoneRemoved),
+    "start-device-damaged": { ...copyOf(mesaOnMac), ipc: { ...copyOf(mesaOnMac).ipc, device_info: { __reject: { ...DEVICE_DAMAGED } }, device_reset: null } },
+    "start-shares-damaged": { ...copyOf(mesaOnMac), ipc: { ...copyOf(mesaOnMac).ipc, share_list: { __reject: { ...SHARES_DAMAGED } }, share_set_aside: null } },
     "store-offer": withOffer(onMacStore(mesaOnMac)),
     "store-offer-ios-phone": withOffer(onIosPhone(mesaOnMac)),
     "store-subscribed": withSubscription(onMacStore(mesaOnMac)),

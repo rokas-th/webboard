@@ -802,6 +802,8 @@ html[data-tabbar="bar"] .toasts {
 
 .start-actions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 10px;
 }
 

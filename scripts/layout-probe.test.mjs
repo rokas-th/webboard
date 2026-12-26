@@ -692,6 +692,16 @@ test("nothing near the refused reconnect is accepted, and no other state accepts
   assert.deepEqual(logFaults([REFUSED], [TRACE]), { missing: [REFUSED], unexpected: [TRACE] });
 });
 
+test("a thrown error is matched by its message on the first line of its trace, and nothing else is", () => {
+  const logs = [{ thrown: "device.json is not valid: EOF" }];
+  const trace = "AppError: device.json is not valid: EOF\n    at call (http://127.0.0.1/assets/index.js:1:2)";
+  assert.deepEqual(logFaults(logs, [trace]), { missing: [], unexpected: [] });
+  ["AppError: other\n    at device.json is not valid: EOF", "device.json is not valid: EOF", "AppError: device.json is not valid: EOF at line 1"].forEach((e) =>
+    assert.deepEqual(logFaults(logs, [e]), { missing: ["device.json is not valid: EOF"], unexpected: [e] }),
+  );
+  assert.deepEqual(logFaults(logs, [trace, trace]), { missing: [], unexpected: [trace] });
+});
+
 test("oneLine with parts passes a text and a button on one line, and fails one on the next line or one part alone", async () => {
   const body = (top) => `<div class="b" style="position: relative; width: 300px; height: 80px"><span style="position: absolute; left: 0; top: 0; height: 30px">By hand</span><button style="position: absolute; left: 100px; top: ${top}px; width: 60px; height: 30px; margin: 0">Group</button></div>`;
   assert.deepEqual(await act(body(0), { oneLine: ".b", parts: true }), { ok: true });

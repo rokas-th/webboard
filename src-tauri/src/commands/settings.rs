@@ -2,10 +2,10 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 use webboard_core::error::Result;
+use webboard_core::fsutil::set_aside;
 use webboard_core::CommandError;
 
 struct Stored {
@@ -73,14 +73,8 @@ impl Stored {
     fn reset_in(&self, dir: &Path, secs: u64) -> Result<()> {
         let file = self.file();
         let _guard = self.lock()?;
-        match fs::rename(
-            dir.join(&file),
-            dir.join(format!("{}.bad-{secs}.json", self.stem)),
-        ) {
-            Ok(()) => Ok(()),
-            Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(self.failed(format!("Could not set {file} aside: {e}"))),
-        }
+        set_aside(dir, self.stem, secs)
+            .map_err(|e| self.failed(format!("Could not set {file} aside: {e}")))
     }
 
     async fn run<T: Send + 'static>(
@@ -94,10 +88,7 @@ impl Stored {
     }
 
     async fn reset(&'static self, app: &tauri::AppHandle, cmd: &str) -> Result<()> {
-        let secs = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(|e| self.failed(format!("The system clock is before 1970: {e}")))?
-            .as_secs();
+        let secs = super::now_secs(self.io)?;
         self.run(app, cmd, move |dir| self.reset_in(dir, secs))
             .await
     }
@@ -214,7 +205,7 @@ mod tests {
             crate::commands::device::device_info_in(tmp.path())
                 .unwrap_err()
                 .code,
-            "device.io"
+            "device.corrupt"
         );
     }
 

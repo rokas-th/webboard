@@ -11,7 +11,7 @@ use reqwest::{Method, RequestBuilder, Response, StatusCode, Url};
 use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Deserialize, Serialize};
 
-use crate::fsutil::{replace_file, swap_file};
+use crate::fsutil::{replace_file, set_aside, swap_file};
 use crate::sync::{
     endpoint, forbidden_text, rate_limited, retry_after, server_url, transport, unexpected, Member,
     SyncClient, SyncError, Ticket, TokenStore, SYNC_OFF, TIMEOUT,
@@ -19,6 +19,7 @@ use crate::sync::{
 
 type Span = (u64, u64, u64);
 
+const STEM: &str = "shares";
 const FILE: &str = "shares.json";
 const VERSION: u32 = 1;
 const NAMES_VERSION: u32 = 1;
@@ -248,6 +249,11 @@ impl StoredAuthors {
     }
 }
 
+#[derive(Deserialize)]
+struct Versioned {
+    v: u32,
+}
+
 #[derive(Serialize, Deserialize)]
 struct Stored {
     v: u32,
@@ -400,6 +406,10 @@ fn read_failed(detail: impl std::fmt::Display) -> SyncError {
     )
 }
 
+fn corrupt(e: serde_json::Error) -> SyncError {
+    SyncError::new("share.corrupt", format!("{FILE} is not valid: {e}"))
+}
+
 fn as_share(e: SyncError) -> SyncError {
     let code = match e.code {
         "sync.http" => "share.http",
@@ -470,19 +480,25 @@ impl Local {
         })
     }
 
+    fn set_aside(&self, secs: u64) -> Result<(), SyncError> {
+        let _guard = self.guard()?;
+        set_aside(&self.dir, STEM, secs)
+            .map_err(|e| SyncError::new("share.io", format!("Could not set {FILE} aside: {e}")))
+    }
+
     fn read(&self) -> Result<Vec<Membership>, SyncError> {
         let bytes = match fs::read(self.dir.join(FILE)) {
             Ok(bytes) => bytes,
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
             Err(e) => return Err(read_failed(e)),
         };
-        let stored: Stored = serde_json::from_slice(&bytes).map_err(read_failed)?;
-        if stored.v != VERSION {
+        let Versioned { v } = serde_json::from_slice(&bytes).map_err(corrupt)?;
+        if v != VERSION {
             return Err(read_failed(format!(
-                "{FILE} has version {}, not {VERSION}",
-                stored.v
+                "{FILE} has version {v}, not {VERSION}"
             )));
         }
+        let stored: Stored = serde_json::from_slice(&bytes).map_err(corrupt)?;
         Ok(stored.shares)
     }
 
@@ -922,6 +938,10 @@ impl ShareClient {
 
     pub async fn list(&self) -> Result<Vec<Membership>, SyncError> {
         self.off(Local::read).await
+    }
+
+    pub async fn set_aside(&self, secs: u64) -> Result<(), SyncError> {
+        self.off(move |l| l.set_aside(secs)).await
     }
 
     pub async fn clear_ended_tokens(&self) -> Result<(), SyncError> {
@@ -1474,22 +1494,58 @@ mod tests {
             .await
             .expect_err("no keychain");
         assert_eq!(e.code, "keychain.unavailable");
-        for text in ["{", r#"{"v":2,"shares":[]}"#] {
+        for (text, code) in [
+            ("{", "share.corrupt"),
+            (r#"{"v":1,"shares":[{"plan":1}]}"#, "share.corrupt"),
+            (r#"{"v":2,"shares":[]}"#, "share.io"),
+            (r#"{"v":2,"members":{}}"#, "share.io"),
+        ] {
             fs::write(f.dir.path().join(FILE), text).expect("write");
             let e = f
                 .client()
                 .claim(&f.url(), "ABCD-EFGH-JKLM", "Mac")
                 .await
                 .expect_err("an unreadable file");
-            assert_eq!(e.code, "share.io", "{text}");
+            assert_eq!(e.code, code, "{text}");
             assert_eq!(
                 f.client().list().await.expect_err("unreadable").code,
-                "share.io"
+                code,
+                "{text}"
             );
         }
         for m in mocks {
             m.assert_async().await;
         }
+    }
+
+    #[tokio::test]
+    async fn a_damaged_list_is_named_and_kept_beside_the_new_one() {
+        let mut f = Fixture::new().await;
+        fs::write(f.dir.path().join(FILE), "{").expect("write");
+        let client = f.client();
+        let e = client.list().await.expect_err("a damaged list");
+        assert_eq!(e.code, "share.corrupt");
+        assert!(
+            e.message.starts_with("shares.json is not valid: "),
+            "{}",
+            e.message
+        );
+        client.set_aside(1_700_000_000).await.expect("set aside");
+        assert_eq!(client.list().await.expect("an empty list"), Vec::new());
+        f.server
+            .mock("POST", "/v1/shares/claim")
+            .with_body(joined("editor").to_string())
+            .create_async()
+            .await;
+        client
+            .claim(&f.url(), "ABCD-EFGH-JKLM", "Mac")
+            .await
+            .expect("a new invitation");
+        assert_eq!(client.list().await.expect("the new list").len(), 1);
+        assert_eq!(
+            fs::read_to_string(f.dir.path().join("shares.bad-1700000000.json")).expect("read"),
+            "{"
+        );
     }
 
     #[cfg(unix)]

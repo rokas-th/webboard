@@ -14,6 +14,8 @@ export const SHARE_OLD_SERVER: { code: string; message: string };
 export const CONVERTED_FILE: string;
 export const HOLIDAYS_OFFLINE: { code: string; message: string };
 export const OUT_OF_RANGE: { code: string; message: string };
+export const DEVICE_DAMAGED: { code: string; message: string };
+export const SHARES_DAMAGED: { code: string; message: string };
 export const TABBAR_NO_IMAGE: { code: string; message: string };
 export const UNREADABLE_ID: string;
 export const UNREADABLE_LINE: string;

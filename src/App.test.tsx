@@ -137,6 +137,87 @@ describe("start failure", () => {
     expect(log.mock.calls).toEqual([[failure]]);
   });
 
+  const broken = (code: string, message: string) => () => {
+    throw { code, message };
+  };
+
+  it("a damaged device.json is named and set aside only on a click", async () => {
+    await seededStore(["Alpha"]);
+    const message = "device.json is not valid: expected value at line 1 column 1";
+    const reset = vi.fn(() => null);
+    tauri.answers.device_reset = reset;
+    logged();
+    const open = spyOpen().mockRejectedValueOnce(new AppError("device.corrupt", message));
+    render(themed(<App />));
+    await settle();
+    expect(screen.getByText(message).className).toBe("start-bad");
+    expect(
+      screen.getByText(
+        "This device gets a new identity: its earlier changes count as those of another device, and a space it joins later lists it as a new device. Plans, the device's name and running sync stay; the damaged file is kept.",
+      ).className,
+    ).toBe("start-note");
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Try again", "Give this device a new identity"]);
+    expect(reset).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Give this device a new identity" }));
+    await settle();
+    expect(reset).toHaveBeenCalledTimes(1);
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(toolbar()).not.toBeNull();
+  });
+
+  it("a damaged shares.json is named before anything opens and set aside only on a click", async () => {
+    setPlatform(MAC);
+    await seededStore(["Alpha"]);
+    const message = "shares.json is not valid: expected value at line 1 column 1";
+    tauri.answers.share_list = broken("share.corrupt", message);
+    const aside = vi.fn(() => {
+      tauri.answers.share_list = () => [];
+      return null;
+    });
+    tauri.answers.share_set_aside = aside;
+    const log = logged();
+    const open = spyOpen();
+    render(themed(<App />));
+    await settle();
+    expect(log.mock.calls).toEqual([[new AppError("share.corrupt", message)]]);
+    expect(open).not.toHaveBeenCalled();
+    expect(screen.getByText(message).className).toBe("start-bad");
+    expect(
+      screen.getByText(
+        "Access to plans that others share with you is lost: their copies stay here, read-only, until you enter a new invitation. Plans you share stay shared. The damaged file is kept.",
+      ).className,
+    ).toBe("start-note");
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Try again", "Start a new list of shared plans"]);
+    expect(aside).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Start a new list of shared plans" }));
+    await settle();
+    expect(aside).toHaveBeenCalledTimes(1);
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(toolbar()).not.toBeNull();
+  });
+
+  it("a list of shared plans that cannot be read for another reason keeps no plan closed", async () => {
+    setPlatform(MAC);
+    await seededStore(["Alpha"]);
+    tauri.answers.share_list = broken("share.io", "Could not read the shared plans: permission denied");
+    const log = logged();
+    spyOpen();
+    render(themed(<App />));
+    await settle();
+    expect(toolbar()).not.toBeNull();
+    expect(log.mock.calls).toEqual([[new AppError("share.io", "Could not read the shared plans: permission denied")]]);
+  });
+
+  it("a device that cannot share does not ask for the list of shared plans at its start", async () => {
+    await seededStore(["Alpha"]);
+    setPlatform(IPHONE);
+    logged();
+    spyOpen().mockRejectedValueOnce(new AppError("device.io", "Could not read device.json: gone"));
+    render(themed(<App />));
+    await settle();
+    expect(tauri.calls.filter((c) => c.cmd === "share_list")).toEqual([]);
+  });
+
   it("store.corrupt offers Rebuild the plan list", async () => {
     await seededStore(["Alpha"]);
     const setAside = vi.fn(tauri.answers.store_set_aside);

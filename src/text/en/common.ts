@@ -42,6 +42,12 @@ export const common = {
     resetSettingsNote: "Plan names and the last region are rebuilt; the old file is kept.",
     rebuildList: "Rebuild the plan list",
     rebuildListNote: "Plans on this device are listed again; trashed plans come back; the old list is kept.",
+    newIdentity: "Give this device a new identity",
+    newIdentityNote:
+      "This device gets a new identity: its earlier changes count as those of another device, and a space it joins later lists it as a new device. Plans, the device's name and running sync stay; the damaged file is kept.",
+    newShareList: "Start a new list of shared plans",
+    newShareListNote:
+      "Access to plans that others share with you is lost: their copies stay here, read-only, until you enter a new invitation. Plans you share stay shared. The damaged file is kept.",
     foreignFolder: (path: string): string => `A folder in WebBoard's data that WebBoard did not make: ${path}. Move it away and start again.`,
     closeFailed: (why: string): string => `WebBoard could not save everything before closing: ${why} Close the window again to quit.`,
     platform: (why: string): string => `WebBoard could not start: it could not tell which platform it runs on (${why}).`,

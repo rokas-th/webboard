@@ -1,12 +1,13 @@
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use webboard_core::error::Result;
+use webboard_core::fsutil::set_aside;
 use webboard_core::CommandError;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -33,12 +34,17 @@ pub(crate) const PLATFORM: &str = "windows";
 #[cfg(target_os = "android")]
 pub(crate) const PLATFORM: &str = "android";
 
+const STEM: &str = "device";
 const FILE: &str = "device.json";
 
 static MAKING: Mutex<()> = Mutex::new(());
 
 fn io(message: String) -> CommandError {
     CommandError::new("device.io", message)
+}
+
+fn corrupt(message: String) -> CommandError {
+    CommandError::new("device.corrupt", message)
 }
 
 fn valid(id: &str) -> bool {
@@ -55,9 +61,9 @@ fn read(dir: &Path) -> Result<Option<String>> {
         Err(e) => return Err(io(format!("Could not read {FILE}: {e}"))),
     };
     let stored: Stored =
-        serde_json::from_slice(&bytes).map_err(|e| io(format!("{FILE} is not valid: {e}")))?;
+        serde_json::from_slice(&bytes).map_err(|e| corrupt(format!("{FILE} is not valid: {e}")))?;
     if !valid(&stored.device_id) {
-        return Err(io(format!(
+        return Err(corrupt(format!(
             "{FILE} holds a device id that is not 11 base64url characters: {}",
             stored.device_id
         )));
@@ -77,10 +83,19 @@ fn make(dir: &Path) -> Result<String> {
     Ok(device_id)
 }
 
-pub(crate) fn device_info_in(dir: &Path) -> Result<DeviceInfo> {
-    let _guard = MAKING.lock().map_err(|_| {
+fn making() -> Result<MutexGuard<'static, ()>> {
+    MAKING.lock().map_err(|_| {
         io("The device id is unusable after an earlier panic; restart WebBoard.".to_string())
-    })?;
+    })
+}
+
+fn reset_in(dir: &Path, secs: u64) -> Result<()> {
+    let _guard = making()?;
+    set_aside(dir, STEM, secs).map_err(|e| io(format!("Could not set {FILE} aside: {e}")))
+}
+
+pub(crate) fn device_info_in(dir: &Path) -> Result<DeviceInfo> {
+    let _guard = making()?;
     let device_id = match read(dir)? {
         Some(id) => id,
         None => make(dir)?,
@@ -95,6 +110,13 @@ pub(crate) fn device_info_in(dir: &Path) -> Result<DeviceInfo> {
 pub async fn device_info(app: tauri::AppHandle) -> Result<DeviceInfo> {
     let dir = super::app_dir(&app, "device.io")?;
     super::blocking("device_info", "device.io", move || device_info_in(&dir)).await
+}
+
+#[tauri::command]
+pub async fn device_reset(app: tauri::AppHandle) -> Result<()> {
+    let dir = super::app_dir(&app, "device.io")?;
+    let secs = super::now_secs("device.io")?;
+    super::blocking("device_reset", "device.io", move || reset_in(&dir, secs)).await
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -267,7 +289,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         fs::write(tmp.path().join("device.json"), "{").unwrap();
         let e = device_info_in(tmp.path()).unwrap_err();
-        assert_eq!(e.code, "device.io");
+        assert_eq!(e.code, "device.corrupt");
         assert!(
             e.message.starts_with("device.json is not valid: "),
             "{}",
@@ -275,10 +297,50 @@ mod tests {
         );
         fs::write(tmp.path().join("device.json"), r#"{"deviceId":"short"}"#).unwrap();
         let e = device_info_in(tmp.path()).unwrap_err();
-        assert_eq!(e.code, "device.io");
+        assert_eq!(e.code, "device.corrupt");
         assert_eq!(
             e.message,
             "device.json holds a device id that is not 11 base64url characters: short"
         );
+        assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_device_file_that_cannot_be_read_is_not_called_damaged() {
+        let tmp = TempDir::new().unwrap();
+        fs::create_dir(tmp.path().join("device.json")).unwrap();
+        let e = device_info_in(tmp.path()).unwrap_err();
+        assert_eq!(e.code, "device.io");
+        assert!(
+            e.message.starts_with("Could not read device.json: "),
+            "{}",
+            e.message
+        );
+    }
+
+    #[test]
+    fn a_reset_keeps_the_damaged_device_file_beside_a_new_one() {
+        let tmp = TempDir::new().unwrap();
+        fs::write(tmp.path().join("device.json"), "{").unwrap();
+        reset_in(tmp.path(), 1_700_000_000).unwrap();
+        assert!(!tmp.path().join("device.json").exists());
+        assert_eq!(
+            fs::read_to_string(tmp.path().join("device.bad-1700000000.json")).unwrap(),
+            "{"
+        );
+        let first = device_info_in(tmp.path()).unwrap();
+        assert_eq!(device_info_in(tmp.path()).unwrap(), first);
+        let plain = tmp.path().join("plain");
+        fs::write(&plain, "x").unwrap();
+        #[cfg(unix)]
+        {
+            let e = reset_in(&plain, 1).unwrap_err();
+            assert_eq!(e.code, "device.io");
+            assert!(
+                e.message.starts_with("Could not set device.json aside: "),
+                "{}",
+                e.message
+            );
+        }
     }
 }
