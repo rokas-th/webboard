@@ -1528,10 +1528,10 @@ describe("plan errors in the dialog", () => {
   });
 
   it("the open plan says that it is too large or nearly so, and duplicates from there", async () => {
-    const w = await spaceWorld();
-    place("P");
+    const w = await spaceWorld({ trashedP2: true });
     const { f } = await mounted(w);
     syncAll(f);
+    await click(within(entry("Launch")).getByRole("button", { name: "Launch" }));
     await settle();
     const notice = (): HTMLElement | null => document.querySelector<HTMLElement>(".size-banner");
     const size = (near: boolean) => ({ kind: "size", near, used: 13_000_000, most: 15_728_640 });
@@ -1557,9 +1557,9 @@ describe("plan errors in the dialog", () => {
 
   it("a new connection starts without the size notice of the last one", async () => {
     const w = await spaceWorld();
-    place("P");
     const { f } = await mounted(w);
     syncAll(f);
+    await click(within(entry("Launch")).getByRole("button", { name: "Launch" }));
     act(() => prov(f, "P").tell({ kind: "size", near: true, used: 13_000_000, most: 15_728_640 }));
     await settle();
     expect(document.querySelector(".size-banner")).not.toBeNull();
