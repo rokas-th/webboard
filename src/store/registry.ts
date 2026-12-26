@@ -48,6 +48,7 @@ export interface Settings {
   syncedNotes?: Readonly<Record<string, number>>;
   exampleOffered?: boolean;
   deviceName?: string;
+  regionSoughtFrom?: number;
 }
 
 export interface DeviceInfo {
@@ -107,6 +108,21 @@ const createdAsExample = (log: LogState): boolean =>
     return a !== undefined && a.par.length === 0 && a.lbl === EXAMPLE_LABEL;
   });
 
+interface RegionChoice {
+  at: number;
+  region: RegionRef;
+}
+
+const regionsChosenOn = (dev: DeviceId, log: LogState): RegionChoice[] =>
+  log.order().flatMap((id) => {
+    const a = log.get(id);
+    if (a === undefined || a.dev !== dev || a.meta !== undefined) return [];
+    return a.w.flatMap((w) => {
+      const region = w.u === "cr" ? regionCodec.dec(w.v) : null;
+      return region === null ? [] : [{ at: a.at, region }];
+    });
+  });
+
 export function defaultDeviceName(platform: DeviceInfo["platform"], shortSide: number): string {
   switch (platform) {
     case "ios":
@@ -145,6 +161,7 @@ function parseSettings(raw: unknown): Settings {
   }
   if ("exampleOffered" in raw && typeof raw.exampleOffered !== "boolean") throw bad("exampleOffered is not true or false");
   if ("deviceName" in raw && !isDeviceName(raw.deviceName)) throw bad("deviceName is not a device name");
+  if ("regionSoughtFrom" in raw && (typeof raw.regionSoughtFrom !== "number" || !Number.isFinite(raw.regionSoughtFrom))) throw bad("regionSoughtFrom is not a number");
   const entriesOf = (value: unknown, what: string): [string, unknown][] => {
     if (typeof value !== "object" || value === null || Array.isArray(value)) throw bad(`${what} not an object`);
     return Object.entries(value);
@@ -189,6 +206,8 @@ function parseSettings(raw: unknown): Settings {
 
 const omit = <T>(from: Readonly<Record<string, T>>, drop: (key: string) => boolean): Record<string, T> =>
   Object.fromEntries(Object.entries(from).filter(([key]) => !drop(key)));
+
+const withoutSearch = ({ regionSoughtFrom: _, ...s }: Settings): Settings => s;
 
 const withoutPlan = (s: Settings, id: PlanId, ofPlan: (room: string) => boolean): Settings => ({
   ...s,
@@ -270,6 +289,7 @@ export class Registry {
   private readonly deviceId: DeviceId;
   private readonly platform: DeviceInfo["platform"];
   private settings: Settings;
+  private readonly fresh: boolean;
   private localIx: IndexDoc | null = null;
   private offLocal: (() => void) | null = null;
   private stored: readonly string[] = [];
@@ -317,6 +337,7 @@ export class Registry {
     clock: Clock,
     holidays: HolidayService,
     settings: Settings,
+    fresh: boolean,
     device: { deviceId: DeviceId; platform: DeviceInfo["platform"] },
     followWaitMs: number,
     timer: Timer,
@@ -328,19 +349,21 @@ export class Registry {
     this.onErased = onErased;
     this.holidays = holidays;
     this.settings = settings;
+    this.fresh = fresh;
     this.deviceId = device.deviceId;
     this.platform = device.platform;
   }
 
   static async open(opts?: { clock?: Clock; holidays?: HolidayService; followWaitMs?: number; timer?: Timer; onErased?: (id: PlanId) => void }): Promise<Registry> {
     const clock = opts?.clock ?? systemClock;
-    const settings = parseSettings(await call<unknown>("settings_read"));
+    const saved = await call<unknown>("settings_read");
+    const settings = parseSettings(saved);
     const device = parseDevice(await call<unknown>("device_info"));
     const stamped = readPlatform(window).os;
     if (device.platform !== stamped) {
       throw new AppError("platform.mismatch", `device_info answered the platform "${device.platform}", but the page was stamped "${stamped}" before it started.`);
     }
-    const r = new Registry(clock, opts?.holidays ?? new HolidayService(() => clock.now()), settings, device, opts?.followWaitMs ?? FOLLOW_WAIT_MS, opts?.timer ?? systemTimer, opts?.onErased ?? (() => undefined));
+    const r = new Registry(clock, opts?.holidays ?? new HolidayService(() => clock.now()), settings, saved === null, device, opts?.followWaitMs ?? FOLLOW_WAIT_MS, opts?.timer ?? systemTimer, opts?.onErased ?? (() => undefined));
     try {
       await r.start();
       await r.offerExample();
@@ -363,6 +386,7 @@ export class Registry {
     this.lastDevices = local.devices();
     this.offLocal = local.subscribe(() => this.onIndexChange());
     this.stored = parseList(await call<unknown>("store_list"));
+    if (this.fresh && this.stored.some((id) => !isIndexDoc(id) && id !== PROBE)) this.settings = { ...this.settings, regionSoughtFrom: 0 };
     this.spaceIds = this.stored.filter((id) => id.startsWith(SPACE_PREFIX));
     await Promise.all(this.spaceIds.map((id) => this.openSpace(id)));
     this.adoptOrphans();
@@ -571,8 +595,24 @@ export class Registry {
     const first = !tracker.projected;
     if (first) tracker.example = createdAsExample(tracker.log);
     tracker.projected = true;
+    if (first) this.seekRegion(tracker.log);
     const named = this.cacheName(id, plan.name);
     if (first || named) this.emit();
+  }
+
+  private seekRegion(log: LogState): void {
+    const from = this.settings.regionSoughtFrom;
+    if (from === undefined) return;
+    const last = regionsChosenOn(this.deviceId, log).reduce<RegionChoice | null>((best, c) => (c.at >= (best?.at ?? from) ? c : best), null);
+    if (last === null) return;
+    this.settings = { ...this.settings, lastRegion: last.region, regionSoughtFrom: last.at };
+    this.saveSettings();
+  }
+
+  private endRegionSearch(): void {
+    if (this.settings.regionSoughtFrom === undefined) return;
+    this.settings = withoutSearch(this.settings);
+    this.saveSettings();
   }
 
   private cacheName(id: PlanId, name: string): boolean {
@@ -1295,12 +1335,12 @@ export class Registry {
 
   async setLastRegion(r: RegionRef): Promise<void> {
     this.usable();
-    const previous = this.settings.lastRegion;
-    this.settings = { ...this.settings, lastRegion: r };
+    const { lastRegion: previous, regionSoughtFrom: sought } = this.settings;
+    this.settings = { ...withoutSearch(this.settings), lastRegion: r };
     try {
       await this.writeSettings();
     } catch (e) {
-      if (this.settings.lastRegion === r) this.settings = { ...this.settings, lastRegion: previous };
+      if (this.settings.lastRegion === r) this.settings = { ...this.settings, lastRegion: previous, ...(sought === undefined ? {} : { regionSoughtFrom: sought }) };
       throw e;
     }
   }
@@ -1315,6 +1355,7 @@ export class Registry {
         if (!(e instanceof AppError) || this.failed.get(id) !== e) throw e;
       });
     }
+    this.endRegionSearch();
   }
 
   failures(): ReadonlyMap<PlanId, AppError> {

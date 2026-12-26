@@ -184,11 +184,11 @@ const listing = (...plans: readonly string[]): (readonly [ActionId, unknown])[] 
   return plans.reduce<(readonly [ActionId, unknown])[]>((acc, p, i) => [...acc, ixAct(`ix-${i}`, [acc[acc.length - 1][0]], [ip(p, false)])], [named]);
 };
 
-function seedPlan(mem: MemoryStore | null, id: string, name: string, o: { items?: readonly string[]; dev?: DeviceId; calendar?: Calendar } = {}): Y.Doc {
+function seedPlan(mem: MemoryStore | null, id: string, name: string, o: { items?: readonly string[]; dev?: DeviceId; calendar?: Calendar; at?: number } = {}): Y.Doc {
   const ydoc = new Y.Doc();
   const pd = new PlanDoc(ydoc);
   const log = new LogState(planRules);
-  const root = initialAction({ dev: o.dev ?? "dev-A", ses: "seed", now: 0, name, calendar: o.calendar ?? PLAIN });
+  const root = initialAction({ dev: o.dev ?? "dev-A", ses: "seed", now: o.at ?? 0, name, calendar: o.calendar ?? PLAIN });
   pd.append(root, []);
   log.add([root]);
   (o.items ?? []).forEach((item) => {
@@ -382,6 +382,66 @@ describe("Registry: creating plans", () => {
     expect(writes[0].lastRegion).toEqual(ZH);
     const b = await r.createPlan("B");
     expect(new Map([...new PlanDoc((await r.doc(b)).ydoc).actions()][0].w.map((x) => [x.u, x.v])).get("cr")).toEqual(ZH);
+  });
+
+  describe("the last region after the settings were reset", () => {
+    const BE: RegionRef = { src: "openholidays", country: "CH", subdivision: "CH-BE" };
+    const VD: RegionRef = { src: "openholidays", country: "CH", subdivision: "CH-VD" };
+    const plans = (settings: unknown): Env => {
+      const e = env({ settings });
+      seedIndex(e.mem, "local", listing("old", "new", "theirs", "plain"));
+      seedPlan(e.mem, "old", "Old", { calendar: { ...PLAIN, region: ZH }, at: 100 });
+      seedPlan(e.mem, "new", "New", { calendar: { ...PLAIN, region: BE }, at: 200 });
+      seedPlan(e.mem, "theirs", "Theirs", { calendar: { ...PLAIN, region: VD }, at: 300, dev: "dev-B" });
+      seedPlan(e.mem, "plain", "Plain", { at: 400 });
+      return e;
+    };
+    const regionOfNewPlan = async (r: Registry): Promise<RegionRef | null> => (await r.session(await r.createPlan("Next"))).view().plan.calendar.region;
+
+    it("is the one this device chose last in its plans, and new plans get it", async () => {
+      const e = plans(null);
+      const r = await open();
+      await r.warm();
+      expect(await regionOfNewPlan(r)).toEqual(BE);
+      await flush();
+      expect(settingsWrites(0).slice(-1).map((s) => s.lastRegion)).toEqual([BE]);
+      expect(e.state.settings).not.toHaveProperty("regionSoughtFrom");
+    });
+
+    it("is still sought when the app closed before every plan was read", async () => {
+      const e = plans(null);
+      const first = await open();
+      await first.session("old");
+      await flush();
+      expect(e.state.settings).toMatchObject({ lastRegion: ZH, regionSoughtFrom: 100 });
+      forget(first);
+      await first.close();
+      const r = await open();
+      await r.warm();
+      expect(await regionOfNewPlan(r)).toEqual(BE);
+    });
+
+    it("gives way to one chosen meanwhile", async () => {
+      const e = plans(null);
+      const r = await open();
+      await r.setLastRegion(VD);
+      await r.warm();
+      expect(await regionOfNewPlan(r)).toEqual(VD);
+      await flush();
+      expect(e.state.settings).not.toHaveProperty("regionSoughtFrom");
+    });
+
+    it("is not sought with settings that were never reset", async () => {
+      plans({ v: 1, lastRegion: null, names: {}, exampleOffered: true });
+      const r = await open();
+      await r.warm();
+      expect(await regionOfNewPlan(r)).toBeNull();
+    });
+
+    it("refuses a search start that is not a number", async () => {
+      plans({ v: 1, lastRegion: null, names: {}, exampleOffered: true, regionSoughtFrom: "soon" });
+      expect(codeOf(await rejection(open()))).toBe("settings.corrupt");
+    });
   });
 
   it("setLastRegion fails", async () => {
@@ -2924,14 +2984,14 @@ describe("Registry: the example plan", () => {
     const next = env({ settings: e.state.settings, mem: e.mem });
     const again = await open({ clock: fixedClock(TODAY) });
     await flush();
-    expect(settingsWrites(0)).toEqual([{ v: 1, lastRegion: null, names: {}, exampleOffered: true }]);
+    expect(settingsWrites(0)).toEqual([{ v: 1, lastRegion: null, names: {}, exampleOffered: true, regionSoughtFrom: 0 }]);
     const [only, ...more] = again.plans();
     expect(more).toEqual([]);
     expect([only.trashed, only.space]).toEqual([false, null]);
     expect((await again.session(only.id)).view().plan.name).toBe(EXAMPLE);
     await flush();
     expect(callsOf(0, "store_append").filter((c) => xdoc(c) !== "local" && xdoc(c) !== only.id)).toEqual([]);
-    expect(next.state.settings).toEqual({ v: 1, lastRegion: null, names: { [only.id]: EXAMPLE }, exampleOffered: true });
+    expect(next.state.settings).toEqual({ v: 1, lastRegion: null, names: { [only.id]: EXAMPLE }, exampleOffered: true, regionSoughtFrom: 0 });
   });
 
   it("a failed example create fails the start and records no flag", async () => {
