@@ -192,8 +192,15 @@ export class Space extends DurableObject<Env> {
     return { ok: true, value: { closed: erased } };
   }
 
-  async createAccount(accountId: string, linkId: string, device: DeviceInfo): Promise<Result<Linked>> {
+  async isAccount(): Promise<boolean> {
+    return purchases.isAccount(this.ctx.storage.sql);
+  }
+
+  async createAccount(accountId: string, linkId: string, device: DeviceInfo, openBy: number): Promise<Result<Linked>> {
     return this.serialised(device.id, async () => {
+      if (Date.now() > openBy) {
+        return auth.OPENED_LATE;
+      }
       const created = await this.linked(await auth.createAccount(this.ctx.storage, Date.now(), accountId, linkId, device));
       await this.arm();
       return created;
@@ -233,7 +240,7 @@ export class Space extends DurableObject<Env> {
     return { ok: true, value: null };
   }
 
-  async recheckApple(transaction: AppleTransaction, now: number): Promise<'planned' | 'erasing' | 'released'> {
+  async recheckApple(transaction: AppleTransaction, now: number): Promise<purchases.RecheckOutcome> {
     const { originalTransactionId, environment, bundleId } = transaction;
     const outcome = this.ctx.storage.transactionSync(() =>
       purchases.recheckSoon(this.ctx.storage.sql, now, purchaseKey(originalTransactionId), environment, bundleId),

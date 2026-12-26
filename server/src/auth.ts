@@ -203,6 +203,12 @@ export const LAPSED: Failure = {
   message: 'This account does not hold WebBoard Sync. Subscribe or restore a purchase to sync again.',
 };
 export const ERASING: Failure = { ok: false, status: 410, error: 'gone', message: 'This account is being deleted.' };
+export const OPENED_LATE: Failure = {
+  ok: false,
+  status: 503,
+  error: 'internal',
+  message: 'The account could not be opened in time. Try again.',
+};
 export const PURCHASE_BUSY: Failure = {
   ok: false,
   status: 503,

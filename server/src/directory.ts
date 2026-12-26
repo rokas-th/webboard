@@ -16,6 +16,8 @@ declare global {
   }
 }
 
+export const OPENING_MS = 30_000;
+const UNOPENED_MS = 2 * OPENING_MS;
 const LINK_CODE_LENGTH = 10;
 const LINK_CODE_TTL_MS = 600_000;
 const MAX_LIVE_LINK_CODES = 3;
@@ -73,7 +75,7 @@ function record(sql: SqlStorage, scope: string, now: number): void {
   sql.exec('INSERT INTO attempts (scope, at) VALUES (?, ?)', scope, now);
 }
 
-export type Attached = 'attached' | 'held_elsewhere' | 'wrong_account';
+export type Attached = { kind: 'attached' } | { kind: 'wrong_account' } | { kind: 'held'; account: string };
 
 export type Restored = { kind: 'held' | 'created'; account: string } | { kind: 'named'; account: string; used: boolean };
 
@@ -94,6 +96,10 @@ function holdsProven(sql: SqlStorage, account: string): boolean {
 function linkOwner(sql: SqlStorage, linkId: string): string | null {
   const rows = sql.exec('SELECT account FROM links WHERE link_id = ?', linkId).toArray();
   return rows.length === 0 ? null : text(rows[0], 'account');
+}
+
+function forgetAccount(sql: SqlStorage, account: string): void {
+  ['purchases', 'links', 'codes', 'recovery'].forEach((table) => sql.exec(`DELETE FROM ${table} WHERE account = ?`, account));
 }
 
 export class Directory extends DurableObject<Env> {
@@ -189,17 +195,17 @@ export class Directory extends DurableObject<Env> {
       const holder = holderOf(sql, key);
       if (holder !== null) {
         if (holder.account !== account) {
-          return 'held_elsewhere';
+          return { kind: 'held', account: holder.account };
         }
         sql.exec('UPDATE purchases SET proven = 1 WHERE key = ?', key);
-        return 'attached';
+        return { kind: 'attached' };
       }
       const named = linkId === null ? account : linkOwner(sql, linkId);
       if (named !== account) {
-        return named === null ? 'wrong_account' : 'held_elsewhere';
+        return named === null ? { kind: 'wrong_account' } : { kind: 'held', account: named };
       }
       sql.exec('INSERT INTO purchases (key, account) VALUES (?, ?)', key, account);
-      return 'attached';
+      return { kind: 'attached' };
     });
   }
 
@@ -312,10 +318,19 @@ export class Directory extends DurableObject<Env> {
   }
 
   async forget(account: string): Promise<void> {
-    this.ctx.storage.transactionSync(() => {
-      ['purchases', 'links', 'codes', 'recovery'].forEach((table) =>
-        this.ctx.storage.sql.exec(`DELETE FROM ${table} WHERE account = ?`, account),
-      );
+    this.ctx.storage.transactionSync(() => forgetAccount(this.ctx.storage.sql, account));
+  }
+
+  async forgetUnopened(account: string): Promise<boolean> {
+    const now = Date.now();
+    return this.ctx.storage.transactionSync((): boolean => {
+      const sql = this.ctx.storage.sql;
+      const opened = int(sql.exec('SELECT COALESCE(MAX(created_at), 0) AS at FROM links WHERE account = ?', account).one(), 'at');
+      if (opened > now - UNOPENED_MS) {
+        return false;
+      }
+      forgetAccount(sql, account);
+      return true;
     });
   }
 }

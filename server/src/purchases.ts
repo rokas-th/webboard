@@ -163,7 +163,9 @@ function appleTables(sql: SqlStorage): void {
   sql.exec('CREATE TABLE IF NOT EXISTS released (id TEXT PRIMARY KEY, at INTEGER NOT NULL)');
 }
 
-export type AppleOutcome = 'stored' | 'stale' | 'repeat' | 'erasing' | 'released';
+export type AppleOutcome = 'stored' | 'stale' | 'repeat' | 'erasing' | 'released' | 'absent';
+
+export type RecheckOutcome = 'planned' | 'erasing' | 'released' | 'absent';
 
 export type WrittenBy = 'holder' | 'notice';
 
@@ -172,6 +174,9 @@ function wasReleased(sql: SqlStorage, now: number, id: string): boolean {
 }
 
 export function writeApple(sql: SqlStorage, now: number, write: AppleWrite, by: WrittenBy): AppleOutcome {
+  if (!isAccount(sql)) {
+    return 'absent';
+  }
   if (metaValue(sql, 'erasing') !== null) {
     return 'erasing';
   }
@@ -211,7 +216,10 @@ export function scheduleCheck(sql: SqlStorage, id: string, environment: Environm
   );
 }
 
-export function recheckSoon(sql: SqlStorage, now: number, id: string, environment: Environment, bundleId: string): 'planned' | 'erasing' | 'released' {
+export function recheckSoon(sql: SqlStorage, now: number, id: string, environment: Environment, bundleId: string): RecheckOutcome {
+  if (!isAccount(sql)) {
+    return 'absent';
+  }
   if (metaValue(sql, 'erasing') !== null) {
     return 'erasing';
   }
@@ -225,6 +233,9 @@ export function recheckSoon(sql: SqlStorage, now: number, id: string, environmen
 }
 
 export function releaseSource(sql: SqlStorage, now: number, id: string): void {
+  if (!isAccount(sql)) {
+    return;
+  }
   appleTables(sql);
   if (hasSourcesTable(sql)) {
     sql.exec('DELETE FROM sources WHERE id = ?', id);

@@ -22,7 +22,7 @@ import {
 } from './apple';
 import type { ProofReason } from './x509';
 import { BAD_DOC as BAD_PLAN, configuredSecret, DEVICE_ID, ERASING, PLAN_DOC, PURCHASE_BUSY, randomBase64url, type DeviceInfo, type ErrorCode, type Failure, type Linked, type Result } from './auth';
-import type { Restored } from './directory';
+import { OPENING_MS } from './directory';
 import { directory, isShareId, ORIGINAL_SPACE, roomJurisdiction, shareIdFrom, shareOfRoom, spaceOf } from './places';
 import { WRONG_SHARE, type InviteAsk, type MemberEdit, type ShareAdmission } from './shares';
 import type { Space } from './space';
@@ -409,11 +409,12 @@ async function askedWrite(env: Env, apple: AppleDeps, transaction: AppleTransact
   return appleWrite(answered.value, now, Math.max(event.signedDate, eventTime(answered.value)), event.notificationUUID, true);
 }
 
-async function openedAccount(env: Env, account: string, linkId: string, device: DeviceInfo): Promise<Result<Linked>> {
+async function openedAccount(env: Env, account: string, linkId: string, device: DeviceInfo, openBy: number): Promise<Result<Linked>> {
   let linked: Result<Linked>;
   try {
-    linked = await spaceOf(env, account).createAccount(account, linkId, device);
+    linked = await spaceOf(env, account).createAccount(account, linkId, device, openBy);
   } catch (error) {
+    console.error(`Worker: account ${account} could not be opened`, error);
     await directory(env).forget(account);
     throw error;
   }
@@ -447,10 +448,70 @@ async function tellHolder(
     return new Response(null, { status: 200 });
   }
   const told = await tell(purchaseHolder(env, owner));
-  if (told !== 'released') {
+  if (told === 'absent' && !(await directory(env).forgetUnopened(owner))) {
+    return answer(PURCHASE_BUSY);
+  }
+  if (told !== 'released' && told !== 'absent') {
     return new Response(null, { status: 200 });
   }
   return rounds > 1 ? tellHolder(env, await noticedOwner(env, transaction), transaction, tell, rounds - 1) : answer(PURCHASE_BUSY);
+}
+
+interface Claim {
+  key: string;
+  linkId: string | null;
+  write: AppleWrite;
+  device: DeviceInfo;
+  ip: string;
+  now: number;
+}
+
+async function claimPurchase(env: Env, claim: Claim, released: string | null = null, rounds: number = HOLDER_ROUNDS): Promise<Response> {
+  if (rounds === 0) {
+    return answer(PURCHASE_BUSY);
+  }
+  const { key, linkId, write, device, ip, now } = claim;
+  const fresh = { account: randomBase64url(8), linkId: crypto.randomUUID() };
+  const openBy = Date.now() + OPENING_MS;
+  const found = await directory(env).restorePurchase(key, linkId, fresh, released, ip);
+  if (!found.ok) {
+    return answer(found);
+  }
+  const { account } = found.value;
+  const stub = purchaseHolder(env, account);
+  if (found.value.kind === 'named') {
+    const refused = await stub.releasePurchase(key, device.id, found.value.used);
+    return refused.ok ? claimPurchase(env, claim, account, rounds - 1) : answer(refused);
+  }
+  if (found.value.kind === 'created') {
+    const linked = await openedAccount(env, account, fresh.linkId, device, openBy);
+    if (linked.ok) {
+      await stub.applyApple(write, now, 'holder');
+    }
+    return joined(account, linked);
+  }
+  const applied = await stub.applyApple(write, now, 'holder');
+  if (applied === 'absent') {
+    return (await directory(env).forgetUnopened(account)) ? claimPurchase(env, claim, null, rounds - 1) : answer(PURCHASE_BUSY);
+  }
+  return applied === 'erasing' ? answer(ERASING) : joined(account, await stub.join(device, 'purchase'));
+}
+
+async function attachPurchase(env: Env, key: string, account: string, linkId: string | null, rounds: number = HOLDER_ROUNDS): Promise<Response | null> {
+  if (rounds === 0) {
+    return answer(PURCHASE_BUSY);
+  }
+  const attached = await directory(env).attachPurchase(key, account, linkId);
+  if (attached.kind === 'attached') {
+    return null;
+  }
+  if (attached.kind === 'wrong_account') {
+    return refuse(403, 'wrong_account', FOREIGN_PURCHASE);
+  }
+  if (await purchaseHolder(env, attached.account).isAccount()) {
+    return refuse(409, 'held_elsewhere', HELD_ELSEWHERE);
+  }
+  return (await directory(env).forgetUnopened(attached.account)) ? attachPurchase(env, key, account, linkId, rounds - 1) : answer(PURCHASE_BUSY);
 }
 
 const ROUTES: readonly Route[] = [
@@ -608,11 +669,12 @@ const ROUTES: readonly Route[] = [
       }
       const accountId = randomBase64url(8);
       const linkId = crypto.randomUUID();
+      const openBy = Date.now() + OPENING_MS;
       const opened = await directory(env).openAccount(accountId, linkId, ip);
       if (!opened.ok) {
         return answer(opened);
       }
-      return joined(accountId, await openedAccount(env, accountId, linkId, device));
+      return joined(accountId, await openedAccount(env, accountId, linkId, device, openBy));
     },
   },
   {
@@ -709,39 +771,7 @@ const ROUTES: readonly Route[] = [
       if (!ofThisPeriod(purchase.transaction, current, now)) {
         return refuse(409, 'stale_proof', STALE_PROOF);
       }
-      const fresh = { account: randomBase64url(8), linkId: crypto.randomUUID() };
-      const restore = (released: string | null): Promise<Result<Restored>> =>
-        directory(env).restorePurchase(write.input.id, purchase.transaction.appAccountToken, fresh, released, ip);
-      const found = await restore(null);
-      if (!found.ok) {
-        return answer(found);
-      }
-      if (found.value.kind === 'named') {
-        const released = await purchaseHolder(env, found.value.account).releasePurchase(write.input.id, device.id, found.value.used);
-        if (!released.ok) {
-          return answer(released);
-        }
-      }
-      const restored = found.value.kind === 'named' ? await restore(found.value.account) : found;
-      if (!restored.ok) {
-        return answer(restored);
-      }
-      const { account, kind } = restored.value;
-      if (kind === 'named') {
-        throw new Error('The directory names another account for a purchase that was just released');
-      }
-      const stub = purchaseHolder(env, account);
-      if (kind === 'created') {
-        const linked = await openedAccount(env, account, fresh.linkId, device);
-        if (linked.ok) {
-          await stub.applyApple(write, now, 'holder');
-        }
-        return joined(account, linked);
-      }
-      if ((await stub.applyApple(write, now, 'holder')) === 'erasing') {
-        return answer(ERASING);
-      }
-      return joined(account, await stub.join(device, 'purchase'));
+      return claimPurchase(env, { key: write.input.id, linkId: purchase.transaction.appAccountToken, write, device, ip, now });
     },
   },
   {
@@ -782,12 +812,9 @@ const ROUTES: readonly Route[] = [
         return answer(written);
       }
       const { write } = written.value;
-      const attached = await directory(env).attachPurchase(write.input.id, located.account, purchase.transaction.appAccountToken);
-      if (attached === 'held_elsewhere') {
-        return refuse(409, 'held_elsewhere', HELD_ELSEWHERE);
-      }
-      if (attached === 'wrong_account') {
-        return refuse(403, 'wrong_account', FOREIGN_PURCHASE);
+      const refusal = await attachPurchase(env, write.input.id, located.account, purchase.transaction.appAccountToken);
+      if (refusal !== null) {
+        return refusal;
       }
       if ((await located.stub.applyApple(write, now, 'holder')) === 'erasing') {
         return answer(ERASING);

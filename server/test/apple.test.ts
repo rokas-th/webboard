@@ -1375,6 +1375,105 @@ describe('fix round: reconcile, account creation and summaries', () => {
     expect((await notify(await notification('SUBSCRIBED', null, bought, renewal({ originalTransactionId: bought.originalTransactionId })), apple().deps)).status).toBe(200);
   });
 
+  const BUSY = { error: 'purchase_busy', message: 'This purchase is being set up by another request. Try again in a minute.' };
+
+  async function cutOff(partial: Record<string, unknown> = {}): Promise<{ otid: string; tx: Record<string, unknown>; jws: string; dead: string; age: (ms: number) => Promise<void> }> {
+    const otid = newTransactionId();
+    const tx = transaction({ originalTransactionId: otid, ...partial });
+    const jws = await signJws(chain, tx);
+    const creating = vi.spyOn(Space.prototype, 'createAccount').mockRejectedValue(new Error('create failed'));
+    const cleaning = vi.spyOn(Directory.prototype, 'forget').mockRejectedValue(new Error('forget failed'));
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect((await claim(jws, apple().deps)).status).toBe(500);
+    [creating, cleaning, logged].forEach((spy) => spy.mockRestore());
+    const dead = String(await holderOf('apple:' + otid));
+    expect(dead).toMatch(/^[A-Za-z0-9_-]{11}$/);
+    const age = (ms: number): Promise<void> =>
+      runInDurableObject(env.Directory.getByName(DIRECTORY_NAME), (_directory, state) => {
+        state.storage.sql.exec('UPDATE links SET created_at = created_at - ? WHERE account = ?', ms, dead);
+      });
+    return { otid, tx, jws, dead, age };
+  }
+
+  const renewedNotice = async (tx: Record<string, unknown>): Promise<Response> =>
+    notify(await notification('DID_RENEW', null, { ...tx, signedDate: Date.now() }, renewal({ originalTransactionId: tx.originalTransactionId })), apple().deps);
+
+  it('a claim cut off before its account exists is recovered by the next claim', async () => {
+    const { otid, jws, dead, age } = await cutOff();
+    await age(60_000);
+    const opened = await claim(jws, apple().deps);
+    const { account } = await json(opened);
+    expect([opened.status, account === dead, await holderOf('apple:' + otid)]).toEqual([200, false, account]);
+    expect(await sourceRows(String(account))).toHaveLength(1);
+    expect((await json(await claim(jws, apple().deps))).account).toBe(account);
+  });
+
+  it('a claim cut off before its account exists is recovered by a post with a token', async () => {
+    const owner = await newAccount();
+    const { otid, jws, age } = await cutOff({ appAccountToken: owner.linkId });
+    await age(60_000);
+    expect((await attach(owner.token, jws, apple().deps)).status).toBe(200);
+    expect(await holderOf('apple:' + otid)).toBe(owner.account);
+    expect(await sourceRows(owner.account)).toHaveLength(1);
+  });
+
+  it("a claim cut off before its account exists is recovered by Apple's notices", async () => {
+    const owner = await newAccount();
+    const naming = await cutOff({ appAccountToken: owner.linkId });
+    await naming.age(60_000);
+    expect((await renewedNotice(naming.tx)).status).toBe(503);
+    await runInDurableObject(env.Space.getByName(owner.account), (_space, state) => {
+      state.storage.sql.exec('UPDATE released SET at = at - 600000');
+    });
+    expect((await renewedNotice(naming.tx)).status).toBe(200);
+    expect([await holderOf('apple:' + naming.otid), (await sourceRows(owner.account)).length]).toEqual([owner.account, 1]);
+    const alone = await cutOff();
+    await alone.age(60_000);
+    const refunded = apple(() => new Response('', { status: 503 }));
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const signed = await notification('REFUND', null, { ...alone.tx, revocationDate: Date.now() }, renewal({ originalTransactionId: alone.otid }));
+    expect((await notify(signed, refunded.deps)).status).toBe(200);
+    logged.mockRestore();
+    expect(await holderOf('apple:' + alone.otid)).toBeNull();
+  });
+
+  it('an account that is only being opened is not taken for a dead one, by a claim, a post or a notice', async () => {
+    const owner = await newAccount();
+    const { otid, tx, jws, dead, age } = await cutOff();
+    await age(55_000);
+    const answers = [await claim(jws, apple().deps), await attach(owner.token, jws, apple().deps), await renewedNotice(tx)];
+    expect(await Promise.all(answers.map(async (answered) => [answered.status, await json(answered)]))).toEqual([
+      [503, BUSY],
+      [503, BUSY],
+      [503, BUSY],
+    ]);
+    expect(answers[0].headers.get('Retry-After')).toBe('60');
+    expect(await holderOf('apple:' + otid)).toBe(dead);
+  });
+
+  it('two claims at once end in one account', async () => {
+    const otid = newTransactionId();
+    const jws = await signJws(chain, transaction({ originalTransactionId: otid }));
+    const { createAccount } = Space.prototype;
+    let second: Response | null = null;
+    const slow = vi.spyOn(Space.prototype, 'createAccount').mockImplementation(async function (this: Space, ...given) {
+      slow.mockRestore();
+      second = await claim(jws, apple().deps);
+      return createAccount.apply(this, given);
+    });
+    const first = await claim(jws, apple().deps);
+    const { account } = await json(first);
+    expect([first.status, (second as Response | null)?.status, await holderOf('apple:' + otid)]).toEqual([200, 503, account]);
+    expect((await json(await claim(jws, apple().deps))).account).toBe(account);
+  });
+
+  it('an account is not created once its opening may be taken for dead', async () => {
+    const account = randomBase64url(8);
+    const late = await env.Space.getByName(account).createAccount(account, crypto.randomUUID(), { id: randomBase64url(8), name: 'Mac', app: 'webboard', platform: 'macos', channel: 'store' }, Date.now() - 1);
+    expect(late).toEqual(expect.objectContaining({ ok: false, status: 503, error: 'internal', message: 'The account could not be opened in time. Try again.' }));
+    expect(await env.Space.getByName(account).isAccount()).toBe(false);
+  });
+
   async function named(): Promise<{ owner: Account; otid: string; tx: Record<string, unknown>; key: string }> {
     const owner = await newAccount();
     const otid = newTransactionId();
@@ -1435,7 +1534,7 @@ describe('fix round: reconcile, account creation and summaries', () => {
     const release = (): Promise<unknown> => env.Space.getByName(owner.account).releasePurchase(key, randomBase64url(8), false);
     await release();
     const early = await notify(await renewed(), apple().deps);
-    expect([early.status, await json(early)]).toEqual([503, { error: 'purchase_busy', message: 'This purchase is being set up by another request. Try again in a minute.' }]);
+    expect([early.status, await json(early)]).toEqual([503, BUSY]);
     expect(await sourceRows(owner.account)).toEqual([]);
     await runInDurableObject(env.Space.getByName(owner.account), (_space, state) => {
       state.storage.sql.exec('UPDATE released SET at = at - 600000');
