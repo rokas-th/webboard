@@ -772,7 +772,7 @@ describe("updates", () => {
   it("on Windows, where the installer ends the app, everything is saved and closed before it starts", async () => {
     await onWindows();
     const order: string[] = [];
-    vi.mocked(checkUpdate).mockResolvedValueOnce(offer(order));
+    vi.mocked(checkUpdate).mockResolvedValue(offer(order));
     const real = Registry.prototype.close;
     vi.spyOn(Registry.prototype, "close").mockImplementation(async function (this: Registry) {
       await real.call(this);
@@ -791,7 +791,7 @@ describe("updates", () => {
   it("on Windows an installer that does not start shows its screen after the close", async () => {
     await onWindows();
     const failure = new Error("Access is denied.");
-    vi.mocked(checkUpdate).mockResolvedValueOnce({ ...offer([]), startInstaller: () => Promise.reject(failure) });
+    vi.mocked(checkUpdate).mockResolvedValue({ ...offer([]), startInstaller: () => Promise.reject(failure) });
     const log = logged();
     spyOpen();
     render(themed(<App />));
@@ -807,7 +807,7 @@ describe("updates", () => {
   it("Install and restart installs, then stops sync and closes the registry, then restarts", async () => {
     await seededStore(["Alpha"]);
     const order: string[] = [];
-    vi.mocked(checkUpdate).mockResolvedValueOnce(offer(order));
+    vi.mocked(checkUpdate).mockResolvedValue(offer(order));
     vi.mocked(restart).mockImplementationOnce(async () => {
       order.push("restart");
     });
@@ -831,7 +831,7 @@ describe("updates", () => {
 
   it("a failed install closes nothing and shows the failure on the line", async () => {
     await seededStore(["Alpha"]);
-    vi.mocked(checkUpdate).mockResolvedValueOnce(offer([], async () => Promise.reject("signature verification failed")));
+    vi.mocked(checkUpdate).mockResolvedValue(offer([], async () => Promise.reject("signature verification failed")));
     const log = logged();
     const close = vi.spyOn(Registry.prototype, "close");
     spyOpen();
@@ -848,7 +848,7 @@ describe("updates", () => {
 
   it("a failed close after the install shows the installed-but-not-saved screen, never restarts, and lets the next close through", async () => {
     await seededStore(["Alpha"]);
-    vi.mocked(checkUpdate).mockResolvedValueOnce(offer([]));
+    vi.mocked(checkUpdate).mockResolvedValue(offer([]));
     const failure = new AppError("store.io", "Could not save “Alpha”: disk full.");
     const log = logged();
     spyOpen();
@@ -872,7 +872,7 @@ describe("updates", () => {
     await seededStore(["Alpha"]);
     const failure = new Error("could not relaunch");
     const log = logged();
-    vi.mocked(checkUpdate).mockResolvedValueOnce(offer([]));
+    vi.mocked(checkUpdate).mockResolvedValue(offer([]));
     vi.mocked(restart).mockRejectedValueOnce(failure);
     const close = vi.spyOn(Registry.prototype, "close");
     spyOpen();

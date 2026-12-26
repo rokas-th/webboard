@@ -76,7 +76,7 @@ afterEach(() => {
 });
 
 const available = async (h: Harness, version = "0.2.0") => {
-  h.check.mockImplementationOnce(async () => {
+  h.check.mockImplementation(async () => {
     h.calls.push("check");
     return { version };
   });
@@ -213,7 +213,7 @@ describe("checking", () => {
       if (phase === "installing") onProgress({ t: "installing" });
       return gate.promise;
     });
-    h.check.mockResolvedValueOnce({ version: "0.2.0" });
+    h.check.mockResolvedValue({ version: "0.2.0" });
     const u = createUpdates(h.deps);
     u.start();
     await vi.advanceTimersByTimeAsync(0);
@@ -222,28 +222,60 @@ describe("checking", () => {
     expect(u.state().k).toBe(phase);
     await vi.advanceTimersByTimeAsync(DAY);
     await u.check();
-    expect(h.check).toHaveBeenCalledTimes(1);
+    expect(h.check).toHaveBeenCalledTimes(2);
     expect(u.state().k).toBe(phase);
     u.stop();
   });
 
-  it.each(["available", "installFailed"] as const)("the 24 h check is skipped while an update is known (%s); the palette's check still checks", async (known) => {
+  it.each(["available", "installFailed"] as const)("the 24 h check goes on while an update is known (%s): a failure is reported and hides nothing, and a newer version takes its place", async (known) => {
     vi.useFakeTimers();
     const h = harness();
-    h.check.mockResolvedValueOnce({ version: "0.2.0" });
+    h.check.mockResolvedValue({ version: "0.2.0" });
     if (known === "installFailed") h.install.mockRejectedValueOnce(new Error("connection reset"));
     const u = createUpdates(h.deps);
     u.start();
     await vi.advanceTimersByTimeAsync(0);
     if (known === "installFailed") await u.install();
-    expect(u.state().k).toBe(known);
-    h.check.mockRejectedValue(new Error("offline"));
-    await vi.advanceTimersByTimeAsync(3 * DAY);
-    expect(h.check).toHaveBeenCalledTimes(1);
-    expect(u.state().k).toBe(known);
+    const shown = u.state();
+    expect(shown.k).toBe(known);
+    h.report.mockClear();
+    const asked = h.check.mock.calls.length;
+    const states: UpdateState[] = [];
+    u.subscribe(() => states.push(u.state()));
+    const offline = new Error("offline");
+    h.check.mockRejectedValueOnce(offline);
+    await vi.advanceTimersByTimeAsync(DAY);
+    expect(h.check).toHaveBeenCalledTimes(asked + 1);
+    expect([u.state(), states, h.report.mock.calls]).toEqual([shown, [], [[offline]]]);
+    await vi.advanceTimersByTimeAsync(DAY);
+    expect(h.check).toHaveBeenCalledTimes(asked + 2);
+    expect(u.state()).toEqual(shown);
+    h.check.mockResolvedValue({ version: "0.2.1" });
+    await vi.advanceTimersByTimeAsync(DAY);
+    expect(u.state()).toEqual({ k: "available", version: "0.2.1" });
+    h.check.mockRejectedValue(offline);
     await u.check();
-    expect(h.check).toHaveBeenCalledTimes(2);
     expect(u.state()).toEqual({ k: "checkFailed", message: "offline" });
+    u.stop();
+  });
+
+  it("a daily check that ends during an install changes nothing", async () => {
+    vi.useFakeTimers();
+    const h = harness();
+    h.check.mockResolvedValue({ version: "0.2.0" });
+    const u = createUpdates(h.deps);
+    u.start();
+    await vi.advanceTimersByTimeAsync(0);
+    const slow = deferred<Found | null>();
+    h.check.mockReturnValueOnce(slow.promise);
+    await vi.advanceTimersByTimeAsync(DAY);
+    h.install.mockReturnValueOnce(deferred<void>().promise);
+    void u.install();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(u.state().k).toBe("downloading");
+    slow.resolve(null);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(u.state().k).toBe("downloading");
     u.stop();
   });
 
@@ -273,6 +305,8 @@ describe("installing", () => {
       return gate.promise;
     });
     const done = u.install();
+    expect(u.state()).toEqual({ k: "checking" });
+    await flush();
     expect(u.state()).toEqual({ k: "downloading", version: "0.2.0", percent: null });
     progress({ t: "downloading", downloaded: 0, total: null });
     expect(u.state()).toEqual({ k: "downloading", version: "0.2.0", percent: null });
@@ -288,15 +322,51 @@ describe("installing", () => {
     expect(u.state()).toEqual({ k: "installing", version: "0.2.0" });
     gate.resolve();
     await done;
-    expect(seen.map((s) => s.k)).toEqual(["downloading", "downloading", "downloading", "downloading", "downloading", "downloading", "installing"]);
+    expect(seen.map((s) => s.k)).toEqual(["checking", "downloading", "downloading", "downloading", "downloading", "downloading", "downloading", "installing"]);
     u.stop();
   });
 
-  it("a successful install closes the registry, then restarts", async () => {
+  it("a successful install checks again, closes the registry, then restarts", async () => {
     const h = harness();
     const u = await available(h);
     await u.install();
-    expect(h.calls).toEqual(["check", "install 0.2.0", "closeRegistry", "restart"]);
+    expect(h.calls).toEqual(["check", "check", "install 0.2.0", "closeRegistry", "restart"]);
+    u.stop();
+  });
+
+  it("installs the version the check before the install names, not the one found earlier", async () => {
+    const h = harness();
+    const u = await available(h, "0.2.0");
+    h.check.mockResolvedValueOnce({ version: "0.2.1" });
+    await u.install();
+    expect(h.install.mock.calls.map((c) => c[0])).toEqual([{ version: "0.2.1" }]);
+    u.stop();
+  });
+
+  it.each([
+    ["withdrawn", null, { k: "current", at: AT }],
+    ["no longer offered for this platform", "unpublished", { k: "unpublished" }],
+  ] as const)("installs nothing when the update is %s", async (_name, answer, state) => {
+    const check = vi.fn<() => Promise<Found | "unpublished" | null>>(async () => answer).mockResolvedValueOnce({ version: "0.2.0" });
+    const h = harness({ check });
+    const u = createUpdates(h.deps);
+    await u.check();
+    await u.install();
+    expect([u.state(), h.install.mock.calls]).toEqual([state, []]);
+    await u.check();
+    expect(check).toHaveBeenCalledTimes(3);
+    u.stop();
+  });
+
+  it("installs nothing when the check before the install fails, says so, and Try again checks again", async () => {
+    const h = harness();
+    const u = await available(h);
+    const offline = new Error("offline");
+    h.check.mockRejectedValueOnce(offline);
+    await u.install();
+    expect([u.state(), h.install.mock.calls, h.report.mock.calls]).toEqual([{ k: "installFailed", version: "0.2.0", message: "offline" }, [], [[offline]]]);
+    await u.install();
+    expect(h.calls).toEqual(["check", "check", "install 0.2.0", "closeRegistry", "restart"]);
     u.stop();
   });
 
@@ -326,7 +396,7 @@ describe("installing", () => {
     u.stop();
   });
 
-  it("Try again after a failed install installs the same update again", async () => {
+  it("Try again after a failed install checks again and installs what it finds", async () => {
     const h = harness();
     const u = await available(h);
     h.install.mockRejectedValueOnce(new Error("connection reset"));
@@ -334,7 +404,7 @@ describe("installing", () => {
     expect(u.state()).toEqual({ k: "installFailed", version: "0.2.0", message: "connection reset" });
     await u.install();
     expect(h.install.mock.calls.map((c) => c[0])).toEqual([{ version: "0.2.0" }, { version: "0.2.0" }]);
-    expect(h.calls).toEqual(["check", "install 0.2.0", "closeRegistry", "restart"]);
+    expect(h.calls).toEqual(["check", "check", "check", "install 0.2.0", "closeRegistry", "restart"]);
     u.stop();
   });
 
@@ -350,7 +420,7 @@ describe("installing", () => {
     await u.install();
     await u.check();
     expect(h.install).toHaveBeenCalledTimes(1);
-    expect(h.check).toHaveBeenCalledTimes(1);
+    expect(h.check).toHaveBeenCalledTimes(2);
     expect(h.closeRegistry).toHaveBeenCalledTimes(1);
     u.stop();
   });
@@ -362,10 +432,11 @@ describe("installing", () => {
     h.install.mockReturnValueOnce(gate.promise);
     const first = u.install();
     await u.install();
+    await flush();
     expect(h.install).toHaveBeenCalledTimes(1);
     gate.resolve();
     await first;
-    expect(h.calls).toEqual(["check", "closeRegistry", "restart"]);
+    expect(h.calls).toEqual(["check", "check", "closeRegistry", "restart"]);
     u.stop();
   });
 
@@ -394,7 +465,7 @@ describe("installing", () => {
     expect(u.state()).toEqual({ k: "restartFailed", version: "0.2.0", line });
     await u.install();
     await u.check();
-    expect(h.calls).toEqual(["check", "install 0.2.0", "closeRegistry", "restart"]);
+    expect(h.calls).toEqual(["check", "check", "install 0.2.0", "closeRegistry", "restart"]);
     u.stop();
   });
 });
@@ -424,8 +495,9 @@ describe("installing with an installer that ends the app", () => {
     const seen: UpdateState[] = [];
     u.subscribe(() => seen.push(u.state()));
     await u.install();
-    expect(h.calls).toEqual(["check", "download 0.2.0", "closeRegistry", "start 0.2.0"]);
+    expect(h.calls).toEqual(["check", "check", "download 0.2.0", "closeRegistry", "start 0.2.0"]);
     expect(seen).toEqual([
+      { k: "checking" },
       { k: "downloading", version: "0.2.0", percent: null },
       { k: "downloading", version: "0.2.0", percent: 50 },
       { k: "installing", version: "0.2.0" },
@@ -439,7 +511,7 @@ describe("installing with an installer that ends the app", () => {
     await u.install();
     expect(u.state()).toEqual({ k: "installFailed", version: "0.2.0", message: "signature verification failed" });
     await u.install();
-    expect(h.calls).toEqual(["check", "download 0.2.0", "download 0.2.0"]);
+    expect(h.calls).toEqual(["check", "check", "download 0.2.0", "check", "download 0.2.0"]);
     u.stop();
   });
 
@@ -451,7 +523,7 @@ describe("installing with an installer that ends the app", () => {
     const line = "WebBoard 0.2.0 is not installed, because WebBoard could not save everything first: disk full. Close the window again to quit, then start WebBoard.";
     expect(downloadedButNotSaved("0.2.0", "disk full.")).toBe(line);
     expect(u.state()).toEqual({ k: "closeFailed", version: "0.2.0", line });
-    expect(h.calls).toEqual(["check", "download 0.2.0"]);
+    expect(h.calls).toEqual(["check", "check", "download 0.2.0"]);
     u.stop();
   });
 
@@ -466,7 +538,7 @@ describe("installing with an installer that ends the app", () => {
     expect(h.report.mock.calls).toEqual([[failure]]);
     await u.install();
     await u.check();
-    expect(h.calls).toEqual(["check", "download 0.2.0", "closeRegistry", "start 0.2.0"]);
+    expect(h.calls).toEqual(["check", "check", "download 0.2.0", "closeRegistry", "start 0.2.0"]);
     u.stop();
   });
 });

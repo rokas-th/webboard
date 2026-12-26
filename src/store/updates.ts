@@ -78,6 +78,12 @@ export function createUpdates<U extends { version: string }>(deps: UpdateDeps<U>
     notifyEach(listeners);
   };
 
+  const take = (update: U | "unpublished" | null): void => {
+    found = update === "unpublished" ? null : update;
+    if (update === "unpublished") set({ k: "unpublished" });
+    else set(update === null ? { k: "current", at: deps.now() } : { k: "available", version: update.version });
+  };
+
   const check = async (): Promise<void> => {
     if (installing || BUSY.has(state.k)) return;
     set({ k: "checking" });
@@ -89,22 +95,45 @@ export function createUpdates<U extends { version: string }>(deps: UpdateDeps<U>
       set({ k: "checkFailed", message: errorWhole(e) });
       return;
     }
-    if (update === "unpublished") {
-      found = null;
-      set({ k: "unpublished" });
+    take(update);
+  };
+
+  const checkBehind = async (): Promise<void> => {
+    let update: U | "unpublished" | null;
+    try {
+      update = await deps.check();
+    } catch (e) {
+      deps.report(e);
       return;
     }
-    found = update;
-    set(update === null ? { k: "current", at: deps.now() } : { k: "available", version: update.version });
+    if (installing || !KNOWN.has(state.k)) return;
+    if (state.k === "installFailed" && update !== null && update !== "unpublished" && update.version === state.version) found = update;
+    else take(update);
   };
 
   const percentOf = (downloaded: number, total: number | null): number | null =>
     total === null || total <= 0 ? null : Math.min(100, Math.floor((downloaded / total) * 100));
 
   const install = async (): Promise<void> => {
-    const update = found;
-    if (installing || update === null || (state.k !== "available" && state.k !== "installFailed")) return;
+    const known = found;
+    if (installing || known === null || !KNOWN.has(state.k)) return;
     installing = true;
+    set({ k: "checking" });
+    let update: U | "unpublished" | null;
+    try {
+      update = await deps.check();
+    } catch (e) {
+      installing = false;
+      deps.report(e);
+      set({ k: "installFailed", version: known.version, message: errorWhole(e) });
+      return;
+    }
+    if (update === null || update === "unpublished") {
+      installing = false;
+      take(update);
+      return;
+    }
+    found = update;
     const version = update.version;
     const { installer } = deps;
     const onProgress = (p: InstallProgress): void => {
@@ -154,7 +183,7 @@ export function createUpdates<U extends { version: string }>(deps: UpdateDeps<U>
     start: () => {
       if (cancelTimer !== null) throw new Error("Updates: start() while it runs");
       cancelTimer = deps.setTimer(() => {
-        if (!KNOWN.has(state.k)) void check();
+        void (KNOWN.has(state.k) ? checkBehind() : check());
       }, CHECK_EVERY_MS);
       void check();
     },
