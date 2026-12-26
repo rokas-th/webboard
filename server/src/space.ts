@@ -207,7 +207,7 @@ export class Space extends DurableObject<Env> {
     return outcome;
   }
 
-  async applyApple(write: AppleWrite, now: number): Promise<'stored' | 'stale' | 'repeat'> {
+  async applyApple(write: AppleWrite, now: number): Promise<purchases.AppleOutcome> {
     const outcome = this.ctx.storage.transactionSync(() => purchases.writeApple(this.ctx.storage.sql, now, write));
     await this.review(now);
     return outcome;

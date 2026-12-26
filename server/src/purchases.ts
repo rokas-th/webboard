@@ -161,7 +161,12 @@ function appleTables(sql: SqlStorage): void {
   sql.exec('CREATE TABLE IF NOT EXISTS apple_checks (id TEXT PRIMARY KEY, environment TEXT NOT NULL, bundle_id TEXT NOT NULL, due INTEGER NOT NULL)');
 }
 
-export function writeApple(sql: SqlStorage, now: number, write: AppleWrite): 'stored' | 'stale' | 'repeat' {
+export type AppleOutcome = 'stored' | 'stale' | 'repeat' | 'erasing';
+
+export function writeApple(sql: SqlStorage, now: number, write: AppleWrite): AppleOutcome {
+  if (metaValue(sql, 'erasing') !== null) {
+    return 'erasing';
+  }
   appleTables(sql);
   if (write.eventId !== null) {
     sql.exec('DELETE FROM seen_events WHERE at <= ?', now - SEEN_EVENT_MS);

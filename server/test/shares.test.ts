@@ -121,9 +121,9 @@ describe('shares', () => {
       asked.push(shareId);
       throw new Error('create failed');
     });
-    await expect(
-      send('/v1/shares', { token: owner.token, body: { plan: newDoc(), ownerName: 'Mira', deviceName: 'Mac' } }),
-    ).rejects.toThrow('create failed');
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await refused('/v1/shares', { token: owner.token, body: { plan: newDoc(), ownerName: 'Mira', deviceName: 'Mac' } }, 500, 'internal');
+    expect(logged).toHaveBeenCalledWith('Worker: POST /v1/shares failed', expect.objectContaining({ message: 'create failed' }));
     expect(await rows(owner.account, 'SELECT id FROM shares')).toEqual([]);
     expect(asked).toHaveLength(1);
     expect(await rows(asked[0], 'SELECT ended_at FROM share')).toEqual([{ ended_at: expect.any(Number) }]);
@@ -689,7 +689,7 @@ describe('shares', () => {
   });
 
   it('cleans up a half-created share later and reports the first error', async () => {
-    silence();
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const account = await subscriber();
     const stub = env.Space.getByName(account.account);
     const body = { plan: newDoc(), ownerName: 'Mira', deviceName: 'Mac' };
@@ -697,7 +697,8 @@ describe('shares', () => {
       vi.spyOn(space.shares, 'create').mockRejectedValueOnce(new Error('create failed'));
       vi.spyOn(space.shares, 'end').mockRejectedValueOnce(new Error('cleanup failed'));
     });
-    await expect(send('/v1/shares', { token: account.token, body })).rejects.toThrow('create failed');
+    await refused('/v1/shares', { token: account.token, body }, 500, 'internal');
+    expect(logged).toHaveBeenCalledWith('Worker: POST /v1/shares failed', expect.objectContaining({ message: 'create failed' }));
     expect(await rows(account.account, 'SELECT kind FROM share_pending')).toEqual([{ kind: 'opening' }]);
     expect(await alarmOf(account.account)).toBeLessThanOrEqual(Date.now() + 60_000);
     const early = await send('/v1/shares', { token: account.token, body });

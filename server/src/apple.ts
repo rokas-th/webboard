@@ -365,16 +365,20 @@ export function appleWrite(pair: ApplePair, now: number, eventAt: number, eventI
   };
 }
 
+function cannotAsk(error: 'apple_not_configured' | 'apple_key_refused'): Failure {
+  return {
+    ok: false,
+    status: 500,
+    error,
+    message: 'The sync server cannot ask the App Store at the moment, so the purchase is not applied yet. The App Store keeps it.',
+  };
+}
+
 export function appleSecrets(env: Partial<Record<(typeof SECRET_NAMES)[number], string>>): Result<AppleSecrets> {
   const missing = SECRET_NAMES.filter((name) => env[name] === undefined || env[name] === '');
   if (missing.length > 0) {
-    const failure: Failure = {
-      ok: false,
-      status: 500,
-      error: 'apple_not_configured',
-      message: `The server cannot ask the App Store: ${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} not set. Run wrangler secret put for each.`,
-    };
-    return failure;
+    console.error(`Apple: ${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} not set. Run wrangler secret put for each.`);
+    return cannotAsk('apple_not_configured');
   }
   return { ok: true, value: { key: String(env.APPLE_IAP_KEY), keyId: String(env.APPLE_IAP_KEY_ID), issuerId: String(env.APPLE_ISSUER_ID) } };
 }
@@ -446,13 +450,10 @@ export async function subscriptionStatus(
     return { ok: true, value: null };
   }
   if (response.status === 401 || response.status === 403) {
-    console.error(`Apple: the App Store Server API refused the In-App Purchase key with ${response.status}`);
-    return {
-      ok: false,
-      status: 500,
-      error: 'apple_key_refused',
-      message: `The App Store refused the server's In-App Purchase key (${response.status}). Check APPLE_IAP_KEY, APPLE_IAP_KEY_ID and APPLE_ISSUER_ID.`,
-    };
+    console.error(
+      `Apple: the App Store Server API refused the In-App Purchase key with ${response.status}. Check APPLE_IAP_KEY, APPLE_IAP_KEY_ID and APPLE_ISSUER_ID.`,
+    );
+    return cannotAsk('apple_key_refused');
   }
   if (response.status !== 200) {
     return unconfirmed(originalTransactionId, `the App Store answered ${response.status}`);

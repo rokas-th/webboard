@@ -26,6 +26,8 @@ const DAY = 86_400_000;
 const HOUR = 3_600_000;
 const BUNDLE = 'org.rokass.webboard';
 const YEARLY = 'org.rokass.webboard.sync.year';
+const CANNOT_ASK = 'The sync server cannot ask the App Store at the moment, so the purchase is not applied yet. The App Store keeps it.';
+const FAILED = { error: 'internal', message: 'The sync server could not finish this request. Try again later.' };
 const SUITE = 'org.rokass.webboard.suite.year';
 
 let chain: Chain;
@@ -339,6 +341,7 @@ describe('POST /v1/apple/claim', () => {
     const otid = newTransactionId();
     const jws = await signJws(chain, transaction({ originalTransactionId: otid }));
     const api = apple();
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const missing = [
       [{ ...env }, 'APPLE_IAP_KEY, APPLE_IAP_KEY_ID, APPLE_ISSUER_ID are'],
       [{ ...configured(), APPLE_IAP_KEY_ID: undefined }, 'APPLE_IAP_KEY_ID is'],
@@ -348,11 +351,10 @@ describe('POST /v1/apple/claim', () => {
       await done;
       const response = await claim(jws, api.deps, environment);
       expect(response.status).toBe(500);
-      expect(await json(response)).toEqual({
-        error: 'apple_not_configured',
-        message: `The server cannot ask the App Store: ${named} not set. Run wrangler secret put for each.`,
-      });
+      expect(await json(response)).toEqual({ error: 'apple_not_configured', message: CANNOT_ASK });
+      expect(logged).toHaveBeenLastCalledWith(`Apple: ${named} not set. Run wrangler secret put for each.`);
     }, Promise.resolve());
+    logged.mockRestore();
     expect(api.calls).toEqual([]);
     expect(await holderOf('apple:' + otid)).toBeNull();
     expect(appleSecrets(configured())).toEqual({ ok: true, value: secrets });
@@ -818,12 +820,12 @@ describe('fix round: hostile and malformed signed data', () => {
 });
 
 describe('fix round: Status API outcomes', () => {
-  async function claimAgainst(answer: Answer): Promise<{ response: Response; otid: string }> {
+  async function claimAgainst(answer: Answer): Promise<{ response: Response; otid: string; lines: unknown[][] }> {
     const otid = newTransactionId();
     const jws = await signJws(chain, transaction({ originalTransactionId: otid }));
     const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     try {
-      return { response: await claim(jws, apple(answer).deps), otid };
+      return { response: await claim(jws, apple(answer).deps), otid, lines: [...logged.mock.calls] };
     } finally {
       logged.mockRestore();
     }
@@ -841,31 +843,25 @@ describe('fix round: Status API outcomes', () => {
     expect(check.due).toBeLessThanOrEqual(Date.now() + RECHECK_MS);
   });
 
-  it('lets any other error of the call propagate', async () => {
-    await expect(
-      claimAgainst(() => {
-        throw new RangeError('a bug in the caller');
-      }),
-    ).rejects.toThrow('a bug in the caller');
+  it('answers any other error of the call with a plain 500, logs it and writes nothing', async () => {
+    const bug = new RangeError('a bug in the caller');
+    const { response, otid, lines } = await claimAgainst(() => {
+      throw bug;
+    });
+    expect([response.status, await json(response)]).toEqual([500, FAILED]);
+    expect(lines).toEqual([['Worker: POST /v1/apple/claim failed', bug]]);
+    expect(await holderOf('apple:' + otid)).toBeNull();
   });
 
   it('answers 500 apple_key_refused for 401 and 403 and writes nothing', async () => {
-    const outcomes = await Promise.all(
-      [401, 403].map(async (status) => {
-        const { response, otid } = await claimAgainst(() => new Response('', { status }));
-        return { status: response.status, body: await json(response), holder: await holderOf('apple:' + otid), code: status };
-      }),
-    );
-    outcomes.forEach(({ status, body, holder, code }) =>
-      expect({ status, body, holder }).toEqual({
-        status: 500,
-        body: {
-          error: 'apple_key_refused',
-          message: `The App Store refused the server's In-App Purchase key (${code}). Check APPLE_IAP_KEY, APPLE_IAP_KEY_ID and APPLE_ISSUER_ID.`,
-        },
-        holder: null,
-      }),
-    );
+    for (const code of [401, 403]) {
+      const { response, otid, lines } = await claimAgainst(() => new Response('', { status: code }));
+      expect([response.status, await json(response)]).toEqual([500, { error: 'apple_key_refused', message: CANNOT_ASK }]);
+      expect(await holderOf('apple:' + otid)).toBeNull();
+      expect(lines).toEqual([
+        [`Apple: the App Store Server API refused the In-App Purchase key with ${code}. Check APPLE_IAP_KEY, APPLE_IAP_KEY_ID and APPLE_ISSUER_ID.`],
+      ]);
+    }
   });
 
   it('refuses with bad_proof and writes nothing for 404, 429, another 4xx, a body without the transaction, an unreadable body, a body that fails verification, and a mismatched transaction', async () => {
@@ -958,10 +954,29 @@ describe('fix round: reconcile, account creation and summaries', () => {
     expect(await holderOf('apple:' + otid)).toBeNull();
     failing.mockRejectedValue(new Error('create failed'));
     const thrown = newTransactionId();
-    await expect(claim(await signJws(chain, transaction({ originalTransactionId: thrown })), apple().deps)).rejects.toThrow('create failed');
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const unexpected = await claim(await signJws(chain, transaction({ originalTransactionId: thrown })), apple().deps);
+    expect([unexpected.status, await json(unexpected)]).toEqual([500, FAILED]);
+    expect(logged).toHaveBeenCalledWith('Worker: POST /v1/apple/claim failed', expect.objectContaining({ message: 'create failed' }));
+    logged.mockRestore();
     expect(await holderOf('apple:' + thrown)).toBeNull();
     failing.mockRestore();
     expect(await linkCount()).toBe(before);
+  });
+
+  it('answers a claim and a notification while the account is being erased, without a 500', async () => {
+    const owner = await newAccount();
+    const otid = newTransactionId();
+    const jws = await signJws(chain, transaction({ originalTransactionId: otid, appAccountToken: owner.linkId }));
+    expect((await attach(owner.token, jws, apple().deps)).status).toBe(200);
+    await runInDurableObject(env.Space.getByName(owner.account), (space: Space, state) => {
+      state.storage.sql.exec("INSERT INTO meta (key, value) VALUES ('erasing', '1')");
+      vi.spyOn(space, 'review').mockResolvedValue(undefined);
+    });
+    const refused = await claim(jws, apple().deps);
+    expect([refused.status, await json(refused)]).toEqual([410, { error: 'gone', message: 'This account is being deleted.' }]);
+    const renewed = await notification('DID_RENEW', null, transaction({ originalTransactionId: otid }), renewal({ originalTransactionId: otid }));
+    expect((await notify(renewed, apple().deps)).status).toBe(200);
   });
 
   it('answers a summary notification 200 and records it as ignored', async () => {

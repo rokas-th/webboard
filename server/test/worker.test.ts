@@ -11,14 +11,7 @@ import { newDoc, roomExists } from './helpers';
 
 const ORIGIN = 'https://webboard.rokass.org';
 const SECRET = env.SETUP_SECRET;
-const NOT_CONFIGURED = {
-  error: 'not_configured',
-  message: 'The server has no setup secret. Run wrangler secret put SETUP_SECRET.',
-};
-const SHORT_SECRET = {
-  error: 'not_configured',
-  message: "The server's setup secret is shorter than 32 bytes. Run wrangler secret put SETUP_SECRET with at least 32 characters.",
-};
+const NOT_CONFIGURED = { error: 'not_configured', message: 'Sync is not set up on this server.' };
 const BAD_SECRET = { error: 'unauthorized', message: 'The setup secret is not correct.' };
 const UNKNOWN_DEVICE = { error: 'unauthorized', message: 'This device is not known to the space. Set up sync again.' };
 const NO_ADDRESS = { error: 'bad_request', message: 'The request carries no client address.' };
@@ -127,6 +120,8 @@ async function claimed(code: string): Promise<void> {
   expect(await json(response)).toMatchObject({ deviceId: device });
 }
 
+const FAILED = { error: 'internal', message: 'The sync server could not finish this request. Try again later.' };
+
 describe('the worker', () => {
   const clients: TestClient[] = [];
 
@@ -157,19 +152,41 @@ describe('the worker', () => {
       upgrade('/parties/room/' + doc + '?ticket=t'),
       request('/nope'),
     ];
-    const cases: [string | undefined, typeof NOT_CONFIGURED][] = [
-      [undefined, NOT_CONFIGURED],
-      ['', SHORT_SECRET],
-      ['x'.repeat(8), SHORT_SECRET],
-      ['x'.repeat(31), SHORT_SECRET],
-      ['é'.repeat(15) + 'x', SHORT_SECRET],
+    const missing = 'Worker: SETUP_SECRET is not set. Run wrangler secret put SETUP_SECRET.';
+    const short = 'Worker: SETUP_SECRET is shorter than 32 bytes. Run wrangler secret put SETUP_SECRET with at least 32 characters.';
+    const cases: [string | undefined, string][] = [
+      [undefined, missing],
+      ['', short],
+      ['x'.repeat(8), short],
+      ['x'.repeat(31), short],
+      ['é'.repeat(15) + 'x', short],
     ];
-    for (const [secret, body] of cases) {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    for (const [secret, line] of cases) {
       for (const req of requests()) {
-        await refused(await handle(req, { ...env, SETUP_SECRET: secret }), 503, body);
+        logged.mockClear();
+        await refused(await handle(req, { ...env, SETUP_SECRET: secret }), 503, NOT_CONFIGURED);
+        expect(logged.mock.calls).toEqual([[line]]);
       }
     }
     expect(await roomExists(doc)).toBe(false);
+  });
+
+  it('answers an unexpected error with a JSON 500 that names no detail, and logs the error', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const fault = new Error('SQLITE_FULL in table devices');
+    const broken = {
+      ...env,
+      get Space(): never {
+        throw fault;
+      },
+    };
+    await refused(await handle(request('/devices', { token: 'tok' }), broken), 500, FAILED);
+    await refused(await handle(upgrade('/parties/room/' + newDoc() + '?ticket=t'), broken), 500, FAILED);
+    expect(logged.mock.calls).toEqual([
+      ['Worker: GET /devices failed', fault],
+      [expect.stringMatching(/^Worker: GET \/parties\/room\/[^?]+ failed$/), fault],
+    ]);
   });
 
   it('a setup secret is counted in UTF-8 bytes, not characters', async () => {

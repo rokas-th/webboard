@@ -94,7 +94,7 @@ describe('auth', () => {
         ok: false,
         status: 503,
         error: 'not_configured',
-        message: 'The server has no setup secret. Run wrangler secret put SETUP_SECRET.',
+        message: 'Sync is not set up on this server.',
       };
       expect(await enrol(storage, T, undefined, 'x'.repeat(31), DEV_A, 'Mac', '1.1.1.1')).toEqual(refused);
       expect(await enrol(storage, T, undefined, SECRET, 'short', 'Mac', '1.1.1.1')).toEqual(refused);
@@ -108,7 +108,7 @@ describe('auth', () => {
         ok: false,
         status: 503,
         error: 'not_configured',
-        message: "The server's setup secret is shorter than 32 bytes. Run wrangler secret put SETUP_SECRET with at least 32 characters.",
+        message: 'Sync is not set up on this server.',
       };
       const short = 'x'.repeat(31);
       const wideShort = 'é'.repeat(15) + 'x';

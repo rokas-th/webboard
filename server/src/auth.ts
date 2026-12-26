@@ -119,13 +119,7 @@ const NOT_CONFIGURED: Failure = {
   ok: false,
   status: 503,
   error: 'not_configured',
-  message: 'The server has no setup secret. Run wrangler secret put SETUP_SECRET.',
-};
-const SHORT_SECRET: Failure = {
-  ok: false,
-  status: 503,
-  error: 'not_configured',
-  message: "The server's setup secret is shorter than 32 bytes. Run wrangler secret put SETUP_SECRET with at least 32 characters.",
+  message: 'Sync is not set up on this server.',
 };
 const BAD_DEVICE_ID: Failure = {
   ok: false,
@@ -214,10 +208,12 @@ function base64url(bytes: Uint8Array): string {
 
 export function configuredSecret(setupSecret: string | undefined): Result<string> {
   if (setupSecret === undefined) {
+    console.error('Worker: SETUP_SECRET is not set. Run wrangler secret put SETUP_SECRET.');
     return NOT_CONFIGURED;
   }
   if (new TextEncoder().encode(setupSecret).length < MIN_SECRET_BYTES) {
-    return SHORT_SECRET;
+    console.error('Worker: SETUP_SECRET is shorter than 32 bytes. Run wrangler secret put SETUP_SECRET with at least 32 characters.');
+    return NOT_CONFIGURED;
   }
   return { ok: true, value: setupSecret };
 }

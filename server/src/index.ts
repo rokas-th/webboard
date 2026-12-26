@@ -95,6 +95,7 @@ const BAD_DOC = 'The document id is not valid. Update WebBoard on this device.';
 const WRONG_ACCOUNT = 'This plan belongs to another sync account.';
 const BAD_DEVICE_ID = 'The device id is not valid. Update WebBoard on this device.';
 const MOVE_NOT_BUILT = 'This device is already in a sync account. Moving it to another account is not available yet.';
+const FAILED = 'The sync server could not finish this request. Try again later.';
 const BAD_ROLE = 'The role is not editor or viewer.';
 const BAD_TICKET = 'The connection ticket is unknown, used or expired. Connect again.';
 
@@ -1023,7 +1024,7 @@ async function room(req: Request, env: Env, pathname: string, name: string): Pro
   return routed;
 }
 
-export async function handle(req: Request, env: Config, apple: AppleDeps = PRODUCTION_APPLE): Promise<Response> {
+async function dispatch(req: Request, env: Config, pathname: string, apple: AppleDeps): Promise<Response> {
   const secret = configuredSecret(env.SETUP_SECRET);
   if (!secret.ok) {
     return answer(secret);
@@ -1031,9 +1032,18 @@ export async function handle(req: Request, env: Config, apple: AppleDeps = PRODU
   if (!hasSecret(env)) {
     throw new Error('The setup secret passed its check but is missing from the environment.');
   }
-  const pathname = new URL(req.url).pathname;
   const roomPath = ROOM_PATH.exec(pathname);
   return roomPath === null ? api(req, env, pathname, apple) : room(req, env, pathname, roomPath[1]);
+}
+
+export async function handle(req: Request, env: Config, apple: AppleDeps = PRODUCTION_APPLE): Promise<Response> {
+  const { pathname } = new URL(req.url);
+  try {
+    return await dispatch(req, env, pathname, apple);
+  } catch (error) {
+    console.error(`Worker: ${req.method} ${pathname} failed`, error);
+    return refuse(500, 'internal', FAILED);
+  }
 }
 
 export default { fetch: (req: Request, env: Config): Promise<Response> => handle(req, env) };
