@@ -536,6 +536,20 @@ describe('POST /v1/apple/claim', () => {
     expect(within.status).toBe(200);
   });
 
+  it('refuses the last purchase of a subscription that ended longer ago than the longest grace period, also while the App Store answers', async () => {
+    const ended = async (days: number): Promise<Response> => {
+      const otid = newTransactionId();
+      const last = transaction({ originalTransactionId: otid, purchaseDate: Date.now() - 100 * DAY, expiresDate: Date.now() - days * DAY });
+      const api = apple(() => statusAnswer(otid, last, renewal({ originalTransactionId: otid, autoRenewStatus: 0 })));
+      return claim(await signJws(chain, last), api.deps);
+    };
+    const [over, within] = [await ended(29), await ended(27)];
+    expect([over.status, (await json(over)).error]).toEqual([409, 'stale_proof']);
+    expect(within.status).toBe(200);
+    const entitled = await json(await handle(request('/v1/entitlement', { token: String((await json(within)).token) }), env));
+    expect(entitled.sources).toEqual([expect.objectContaining({ state: 'lapsed' })]);
+  });
+
   it('refuses a device that already holds a token: moving between accounts is not built', async () => {
     const owner = await newAccount();
     const response = await handle(

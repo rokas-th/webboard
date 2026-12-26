@@ -350,10 +350,10 @@ export function fromApple(transaction: AppleTransaction, renewal: AppleRenewal |
 }
 
 export function ofThisPeriod(posted: AppleTransaction, current: AppleTransaction | null, now: number): boolean {
-  if (current === null) {
-    return posted.expiresDate + LONGEST_GRACE_MS > now;
+  if ((current ?? posted).expiresDate + LONGEST_GRACE_MS <= now) {
+    return false;
   }
-  return posted.transactionId === current.transactionId || posted.signedDate >= current.purchaseDate - EARLY_SIGNED_MS;
+  return current === null || posted.transactionId === current.transactionId || posted.signedDate >= current.purchaseDate - EARLY_SIGNED_MS;
 }
 
 export function asksFirst(notificationType: string, transaction: AppleTransaction): boolean {
