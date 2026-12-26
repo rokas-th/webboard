@@ -26,6 +26,8 @@ const MAX_CLAIM_FAILURES_PER_IP = 5;
 const PROOF_WINDOW_MS = 600_000;
 const MAX_PROOFS_PER_IP = 60;
 const MAX_PROOFS_PER_COPY = 30;
+const MAX_LINKED_PER_ACCOUNT = 20;
+const MAX_LINK_IDS = 10;
 const LONGEST_WINDOW_MS = Math.max(ACCOUNT_WINDOW_MS, CLAIM_WINDOW_MS, PROOF_WINDOW_MS);
 
 const BAD_LINK_CODE: Failure = {
@@ -45,6 +47,9 @@ export function directorySchema(sql: SqlStorage): void {
     sql.exec('ALTER TABLE purchases ADD COLUMN proven INTEGER NOT NULL DEFAULT 1');
   }
   sql.exec('CREATE TABLE IF NOT EXISTS links (link_id TEXT PRIMARY KEY, account TEXT NOT NULL)');
+  if (!hasColumn(sql, 'links', 'created_at')) {
+    sql.exec('ALTER TABLE links ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0');
+  }
   sql.exec('CREATE TABLE IF NOT EXISTS codes (hash TEXT PRIMARY KEY, account TEXT NOT NULL, expires_at INTEGER NOT NULL, used_at INTEGER)');
   sql.exec('CREATE TABLE IF NOT EXISTS recovery (hash TEXT PRIMARY KEY, account TEXT NOT NULL)');
   sql.exec('CREATE TABLE IF NOT EXISTS attempts (scope TEXT NOT NULL, at INTEGER NOT NULL)');
@@ -107,7 +112,7 @@ export class Directory extends DurableObject<Env> {
         return limited('Too many new accounts from this address.', wait);
       }
       record(sql, scope, now);
-      sql.exec('INSERT INTO links (link_id, account) VALUES (?, ?)', linkId, accountId);
+      sql.exec('INSERT INTO links (link_id, account, created_at) VALUES (?, ?, ?)', linkId, accountId, now);
       return { ok: true, value: { account: accountId } };
     });
   }
@@ -142,8 +147,15 @@ export class Directory extends DurableObject<Env> {
         .exec('SELECT account FROM codes WHERE hash = ? AND used_at IS NULL AND expires_at > ?', hash, now)
         .toArray();
       if (found.length > 0) {
+        const account = text(found[0], 'account');
+        const linked = 'linked:' + account;
+        const full = retryAfter(sql, linked, MAX_LINKED_PER_ACCOUNT, ACCOUNT_WINDOW_MS, now);
+        if (full !== null) {
+          return limited('Too many devices joined this account by a link code.', full);
+        }
+        record(sql, linked, now);
         sql.exec('UPDATE codes SET used_at = ? WHERE hash = ?', now, hash);
-        return { ok: true, value: { account: text(found[0], 'account') } };
+        return { ok: true, value: { account } };
       }
       const wait = retryAfter(sql, scope, MAX_CLAIM_FAILURES_PER_IP, CLAIM_WINDOW_MS, now);
       if (wait !== null) {
@@ -215,7 +227,7 @@ export class Directory extends DurableObject<Env> {
         return { ok: true, value: { kind: 'named', account: named, used: holdsProven(sql, named) } };
       }
       record(sql, scope, now);
-      sql.exec('INSERT INTO links (link_id, account) VALUES (?, ?)', fresh.linkId, fresh.account);
+      sql.exec('INSERT INTO links (link_id, account, created_at) VALUES (?, ?, ?)', fresh.linkId, fresh.account, now);
       sql.exec(
         'INSERT INTO purchases (key, account, proven) VALUES (?, ?, 1) ON CONFLICT (key) DO UPDATE SET account = excluded.account, proven = 1',
         key,
@@ -241,12 +253,23 @@ export class Directory extends DurableObject<Env> {
   }
 
   async addLink(linkId: string, account: string): Promise<void> {
-    this.ctx.storage.sql.exec(
-      'INSERT INTO links (link_id, account) SELECT ?, ? WHERE EXISTS (SELECT 1 FROM links WHERE account = ?) ON CONFLICT (link_id) DO NOTHING',
-      linkId,
-      account,
-      account,
-    );
+    const now = Date.now();
+    this.ctx.storage.transactionSync(() => {
+      const sql = this.ctx.storage.sql;
+      sql.exec(
+        'INSERT INTO links (link_id, account, created_at) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM links WHERE account = ?) ON CONFLICT (link_id) DO NOTHING',
+        linkId,
+        account,
+        now,
+        account,
+      );
+      sql.exec(
+        'DELETE FROM links WHERE account = ? AND link_id NOT IN (SELECT link_id FROM links WHERE account = ? ORDER BY created_at DESC, rowid DESC LIMIT ?)',
+        account,
+        account,
+        MAX_LINK_IDS,
+      );
+    });
   }
 
   async knows(account: string): Promise<boolean> {

@@ -709,6 +709,65 @@ describe('POST /v1/apple/transactions', () => {
     expect(await linkId()).not.toBe(owner.linkId);
   });
 
+  const issue = async (owner: Account): Promise<string> => String((await json(await handle(request('/v1/link/code', { method: 'POST', token: owner.token }), env))).code);
+  const link = (code: string, dev: Record<string, string>): Promise<Response> => handle(request('/v1/link/claim', { method: 'POST', body: { code, device: dev } }), env);
+  const drop = (owner: Account, id: string): Promise<Response> => handle(request('/devices/' + id, { method: 'DELETE', token: owner.token }), env);
+  const linksOf = (account: string): Promise<string[]> =>
+    runInDurableObject(env.Directory.getByName(DIRECTORY_NAME), (_directory, state) =>
+      state.storage.sql.exec('SELECT link_id FROM links WHERE account = ? ORDER BY rowid', account).toArray().map((row) => String(row.link_id)),
+    );
+
+  it('keeps the newest ten link ids of an account, and a purchase that names any of them still attaches', async () => {
+    const owner = await newAccount();
+    const names = await Array.from({ length: 12 }).reduce<Promise<string[]>>(async (done) => {
+      const known = await done;
+      const phone = device();
+      expect((await link(await issue(owner), phone)).status).toBe(200);
+      expect((await drop(owner, phone.id)).status).toBe(200);
+      const { linkId } = await json(await handle(request('/v1/entitlement', { token: owner.token }), env));
+      return [...known, String(linkId)];
+    }, Promise.resolve([owner.linkId]));
+    expect(new Set(names).size).toBe(13);
+    expect(await linksOf(owner.account)).toEqual(names.slice(-10));
+    const attached = await attach(owner.token, await signJws(chain, transaction({ originalTransactionId: newTransactionId(), appAccountToken: names[3] })), apple().deps);
+    expect(attached.status).toBe(200);
+  });
+
+  it('keeps the link ids stored before the server knew their age, and drops the oldest of them first', async () => {
+    const owner = await newAccount();
+    const older = Array.from({ length: 10 }, () => crypto.randomUUID());
+    await runInDurableObject(env.Directory.getByName(DIRECTORY_NAME), (_directory, state) => {
+      const { sql } = state.storage;
+      sql.exec('DROP TABLE links');
+      sql.exec('CREATE TABLE links (link_id TEXT PRIMARY KEY, account TEXT NOT NULL)');
+      older.forEach((id) => sql.exec('INSERT INTO links (link_id, account) VALUES (?, ?)', id, owner.account));
+      directorySchema(sql);
+      directorySchema(sql);
+    });
+    const phone = device();
+    expect((await link(await issue(owner), phone)).status).toBe(200);
+    expect((await drop(owner, phone.id)).status).toBe(200);
+    const { linkId } = await json(await handle(request('/v1/entitlement', { token: owner.token }), env));
+    expect(await linksOf(owner.account)).toEqual([...older.slice(1), linkId]);
+  });
+
+  it('takes twenty devices by link code into one account in an hour, and leaves the next code unused', async () => {
+    const owner = await newAccount();
+    const phone = device();
+    const answers = await Array.from({ length: 20 }).reduce<Promise<number[]>>(async (done) => [...(await done), (await link(await issue(owner), phone)).status], Promise.resolve([]));
+    expect(answers).toEqual(Array<number>(20).fill(200));
+    const code = await issue(owner);
+    const refused = await link(code, phone);
+    expect([refused.status, await json(refused)]).toEqual([429, { error: 'rate_limited', message: 'Too many devices joined this account by a link code.' }]);
+    expect(Number(refused.headers.get('Retry-After'))).toBeGreaterThan(3000);
+    await runInDurableObject(env.Directory.getByName(DIRECTORY_NAME), (_directory, state) => {
+      state.storage.sql.exec('UPDATE attempts SET at = at - ? WHERE scope = ?', HOUR, 'linked:' + owner.account);
+    });
+    expect((await link(code, phone)).status).toBe(200);
+    const other = await newAccount();
+    expect((await link(await issue(other), device())).status).toBe(200);
+  });
+
   it('refuses the original space, which takes no purchase', async () => {
     const enrolled = await handle(
       request('/space', { method: 'POST', token: env.SETUP_SECRET, body: { deviceId: randomBase64url(8), deviceName: 'Mac' } }),
