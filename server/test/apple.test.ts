@@ -1375,6 +1375,79 @@ describe('fix round: reconcile, account creation and summaries', () => {
     expect((await notify(await notification('SUBSCRIBED', null, bought, renewal({ originalTransactionId: bought.originalTransactionId })), apple().deps)).status).toBe(200);
   });
 
+  async function named(): Promise<{ owner: Account; otid: string; tx: Record<string, unknown>; key: string }> {
+    const owner = await newAccount();
+    const otid = newTransactionId();
+    const tx = transaction({ originalTransactionId: otid, appAccountToken: owner.linkId });
+    expect((await notify(await notification('SUBSCRIBED', 'INITIAL_BUY', tx, renewal({ originalTransactionId: otid })), apple().deps)).status).toBe(200);
+    expect(await sourceRows(owner.account)).toHaveLength(1);
+    return { owner, otid, tx, key: 'apple:' + otid };
+  }
+
+  it.each([
+    ['answers', 200],
+    ['is down', 503],
+    ['refuses', 404],
+  ])('a reconcile whose purchase moves to another account meanwhile writes nothing back when the App Store %s', async (_name, status) => {
+    const { owner, otid, tx, key } = await named();
+    const jws = await signJws(chain, tx);
+    let taken = '';
+    const api = apple(async () => {
+      taken = String((await json(await claim(jws, apple().deps))).account);
+      return status === 200 ? statusAnswer(otid, { ...tx, signedDate: Date.now() }, renewal({ originalTransactionId: otid })) : new Response('', { status });
+    });
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await runInDurableObject(env.Space.getByName(owner.account), async (space: Space, state) => {
+      state.storage.sql.exec('UPDATE apple_checks SET due = 1');
+      space.apple = api.deps;
+      space.appleKeys = () => ({ ok: true, value: secrets });
+      await space.review(Date.now());
+    });
+    logged.mockRestore();
+    expect([api.calls.length, taken === owner.account, await holderOf(key)]).toEqual([1, false, taken]);
+    expect([await sourceRows(owner.account), await checksOf(owner.account)]).toEqual([[], []]);
+    expect(await sourceRows(taken)).toHaveLength(1);
+  });
+
+  it.each([
+    ['answers', 200, 'revoked'],
+    ['is down', 503, 'active'],
+  ])('a refund notice whose purchase moves to another account meanwhile reaches that account when the App Store %s', async (_name, status, state) => {
+    const { owner, otid, tx, key } = await named();
+    const jws = await signJws(chain, tx);
+    const refunded = { ...tx, revocationDate: Date.now(), signedDate: Date.now() + 1000 };
+    let taken = '';
+    const api = apple(async () => {
+      taken = String((await json(await claim(jws, apple().deps))).account);
+      return status === 200 ? statusAnswer(otid, refunded, renewal({ originalTransactionId: otid })) : new Response('', { status });
+    });
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect((await notify(await notification('REFUND', null, refunded, renewal({ originalTransactionId: otid })), api.deps)).status).toBe(200);
+    logged.mockRestore();
+    expect([api.calls.length, await holderOf(key)]).toEqual([1, taken]);
+    expect([await sourceRows(owner.account), await checksOf(owner.account)]).toEqual([[], []]);
+    expect(await sourceRows(taken)).toEqual([expect.objectContaining({ state })]);
+  });
+
+  it('a notice between the release and the move is sent again by Apple, and an account that proves the purchase takes notices again', async () => {
+    const { owner, otid, tx, key } = await named();
+    const renewed = (): Promise<string> => notification('DID_RENEW', null, { ...tx, signedDate: Date.now() }, renewal({ originalTransactionId: otid }));
+    const release = (): Promise<unknown> => env.Space.getByName(owner.account).releasePurchase(key, randomBase64url(8), false);
+    await release();
+    const early = await notify(await renewed(), apple().deps);
+    expect([early.status, await json(early)]).toEqual([503, { error: 'purchase_busy', message: 'This purchase is being set up by another request. Try again in a minute.' }]);
+    expect(await sourceRows(owner.account)).toEqual([]);
+    await runInDurableObject(env.Space.getByName(owner.account), (_space, state) => {
+      state.storage.sql.exec('UPDATE released SET at = at - 600000');
+    });
+    expect((await notify(await renewed(), apple().deps)).status).toBe(200);
+    expect(await sourceRows(owner.account)).toHaveLength(1);
+    await release();
+    expect((await attach(owner.token, await signJws(chain, tx), apple().deps)).status).toBe(200);
+    expect((await notify(await renewed(), apple().deps)).status).toBe(200);
+    expect(await sourceRows(owner.account)).toEqual([expect.objectContaining({ renews: 1 })]);
+  });
+
   it('answers a summary notification 200 and records it as ignored', async () => {
     const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
     const signedPayload = await signJws(chain, {

@@ -21,7 +21,7 @@ import {
   type AppleWrite,
 } from './apple';
 import type { ProofReason } from './x509';
-import { BAD_DOC as BAD_PLAN, configuredSecret, DEVICE_ID, ERASING, PLAN_DOC, randomBase64url, type DeviceInfo, type ErrorCode, type Failure, type Linked, type Result } from './auth';
+import { BAD_DOC as BAD_PLAN, configuredSecret, DEVICE_ID, ERASING, PLAN_DOC, PURCHASE_BUSY, randomBase64url, type DeviceInfo, type ErrorCode, type Failure, type Linked, type Result } from './auth';
 import type { Restored } from './directory';
 import { directory, isShareId, ORIGINAL_SPACE, roomJurisdiction, shareIdFrom, shareOfRoom, spaceOf } from './places';
 import { WRONG_SHARE, type InviteAsk, type MemberEdit, type ShareAdmission } from './shares';
@@ -61,6 +61,7 @@ const UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false });
 const ACCOUNT_ID = /^[A-Za-z0-9_-]{11}$/;
 const TOKEN_SECRET = /^[A-Za-z0-9_-]{43}$/;
 const AFTER_ROW = /^\d{1,15}$/;
+const HOLDER_ROUNDS = 4;
 const ACCOUNT_ROOM = /^([A-Za-z0-9_-]{11})\.(?:[A-Za-z0-9_-]{11}|ix-[A-Za-z0-9_-]{11})$/;
 const APPS = ['webboard', 'webhub', 'websync'];
 const PLATFORMS = ['ios', 'macos', 'linux', 'windows'];
@@ -429,6 +430,29 @@ function purchaseHolder(env: Env, account: string): DurableObjectStub<Space> {
   return spaceOf(env, account);
 }
 
+type Told = Awaited<ReturnType<Space['applyApple']>> | Awaited<ReturnType<Space['recheckApple']>>;
+
+function noticedOwner(env: Env, { originalTransactionId, appAccountToken }: AppleTransaction): Promise<string | null> {
+  return directory(env).notifiedPurchase(purchaseKey(originalTransactionId), appAccountToken);
+}
+
+async function tellHolder(
+  env: Env,
+  owner: string | null,
+  transaction: AppleTransaction,
+  tell: (holder: DurableObjectStub<Space>) => Promise<Told>,
+  rounds: number = HOLDER_ROUNDS,
+): Promise<Response> {
+  if (owner === null) {
+    return new Response(null, { status: 200 });
+  }
+  const told = await tell(purchaseHolder(env, owner));
+  if (told !== 'released') {
+    return new Response(null, { status: 200 });
+  }
+  return rounds > 1 ? tellHolder(env, await noticedOwner(env, transaction), transaction, tell, rounds - 1) : answer(PURCHASE_BUSY);
+}
+
 const ROUTES: readonly Route[] = [
   {
     path: /^\/space$/,
@@ -710,11 +734,11 @@ const ROUTES: readonly Route[] = [
       if (kind === 'created') {
         const linked = await openedAccount(env, account, fresh.linkId, device);
         if (linked.ok) {
-          await stub.applyApple(write, now);
+          await stub.applyApple(write, now, 'holder');
         }
         return joined(account, linked);
       }
-      if ((await stub.applyApple(write, now)) === 'erasing') {
+      if ((await stub.applyApple(write, now, 'holder')) === 'erasing') {
         return answer(ERASING);
       }
       return joined(account, await stub.join(device, 'purchase'));
@@ -765,7 +789,7 @@ const ROUTES: readonly Route[] = [
       if (attached === 'wrong_account') {
         return refuse(403, 'wrong_account', FOREIGN_PURCHASE);
       }
-      if ((await located.stub.applyApple(write, now)) === 'erasing') {
+      if ((await located.stub.applyApple(write, now, 'holder')) === 'erasing') {
         return answer(ERASING);
       }
       return answer(await located.stub.entitlement(located.secret));
@@ -805,25 +829,21 @@ const ROUTES: readonly Route[] = [
       if (pair.value.transaction.environment !== notification.value.environment) {
         return proofRefused('wrong_environment');
       }
-      const { originalTransactionId, appAccountToken } = pair.value.transaction;
-      const owner = await directory(env).notifiedPurchase(purchaseKey(originalTransactionId), appAccountToken);
+      const { transaction, renewal } = pair.value;
+      const owner = await noticedOwner(env, transaction);
       if (owner === null) {
         return new Response(null, { status: 200 });
       }
-      const holder = purchaseHolder(env, owner);
-      if (asksFirst(notificationType, pair.value.transaction)) {
-        const asked = await askedWrite(env, apple, pair.value.transaction, notification.value, now);
+      if (asksFirst(notificationType, transaction)) {
+        const asked = await askedWrite(env, apple, transaction, notification.value, now);
         if (asked === null) {
-          console.error(`Apple: notification ${named} for ${originalTransactionId} waits: the current state is not known and is asked again`);
-          await holder.recheckApple(pair.value.transaction, now);
-          return new Response(null, { status: 200 });
+          console.error(`Apple: notification ${named} for ${transaction.originalTransactionId} waits: the current state is not known and is asked again`);
+          return tellHolder(env, owner, transaction, (holder) => holder.recheckApple(transaction, now));
         }
-        await holder.applyApple(asked, now);
-        return new Response(null, { status: 200 });
+        return tellHolder(env, owner, transaction, (holder) => holder.applyApple(asked, now, 'notice'));
       }
-      const write = appleWrite(pair.value, now, notification.value.signedDate, notification.value.notificationUUID, pair.value.renewal !== null);
-      await holder.applyApple(write, now);
-      return new Response(null, { status: 200 });
+      const write = appleWrite(pair.value, now, notification.value.signedDate, notification.value.notificationUUID, renewal !== null);
+      return tellHolder(env, owner, transaction, (holder) => holder.applyApple(write, now, 'notice'));
     },
   },
   {

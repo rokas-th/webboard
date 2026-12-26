@@ -210,8 +210,8 @@ export class Space extends DurableObject<Env> {
     return outcome;
   }
 
-  async applyApple(write: AppleWrite, now: number): Promise<purchases.AppleOutcome> {
-    const outcome = this.ctx.storage.transactionSync(() => purchases.writeApple(this.ctx.storage.sql, now, write));
+  async applyApple(write: AppleWrite, now: number, by: purchases.WrittenBy): Promise<purchases.AppleOutcome> {
+    const outcome = this.ctx.storage.transactionSync(() => purchases.writeApple(this.ctx.storage.sql, now, write, by));
     await this.review(now);
     return outcome;
   }
@@ -222,7 +222,7 @@ export class Space extends DurableObject<Env> {
       const sql = this.ctx.storage.sql;
       const refused = auth.releasable(sql, deviceId, used);
       if (refused === null) {
-        purchases.dropSource(sql, id);
+        purchases.releaseSource(sql, now, id);
       }
       return refused;
     });
@@ -233,12 +233,13 @@ export class Space extends DurableObject<Env> {
     return { ok: true, value: null };
   }
 
-  async recheckApple(transaction: AppleTransaction, now: number): Promise<void> {
+  async recheckApple(transaction: AppleTransaction, now: number): Promise<'planned' | 'erasing' | 'released'> {
     const { originalTransactionId, environment, bundleId } = transaction;
-    this.ctx.storage.transactionSync(() =>
+    const outcome = this.ctx.storage.transactionSync(() =>
       purchases.recheckSoon(this.ctx.storage.sql, now, purchaseKey(originalTransactionId), environment, bundleId),
     );
     await this.arm(now);
+    return outcome;
   }
 
   private async reconcile(now: number): Promise<void> {
@@ -258,7 +259,9 @@ export class Space extends DurableObject<Env> {
   }
 
   private postpone(check: AppleCheck, now: number): void {
-    purchases.scheduleCheck(this.ctx.storage.sql, check.id, check.environment, check.bundleId, now + RECHECK_MS);
+    if (purchases.isPlanned(this.ctx.storage.sql, check.id)) {
+      purchases.scheduleCheck(this.ctx.storage.sql, check.id, check.environment, check.bundleId, now + RECHECK_MS);
+    }
   }
 
   private async reconcileOne(check: AppleCheck, now: number): Promise<void> {
@@ -281,7 +284,10 @@ export class Space extends DurableObject<Env> {
       return;
     }
     this.ctx.storage.transactionSync(() => {
-      const outcome = purchases.writeApple(this.ctx.storage.sql, now, appleWrite(pair, now, eventTime(pair), null, true));
+      if (!purchases.isPlanned(this.ctx.storage.sql, check.id)) {
+        return;
+      }
+      const outcome = purchases.writeApple(this.ctx.storage.sql, now, appleWrite(pair, now, eventTime(pair), null, true), 'holder');
       if (outcome !== 'stored') {
         postpone();
       }

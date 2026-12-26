@@ -10,6 +10,7 @@ export const OWNER_PLAN = 'owner';
 export const RETENTION_MS = 90 * DAY_MS;
 export const EMPTY_ACCOUNT_MS = 7 * DAY_MS;
 export const SEEN_EVENT_MS = 30 * DAY_MS;
+const RELEASED_MS = 600_000;
 
 export const ENVIRONMENTS = ['production', 'sandbox'] as const;
 
@@ -159,15 +160,27 @@ export function writeSource(sql: SqlStorage, now: number, input: SourceInput): '
 function appleTables(sql: SqlStorage): void {
   sql.exec('CREATE TABLE IF NOT EXISTS seen_events (id TEXT PRIMARY KEY, at INTEGER NOT NULL)');
   sql.exec('CREATE TABLE IF NOT EXISTS apple_checks (id TEXT PRIMARY KEY, environment TEXT NOT NULL, bundle_id TEXT NOT NULL, due INTEGER NOT NULL)');
+  sql.exec('CREATE TABLE IF NOT EXISTS released (id TEXT PRIMARY KEY, at INTEGER NOT NULL)');
 }
 
-export type AppleOutcome = 'stored' | 'stale' | 'repeat' | 'erasing';
+export type AppleOutcome = 'stored' | 'stale' | 'repeat' | 'erasing' | 'released';
 
-export function writeApple(sql: SqlStorage, now: number, write: AppleWrite): AppleOutcome {
+export type WrittenBy = 'holder' | 'notice';
+
+function wasReleased(sql: SqlStorage, now: number, id: string): boolean {
+  return sql.exec('SELECT 1 FROM released WHERE id = ? AND at > ?', id, now - RELEASED_MS).toArray().length > 0;
+}
+
+export function writeApple(sql: SqlStorage, now: number, write: AppleWrite, by: WrittenBy): AppleOutcome {
   if (metaValue(sql, 'erasing') !== null) {
     return 'erasing';
   }
   appleTables(sql);
+  if (by === 'holder') {
+    sql.exec('DELETE FROM released WHERE id = ?', write.input.id);
+  } else if (wasReleased(sql, now, write.input.id)) {
+    return 'released';
+  }
   if (write.eventId !== null) {
     sql.exec('DELETE FROM seen_events WHERE at <= ?', now - SEEN_EVENT_MS);
     if (sql.exec('SELECT 1 FROM seen_events WHERE id = ?', write.eventId).toArray().length > 0) {
@@ -198,22 +211,31 @@ export function scheduleCheck(sql: SqlStorage, id: string, environment: Environm
   );
 }
 
-export function recheckSoon(sql: SqlStorage, now: number, id: string, environment: Environment, bundleId: string): void {
+export function recheckSoon(sql: SqlStorage, now: number, id: string, environment: Environment, bundleId: string): 'planned' | 'erasing' | 'released' {
   if (metaValue(sql, 'erasing') !== null) {
-    return;
+    return 'erasing';
   }
   appleTables(sql);
+  if (wasReleased(sql, now, id)) {
+    return 'released';
+  }
   const planned = appleChecks(sql).find((check) => check.id === id);
   scheduleCheck(sql, id, environment, bundleId, Math.min(now + RECHECK_MS, planned?.due ?? Infinity));
+  return 'planned';
 }
 
-export function dropSource(sql: SqlStorage, id: string): void {
+export function releaseSource(sql: SqlStorage, now: number, id: string): void {
+  appleTables(sql);
   if (hasSourcesTable(sql)) {
     sql.exec('DELETE FROM sources WHERE id = ?', id);
   }
-  if (hasTable(sql, 'apple_checks')) {
-    scheduleCheck(sql, id, 'production', '', null);
-  }
+  scheduleCheck(sql, id, 'production', '', null);
+  sql.exec('DELETE FROM released WHERE at <= ?', now - RELEASED_MS);
+  sql.exec('INSERT INTO released (id, at) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET at = excluded.at', id, now);
+}
+
+export function isPlanned(sql: SqlStorage, id: string): boolean {
+  return appleChecks(sql).some((check) => check.id === id);
 }
 
 export interface AppleCheck {

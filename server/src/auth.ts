@@ -23,6 +23,7 @@ export type ErrorCode =
   | 'stale_proof'
   | 'device_removed'
   | 'link_needed'
+  | 'purchase_busy'
   | 'apple_not_configured'
   | 'apple_key_refused'
   | 'internal'
@@ -202,6 +203,13 @@ export const LAPSED: Failure = {
   message: 'This account does not hold WebBoard Sync. Subscribe or restore a purchase to sync again.',
 };
 export const ERASING: Failure = { ok: false, status: 410, error: 'gone', message: 'This account is being deleted.' };
+export const PURCHASE_BUSY: Failure = {
+  ok: false,
+  status: 503,
+  error: 'purchase_busy',
+  message: 'This purchase is being set up by another request. Try again in a minute.',
+  retryAfter: 60,
+};
 export const NOT_AN_ACCOUNT: Failure = {
   ok: false,
   status: 400,
