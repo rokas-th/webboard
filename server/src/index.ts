@@ -27,6 +27,7 @@ import { WRONG_SHARE, type InviteAsk, type MemberEdit, type ShareAdmission } fro
 import type { Space } from './space';
 import { DEVICE_HEADER, MEMBER_HEADER, ROLE_CHANGE_HEADER, ROLE_HEADER } from './limits';
 
+import type { Restored } from './directory';
 export { Directory } from './directory';
 export { Room } from './room';
 export { Space } from './space';
@@ -683,13 +684,28 @@ const ROUTES: readonly Route[] = [
         return refuse(409, 'stale_proof', STALE_PROOF);
       }
       const fresh = { account: randomBase64url(8), linkId: crypto.randomUUID() };
-      const restored = await directory(env).restorePurchase(write.input.id, purchase.transaction.appAccountToken, fresh, ip);
+      const restore = (released: string | null): Promise<Result<Restored>> =>
+        directory(env).restorePurchase(write.input.id, purchase.transaction.appAccountToken, fresh, released, ip);
+      const found = await restore(null);
+      if (!found.ok) {
+        return answer(found);
+      }
+      if (found.value.kind === 'named') {
+        const released = await purchaseHolder(env, found.value.account).releasePurchase(write.input.id, device.id, found.value.used);
+        if (!released.ok) {
+          return answer(released);
+        }
+      }
+      const restored = found.value.kind === 'named' ? await restore(found.value.account) : found;
       if (!restored.ok) {
         return answer(restored);
       }
-      const { account, created } = restored.value;
+      const { account, kind } = restored.value;
+      if (kind === 'named') {
+        throw new Error('The directory names another account for a purchase that was just released');
+      }
       const stub = purchaseHolder(env, account);
-      if (created) {
+      if (kind === 'created') {
         const linked = await openedAccount(env, account, fresh.linkId, device);
         if (linked.ok) {
           await stub.applyApple(write, now);

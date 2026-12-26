@@ -207,6 +207,15 @@ export function recheckSoon(sql: SqlStorage, now: number, id: string, environmen
   scheduleCheck(sql, id, environment, bundleId, Math.min(now + RECHECK_MS, planned?.due ?? Infinity));
 }
 
+export function dropSource(sql: SqlStorage, id: string): void {
+  if (hasSourcesTable(sql)) {
+    sql.exec('DELETE FROM sources WHERE id = ?', id);
+  }
+  if (hasTable(sql, 'apple_checks')) {
+    scheduleCheck(sql, id, 'production', '', null);
+  }
+}
+
 export interface AppleCheck {
   id: string;
   originalTransactionId: string;

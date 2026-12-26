@@ -22,6 +22,7 @@ export type ErrorCode =
   | 'held_elsewhere'
   | 'stale_proof'
   | 'device_removed'
+  | 'link_needed'
   | 'apple_not_configured'
   | 'apple_key_refused'
   | 'internal'
@@ -187,6 +188,12 @@ const DEVICE_REMOVED: Failure = {
   status: 403,
   error: 'device_removed',
   message: 'This device was removed from the sync account that holds this purchase. Enter a link code from a device in that account.',
+};
+const LINK_NEEDED: Failure = {
+  ok: false,
+  status: 409,
+  error: 'link_needed',
+  message: 'This purchase was made for a sync account that is in use on another device. Enter a link code from a device in that account.',
 };
 export const LAPSED: Failure = {
   ok: false,
@@ -810,6 +817,15 @@ export async function createAccount(
     describeDevice(sql, device);
     return ok({ admission, linkId });
   });
+}
+
+export function releasable(sql: SqlStorage, deviceId: string, used: boolean): Failure | null {
+  if (isErasing(sql)) {
+    return ERASING;
+  }
+  const others = sql.exec('SELECT 1 FROM devices WHERE revoked_at IS NULL AND id != ? LIMIT 1', deviceId).toArray().length > 0;
+  const synced = sql.exec('SELECT 1 FROM joins LIMIT 1').toArray().length > 0;
+  return others && (used || synced) ? LINK_NEEDED : null;
 }
 
 export type JoinedBy = 'code' | 'purchase';

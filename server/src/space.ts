@@ -215,6 +215,23 @@ export class Space extends DurableObject<Env> {
     return outcome;
   }
 
+  async releasePurchase(id: string, deviceId: string, used: boolean): Promise<Result<null>> {
+    const now = Date.now();
+    const refusal = this.ctx.storage.transactionSync((): Failure | null => {
+      const sql = this.ctx.storage.sql;
+      const refused = auth.releasable(sql, deviceId, used);
+      if (refused === null) {
+        purchases.dropSource(sql, id);
+      }
+      return refused;
+    });
+    if (refusal !== null) {
+      return refusal;
+    }
+    await this.review(now);
+    return { ok: true, value: null };
+  }
+
   async recheckApple(transaction: AppleTransaction, now: number): Promise<void> {
     const { originalTransactionId, environment, bundleId } = transaction;
     this.ctx.storage.transactionSync(() =>

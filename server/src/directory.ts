@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { newCode, normalizeCode, sha256Hex, type Failure, type Result } from './auth';
 import { BAD_INVITE } from './shares';
-import { int, text } from './sql';
+import { hasColumn, int, text } from './sql';
 
 export { DIRECTORY_NAME } from './places';
 
@@ -41,6 +41,9 @@ function limited(message: string, retryAfter: number): Failure {
 
 export function directorySchema(sql: SqlStorage): void {
   sql.exec('CREATE TABLE IF NOT EXISTS purchases (key TEXT PRIMARY KEY, account TEXT NOT NULL)');
+  if (!hasColumn(sql, 'purchases', 'proven')) {
+    sql.exec('ALTER TABLE purchases ADD COLUMN proven INTEGER NOT NULL DEFAULT 1');
+  }
   sql.exec('CREATE TABLE IF NOT EXISTS links (link_id TEXT PRIMARY KEY, account TEXT NOT NULL)');
   sql.exec('CREATE TABLE IF NOT EXISTS codes (hash TEXT PRIMARY KEY, account TEXT NOT NULL, expires_at INTEGER NOT NULL, used_at INTEGER)');
   sql.exec('CREATE TABLE IF NOT EXISTS recovery (hash TEXT PRIMARY KEY, account TEXT NOT NULL)');
@@ -67,9 +70,20 @@ function record(sql: SqlStorage, scope: string, now: number): void {
 
 export type Attached = 'attached' | 'held_elsewhere' | 'wrong_account';
 
-function holderOf(sql: SqlStorage, key: string): string | null {
-  const rows = sql.exec('SELECT account FROM purchases WHERE key = ?', key).toArray();
-  return rows.length === 0 ? null : text(rows[0], 'account');
+export type Restored = { kind: 'held' | 'created'; account: string } | { kind: 'named'; account: string; used: boolean };
+
+interface Holder {
+  account: string;
+  proven: boolean;
+}
+
+function holderOf(sql: SqlStorage, key: string): Holder | null {
+  const rows = sql.exec('SELECT account, proven FROM purchases WHERE key = ?', key).toArray();
+  return rows.length === 0 ? null : { account: text(rows[0], 'account'), proven: int(rows[0], 'proven') === 1 };
+}
+
+function holdsProven(sql: SqlStorage, account: string): boolean {
+  return sql.exec('SELECT 1 FROM purchases WHERE account = ? AND proven = 1 LIMIT 1', account).toArray().length > 0;
 }
 
 function linkOwner(sql: SqlStorage, linkId: string): string | null {
@@ -162,7 +176,11 @@ export class Directory extends DurableObject<Env> {
       const sql = this.ctx.storage.sql;
       const holder = holderOf(sql, key);
       if (holder !== null) {
-        return holder === account ? 'attached' : 'held_elsewhere';
+        if (holder.account !== account) {
+          return 'held_elsewhere';
+        }
+        sql.exec('UPDATE purchases SET proven = 1 WHERE key = ?', key);
+        return 'attached';
       }
       const named = linkId === null ? account : linkOwner(sql, linkId);
       if (named !== account) {
@@ -177,25 +195,33 @@ export class Directory extends DurableObject<Env> {
     key: string,
     linkId: string | null,
     fresh: { account: string; linkId: string },
+    released: string | null,
     ip: string,
-  ): Promise<Result<{ account: string; created: boolean }>> {
+  ): Promise<Result<Restored>> {
     const now = Date.now();
     const scope = 'account:' + ip;
-    return this.ctx.storage.transactionSync((): Result<{ account: string; created: boolean }> => {
+    return this.ctx.storage.transactionSync((): Result<Restored> => {
       const sql = this.ctx.storage.sql;
-      const holder = holderOf(sql, key) ?? (linkId === null ? null : linkOwner(sql, linkId));
-      if (holder !== null) {
-        sql.exec('INSERT INTO purchases (key, account) VALUES (?, ?) ON CONFLICT (key) DO NOTHING', key, holder);
-        return { ok: true, value: { account: holder, created: false } };
+      const holder = holderOf(sql, key);
+      if (holder !== null && holder.proven) {
+        return { ok: true, value: { kind: 'held', account: holder.account } };
       }
       const wait = retryAfter(sql, scope, MAX_ACCOUNTS_PER_IP, ACCOUNT_WINDOW_MS, now);
       if (wait !== null) {
         return limited('Too many new accounts from this address.', wait);
       }
+      const named = holder?.account ?? (linkId === null ? null : linkOwner(sql, linkId));
+      if (named !== null && named !== released) {
+        return { ok: true, value: { kind: 'named', account: named, used: holdsProven(sql, named) } };
+      }
       record(sql, scope, now);
       sql.exec('INSERT INTO links (link_id, account) VALUES (?, ?)', fresh.linkId, fresh.account);
-      sql.exec('INSERT INTO purchases (key, account) VALUES (?, ?)', key, fresh.account);
-      return { ok: true, value: { account: fresh.account, created: true } };
+      sql.exec(
+        'INSERT INTO purchases (key, account, proven) VALUES (?, ?, 1) ON CONFLICT (key) DO UPDATE SET account = excluded.account, proven = 1',
+        key,
+        fresh.account,
+      );
+      return { ok: true, value: { kind: 'created', account: fresh.account } };
     });
   }
 
@@ -204,11 +230,11 @@ export class Directory extends DurableObject<Env> {
       const sql = this.ctx.storage.sql;
       const holder = holderOf(sql, key);
       if (holder !== null) {
-        return holder;
+        return holder.account;
       }
       const named = linkId === null ? null : linkOwner(sql, linkId);
       if (named !== null) {
-        sql.exec('INSERT INTO purchases (key, account) VALUES (?, ?)', key, named);
+        sql.exec('INSERT INTO purchases (key, account, proven) VALUES (?, ?, 0)', key, named);
       }
       return named;
     });

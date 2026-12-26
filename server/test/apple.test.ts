@@ -16,7 +16,7 @@ import {
 } from '../src/apple';
 import { randomBase64url } from '../src/auth';
 import { applePlanOf } from '../src/catalogue';
-import { DIRECTORY_NAME } from '../src/directory';
+import { DIRECTORY_NAME, directorySchema } from '../src/directory';
 import { handle } from '../src/index';
 import { Space } from '../src/space';
 import { base64url, makeChain, sequence, signJws, type Chain } from './apple-chain';
@@ -407,14 +407,75 @@ describe('POST /v1/apple/claim', () => {
     expect(Number(jwt.claims.exp) - Number(jwt.claims.iat)).toBe(300);
   });
 
-  it('joins the account whose link id the purchase carries, though the directory does not know the purchase yet', async () => {
+  const LINK_NEEDED = {
+    error: 'link_needed',
+    message: 'This purchase was made for a sync account that is in use on another device. Enter a link code from a device in that account.',
+  };
+  const syncs = async (owner: Account): Promise<void> => {
+    await runInDurableObject(env.Space.getByName(owner.account), (_space, state) => {
+      state.storage.sql.exec('INSERT INTO joins (device, doc) VALUES (?, ?)', owner.deviceId, owner.account + '.' + randomBase64url(8));
+    });
+  };
+
+  it('never joins the account a purchase only names: it asks for a link code while that account is in use', async () => {
+    const owner = await newAccount();
+    await syncs(owner);
+    const otid = newTransactionId();
+    const tx = transaction({ originalTransactionId: otid, appAccountToken: owner.linkId.toUpperCase() });
+    const refused = await claim(await signJws(chain, tx), apple().deps);
+    expect([refused.status, await json(refused)]).toEqual([409, LINK_NEEDED]);
+    expect(await holderOf('apple:' + otid)).toBeNull();
+    expect(await sourceRows(owner.account)).toEqual([]);
+    expect((await notify(await notification('SUBSCRIBED', 'INITIAL_BUY', tx, renewal({ originalTransactionId: otid })), apple().deps)).status).toBe(200);
+    expect(await sourceRows(owner.account)).toHaveLength(1);
+    const afterNotice = await claim(await signJws(chain, tx), apple().deps);
+    expect([afterNotice.status, await json(afterNotice)]).toEqual([409, LINK_NEEDED]);
+    expect(await sourceRows(owner.account)).toHaveLength(1);
+    expect((await attach(owner.token, await signJws(chain, tx), apple().deps)).status).toBe(200);
+    const second = await claim(await signJws(chain, tx), apple().deps);
+    expect([second.status, (await json(second)).account]).toEqual([200, owner.account]);
+  });
+
+  it('opens a new account for a buyer whose app lost its token before the purchase was attached, and takes the purchase off the old one', async () => {
+    const buyers: [string, (owner: Account) => Promise<Record<string, string>>][] = [
+      ['a new device id, the old account never used', async () => device()],
+      [
+        'the same device id, the old account used by it alone',
+        async (owner) => {
+          await syncs(owner);
+          return { ...device(), id: owner.deviceId };
+        },
+      ],
+    ];
+    for (const [name, buyer] of buyers) {
+      const owner = await newAccount();
+      const dev = await buyer(owner);
+      const otid = newTransactionId();
+      const tx = transaction({ originalTransactionId: otid, appAccountToken: owner.linkId });
+      expect((await notify(await notification('SUBSCRIBED', 'INITIAL_BUY', tx, renewal({ originalTransactionId: otid })), apple().deps)).status).toBe(200);
+      const opened = await claim(await signJws(chain, tx), apple().deps, configured(), dev);
+      const { account } = await json(opened);
+      expect([name, opened.status, account === owner.account]).toEqual([name, 200, false]);
+      expect([name, await holderOf('apple:' + otid)]).toEqual([name, account]);
+      expect([name, await sourceRows(owner.account), await checksOf(owner.account)]).toEqual([name, [], []]);
+      expect([name, await sourceRows(String(account))]).toEqual([name, [expect.objectContaining({ state: 'active' })]]);
+      const again = await json(await claim(await signJws(chain, tx), apple().deps));
+      expect([name, again.account]).toEqual([name, account]);
+    }
+  });
+
+  it('a purchase stored before the server told proven ones apart still lets a device join', async () => {
     const owner = await newAccount();
     const otid = newTransactionId();
-    const jws = await signJws(chain, transaction({ originalTransactionId: otid, appAccountToken: owner.linkId.toUpperCase() }));
-    const restored = await json(await claim(jws, apple().deps));
-    expect(restored.account).toBe(owner.account);
-    expect(await holderOf('apple:' + otid)).toBe(owner.account);
-    expect(await sourceRows(owner.account)).toEqual([expect.objectContaining({ state: 'active', renews: 0 })]);
+    await runInDurableObject(env.Directory.getByName(DIRECTORY_NAME), (_directory, state) => {
+      const { sql } = state.storage;
+      sql.exec('ALTER TABLE purchases DROP COLUMN proven');
+      sql.exec('INSERT INTO purchases (key, account) VALUES (?, ?)', 'apple:' + otid, owner.account);
+      directorySchema(sql);
+      directorySchema(sql);
+    });
+    const joined = await claim(await signJws(chain, transaction({ originalTransactionId: otid })), apple().deps);
+    expect([joined.status, (await json(joined)).account]).toEqual([200, owner.account]);
   });
 
   it('keeps a removed device out until a link code from the account lets it back in', async () => {
@@ -452,7 +513,9 @@ describe('POST /v1/apple/claim', () => {
       { error: 'stale_proof', message: 'This copy of the purchase is from an earlier period. Restore the purchase again to get a current one from the App Store.' },
     ]);
     expect(await holderOf('apple:' + otid)).toBeNull();
-    const signedEarly = await claim(await signJws(chain, { ...current, signedDate: now - 20 * DAY - 8 * HOUR }), api.deps);
+    const beforeRenewal = await claim(await signJws(chain, transaction({ ...earlier, signedDate: now - 22 * DAY })), api.deps);
+    expect(beforeRenewal.status).toBe(409);
+    const signedEarly = await claim(await signJws(chain, transaction({ ...earlier, signedDate: now - 20 * DAY - 8 * HOUR })), api.deps);
     expect(signedEarly.status).toBe(200);
     const sameTransaction = await claim(await signJws(chain, { ...current, signedDate: now - 200 * DAY }), api.deps);
     expect(sameTransaction.status).toBe(200);
