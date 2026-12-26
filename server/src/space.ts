@@ -4,14 +4,16 @@ import {
   appleWrite,
   eventTime,
   PRODUCTION_APPLE,
+  purchaseKey,
   RECHECK_MS,
   subscriptionStatus,
   type AppleDeps,
   type AppleSecrets,
+  type AppleTransaction,
   type AppleWrite,
 } from './apple';
 import * as auth from './auth';
-import type { Admission, DeviceEntry, DeviceInfo, EntitlementAnswer, Enrolled, Failure, Joined, Linked, Result } from './auth';
+import type { Admission, DeviceEntry, DeviceInfo, EntitlementAnswer, Enrolled, Failure, Joined, JoinedBy, Linked, Result } from './auth';
 import { directory, ORIGINAL_SPACE, roomOf, shareRoom, spaceOf } from './places';
 import * as purchases from './purchases';
 import type { AppleCheck, SourceInput } from './purchases';
@@ -158,7 +160,7 @@ export class Space extends DurableObject<Env> {
   }
 
   async devices(token: string): Promise<Result<{ devices: DeviceEntry[] }>> {
-    return auth.devices(this.ctx.storage, token);
+    return auth.devices(this.ctx.storage, Date.now(), token);
   }
 
   async removeDevice(token: string, id: string): Promise<Result<{ closed: number }>> {
@@ -169,6 +171,7 @@ export class Space extends DurableObject<Env> {
       }
       const own = await this.tell(id, removed.value.joins, true);
       const shared = await this.tellShares(id);
+      await this.renewLink();
       await this.arm();
       const untold = own.untold + shared.untold;
       return untold > 0 ? roomCloseFailed(untold) : { ok: true, value: { closed: own.closed + shared.closed } };
@@ -189,8 +192,15 @@ export class Space extends DurableObject<Env> {
     return { ok: true, value: { closed: erased } };
   }
 
-  async createAccount(accountId: string, linkId: string, device: DeviceInfo): Promise<Result<Linked>> {
+  async isAccount(): Promise<boolean> {
+    return purchases.isAccount(this.ctx.storage.sql);
+  }
+
+  async createAccount(accountId: string, linkId: string, device: DeviceInfo, openBy: number): Promise<Result<Linked>> {
     return this.serialised(device.id, async () => {
+      if (Date.now() > openBy) {
+        return auth.OPENED_LATE;
+      }
       const created = await this.linked(await auth.createAccount(this.ctx.storage, Date.now(), accountId, linkId, device));
       await this.arm();
       return created;
@@ -207,9 +217,35 @@ export class Space extends DurableObject<Env> {
     return outcome;
   }
 
-  async applyApple(write: AppleWrite, now: number): Promise<'stored' | 'stale' | 'repeat'> {
-    const outcome = this.ctx.storage.transactionSync(() => purchases.writeApple(this.ctx.storage.sql, now, write));
+  async applyApple(write: AppleWrite, now: number, by: purchases.WrittenBy): Promise<purchases.AppleOutcome> {
+    const outcome = this.ctx.storage.transactionSync(() => purchases.writeApple(this.ctx.storage.sql, now, write, by));
     await this.review(now);
+    return outcome;
+  }
+
+  async releasePurchase(id: string, deviceId: string, used: boolean, chosen: boolean): Promise<Result<null>> {
+    const now = Date.now();
+    const refusal = this.ctx.storage.transactionSync((): Failure | null => {
+      const sql = this.ctx.storage.sql;
+      const refused = auth.releasable(sql, now, deviceId, used, chosen);
+      if (refused === null) {
+        purchases.releaseSource(sql, now, id);
+      }
+      return refused;
+    });
+    if (refusal !== null) {
+      return refusal;
+    }
+    await this.review(now);
+    return { ok: true, value: null };
+  }
+
+  async recheckApple(transaction: AppleTransaction, now: number): Promise<purchases.RecheckOutcome> {
+    const { originalTransactionId, environment, bundleId } = transaction;
+    const outcome = this.ctx.storage.transactionSync(() =>
+      purchases.recheckSoon(this.ctx.storage.sql, now, purchaseKey(originalTransactionId), environment, bundleId),
+    );
+    await this.arm(now);
     return outcome;
   }
 
@@ -230,7 +266,9 @@ export class Space extends DurableObject<Env> {
   }
 
   private postpone(check: AppleCheck, now: number): void {
-    purchases.scheduleCheck(this.ctx.storage.sql, check.id, check.environment, check.bundleId, now + RECHECK_MS);
+    if (purchases.isPlanned(this.ctx.storage.sql, check.id)) {
+      purchases.scheduleCheck(this.ctx.storage.sql, check.id, check.environment, check.bundleId, now + RECHECK_MS);
+    }
   }
 
   private async reconcileOne(check: AppleCheck, now: number): Promise<void> {
@@ -253,7 +291,10 @@ export class Space extends DurableObject<Env> {
       return;
     }
     this.ctx.storage.transactionSync(() => {
-      const outcome = purchases.writeApple(this.ctx.storage.sql, now, appleWrite(pair, now, eventTime(pair), null, true));
+      if (!purchases.isPlanned(this.ctx.storage.sql, check.id)) {
+        return;
+      }
+      const outcome = purchases.writeApple(this.ctx.storage.sql, now, appleWrite(pair, now, eventTime(pair), null, true), 'holder');
       if (outcome !== 'stored') {
         postpone();
       }
@@ -278,12 +319,12 @@ export class Space extends DurableObject<Env> {
     await this.arm(now);
   }
 
-  async join(device: DeviceInfo): Promise<Result<Linked>> {
-    return this.serialised(device.id, async () => this.linked(await auth.join(this.ctx.storage, Date.now(), device)));
+  async join(device: DeviceInfo, by: JoinedBy): Promise<Result<Linked>> {
+    return this.serialised(device.id, async () => this.linked(await auth.join(this.ctx.storage, Date.now(), device, by)));
   }
 
   async whoIs(token: string): Promise<Result<{ deviceId: string }>> {
-    return auth.whoIs(this.ctx.storage, token);
+    return auth.whoIs(this.ctx.storage, Date.now(), token);
   }
 
   async eraseAccount(token: string): Promise<Result<{ account: string }>> {
@@ -298,6 +339,20 @@ export class Space extends DurableObject<Env> {
       return eraseFailed(unerased);
     }
     return { ok: true, value: { account } };
+  }
+
+  private async renewLink(): Promise<void> {
+    const next = auth.nextLink(this.ctx.storage.sql);
+    if (next === null) {
+      return;
+    }
+    const account = this.account();
+    const settled = await Promise.allSettled([directory(this.env).addLink(next, account)]);
+    if (settled[0].status === 'rejected') {
+      console.error(`Space: the new link id of ${account} is not in the directory yet`, settled[0].reason);
+      return;
+    }
+    auth.useLink(this.ctx.storage, next);
   }
 
   private account(): string {
@@ -641,6 +696,7 @@ export class Space extends DurableObject<Env> {
       await this.tellRole(room, change);
     }, Promise.resolve());
     await this.finishEnd();
+    await this.renewLink();
     await [...new Set(removalsOf(this.ctx.storage.sql).map(({ device }) => device))].reduce<Promise<void>>(async (done, device) => {
       await done;
       await this.serialised(device, () => this.tellShares(device));
@@ -685,7 +741,7 @@ export class Space extends DurableObject<Env> {
       ...(retry === null ? [] : [retry]),
       ...(auth.unerased(this.ctx.storage).length > 0 ? [now + PURGE_RETRY_MS] : []),
       ...(review === null ? [] : [review]),
-      ...(sharePending ? [now + PURGE_RETRY_MS] : []),
+      ...(sharePending || auth.nextLink(this.ctx.storage.sql) !== null ? [now + PURGE_RETRY_MS] : []),
     ];
     if (wanted.length === 0) {
       return;

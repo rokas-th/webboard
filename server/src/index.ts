@@ -1,6 +1,9 @@
 import { routePartykitRequest, type Lobby } from 'partyserver';
+import { addressKey } from './address';
 import {
   appleSecrets,
+  asksFirst,
+  ofThisPeriod,
   appleWrite,
   eventTime,
   HANDLED_NOTIFICATIONS,
@@ -11,12 +14,15 @@ import {
   verifyPair,
   verifyTransaction,
   type AppleDeps,
+  type AppleNotification,
+  type ApplePair,
   type AppleSecrets,
   type AppleTransaction,
   type AppleWrite,
 } from './apple';
 import type { ProofReason } from './x509';
-import { BAD_DOC as BAD_PLAN, configuredSecret, DEVICE_ID, PLAN_DOC, randomBase64url, type DeviceInfo, type ErrorCode, type Failure, type Linked, type Result } from './auth';
+import { BAD_DOC as BAD_PLAN, configuredSecret, DEVICE_ID, ERASING, LINK_NEEDED, PLAN_DOC, PURCHASE_BUSY, randomBase64url, type DeviceInfo, type ErrorCode, type Failure, type Linked, type Result } from './auth';
+import { OPENING_MS } from './directory';
 import { directory, isShareId, ORIGINAL_SPACE, roomJurisdiction, shareIdFrom, shareOfRoom, spaceOf } from './places';
 import { WRONG_SHARE, type InviteAsk, type MemberEdit, type ShareAdmission } from './shares';
 import type { Space } from './space';
@@ -55,6 +61,7 @@ const UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false });
 const ACCOUNT_ID = /^[A-Za-z0-9_-]{11}$/;
 const TOKEN_SECRET = /^[A-Za-z0-9_-]{43}$/;
 const AFTER_ROW = /^\d{1,15}$/;
+const HOLDER_ROUNDS = 4;
 const ACCOUNT_ROOM = /^([A-Za-z0-9_-]{11})\.(?:[A-Za-z0-9_-]{11}|ix-[A-Za-z0-9_-]{11})$/;
 const APPS = ['webboard', 'webhub', 'websync'];
 const PLATFORMS = ['ios', 'macos', 'linux', 'windows'];
@@ -65,6 +72,7 @@ const WRONG_METHOD = 'This address does not take that method.';
 const NOT_AN_ACCOUNT = 'The original sync space holds every product and takes no purchase.';
 const HELD_ELSEWHERE = 'Another sync account holds this purchase. Restore Purchases moves this device there.';
 const FOREIGN_PURCHASE = 'This purchase was made for a sync account that is not this one. Use Restore Purchases.';
+const STALE_PROOF = 'This copy of the purchase is from an earlier period. Restore the purchase again to get a current one from the App Store.';
 const PROOF_MESSAGES: Readonly<Record<ProofReason, string>> = {
   malformed: 'The signed transaction is not in the form the App Store signs. Update the app on this device.',
   wrong_algorithm: 'The signed transaction is not signed with ES256.',
@@ -94,6 +102,7 @@ const BAD_DOC = 'The document id is not valid. Update WebBoard on this device.';
 const WRONG_ACCOUNT = 'This plan belongs to another sync account.';
 const BAD_DEVICE_ID = 'The device id is not valid. Update WebBoard on this device.';
 const MOVE_NOT_BUILT = 'This device is already in a sync account. Moving it to another account is not available yet.';
+const FAILED = 'The sync server could not finish this request. Try again later.';
 const BAD_ROLE = 'The role is not editor or viewer.';
 const BAD_TICKET = 'The connection ticket is unknown, used or expired. Connect again.';
 
@@ -318,7 +327,7 @@ async function readBody(req: Request, limit: number): Promise<Uint8Array | null>
 
 function address(req: Request): string | null {
   const ip = req.headers.get('CF-Connecting-IP');
-  return ip === null || ip === '' ? null : ip;
+  return ip === null || ip === '' ? null : addressKey(ip);
 }
 
 function named(name: string): boolean {
@@ -351,7 +360,7 @@ interface ProvenPurchase {
   transaction: AppleTransaction;
 }
 
-async function provenPurchase(env: Env, apple: AppleDeps, jws: string): Promise<ProvenPurchase | Response> {
+async function provenPurchase(env: Env, apple: AppleDeps, jws: string, ip: string, route: 'claim' | 'post'): Promise<ProvenPurchase | Response> {
   const secrets = appleSecrets(env);
   if (!secrets.ok) {
     return answer(secrets);
@@ -360,33 +369,52 @@ async function provenPurchase(env: Env, apple: AppleDeps, jws: string): Promise<
   if (!proof.ok) {
     return proofRefused(proof.reason);
   }
+  const { originalTransactionId, transactionId, signedDate } = proof.value;
+  const copy = [route, purchaseKey(originalTransactionId), transactionId, signedDate].join(':');
+  const admitted = await directory(env).admitProof(copy, ip);
+  if (!admitted.ok) {
+    return answer(admitted);
+  }
   return { secrets: secrets.value, transaction: proof.value };
 }
 
-async function freshWrite(apple: AppleDeps, purchase: ProvenPurchase, now: number): Promise<Result<AppleWrite>> {
+function currentState(apple: AppleDeps, { secrets, transaction }: ProvenPurchase, now: number): Promise<Result<ApplePair | null>> {
+  return subscriptionStatus(apple, secrets, transaction.environment, transaction.bundleId, transaction.originalTransactionId, now);
+}
+
+interface FreshWrite {
+  write: AppleWrite;
+  current: AppleTransaction | null;
+}
+
+async function freshWrite(apple: AppleDeps, purchase: ProvenPurchase, now: number): Promise<Result<FreshWrite>> {
   const { transaction } = purchase;
-  const answered = await subscriptionStatus(
-    apple,
-    purchase.secrets,
-    transaction.environment,
-    transaction.bundleId,
-    transaction.originalTransactionId,
-    now,
-  );
+  const answered = await currentState(apple, purchase, now);
   if (!answered.ok) {
     return answered;
   }
   if (answered.value === null) {
-    return { ok: true, value: appleWrite({ transaction, renewal: null }, now, transaction.signedDate, null, false) };
+    return { ok: true, value: { write: appleWrite({ transaction, renewal: null }, now, transaction.signedDate, null, false), current: null } };
   }
-  return { ok: true, value: appleWrite(answered.value, now, eventTime(answered.value), null, true) };
+  const write = appleWrite(answered.value, now, eventTime(answered.value), null, true);
+  return { ok: true, value: { write, current: answered.value.transaction } };
 }
 
-async function openedAccount(env: Env, account: string, linkId: string, device: DeviceInfo): Promise<Result<Linked>> {
+async function askedWrite(env: Env, apple: AppleDeps, transaction: AppleTransaction, event: AppleNotification, now: number): Promise<AppleWrite | null> {
+  const secrets = appleSecrets(env);
+  const answered = secrets.ok ? await currentState(apple, { secrets: secrets.value, transaction }, now) : secrets;
+  if (!answered.ok || answered.value === null) {
+    return null;
+  }
+  return appleWrite(answered.value, now, Math.max(event.signedDate, eventTime(answered.value)), event.notificationUUID, true);
+}
+
+async function openedAccount(env: Env, account: string, linkId: string, device: DeviceInfo, openBy: number): Promise<Result<Linked>> {
   let linked: Result<Linked>;
   try {
-    linked = await spaceOf(env, account).createAccount(account, linkId, device);
+    linked = await spaceOf(env, account).createAccount(account, linkId, device, openBy);
   } catch (error) {
+    console.error(`Worker: account ${account} could not be opened`, error);
     await directory(env).forget(account);
     throw error;
   }
@@ -401,6 +429,106 @@ function purchaseHolder(env: Env, account: string): DurableObjectStub<Space> {
     throw new Error('The directory names the original space as the holder of a purchase');
   }
   return spaceOf(env, account);
+}
+
+type Told = Awaited<ReturnType<Space['applyApple']>> | Awaited<ReturnType<Space['recheckApple']>>;
+
+function noticedOwner(env: Env, { originalTransactionId, appAccountToken }: AppleTransaction): Promise<string | null> {
+  return directory(env).notifiedPurchase(purchaseKey(originalTransactionId), appAccountToken);
+}
+
+async function tellHolder(
+  env: Env,
+  owner: string | null,
+  transaction: AppleTransaction,
+  tell: (holder: DurableObjectStub<Space>) => Promise<Told>,
+  rounds: number = HOLDER_ROUNDS,
+): Promise<Response> {
+  if (owner === null) {
+    return new Response(null, { status: 200 });
+  }
+  const told = await tell(purchaseHolder(env, owner));
+  if (told === 'absent' && !(await directory(env).forgetUnopened(owner))) {
+    return answer(PURCHASE_BUSY);
+  }
+  if (told !== 'released' && told !== 'absent') {
+    return new Response(null, { status: 200 });
+  }
+  return rounds > 1 ? tellHolder(env, await noticedOwner(env, transaction), transaction, tell, rounds - 1) : answer(PURCHASE_BUSY);
+}
+
+interface Claim {
+  key: string;
+  linkId: string | null;
+  write: AppleWrite;
+  device: DeviceInfo;
+  chosen: boolean;
+  ip: string;
+  now: number;
+}
+
+async function claimPurchase(env: Env, claim: Claim, released: string | null = null, rounds: number = HOLDER_ROUNDS): Promise<Response> {
+  if (rounds === 0) {
+    return answer(PURCHASE_BUSY);
+  }
+  const { key, linkId, write, device, chosen, ip, now } = claim;
+  const fresh = { account: randomBase64url(8), linkId: crypto.randomUUID() };
+  const openBy = Date.now() + OPENING_MS;
+  const found = await directory(env).restorePurchase(key, linkId, fresh, released, ip);
+  if (!found.ok) {
+    return answer(found);
+  }
+  const { account } = found.value;
+  const stub = purchaseHolder(env, account);
+  if (found.value.kind === 'named') {
+    const refused = await stub.releasePurchase(key, device.id, found.value.used, chosen);
+    return refused.ok ? claimPurchase(env, claim, account, rounds - 1) : answer(refused);
+  }
+  if (found.value.kind === 'created') {
+    const linked = await openedAccount(env, account, fresh.linkId, device, openBy);
+    if (linked.ok) {
+      await stub.applyApple(write, now, 'holder');
+    }
+    return joined(account, linked);
+  }
+  const applied = await stub.applyApple(write, now, 'holder');
+  if (applied === 'absent') {
+    return (await directory(env).forgetUnopened(account)) ? claimPurchase(env, claim, null, rounds - 1) : answer(PURCHASE_BUSY);
+  }
+  return applied === 'erasing' ? answer(ERASING) : joined(account, await stub.join(device, 'purchase'));
+}
+
+interface Post {
+  key: string;
+  linkId: string | null;
+  account: string;
+  deviceId: string;
+}
+
+async function attachPurchase(env: Env, post: Post, released: string | null = null, rounds: number = HOLDER_ROUNDS): Promise<Response | null> {
+  if (rounds === 0) {
+    return answer(PURCHASE_BUSY);
+  }
+  const { key, linkId, account, deviceId } = post;
+  const attached = await directory(env).attachPurchase(key, account, linkId, released);
+  if (attached.kind === 'attached') {
+    return null;
+  }
+  if (attached.kind === 'wrong_account') {
+    return refuse(403, 'wrong_account', FOREIGN_PURCHASE);
+  }
+  const holder = purchaseHolder(env, attached.account);
+  if (attached.kind === 'named') {
+    const given = await holder.releasePurchase(key, deviceId, attached.used, false);
+    if (given.ok) {
+      return attachPurchase(env, post, attached.account, rounds - 1);
+    }
+    return answer(given.error === 'link_choice' ? LINK_NEEDED : given);
+  }
+  if (await holder.isAccount()) {
+    return refuse(409, 'held_elsewhere', HELD_ELSEWHERE);
+  }
+  return (await directory(env).forgetUnopened(attached.account)) ? attachPurchase(env, post, null, rounds - 1) : answer(PURCHASE_BUSY);
 }
 
 const ROUTES: readonly Route[] = [
@@ -558,11 +686,12 @@ const ROUTES: readonly Route[] = [
       }
       const accountId = randomBase64url(8);
       const linkId = crypto.randomUUID();
+      const openBy = Date.now() + OPENING_MS;
       const opened = await directory(env).openAccount(accountId, linkId, ip);
       if (!opened.ok) {
         return answer(opened);
       }
-      return joined(accountId, await openedAccount(env, accountId, linkId, device));
+      return joined(accountId, await openedAccount(env, accountId, linkId, device, openBy));
     },
   },
   {
@@ -623,7 +752,7 @@ const ROUTES: readonly Route[] = [
         return answer(claimed);
       }
       const { account } = claimed.value;
-      return joined(account, await spaceOf(env, account).join(device));
+      return joined(account, await spaceOf(env, account).join(device, 'code'));
     },
   },
   {
@@ -642,11 +771,15 @@ const ROUTES: readonly Route[] = [
       if (fields === null || typeof fields.jws !== 'string') {
         return refuse(400, 'bad_request', MALFORMED);
       }
+      const { newAccount } = fields;
+      if (newAccount !== undefined && typeof newAccount !== 'boolean') {
+        return refuse(400, 'bad_request', MALFORMED);
+      }
       const device = deviceFrom(fields.device);
       if (device instanceof Response) {
         return device;
       }
-      const purchase = await provenPurchase(env, apple, fields.jws);
+      const purchase = await provenPurchase(env, apple, fields.jws, ip, 'claim');
       if (purchase instanceof Response) {
         return purchase;
       }
@@ -655,23 +788,11 @@ const ROUTES: readonly Route[] = [
       if (!written.ok) {
         return answer(written);
       }
-      const write = written.value;
-      const fresh = { account: randomBase64url(8), linkId: crypto.randomUUID() };
-      const restored = await directory(env).restorePurchase(write.input.id, purchase.transaction.appAccountToken, fresh, ip);
-      if (!restored.ok) {
-        return answer(restored);
+      const { write, current } = written.value;
+      if (!ofThisPeriod(purchase.transaction, current, now)) {
+        return refuse(409, 'stale_proof', STALE_PROOF);
       }
-      const { account, created } = restored.value;
-      const stub = purchaseHolder(env, account);
-      if (created) {
-        const linked = await openedAccount(env, account, fresh.linkId, device);
-        if (linked.ok) {
-          await stub.applyApple(write, now);
-        }
-        return joined(account, linked);
-      }
-      await stub.applyApple(write, now);
-      return joined(account, await stub.join(device));
+      return claimPurchase(env, { key: write.input.id, linkId: purchase.transaction.appAccountToken, write, device, chosen: newAccount === true, ip, now });
     },
   },
   {
@@ -679,6 +800,10 @@ const ROUTES: readonly Route[] = [
     method: 'POST',
     maxBody: SIGNED_BODY_BYTES,
     run: async ({ env, req, body, apple }) => {
+      const ip = address(req);
+      if (ip === null) {
+        return refuse(400, 'bad_request', NO_ADDRESS);
+      }
       const token = bearer(req);
       if (token === null) {
         return refuse(401, 'unauthorized', UNKNOWN_DEVICE);
@@ -698,7 +823,7 @@ const ROUTES: readonly Route[] = [
       if (fields === null || typeof fields.jws !== 'string') {
         return refuse(400, 'bad_request', MALFORMED);
       }
-      const purchase = await provenPurchase(env, apple, fields.jws);
+      const purchase = await provenPurchase(env, apple, fields.jws, ip, 'post');
       if (purchase instanceof Response) {
         return purchase;
       }
@@ -707,15 +832,19 @@ const ROUTES: readonly Route[] = [
       if (!written.ok) {
         return answer(written);
       }
-      const write = written.value;
-      const attached = await directory(env).attachPurchase(write.input.id, located.account, purchase.transaction.appAccountToken);
-      if (attached === 'held_elsewhere') {
-        return refuse(409, 'held_elsewhere', HELD_ELSEWHERE);
+      const { write } = written.value;
+      const refusal = await attachPurchase(env, {
+        key: write.input.id,
+        linkId: purchase.transaction.appAccountToken,
+        account: located.account,
+        deviceId: who.value.deviceId,
+      });
+      if (refusal !== null) {
+        return refusal;
       }
-      if (attached === 'wrong_account') {
-        return refuse(403, 'wrong_account', FOREIGN_PURCHASE);
+      if ((await located.stub.applyApple(write, now, 'holder')) === 'erasing') {
+        return answer(ERASING);
       }
-      await located.stub.applyApple(write, now);
       return answer(await located.stub.entitlement(located.secret));
     },
   },
@@ -753,14 +882,21 @@ const ROUTES: readonly Route[] = [
       if (pair.value.transaction.environment !== notification.value.environment) {
         return proofRefused('wrong_environment');
       }
-      const { originalTransactionId, appAccountToken } = pair.value.transaction;
-      const owner = await directory(env).notifiedPurchase(purchaseKey(originalTransactionId), appAccountToken);
+      const { transaction, renewal } = pair.value;
+      const owner = await noticedOwner(env, transaction);
       if (owner === null) {
         return new Response(null, { status: 200 });
       }
-      const write = appleWrite(pair.value, now, notification.value.signedDate, notification.value.notificationUUID, pair.value.renewal !== null);
-      await purchaseHolder(env, owner).applyApple(write, now);
-      return new Response(null, { status: 200 });
+      if (asksFirst(notificationType, transaction)) {
+        const asked = await askedWrite(env, apple, transaction, notification.value, now);
+        if (asked === null) {
+          console.error(`Apple: notification ${named} for ${transaction.originalTransactionId} waits: the current state is not known and is asked again`);
+          return tellHolder(env, owner, transaction, (holder) => holder.recheckApple(transaction, now));
+        }
+        return tellHolder(env, owner, transaction, (holder) => holder.applyApple(asked, now, 'notice'));
+      }
+      const write = appleWrite(pair.value, now, notification.value.signedDate, notification.value.notificationUUID, renewal !== null);
+      return tellHolder(env, owner, transaction, (holder) => holder.applyApple(write, now, 'notice'));
     },
   },
   {
@@ -1022,7 +1158,7 @@ async function room(req: Request, env: Env, pathname: string, name: string): Pro
   return routed;
 }
 
-export async function handle(req: Request, env: Config, apple: AppleDeps = PRODUCTION_APPLE): Promise<Response> {
+async function dispatch(req: Request, env: Config, pathname: string, apple: AppleDeps): Promise<Response> {
   const secret = configuredSecret(env.SETUP_SECRET);
   if (!secret.ok) {
     return answer(secret);
@@ -1030,9 +1166,18 @@ export async function handle(req: Request, env: Config, apple: AppleDeps = PRODU
   if (!hasSecret(env)) {
     throw new Error('The setup secret passed its check but is missing from the environment.');
   }
-  const pathname = new URL(req.url).pathname;
   const roomPath = ROOM_PATH.exec(pathname);
   return roomPath === null ? api(req, env, pathname, apple) : room(req, env, pathname, roomPath[1]);
+}
+
+export async function handle(req: Request, env: Config, apple: AppleDeps = PRODUCTION_APPLE): Promise<Response> {
+  const { pathname } = new URL(req.url);
+  try {
+    return await dispatch(req, env, pathname, apple);
+  } catch (error) {
+    console.error(`Worker: ${req.method} ${pathname} failed`, error);
+    return refuse(500, 'internal', FAILED);
+  }
 }
 
 export default { fetch: (req: Request, env: Config): Promise<Response> => handle(req, env) };

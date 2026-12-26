@@ -94,7 +94,7 @@ describe('auth', () => {
         ok: false,
         status: 503,
         error: 'not_configured',
-        message: 'The server has no setup secret. Run wrangler secret put SETUP_SECRET.',
+        message: 'Sync is not set up on this server.',
       };
       expect(await enrol(storage, T, undefined, 'x'.repeat(31), DEV_A, 'Mac', '1.1.1.1')).toEqual(refused);
       expect(await enrol(storage, T, undefined, SECRET, 'short', 'Mac', '1.1.1.1')).toEqual(refused);
@@ -108,7 +108,7 @@ describe('auth', () => {
         ok: false,
         status: 503,
         error: 'not_configured',
-        message: "The server's setup secret is shorter than 32 bytes. Run wrangler secret put SETUP_SECRET with at least 32 characters.",
+        message: 'Sync is not set up on this server.',
       };
       const short = 'x'.repeat(31);
       const wideShort = 'é'.repeat(15) + 'x';
@@ -142,7 +142,7 @@ describe('auth', () => {
         message: 'The setup secret is not correct.',
       });
       const { spaceId } = await enrolled(storage, DEV_A);
-      expect(await devices(storage, 'tok_unknown')).toEqual(UNKNOWN);
+      expect(await devices(storage, T, 'tok_unknown')).toEqual(UNKNOWN);
       expect(await pairCode(storage, T, 'tok_unknown')).toEqual(UNKNOWN);
       expect(await ticket(storage, T, 'tok_unknown', 'ix-' + spaceId)).toEqual(UNKNOWN);
       expect(await removeDevice(storage, T, 'tok_unknown', DEV_A)).toEqual(UNKNOWN);
@@ -172,7 +172,7 @@ describe('auth', () => {
       const b = await enrolled(storage, DEV_B, T + 5);
       expect(b.spaceId).toBe(a.spaceId);
       expect(count(storage, 'meta')).toBe(1);
-      const listed = value(await devices(storage, b.token)).devices;
+      const listed = value(await devices(storage, T, b.token)).devices;
       expect(listed).toEqual([
         { id: DEV_A, name: 'Device ' + DEV_A, createdAt: T, lastSeenAt: T, current: false },
         { id: DEV_B, name: 'Device ' + DEV_B, createdAt: T + 5, lastSeenAt: T + 5, current: true },
@@ -186,13 +186,13 @@ describe('auth', () => {
       const b = await enrolled(storage, DEV_B);
       value(await ticket(storage, T, a.token, 'docA0000000'));
       value(await removeDevice(storage, T, b.token, DEV_A));
-      expect(await devices(storage, a.token)).toEqual(REVOKED);
+      expect(await devices(storage, T, a.token)).toEqual(REVOKED);
       const again = value(await enrol(storage, T + 10, SECRET, SECRET, DEV_A, 'Mac Studio', '1.1.1.1'));
       expect(again.enrolled).toEqual({ spaceId: a.spaceId, deviceId: DEV_A, token: again.enrolled.token });
       expect(again.enrolled.token).not.toBe(a.token);
       expect(again.joins).toEqual(['docA0000000']);
-      expect(await devices(storage, a.token)).toEqual(UNKNOWN);
-      const listed = value(await devices(storage, again.enrolled.token)).devices;
+      expect(await devices(storage, T, a.token)).toEqual(UNKNOWN);
+      const listed = value(await devices(storage, T, again.enrolled.token)).devices;
       expect(listed.filter((d) => d.id === DEV_A)).toEqual([
         { id: DEV_A, name: 'Mac Studio', createdAt: T, lastSeenAt: T + 10, current: true },
       ]);
@@ -358,7 +358,7 @@ describe('auth', () => {
       expect(count(storage, 'attempts')).toBe(0);
       expect(await claim(storage, T + 1, code, DEV_C, 'iPhone', '1.1.1.1')).toEqual(BAD_CODE);
       expect(count(storage, 'attempts')).toBe(2);
-      expect(value(await devices(storage, b.token)).devices.map((d) => d.id)).toEqual([DEV_B]);
+      expect(value(await devices(storage, T, b.token)).devices.map((d) => d.id)).toEqual([DEV_B]);
     });
   });
 
@@ -373,8 +373,8 @@ describe('auth', () => {
       const again = value(await claim(storage, T + 1, code, DEV_A, 'iPad 2', '1.1.1.1'));
       expect(again.enrolled.deviceId).toBe(DEV_A);
       expect([...again.joins].sort()).toEqual(['docA0000000', 'ix-' + a.spaceId].sort());
-      expect(await devices(storage, a.token)).toEqual(UNKNOWN);
-      expect(value(await devices(storage, again.enrolled.token)).devices.map((d) => [d.id, d.name])).toEqual([
+      expect(await devices(storage, T, a.token)).toEqual(UNKNOWN);
+      expect(value(await devices(storage, T, again.enrolled.token)).devices.map((d) => [d.id, d.name])).toEqual([
         [DEV_A, 'iPad 2'],
         [DEV_B, 'Device ' + DEV_B],
       ]);
@@ -410,7 +410,7 @@ describe('auth', () => {
       ]);
       expect(await claim(storage, T + 1, stashed, 'devD0000000', 'Laptop', '2.2.2.2')).toEqual(BAD_CODE);
       expect(await claim(storage, T + 1, stashed, DEV_A, 'Phone', '3.3.3.3')).toEqual(BAD_CODE);
-      expect(await devices(storage, a.token)).toEqual(REVOKED);
+      expect(await devices(storage, T, a.token)).toEqual(REVOKED);
       expect(value(await claim(storage, T + 1, kept, 'devD0000000', 'Laptop', '4.4.4.4')).enrolled.deviceId).toBe('devD0000000');
     });
   });
@@ -605,7 +605,7 @@ describe('auth', () => {
       );
       expect(await pairCode(storage, T, a.token)).toEqual(REVOKED);
       expect(await ticket(storage, T, a.token, 'docA0000000')).toEqual(REVOKED);
-      expect(await devices(storage, a.token)).toEqual(REVOKED);
+      expect(await devices(storage, T, a.token)).toEqual(REVOKED);
       expect(await removeDevice(storage, T, a.token, DEV_B)).toEqual(REVOKED);
     });
   });
@@ -626,7 +626,7 @@ describe('auth', () => {
       const a = await enrolled(storage, DEV_A);
       const b = await enrolled(storage, DEV_B);
       value(await removeDevice(storage, T, b.token, DEV_A));
-      expect(value(await devices(storage, b.token)).devices.map((d) => d.id)).toEqual([DEV_B]);
+      expect(value(await devices(storage, T, b.token)).devices.map((d) => d.id)).toEqual([DEV_B]);
       expect(a.spaceId).toBe(b.spaceId);
     });
   });
@@ -646,7 +646,7 @@ describe('auth', () => {
         error: 'not_found',
         message: 'This device is not in the space.',
       });
-      expect(value(await devices(storage, a.token)).devices.map((d) => d.id)).toEqual([DEV_A]);
+      expect(value(await devices(storage, T, a.token)).devices.map((d) => d.id)).toEqual([DEV_A]);
     });
   });
 });

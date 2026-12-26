@@ -615,7 +615,7 @@ describe("layout fixtures", () => {
     for (const [name, platform] of [["store-offer", "macos"], ["store-offer-ios-phone", "ios"]] as const) {
       expect([name, fixture(name).platform.os, fixture(name).platform.updates]).toEqual([name, platform, "store"]);
       expect(fixture(name).docs, name).toEqual(fixture("mesa").docs);
-      expect(fixture(name).ipc.licence_status, name).toEqual({ products: [], unverified: 0, entitlement: null, claimable: false });
+      expect(fixture(name).ipc.licence_status, name).toEqual({ products: [], unverified: 0, entitlement: null, claimable: false, failed: [] });
       expect(fixture(name).ipc.licence_products, name).toMatchObject({ missing: [], products: [{ id: "org.rokass.webboard.sync.month" }, { id: "org.rokass.webboard.sync.year" }, { id: "org.rokass.webboard.suite.month" }, { id: "org.rokass.webboard.suite.year" }] });
     }
     for (const name of ["store-subscribed", "store-subscribed-ios-phone"]) {

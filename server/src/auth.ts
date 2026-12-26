@@ -20,6 +20,11 @@ export type ErrorCode =
   | 'lapsed'
   | 'bad_proof'
   | 'held_elsewhere'
+  | 'stale_proof'
+  | 'device_removed'
+  | 'link_needed'
+  | 'link_choice'
+  | 'purchase_busy'
   | 'apple_not_configured'
   | 'apple_key_refused'
   | 'internal'
@@ -109,6 +114,7 @@ const MAX_PLANS_PER_DEVICE = 500;
 const UNTOLD_FIRST_RETRY_MS = 60_000;
 const UNTOLD_MAX_RETRY_MS = 3_600_000;
 const MAX_DEVICES = 10;
+const AWAY_MS = 30 * 86_400_000;
 
 const CODE_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const CODE_LENGTH = 8;
@@ -119,13 +125,7 @@ const NOT_CONFIGURED: Failure = {
   ok: false,
   status: 503,
   error: 'not_configured',
-  message: 'The server has no setup secret. Run wrangler secret put SETUP_SECRET.',
-};
-const SHORT_SECRET: Failure = {
-  ok: false,
-  status: 503,
-  error: 'not_configured',
-  message: "The server's setup secret is shorter than 32 bytes. Run wrangler secret put SETUP_SECRET with at least 32 characters.",
+  message: 'Sync is not set up on this server.',
 };
 const BAD_DEVICE_ID: Failure = {
   ok: false,
@@ -186,6 +186,25 @@ const DEVICE_LIMIT: Failure = {
   error: 'device_limit',
   message: `This account already has ${MAX_DEVICES} devices. Remove one first.`,
 };
+const DEVICE_REMOVED: Failure = {
+  ok: false,
+  status: 403,
+  error: 'device_removed',
+  message: 'This device was removed from the sync account that holds this purchase. Enter a link code from a device in that account.',
+};
+const LINK_CHOICE: Failure = {
+  ok: false,
+  status: 409,
+  error: 'link_choice',
+  message:
+    'This purchase was made for a sync account that is in use on another device. Enter a link code from a device in that account, or open a new account with this purchase.',
+};
+export const LINK_NEEDED: Failure = {
+  ok: false,
+  status: 409,
+  error: 'link_needed',
+  message: 'This purchase was made for a sync account that is in use on another device. Enter a link code from a device in that account.',
+};
 export const LAPSED: Failure = {
   ok: false,
   status: 402,
@@ -193,6 +212,19 @@ export const LAPSED: Failure = {
   message: 'This account does not hold WebBoard Sync. Subscribe or restore a purchase to sync again.',
 };
 export const ERASING: Failure = { ok: false, status: 410, error: 'gone', message: 'This account is being deleted.' };
+export const OPENED_LATE: Failure = {
+  ok: false,
+  status: 503,
+  error: 'internal',
+  message: 'The account could not be opened in time. Try again.',
+};
+export const PURCHASE_BUSY: Failure = {
+  ok: false,
+  status: 503,
+  error: 'purchase_busy',
+  message: 'This purchase is being set up by another request. Try again in a minute.',
+  retryAfter: 60,
+};
 export const NOT_AN_ACCOUNT: Failure = {
   ok: false,
   status: 400,
@@ -214,10 +246,12 @@ function base64url(bytes: Uint8Array): string {
 
 export function configuredSecret(setupSecret: string | undefined): Result<string> {
   if (setupSecret === undefined) {
+    console.error('Worker: SETUP_SECRET is not set. Run wrangler secret put SETUP_SECRET.');
     return NOT_CONFIGURED;
   }
   if (new TextEncoder().encode(setupSecret).length < MIN_SECRET_BYTES) {
-    return SHORT_SECRET;
+    console.error('Worker: SETUP_SECRET is shorter than 32 bytes. Run wrangler secret put SETUP_SECRET with at least 32 characters.');
+    return NOT_CONFIGURED;
   }
   return { ok: true, value: setupSecret };
 }
@@ -335,12 +369,17 @@ function recordFailure(sql: SqlStorage, scopes: readonly string[], now: number):
 
 type Caller = { ok: true; id: string } | Failure;
 
-export function caller(sql: SqlStorage, tokenHash: string): Caller {
+export function caller(sql: SqlStorage, tokenHash: string, now: number): Caller {
   const rows = sql.exec('SELECT id, revoked_at IS NOT NULL AS revoked FROM devices WHERE token_hash = ?', tokenHash).toArray();
   if (rows.length === 0) {
     return UNKNOWN_DEVICE;
   }
-  return int(rows[0], 'revoked') === 1 ? REVOKED : { ok: true, id: text(rows[0], 'id') };
+  if (int(rows[0], 'revoked') === 1) {
+    return REVOKED;
+  }
+  const id = text(rows[0], 'id');
+  sql.exec('UPDATE devices SET last_seen_at = ? WHERE id = ? AND last_seen_at < ?', now, id, now);
+  return { ok: true, id };
 }
 
 function joinsOf(sql: SqlStorage, device: string): string[] {
@@ -495,7 +534,7 @@ export async function pairCode(
   const code = newCode();
   const codeHash = await sha256Hex(code);
   return inTransaction(storage, (sql): Result<{ code: string; expiresAt: number }> => {
-    const who = caller(sql, tokenHash);
+    const who = caller(sql, tokenHash, now);
     if (!who.ok) {
       return who;
     }
@@ -566,7 +605,7 @@ export async function ticket(
   const issued = randomBase64url(32);
   const ticketHash = await sha256Hex(issued);
   return inTransaction(storage, (sql): Result<{ ticket: string; expiresAt: number }> => {
-    const who = caller(sql, tokenHash);
+    const who = caller(sql, tokenHash, now);
     if (!who.ok) {
       return who;
     }
@@ -590,7 +629,6 @@ export async function ticket(
     const expiresAt = now + TICKET_TTL_MS;
     sql.exec('DELETE FROM tickets WHERE expires_at - ? <= ?', TICKET_TTL_MS, now - TICKET_KEEP_MS);
     sql.exec('INSERT INTO joins (device, doc) VALUES (?, ?) ON CONFLICT (device, doc) DO NOTHING', who.id, doc);
-    sql.exec('UPDATE devices SET last_seen_at = ? WHERE id = ?', now, who.id);
     sql.exec(
       'INSERT INTO tickets (hash, doc, device, expires_at, used_at) VALUES (?, ?, ?, ?, NULL)',
       ticketHash,
@@ -637,10 +675,10 @@ export async function consumeTicket(
   });
 }
 
-export async function devices(storage: DurableObjectStorage, token: string): Promise<Result<{ devices: DeviceEntry[] }>> {
+export async function devices(storage: DurableObjectStorage, now: number, token: string): Promise<Result<{ devices: DeviceEntry[] }>> {
   const tokenHash = await sha256Hex(token);
   return inTransaction(storage, (sql): Result<{ devices: DeviceEntry[] }> => {
-    const who = caller(sql, tokenHash);
+    const who = caller(sql, tokenHash, now);
     if (!who.ok) {
       return who;
     }
@@ -668,7 +706,7 @@ export async function removeDevice(
 ): Promise<Result<{ joins: string[] }>> {
   const tokenHash = await sha256Hex(token);
   return inTransaction(storage, (sql): Result<{ joins: string[] }> => {
-    const who = caller(sql, tokenHash);
+    const who = caller(sql, tokenHash, now);
     if (!who.ok) {
       return who;
     }
@@ -677,6 +715,13 @@ export async function removeDevice(
     }
     if (sql.exec('SELECT 1 FROM devices WHERE id = ?', id).toArray().length === 0) {
       return NO_SUCH_DEVICE;
+    }
+    const newly = sql.exec('SELECT 1 FROM devices WHERE id = ? AND revoked_at IS NULL', id).toArray().length > 0;
+    if (newly && metaOf(sql, 'account') !== null) {
+      sql.exec(
+        "INSERT INTO meta (key, value) VALUES ('link_next', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+        crypto.randomUUID(),
+      );
     }
     sql.exec('UPDATE devices SET revoked_at = COALESCE(revoked_at, ?) WHERE id = ?', now, id);
     sql.exec('DELETE FROM codes WHERE issuer = ? AND used_at IS NULL', id);
@@ -743,7 +788,7 @@ export async function purgePlan(
 ): Promise<Result<{ device: string }>> {
   const tokenHash = await sha256Hex(token);
   return inTransaction(storage, (sql): Result<{ device: string }> => {
-    const who = caller(sql, tokenHash);
+    const who = caller(sql, tokenHash, now);
     if (!who.ok) {
       return who;
     }
@@ -804,7 +849,44 @@ export async function createAccount(
   });
 }
 
-export async function join(storage: DurableObjectStorage, now: number, device: DeviceInfo): Promise<Result<Joined>> {
+export function nextLink(sql: SqlStorage): string | null {
+  return isErasing(sql) ? null : metaOf(sql, 'link_next');
+}
+
+export function useLink(storage: DurableObjectStorage, linkId: string): void {
+  inTransaction(storage, (sql) => {
+    if (nextLink(sql) === linkId) {
+      sql.exec("UPDATE meta SET value = ? WHERE key = 'link_id'", linkId);
+      sql.exec("DELETE FROM meta WHERE key = 'link_next'");
+    }
+  });
+}
+
+function othersInUse(sql: SqlStorage, now: number, deviceId: string): boolean {
+  return sql.exec('SELECT 1 FROM devices WHERE revoked_at IS NULL AND id != ? AND last_seen_at > ? LIMIT 1', deviceId, now - AWAY_MS).toArray().length > 0;
+}
+
+function shutOut(sql: SqlStorage, now: number, deviceId: string): Failure | null {
+  if (!othersInUse(sql, now, deviceId)) {
+    return null;
+  }
+  if ((priorDevice(sql, deviceId)?.revokedAt ?? null) !== null) {
+    return DEVICE_REMOVED;
+  }
+  return sql.exec('SELECT 1 FROM devices WHERE revoked_at IS NOT NULL LIMIT 1').toArray().length > 0 ? LINK_NEEDED : null;
+}
+
+export function releasable(sql: SqlStorage, now: number, deviceId: string, used: boolean, chosen: boolean): Failure | null {
+  if (isErasing(sql)) {
+    return ERASING;
+  }
+  const synced = sql.exec('SELECT 1 FROM joins LIMIT 1').toArray().length > 0;
+  return !chosen && (used || synced) && othersInUse(sql, now, deviceId) ? LINK_CHOICE : null;
+}
+
+export type JoinedBy = 'code' | 'purchase';
+
+export async function join(storage: DurableObjectStorage, now: number, device: DeviceInfo, by: JoinedBy): Promise<Result<Joined>> {
   if (!DEVICE_ID.test(device.id)) {
     return BAD_DEVICE_ID;
   }
@@ -815,6 +897,10 @@ export async function join(storage: DurableObjectStorage, now: number, device: D
       return ERASING;
     }
     const spaceId = requireSpaceId(sql);
+    const refusal = by === 'purchase' ? shutOut(sql, now, device.id) : null;
+    if (refusal !== null) {
+      return refusal;
+    }
     const others = int(sql.exec('SELECT COUNT(*) AS n FROM devices WHERE revoked_at IS NULL AND id != ?', device.id).one(), 'n');
     if (others >= MAX_DEVICES) {
       return DEVICE_LIMIT;
@@ -825,13 +911,13 @@ export async function join(storage: DurableObjectStorage, now: number, device: D
   });
 }
 
-export async function whoIs(storage: DurableObjectStorage, token: string): Promise<Result<{ deviceId: string }>> {
+export async function whoIs(storage: DurableObjectStorage, now: number, token: string): Promise<Result<{ deviceId: string }>> {
   const tokenHash = await sha256Hex(token);
   return inTransaction(storage, (sql): Result<{ deviceId: string }> => {
     if (isErasing(sql)) {
       return ERASING;
     }
-    const who = caller(sql, tokenHash);
+    const who = caller(sql, tokenHash, now);
     return who.ok ? ok({ deviceId: who.id }) : who;
   });
 }
@@ -843,7 +929,7 @@ export async function beginErase(
 ): Promise<Result<{ account: string; rooms: string[] }>> {
   const tokenHash = await sha256Hex(token);
   return inTransaction(storage, (sql): Result<{ account: string; rooms: string[] }> => {
-    const who = caller(sql, tokenHash);
+    const who = caller(sql, tokenHash, now);
     if (!who.ok) {
       return who;
     }
@@ -874,12 +960,12 @@ export function beginLapseErase(storage: DurableObjectStorage, now: number): { a
   });
 }
 
-export type EntitlementAnswer = EntitlementView & { devices: number; deviceLimit: number };
+export type EntitlementAnswer = EntitlementView & { devices: number; deviceLimit: number; linkId: string | null };
 
 export async function entitlementFor(storage: DurableObjectStorage, now: number, token: string): Promise<Result<EntitlementAnswer>> {
   const tokenHash = await sha256Hex(token);
   return inTransaction(storage, (sql): Result<EntitlementAnswer> => {
-    const who = caller(sql, tokenHash);
+    const who = caller(sql, tokenHash, now);
     if (!who.ok) {
       return who;
     }
@@ -887,6 +973,6 @@ export async function entitlementFor(storage: DurableObjectStorage, now: number,
       return ERASING;
     }
     const count = int(sql.exec('SELECT COUNT(*) AS n FROM devices WHERE revoked_at IS NULL').one(), 'n');
-    return ok({ ...entitlementView(sql, now), devices: count, deviceLimit: MAX_DEVICES });
+    return ok({ ...entitlementView(sql, now), devices: count, deviceLimit: MAX_DEVICES, linkId: metaOf(sql, 'link_id') });
   });
 }

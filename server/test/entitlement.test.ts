@@ -359,14 +359,14 @@ describe('GET /v1/entitlement', () => {
   it('answers what the account holds, its sources and its devices, with no token field', async () => {
     const first = await newAccount();
     const fresh = await json(await send('/v1/entitlement', { token: first.token }));
-    expect(fresh).toEqual({ products: {}, sources: [], devices: 1, deviceLimit: 10 });
+    expect(fresh).toEqual({ products: {}, sources: [], devices: 1, deviceLimit: 10, linkId: expect.any(String) });
     const until = Date.now() + 30 * DAY;
     await record(first.account, purchase({ id: 'apple:1000000001', provider: 'apple', plan: 'suite.year', until }));
     await record(first.account, purchase({ id: 'manual:old', plan: 'webhub.month', state: 'lapsed', until: until - 60 * DAY, renews: false }));
     const response = await send('/v1/entitlement', { token: first.token });
     expect(response.status).toBe(200);
     const body = await json(response);
-    expect(Object.keys(body).sort()).toEqual(['deviceLimit', 'devices', 'products', 'sources']);
+    expect(Object.keys(body).sort()).toEqual(['deviceLimit', 'devices', 'linkId', 'products', 'sources']);
     expect(body).not.toHaveProperty('token');
     const held = { state: 'active', until, renews: true, via: 'apple' };
     expect(body).toEqual({
@@ -377,6 +377,7 @@ describe('GET /v1/entitlement', () => {
       ],
       devices: 1,
       deviceLimit: 10,
+      linkId: fresh.linkId,
     });
   });
 
@@ -469,6 +470,27 @@ describe('retention', () => {
     await record(kept.account, purchase());
     await fire(kept.account, (await lastSeenOf(kept.account)) + EMPTY_ACCOUNT_MS);
     expect(await links(kept.account)).toBe(1);
+  });
+
+  it('any call with the token counts as seen, also one that is refused as lapsed', async () => {
+    const calls: [string, (account: Account) => Promise<Response>, number][] = [
+      ['ticket', ({ account, token }) => send('/ticket', { method: 'POST', token, body: { doc: account + '.' + newDoc() } }), 402],
+      ['entitlement', ({ token }) => send('/v1/entitlement', { token }), 200],
+      ['devices', ({ token }) => send('/devices', { token }), 200],
+      ['link code', ({ token }) => send('/v1/link/code', { method: 'POST', token }), 200],
+    ];
+    for (const [name, call, status] of calls) {
+      const account = await newAccount();
+      const old = Date.now() - EMPTY_ACCOUNT_MS + 60_000;
+      await runInDurableObject(stubOf(account.account), (_space, state) => {
+        state.storage.sql.exec('UPDATE devices SET last_seen_at = ?', old);
+      });
+      const before = Date.now();
+      expect([name, (await call(account)).status]).toEqual([name, status]);
+      expect(await lastSeenOf(account.account)).toBeGreaterThanOrEqual(before);
+      await fire(account.account, old + EMPTY_ACCOUNT_MS);
+      expect([name, await links(account.account)]).toEqual([name, 1]);
+    }
   });
 
   it('an erase that fails is logged, keeps the account and is retried by the next alarm', async () => {

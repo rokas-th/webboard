@@ -385,24 +385,24 @@ describe("licence commands", () => {
       resetTauri({
         licence_products: () => ({ products: [{ id: "org.rokass.webboard.sync.month", name: "Monthly", displayPrice: "CHF 2.00", period: { unit: "month", value: 1 } }], missing: [] }),
         licence_purchase: () => ({ outcome: "purchased", entitlement, created: null }),
-        licence_restore: () => ({ outcome: "nothing", entitlement: null, joined: null, unverified: 0 }),
+        licence_restore: () => ({ outcome: "nothing", entitlement: null, joined: null, unverified: 0, failed: [] }),
         licence_manage: () => null,
       });
       await expect(licenceProducts()).resolves.toMatchObject({ missing: [] });
       await expect(licencePurchase("org.rokass.webboard.sync.month", "https://webboard.rokass.org", "Mac")).resolves.toEqual({ outcome: "purchased", entitlement, created: null });
-      await expect(licenceRestore("https://webboard.rokass.org", "Mac")).resolves.toMatchObject({ outcome: "nothing" });
+      await expect(licenceRestore("https://webboard.rokass.org", "Mac", true)).resolves.toMatchObject({ outcome: "nothing" });
       await expect(licenceManage()).resolves.toBeUndefined();
       expect(tauri.calls.map((c) => [c.cmd, c.args])).toEqual([
         ["licence_products", undefined],
         ["licence_purchase", { productId: "org.rokass.webboard.sync.month", server: "https://webboard.rokass.org", deviceName: "Mac" }],
-        ["licence_restore", { server: "https://webboard.rokass.org", deviceName: "Mac" }],
+        ["licence_restore", { server: "https://webboard.rokass.org", deviceName: "Mac", newAccount: true }],
         ["licence_manage", undefined],
       ]);
     }
   });
 
   it("licenceStatus answers what the account holds in a store build, and calls nothing elsewhere", async () => {
-    const answer = { products: [], unverified: 0, entitlement, claimable: false };
+    const answer = { products: [], unverified: 0, entitlement, claimable: false, failed: [] };
     setPlatform(IPHONE);
     resetTauri({ licence_status: () => answer });
     await expect(licenceStatus()).resolves.toEqual(answer);
@@ -417,7 +417,7 @@ describe("licence commands", () => {
     for (const p of [MAC, LINUX, WINDOWS, MAC_STORE_ABSENT, IPHONE_ABSENT, IPAD_ABSENT]) {
       setPlatform(p);
       resetTauri({});
-      const attempts = [licenceProducts(), licencePurchase("org.rokass.webboard.sync.month", "https://webboard.rokass.org", "Mac"), licenceRestore("https://webboard.rokass.org", "Mac"), licenceManage()];
+      const attempts = [licenceProducts(), licencePurchase("org.rokass.webboard.sync.month", "https://webboard.rokass.org", "Mac"), licenceRestore("https://webboard.rokass.org", "Mac", false), licenceManage()];
       for (const attempt of attempts) {
         const e = await attempt.catch((x: unknown) => x);
         expect(e).toBeInstanceOf(AppError);
@@ -436,6 +436,11 @@ describe("licence commands", () => {
       "licence.unverified",
       "licence.server_unreachable",
       "licence.held_elsewhere",
+      "licence.server_error",
+      "licence.stale_proof",
+      "licence.device_removed",
+      "licence.link_needed",
+      "licence.link_choice",
       "licence.system",
       "licence.first_space",
       "sync.bad_proof",

@@ -19,6 +19,7 @@ export interface RefusedCommand {
   lines: readonly string[];
   buying: boolean;
   unfinished: boolean;
+  newAccount: boolean;
 }
 
 const UNREAD: LicenceView = { read: false, entitlement: null, claimable: false, problems: [], unverified: null, pending: false, deaf: null, unsettled: null, refused: null };
@@ -100,7 +101,7 @@ export class Licence {
     const session = this.session;
     const leave = this.manager.subscribe(() => this.followLapse());
     void Promise.all([started, this.listen()]).then(async () => {
-      if (session === this.session && this.manager.joined()?.space?.syncOff === true) await this.read();
+      if (session === this.session && this.sellsHere()) await this.read();
     });
     return () => {
       this.session += 1;
@@ -109,6 +110,11 @@ export class Licence {
       this.off?.();
       this.off = null;
     };
+  }
+
+  private sellsHere(): boolean {
+    const joined = this.manager.joined();
+    return joined !== null && (joined.space === null || joined.space.account !== undefined);
   }
 
   private followLapse(): void {
@@ -139,6 +145,7 @@ export class Licence {
     const problems: AppError[] = [];
     const status = await attempt(licenceStatus, problems);
     if (gen !== this.gen) return;
+    problems.push(...(status === null ? [] : status.failed).map(({ code, message }) => new AppError(code, message)));
     const joined = this.manager.joined();
     const account = joined !== null && !joined.revoked && joined.space?.account !== undefined;
     const entitlement = status !== null ? status.entitlement : account ? await attempt(syncEntitlement, problems) : null;

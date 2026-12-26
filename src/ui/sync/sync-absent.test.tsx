@@ -71,7 +71,7 @@ const onPhone = (p: Platform): boolean => p.os === "ios" && p.idiom === "phone";
 async function mount(platform: Platform, o: { empty?: boolean; seed?: (w: SyncWorld) => void; joined?: boolean } = {}): Promise<{ w: SyncWorld; f: FakeFactory; registry: Registry }> {
   const w = syncWorld({
     platform,
-    answers: { licence_status: () => ({ products: [], unverified: 0, entitlement: null, claimable: false }), licence_products: () => ({ products: [], missing: [] }) },
+    answers: { licence_status: () => ({ products: [], unverified: 0, entitlement: null, claimable: false, failed: [] }), licence_products: () => ({ products: [], missing: [] }) },
   });
   if (o.empty === true) {
     seedIndex(w.mem, "local", []);

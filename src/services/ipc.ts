@@ -293,11 +293,17 @@ export interface LicencePurchase {
   created: SpaceInfo | null;
 }
 
+export interface LicenceFailure {
+  code: string;
+  message: string;
+}
+
 export interface LicenceRestore {
-  outcome: "restored" | "nothing" | "cancelled";
+  outcome: "restored" | "nothing" | "cancelled" | "failed";
   entitlement: Entitlement | null;
   joined: SpaceInfo | null;
   unverified: number;
+  failed: LicenceFailure[];
 }
 
 export interface LicenceStatus {
@@ -305,6 +311,7 @@ export interface LicenceStatus {
   unverified: number;
   entitlement: Entitlement | null;
   claimable: boolean;
+  failed: LicenceFailure[];
 }
 
 export type LicenceChanged =
@@ -329,9 +336,9 @@ export async function licencePurchase(productId: string, server: string, deviceN
   return call<LicencePurchase>("licence_purchase", { productId, server, deviceName });
 }
 
-export async function licenceRestore(server: string, deviceName: string): Promise<LicenceRestore> {
+export async function licenceRestore(server: string, deviceName: string, newAccount: boolean): Promise<LicenceRestore> {
   storeOnly("licence_restore");
-  return call<LicenceRestore>("licence_restore", { server, deviceName });
+  return call<LicenceRestore>("licence_restore", { server, deviceName, newAccount });
 }
 
 export async function licenceStatus(): Promise<LicenceStatus> {

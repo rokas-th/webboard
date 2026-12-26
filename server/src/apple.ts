@@ -34,6 +34,8 @@ declare global {
 export const APPLE_ROOT_SHA256 = '63343abfb89a6a03ebb57e9b3f5fa7be7c4f5c756f3017b3a8c488c3653e9179';
 export const RECHECK_MS = 3_600_000;
 export const GRACE_CHECK_MS = 86_400_000;
+const EARLY_SIGNED_MS = 86_400_000;
+const LONGEST_GRACE_MS = 28 * 86_400_000;
 
 export const HANDLED_NOTIFICATIONS = [
   'SUBSCRIBED',
@@ -49,6 +51,8 @@ export const HANDLED_NOTIFICATIONS = [
   'OFFER_REDEEMED',
   'RENEWAL_EXTENDED',
 ] as const;
+
+const ASK_BEFORE_WRITING: readonly string[] = ['REFUND', 'REFUND_REVERSED', 'REVOKE'];
 
 const SUBSCRIPTION = 'Auto-Renewable Subscription';
 const STORE_ENVIRONMENTS: Readonly<Record<string, Environment>> = { Production: 'production', Sandbox: 'sandbox' };
@@ -83,6 +87,7 @@ export interface AppleTransaction {
   productId: string;
   plan: string;
   environment: Environment;
+  purchaseDate: number;
   expiresDate: number;
   revocationDate: number | null;
   appAccountToken: string | null;
@@ -267,6 +272,7 @@ function transactionFrom(fields: Fields): AppleTransaction {
     productId,
     plan,
     environment,
+    purchaseDate: timeField(fields, 'purchaseDate'),
     expiresDate: timeField(fields, 'expiresDate'),
     revocationDate: optionalTime(fields, 'revocationDate'),
     appAccountToken: optionalText(fields, 'appAccountToken')?.toLowerCase() ?? null,
@@ -343,6 +349,17 @@ export function fromApple(transaction: AppleTransaction, renewal: AppleRenewal |
   return { state: 'lapsed', until: transaction.expiresDate, renews: false };
 }
 
+export function ofThisPeriod(posted: AppleTransaction, current: AppleTransaction | null, now: number): boolean {
+  if ((current ?? posted).expiresDate + LONGEST_GRACE_MS <= now) {
+    return false;
+  }
+  return current === null || posted.transactionId === current.transactionId || posted.signedDate >= current.purchaseDate - EARLY_SIGNED_MS;
+}
+
+export function asksFirst(notificationType: string, transaction: AppleTransaction): boolean {
+  return ASK_BEFORE_WRITING.includes(notificationType) || transaction.revocationDate !== null;
+}
+
 export function purchaseKey(originalTransactionId: string): string {
   return 'apple:' + originalTransactionId;
 }
@@ -365,16 +382,20 @@ export function appleWrite(pair: ApplePair, now: number, eventAt: number, eventI
   };
 }
 
+function cannotAsk(error: 'apple_not_configured' | 'apple_key_refused'): Failure {
+  return {
+    ok: false,
+    status: 500,
+    error,
+    message: 'The sync server cannot ask the App Store at the moment, so the purchase is not applied yet. The App Store keeps it.',
+  };
+}
+
 export function appleSecrets(env: Partial<Record<(typeof SECRET_NAMES)[number], string>>): Result<AppleSecrets> {
   const missing = SECRET_NAMES.filter((name) => env[name] === undefined || env[name] === '');
   if (missing.length > 0) {
-    const failure: Failure = {
-      ok: false,
-      status: 500,
-      error: 'apple_not_configured',
-      message: `The server cannot ask the App Store: ${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} not set. Run wrangler secret put for each.`,
-    };
-    return failure;
+    console.error(`Apple: ${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} not set. Run wrangler secret put for each.`);
+    return cannotAsk('apple_not_configured');
   }
   return { ok: true, value: { key: String(env.APPLE_IAP_KEY), keyId: String(env.APPLE_IAP_KEY_ID), issuerId: String(env.APPLE_ISSUER_ID) } };
 }
@@ -441,18 +462,15 @@ export async function subscriptionStatus(
     console.error(`Apple: the App Store Server API did not answer for ${originalTransactionId}`, error);
     return { ok: true, value: null };
   }
-  if (response.status >= 500) {
+  if (response.status === 429 || response.status >= 500) {
     console.error(`Apple: the App Store Server API answered ${response.status} for ${originalTransactionId}`);
     return { ok: true, value: null };
   }
   if (response.status === 401 || response.status === 403) {
-    console.error(`Apple: the App Store Server API refused the In-App Purchase key with ${response.status}`);
-    return {
-      ok: false,
-      status: 500,
-      error: 'apple_key_refused',
-      message: `The App Store refused the server's In-App Purchase key (${response.status}). Check APPLE_IAP_KEY, APPLE_IAP_KEY_ID and APPLE_ISSUER_ID.`,
-    };
+    console.error(
+      `Apple: the App Store Server API refused the In-App Purchase key with ${response.status}. Check APPLE_IAP_KEY, APPLE_IAP_KEY_ID and APPLE_ISSUER_ID.`,
+    );
+    return cannotAsk('apple_key_refused');
   }
   if (response.status !== 200) {
     return unconfirmed(originalTransactionId, `the App Store answered ${response.status}`);

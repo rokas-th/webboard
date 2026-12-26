@@ -514,7 +514,7 @@ describe("the sync panes", () => {
         const w = syncWorld({
           platform,
           answers: {
-            licence_status: () => ({ products: [], unverified: 0, entitlement: null, claimable: false }),
+            licence_status: () => ({ products: [], unverified: 0, entitlement: null, claimable: false, failed: [] }),
             licence_products: () => ({ products: [], missing: [] }),
             sync_link_claim: fail({ code: "sync.bad_code", message: "That code is not valid." }),
           },

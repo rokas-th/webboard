@@ -34,6 +34,7 @@ pub(crate) trait Server: Send + Sync {
         address: &str,
         jws: &str,
         device_name: &str,
+        new_account: bool,
     ) -> impl Future<Output = Result<SpaceInfo>> + Send;
     fn entitlement(&self) -> impl Future<Output = Result<Entitlement>> + Send;
 }
@@ -60,12 +61,18 @@ impl Server for SyncState {
             .map_err(CommandError::from)
     }
 
-    async fn apple_claim(&self, address: &str, jws: &str, device_name: &str) -> Result<SpaceInfo> {
+    async fn apple_claim(
+        &self,
+        address: &str,
+        jws: &str,
+        device_name: &str,
+        new_account: bool,
+    ) -> Result<SpaceInfo> {
         let device = self
             .device("licence_restore", device_name.to_string())
             .await?;
         self.client
-            .apple_claim(address, jws, &device)
+            .apple_claim(address, jws, &device, new_account)
             .await
             .map_err(CommandError::from)
     }
@@ -83,6 +90,22 @@ pub enum Outcome {
     Cancelled,
     Restored,
     Nothing,
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Unsettled {
+    pub code: String,
+    pub message: String,
+}
+
+impl From<CommandError> for Unsettled {
+    fn from(e: CommandError) -> Self {
+        Self {
+            code: e.code,
+            message: e.message,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -107,6 +130,7 @@ pub struct Restore {
     pub entitlement: Option<Entitlement>,
     pub joined: Option<SpaceInfo>,
     pub unverified: u32,
+    pub failed: Vec<Unsettled>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -116,6 +140,7 @@ pub struct Status {
     pub unverified: u32,
     pub entitlement: Option<Entitlement>,
     pub claimable: bool,
+    pub failed: Vec<Unsettled>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -162,6 +187,17 @@ fn store_error(e: StoreError) -> CommandError {
 fn posted(e: CommandError) -> CommandError {
     match e.code.as_str() {
         "sync.held_elsewhere" => CommandError::new("licence.held_elsewhere", e.message),
+        "sync.stale_proof" => CommandError::new("licence.stale_proof", e.message),
+        "sync.device_removed" => CommandError::new("licence.device_removed", e.message),
+        "sync.link_needed" => CommandError::new("licence.link_needed", e.message),
+        "sync.link_choice" => CommandError::new("licence.link_choice", e.message),
+        "sync.server_error" => CommandError::new(
+            "licence.server_error",
+            format!(
+                "The purchase stays unfinished and comes back at the next start: {}",
+                e.message
+            ),
+        ),
         "sync.http" => CommandError::new(
             "licence.server_unreachable",
             format!(
@@ -193,16 +229,82 @@ async fn settle<S: Server, B: StoreBridge>(
     Ok(entitlement)
 }
 
+#[derive(Default)]
+struct Settled {
+    last: Option<Entitlement>,
+    failed: Vec<Unsettled>,
+}
+
 async fn settle_all<S: Server, B: StoreBridge>(
     server: &S,
     bridge: &B,
     transactions: &[Signed],
-) -> Result<Option<Entitlement>> {
-    let mut last = None;
+) -> Settled {
+    let mut settled = Settled::default();
     for signed in transactions {
-        last = Some(settle(server, bridge, signed).await?);
+        match settle(server, bridge, signed).await {
+            Ok(entitlement) => settled.last = Some(entitlement),
+            Err(e) => settled.failed.push(e.into()),
+        }
     }
-    Ok(last)
+    settled
+}
+
+async fn read_if_unknown<S: Server>(server: &S, mut settled: Settled) -> Settled {
+    if settled.last.is_none() {
+        match server.entitlement().await {
+            Ok(entitlement) => settled.last = Some(entitlement),
+            Err(e) => settled.failed.push(e.into()),
+        }
+    }
+    settled
+}
+
+const REFUSED_CLAIMS: [&str; 7] = [
+    "sync.bad_proof",
+    "sync.device_limit",
+    "sync.gone",
+    "licence.stale_proof",
+    "licence.device_removed",
+    "licence.link_needed",
+    "licence.link_choice",
+];
+
+struct Claimed {
+    at: Option<(usize, SpaceInfo)>,
+    failed: Vec<Unsettled>,
+}
+
+async fn claim_first<S: Server>(
+    server: &S,
+    transactions: &[Signed],
+    address: &str,
+    device_name: &str,
+    new_account: bool,
+) -> Claimed {
+    let mut failed = vec![];
+    for (at, signed) in transactions.iter().enumerate() {
+        match server
+            .apple_claim(address, &signed.jws, device_name, new_account)
+            .await
+        {
+            Ok(space) => {
+                return Claimed {
+                    at: Some((at, space)),
+                    failed: vec![],
+                }
+            }
+            Err(e) => {
+                let e = posted(e);
+                let refused = REFUSED_CLAIMS.contains(&e.code.as_str());
+                failed.push(e.into());
+                if !refused {
+                    break;
+                }
+            }
+        }
+    }
+    Claimed { at: None, failed }
 }
 
 pub(crate) async fn products<B: StoreBridge>(bridge: &B) -> Result<Products> {
@@ -299,6 +401,7 @@ pub(crate) async fn restore<S: Server, B: StoreBridge>(
     bridge: &B,
     address: &str,
     device_name: &str,
+    new_account: bool,
 ) -> Result<Restore> {
     let Entitled {
         transactions,
@@ -310,39 +413,58 @@ pub(crate) async fn restore<S: Server, B: StoreBridge>(
                 entitlement: None,
                 joined: None,
                 unverified: 0,
+                failed: vec![],
             })
         }
         Restored::Synced { entitled } => entitled,
     };
-    let Some((first, rest)) = transactions.split_first() else {
+    if transactions.is_empty() {
         return Ok(Restore {
             outcome: Outcome::Nothing,
             entitlement: None,
             joined: None,
             unverified,
+            failed: vec![],
         });
-    };
-    let (entitlement, joined) = match holder(server.status().await?) {
-        Holder::Account(_) => (settle_all(server, bridge, &transactions).await?, None),
+    }
+    let (settled, joined) = match holder(server.status().await?) {
+        Holder::Account(_) => (settle_all(server, bridge, &transactions).await, None),
         Holder::FirstSpace => return Err(first_space()),
         Holder::Nobody => {
-            let joined = server
-                .apple_claim(address, &first.jws, device_name)
-                .await
-                .map_err(posted)?;
-            wait(bridge.finish(first.transaction_id)).await?;
-            let entitlement = match settle_all(server, bridge, rest).await? {
-                Some(entitlement) => entitlement,
-                None => server.entitlement().await?,
-            };
-            (Some(entitlement), Some(joined))
+            let claimed =
+                claim_first(server, &transactions, address, device_name, new_account).await;
+            match claimed.at {
+                None => (
+                    Settled {
+                        last: None,
+                        failed: claimed.failed,
+                    },
+                    None,
+                ),
+                Some((at, space)) => {
+                    let mut others = transactions;
+                    let first = others.remove(at);
+                    let finished = wait(bridge.finish(first.transaction_id)).await;
+                    let mut settled = settle_all(server, bridge, &others).await;
+                    if let Err(e) = finished {
+                        settled.failed.insert(0, e.into());
+                    }
+                    (read_if_unknown(server, settled).await, Some(space))
+                }
+            }
         }
     };
+    let outcome = if settled.last.is_some() || joined.is_some() {
+        Outcome::Restored
+    } else {
+        Outcome::Failed
+    };
     Ok(Restore {
-        outcome: Outcome::Restored,
-        entitlement,
+        outcome,
+        entitlement: settled.last,
         joined,
         unverified,
+        failed: settled.failed,
     })
 }
 
@@ -352,19 +474,26 @@ pub(crate) async fn status<S: Server, B: StoreBridge>(server: &S, bridge: &B) ->
         unverified,
     } = wait(bridge.entitlements()).await?;
     let products = transactions.iter().map(|t| t.product_id.clone()).collect();
-    let (entitlement, claimable) = match holder(server.status().await?) {
-        Holder::Account(_) => match settle_all(server, bridge, &transactions).await? {
-            Some(entitlement) => (Some(entitlement), false),
-            None => (Some(server.entitlement().await?), false),
-        },
-        Holder::FirstSpace => (Some(server.entitlement().await?), false),
-        Holder::Nobody => (None, !transactions.is_empty()),
+    let (settled, claimable) = match holder(server.status().await?) {
+        Holder::Account(_) => {
+            let settled = settle_all(server, bridge, &transactions).await;
+            (read_if_unknown(server, settled).await, false)
+        }
+        Holder::FirstSpace => (
+            Settled {
+                last: Some(server.entitlement().await?),
+                failed: vec![],
+            },
+            false,
+        ),
+        Holder::Nobody => (Settled::default(), !transactions.is_empty()),
     };
     Ok(Status {
         products,
         unverified,
-        entitlement,
+        entitlement: settled.last,
         claimable,
+        failed: settled.failed,
     })
 }
 
@@ -522,8 +651,9 @@ mod real {
             address: &str,
             jws: &str,
             device_name: &str,
+            new_account: bool,
         ) -> Result<SpaceInfo> {
-            Server::apple_claim(self.sync()?, address, jws, device_name).await
+            Server::apple_claim(self.sync()?, address, jws, device_name, new_account).await
         }
 
         async fn entitlement(&self) -> Result<Entitlement> {
@@ -582,8 +712,16 @@ mod real {
         licence: State<'_, LicenceState>,
         server: String,
         device_name: String,
+        new_account: bool,
     ) -> Result<Restore> {
-        super::restore(sync.get()?, &*licence.bridge, &server, &device_name).await
+        super::restore(
+            sync.get()?,
+            &*licence.bridge,
+            &server,
+            &device_name,
+            new_account,
+        )
+        .await
     }
 
     #[tauri::command]
@@ -763,8 +901,13 @@ mod tests {
             address: &str,
             jws: &str,
             device_name: &str,
+            new_account: bool,
         ) -> Result<SpaceInfo> {
-            note(&self.log, format!("claim {address} {jws} {device_name}"));
+            let choice = if new_account { " new" } else { "" };
+            note(
+                &self.log,
+                format!("claim {address} {jws} {device_name}{choice}"),
+            );
             self.claims
                 .lock()
                 .expect("claims")
@@ -1009,6 +1152,29 @@ mod tests {
                 refusal("licence.held_elsewhere", "Another account holds this purchase."),
             ),
             (
+                refusal("sync.server_error", "Server answered 500 internal: Try again later."),
+                refusal(
+                    "licence.server_error",
+                    "The purchase stays unfinished and comes back at the next start: Server answered 500 internal: Try again later.",
+                ),
+            ),
+            (
+                refusal("sync.stale_proof", "An earlier period."),
+                refusal("licence.stale_proof", "An earlier period."),
+            ),
+            (
+                refusal("sync.device_removed", "Removed."),
+                refusal("licence.device_removed", "Removed."),
+            ),
+            (
+                refusal("sync.link_needed", "In use."),
+                refusal("licence.link_needed", "In use."),
+            ),
+            (
+                refusal("sync.link_choice", "Named."),
+                refusal("licence.link_choice", "Named."),
+            ),
+            (
                 refusal("sync.bad_proof", "The App Store does not confirm this purchase."),
                 refusal("sync.bad_proof", "The App Store does not confirm this purchase."),
             ),
@@ -1119,7 +1285,36 @@ mod tests {
     }
 
     fn restoring(desk: &Desk, fake: &Fake) -> Result<Restore> {
-        run(restore(desk, fake, "https://webboard.rokass.org", "Mac"))
+        run(restore(
+            desk,
+            fake,
+            "https://webboard.rokass.org",
+            "Mac",
+            false,
+        ))
+    }
+
+    #[test]
+    fn a_restore_into_a_new_account_carries_the_choice_to_the_server() {
+        let log = Log::default();
+        let desk = Desk::new(&log, alone())
+            .claims(Ok(account()))
+            .reads(Ok(entitlement(1)));
+        let fake = Fake::new(&log).restores(Ok(Restored::Synced {
+            entitled: holding(&[1]),
+        }));
+        let got = run(restore(
+            &desk,
+            &fake,
+            "https://webboard.rokass.org",
+            "Mac",
+            true,
+        ));
+        assert_eq!(got.map(|r| r.joined), Ok(Some(account())));
+        assert_eq!(
+            lines(&log)[2],
+            "claim https://webboard.rokass.org h.tx1.s Mac new"
+        );
     }
 
     #[test]
@@ -1141,6 +1336,7 @@ mod tests {
                 entitlement: Some(entitlement(2)),
                 joined: Some(account()),
                 unverified: 1,
+                failed: vec![],
             })
         );
         assert_eq!(
@@ -1185,10 +1381,183 @@ mod tests {
             },
         }));
         assert_eq!(
-            restoring(&desk, &fake).map_err(|e| e.code),
-            Err("licence.server_unreachable".to_string())
+            restoring(&desk, &fake).map(|r| (r.outcome, codes(&r.failed))),
+            Ok((
+                Outcome::Failed,
+                vec!["licence.server_unreachable".to_string()]
+            ))
         );
         assert!(!lines(&log).iter().any(|l| l.starts_with("finish")));
+    }
+
+    fn codes(failed: &[Unsettled]) -> Vec<String> {
+        failed.iter().map(|f| f.code.clone()).collect()
+    }
+
+    fn holding(ids: &[u64]) -> Entitled {
+        Entitled {
+            transactions: ids.iter().map(|id| signed(*id, MONTH)).collect(),
+            unverified: 0,
+        }
+    }
+
+    #[test]
+    fn a_refused_first_claim_does_not_hide_the_next_purchase() {
+        let log = Log::default();
+        let desk = Desk::new(&log, alone())
+            .claims(Err(refusal("sync.stale_proof", "Old.")))
+            .claims(Ok(account()))
+            .posts(vec![
+                Err(refusal("sync.held_elsewhere", "Held.")),
+                Ok(entitlement(2)),
+            ]);
+        let fake = Fake::new(&log).restores(Ok(Restored::Synced {
+            entitled: holding(&[1, 2, 3]),
+        }));
+        assert_eq!(
+            restoring(&desk, &fake),
+            Ok(Restore {
+                outcome: Outcome::Restored,
+                entitlement: Some(entitlement(2)),
+                joined: Some(account()),
+                unverified: 0,
+                failed: vec![refusal("licence.held_elsewhere", "Held.").into()],
+            })
+        );
+        assert_eq!(
+            lines(&log)[2..],
+            [
+                "claim https://webboard.rokass.org h.tx1.s Mac",
+                "claim https://webboard.rokass.org h.tx2.s Mac",
+                "finish 2",
+                "post h.tx1.s",
+                "post h.tx3.s",
+                "finish 3"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_restore_names_every_failure_when_no_purchase_could_be_applied() {
+        let log = Log::default();
+        let desk = Desk::new(&log, alone())
+            .claims(Err(refusal("sync.device_removed", "Removed.")))
+            .claims(Err(refusal("sync.link_needed", "In use.")));
+        let fake = Fake::new(&log).restores(Ok(Restored::Synced {
+            entitled: holding(&[1, 2]),
+        }));
+        assert_eq!(
+            restoring(&desk, &fake).map(|r| (r.outcome, r.entitlement, codes(&r.failed))),
+            Ok((
+                Outcome::Failed,
+                None,
+                vec![
+                    "licence.device_removed".to_string(),
+                    "licence.link_needed".into()
+                ]
+            ))
+        );
+    }
+
+    #[test]
+    fn only_a_definite_refusal_of_a_claim_goes_on_to_the_next_purchase() {
+        let cases = [
+            ("sync.bad_proof", "sync.bad_proof", true),
+            ("sync.device_limit", "sync.device_limit", true),
+            ("sync.gone", "sync.gone", true),
+            ("sync.stale_proof", "licence.stale_proof", true),
+            ("sync.device_removed", "licence.device_removed", true),
+            ("sync.link_needed", "licence.link_needed", true),
+            ("sync.link_choice", "licence.link_choice", true),
+            ("sync.http", "licence.server_unreachable", false),
+            ("sync.server_error", "licence.server_error", false),
+            ("sync.rate_limited", "sync.rate_limited", false),
+            (
+                "sync.apple_not_configured",
+                "sync.apple_not_configured",
+                false,
+            ),
+            ("sync.apple_key_refused", "sync.apple_key_refused", false),
+            ("sync.refused", "sync.refused", false),
+            ("sync.forbidden", "sync.forbidden", false),
+            ("sync.io", "sync.io", false),
+        ];
+        for (answer, code, goes_on) in cases {
+            let log = Log::default();
+            let desk = Desk::new(&log, alone())
+                .claims(Err(refusal(answer, "First.")))
+                .claims(Err(refusal("sync.bad_proof", "Second.")));
+            let fake = Fake::new(&log).restores(Ok(Restored::Synced {
+                entitled: holding(&[1, 2]),
+            }));
+            let mut expected = vec![code.to_string()];
+            if goes_on {
+                expected.push("sync.bad_proof".into());
+            }
+            assert_eq!(
+                restoring(&desk, &fake).map(|r| (r.outcome, codes(&r.failed))),
+                Ok((Outcome::Failed, expected)),
+                "{answer}"
+            );
+            let asked = lines(&log)
+                .iter()
+                .filter(|l| l.starts_with("claim"))
+                .count();
+            assert_eq!(asked, if goes_on { 2 } else { 1 }, "{answer}");
+        }
+    }
+
+    #[test]
+    fn a_failing_transaction_does_not_hide_the_others_with_an_account() {
+        let log = Log::default();
+        let answers = || {
+            vec![
+                Err(refusal("sync.bad_proof", "No.")),
+                Ok(entitlement(1)),
+                Err(refusal("sync.server_error", "Down.")),
+            ]
+        };
+        let expected = vec!["sync.bad_proof".to_string(), "licence.server_error".into()];
+        let desk = Desk::new(&log, joined(account())).posts(answers());
+        let fake = Fake::new(&log)
+            .restores(Ok(Restored::Synced {
+                entitled: holding(&[1, 2, 3]),
+            }))
+            .holds(Ok(holding(&[1, 2, 3])));
+        assert_eq!(
+            restoring(&desk, &fake).map(|r| (r.outcome, r.entitlement, codes(&r.failed))),
+            Ok((Outcome::Restored, Some(entitlement(1)), expected.clone()))
+        );
+        let desk = desk.posts(answers());
+        assert_eq!(
+            run(status(&desk, &fake)).map(|s| (s.entitlement, codes(&s.failed))),
+            Ok((Some(entitlement(1)), expected))
+        );
+        let finished: Vec<String> = lines(&log)
+            .into_iter()
+            .filter(|l| l.starts_with("finish"))
+            .collect();
+        assert_eq!(finished, ["finish 2", "finish 2"]);
+    }
+
+    #[test]
+    fn a_joined_device_stays_joined_when_the_rest_of_the_restore_fails() {
+        let log = Log::default();
+        let desk = Desk::new(&log, alone())
+            .claims(Ok(account()))
+            .reads(Err(refusal("sync.http", "Down.")));
+        let fake = Fake::new(&log).restores(Ok(Restored::Synced {
+            entitled: holding(&[1]),
+        }));
+        *fake.finish_fails.lock().expect("finish") = true;
+        assert_eq!(
+            restoring(&desk, &fake).map(|r| (r.outcome, r.joined, codes(&r.failed))),
+            Ok((
+                Outcome::Restored,
+                Some(account()),
+                vec!["licence.unverified".to_string(), "sync.http".into()]
+            ))
+        );
     }
 
     #[test]
@@ -1209,6 +1578,7 @@ mod tests {
                 entitlement: Some(entitlement(2)),
                 joined: None,
                 unverified: 0,
+                failed: vec![],
             })
         );
         assert_eq!(
@@ -1249,6 +1619,7 @@ mod tests {
                     entitlement: None,
                     joined: None,
                     unverified,
+                    failed: vec![],
                 })
             );
             assert_eq!(lines(&log), ["restore"]);
@@ -1293,6 +1664,7 @@ mod tests {
                 unverified: 0,
                 entitlement: Some(entitlement(4)),
                 claimable: false,
+                failed: vec![],
             })
         );
         assert_eq!(
@@ -1313,6 +1685,7 @@ mod tests {
                 unverified: 1,
                 entitlement: None,
                 claimable: true,
+                failed: vec![],
             })
         );
 
@@ -1329,14 +1702,18 @@ mod tests {
     fn the_status_carries_a_held_elsewhere_refusal() {
         let log = Log::default();
         let desk = Desk::new(&log, joined(account()))
-            .posts(vec![Err(refusal("sync.held_elsewhere", "Held."))]);
+            .posts(vec![Err(refusal("sync.held_elsewhere", "Held."))])
+            .reads(Ok(entitlement(1)));
         let fake = Fake::new(&log).holds(Ok(Entitled {
             transactions: vec![signed(5, MONTH)],
             unverified: 0,
         }));
         assert_eq!(
-            run(status(&desk, &fake)),
-            Err(refusal("licence.held_elsewhere", "Held."))
+            run(status(&desk, &fake)).map(|s| (s.entitlement, s.failed)),
+            Ok((
+                Some(entitlement(1)),
+                vec![refusal("licence.held_elsewhere", "Held.").into()]
+            ))
         );
         assert!(!lines(&log).iter().any(|l| l.starts_with("finish")));
     }
@@ -1499,9 +1876,16 @@ mod tests {
                 entitlement: None,
                 joined: None,
                 unverified: 2,
+                failed: vec![refusal("licence.link_needed", "In use.").into()],
             })
             .expect("json"),
-            serde_json::json!({ "outcome": "nothing", "entitlement": null, "joined": null, "unverified": 2 })
+            serde_json::json!({
+                "outcome": "nothing",
+                "entitlement": null,
+                "joined": null,
+                "unverified": 2,
+                "failed": [{ "code": "licence.link_needed", "message": "In use." }]
+            })
         );
         assert_eq!(
             serde_json::to_value(Status {
@@ -1509,9 +1893,10 @@ mod tests {
                 unverified: 0,
                 entitlement: None,
                 claimable: true,
+                failed: vec![],
             })
             .expect("json"),
-            serde_json::json!({ "products": [], "unverified": 0, "entitlement": null, "claimable": true })
+            serde_json::json!({ "products": [], "unverified": 0, "entitlement": null, "claimable": true, "failed": [] })
         );
     }
 }

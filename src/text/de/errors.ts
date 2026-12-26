@@ -45,14 +45,24 @@ export const BY_CODE: Readonly<Record<string, German>> = {
       : "Auf diesem Gerät fehlt der Schlüssel für die Synchronisierung. Verbinden Sie das Gerät mit einem neuen Code.",
   "keychain.unavailable": "Der Schlüsselbund dieses Geräts ist gesperrt oder nicht verfügbar. Entsperren Sie ihn und versuchen Sie es erneut.",
   "leave.refused": "WebBoard konnte nicht in den Hintergrund wechseln.",
+  "licence.device_removed":
+    "Dieses Gerät wurde aus dem Sync-Konto entfernt, zu dem der Kauf gehört. Wählen Sie auf einem Gerät mit diesem Konto «Gerät hinzufügen» und geben Sie den Kopplungscode hier ein.",
   "licence.first_space": "Dieses Gerät synchronisiert in einem Space, der kein Abo braucht. Hier gibt es nichts zu kaufen oder wiederherzustellen.",
   "licence.held_elsewhere":
     "Dieser Kauf gehört zu einem anderen Sync-Konto. Wählen Sie auf einem Gerät mit diesem Konto «Gerät hinzufügen» und geben Sie den Kopplungscode hier ein.",
+  "licence.link_choice":
+    "Dieser Kauf wurde für ein Sync-Konto gemacht, das ein anderes Gerät verwendet. Wählen Sie dort «Gerät hinzufügen» und geben Sie den Kopplungscode hier ein.",
+  "licence.link_needed":
+    "Dieser Kauf wurde für ein Sync-Konto gemacht, das ein anderes Gerät verwendet. Wählen Sie dort «Gerät hinzufügen» und geben Sie den Kopplungscode hier ein.",
   "licence.network": "Der App Store ist nicht erreichbar. Prüfen Sie die Verbindung und versuchen Sie es erneut.",
   "licence.not_allowed": "Käufe sind auf diesem Gerät nicht erlaubt. Prüfen Sie die Beschränkungen in der Bildschirmzeit.",
   "licence.platform": "Abos gibt es nur in der App-Store-Version von WebBoard.",
+  "licence.server_error":
+    "Der Sync-Server konnte den Kauf noch nicht übernehmen. Der App Store bewahrt ihn auf, und WebBoard sendet ihn erneut, wenn Sie es wieder versuchen oder die App starten.",
   "licence.server_unreachable":
     "Der Sync-Server hat nicht geantwortet, deshalb gilt der Kauf noch nicht. Der App Store bewahrt ihn auf, und WebBoard sendet ihn erneut, wenn Sie es wieder versuchen oder die App starten.",
+  "licence.stale_proof":
+    "Der App Store hat diesem Gerät eine alte Kopie des Kaufs gegeben. Prüfen Sie, ob das Gerät online ist, und stellen Sie Ihre Käufe dann erneut wieder her.",
   "licence.system": "Der App Store hat ein Problem gemeldet.",
   "licence.unavailable": "Der App Store bietet das zurzeit nicht an.",
   "licence.unverified": "Der App Store hat einen Kauf gesendet, der sich nicht bestätigen liess. Er gilt deshalb nicht.",
@@ -100,6 +110,7 @@ export const BY_CODE: Readonly<Record<string, German>> = {
   "sync.bad_code": "Der Kopplungscode ist falsch, schon verwendet oder abgelaufen.",
   "sync.bad_proof": "Der App Store bestätigt diesen Kauf nicht.",
   "sync.device_limit": "Dieses Konto hat die Höchstzahl an Geräten. Entfernen Sie zuerst ein anderes Gerät.",
+  "sync.device_removed": "Dieses Gerät wurde aus dem Sync-Konto entfernt.",
   "sync.forbidden": REFUSED,
   "sync.gone": orAccountEnding("Dieser Plan wurde auf einem anderen Gerät endgültig gelöscht."),
   "sync.held_elsewhere": "Dieser Kauf gehört zu einem anderen Sync-Konto.",
@@ -107,6 +118,8 @@ export const BY_CODE: Readonly<Record<string, German>> = {
   "sync.http": UNREACHABLE,
   "sync.io": "Der Stand der Synchronisierung konnte auf diesem Gerät nicht gelesen oder gespeichert werden.",
   "sync.lapsed": "Dieses Konto hat kein WebBoard Sync. Schliessen Sie ein Abo ab oder stellen Sie Ihre Käufe wieder her.",
+  "sync.link_choice": "Dieser Kauf wurde für ein Sync-Konto gemacht, das ein anderes Gerät verwendet.",
+  "sync.link_needed": "Dieser Kauf wurde für ein Sync-Konto gemacht, das ein anderes Gerät verwendet.",
   "sync.not_configured": "Auf dem Server ist die Synchronisierung nicht eingerichtet.",
   "sync.not_joined": "Dieses Gerät ist noch in keinem Space. Richten Sie die Synchronisierung ein oder verbinden Sie es mit einem Code.",
   "sync.off": "Die Synchronisierung ist auf diesem Gerät nicht eingeschaltet.",
@@ -114,6 +127,8 @@ export const BY_CODE: Readonly<Record<string, German>> = {
   "sync.rate_limited": (message) => `Der Sync-Server bittet um eine Pause. ${later(message)}`,
   "sync.refused": REFUSED,
   "sync.revoked": "Dieses Gerät wurde aus dem Space entfernt.",
+  "sync.server_error": "Der Sync-Server hat einen Fehler gemeldet.",
+  "sync.stale_proof": "Die Kopie des Kaufs stammt aus einer früheren Periode.",
   "sync.too_many_plans": "Dieses Gerät hat die Höchstzahl an Plänen. Löschen Sie zuerst einen Plan endgültig im Papierkorb.",
   "sync.unauthorized": "Der Einrichtungsschlüssel ist falsch, oder dieses Gerät ist nicht im Space.",
   "sync.unknown_account": "Dieses Gerät ist im Space nicht bekannt. Richten Sie die Synchronisierung erneut ein.",
