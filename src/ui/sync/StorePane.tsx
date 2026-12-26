@@ -24,7 +24,7 @@ import {
 import { WordedError } from "../../services/appError";
 import { openLink } from "../../services/links";
 import { codeKind } from "../../sync/codes";
-import { syncHeld, type LicenceView } from "../../sync/licence";
+import { NOT_SIGNED_IN, syncHeld, type LicenceView } from "../../sync/licence";
 import { chipText, type SyncState } from "../../sync/manager";
 import { shareOffered } from "../../sync/offered";
 import { useJoined, useLicence, useSyncRegistry, useSyncState } from "../../sync/SyncProvider";
@@ -57,8 +57,6 @@ type Shown =
   | { k: "pending" }
   | { k: "offer"; lapsed: boolean }
   | { k: "subscribed"; entitlement: Entitlement; access: ProductAccess };
-
-const NOT_SIGNED_IN: readonly string[] = ["sync.unknown_account", "sync.unauthorized", "keychain.missing"];
 
 const grantsSync = (plan: string): boolean => plan.startsWith("webboard.") || plan.startsWith("suite.");
 

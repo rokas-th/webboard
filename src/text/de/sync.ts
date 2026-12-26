@@ -115,6 +115,7 @@ export const sync: SyncText = {
     lapsedLine:
       "Die Synchronisierung ist pausiert. Ihre Pläne sind weiterhin auf diesem Gerät und vorerst auch auf dem Server. Schliessen Sie wieder ein Abo ab, um dort weiterzumachen, wo Sie aufgehört haben.",
     erased: (date) => `Am ${date} löscht der Server seine Kopie. Die Pläne auf Ihren Geräten bleiben.`,
+    eraseUnread: "An welchem Tag der Server seine Kopie löscht, liess sich nicht lesen. Die Pläne auf Ihren Geräten bleiben.",
     loadingProducts: "Preise werden im App Store abgefragt…",
     noProducts: "Der App Store hat keine Produkte geliefert.",
     retry: "Erneut versuchen",

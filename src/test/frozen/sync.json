@@ -150,5 +150,6 @@
   "sync.access.grace(\"3 Nov 2026\")": "The last payment failed; the App Store tries again. Paid until 3 Nov 2026.",
   "sync.chip.accountFull": "No space left in the sync account",
   "sync.fault.accountFull": "This sync account has no space left on the server. This plan keeps working on this device, but its changes are no longer sent, and changes from your other devices no longer arrive here. Delete plans you no longer need forever from the Trash, then try again.",
-  "sync.store.erased(\"3 Nov 2026\")": "The server deletes its copy on 3 Nov 2026. The plans on your devices stay."
+  "sync.store.erased(\"3 Nov 2026\")": "The server deletes its copy on 3 Nov 2026. The plans on your devices stay.",
+  "sync.store.eraseUnread": "The day on which the server deletes its copy could not be read. The plans on your devices stay."
 }

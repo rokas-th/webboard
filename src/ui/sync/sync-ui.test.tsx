@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import * as Y from "yjs";
 import { Refused } from "../../actions/intents";
@@ -1517,6 +1517,17 @@ describe("plan errors in the dialog", () => {
     await mounted(w);
     await openChip();
     expect([...dialog().querySelectorAll(".sync-message")].map((e) => e.textContent)).toEqual([T.sync.fault.lapsed, T.sync.store.erased("3 Feb 2027")]);
+  });
+
+  it("a lapsed subscription says that the day could not be read", { timeout: 15_000 }, async () => {
+    const w = await spaceWorld({ answers: { sync_ticket: fail({ code: "sync.lapsed", message: "x" }), sync_entitlement: fail({ code: "sync.http", message: "The server did not answer." }) } });
+    w.status = () => ({ space: { ...SPACE, account: SPACE.spaceId }, revoked: false });
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await mounted(w);
+    await openChip();
+    const messages = (): (string | null)[] => [...dialog().querySelectorAll(".sync-message")].map((e) => e.textContent);
+    expect(messages()).toEqual([T.sync.fault.lapsed]);
+    await waitFor(() => expect(messages()).toEqual([T.sync.fault.lapsed, T.sync.store.eraseUnread]), { timeout: 10_000 });
   });
 
   it("too large offers export and retry", async () => {

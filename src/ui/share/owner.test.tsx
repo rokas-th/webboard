@@ -214,6 +214,28 @@ describe("sharing from the plan", () => {
     expect(within(d).queryByLabelText(SHARE_TEXT.yourName)).toBeNull();
   });
 
+  it("a lapsed subscription whose day could not be read says so, until it is read", async () => {
+    const home = new ShareHome({
+      answers: {
+        sync_ticket: () => {
+          throw { code: "sync.lapsed", message: "Lapsed." };
+        },
+      },
+    });
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    tauri.answers.sync_entitlement = () => {
+      throw { code: "sync.http", message: "The server did not answer." };
+    };
+    const { d } = await opened(home, PAYING);
+    expect(within(d).queryByText(T.sync.store.eraseUnread)).toBeNull();
+    await advance(3_000);
+    expect(within(d).getByText(T.sync.store.eraseUnread)).toBeTruthy();
+    tauri.answers.sync_entitlement = erased;
+    await advance(4_000);
+    expect(within(d).queryByText(T.sync.store.eraseUnread)).toBeNull();
+    expect(within(d).getByText(T.sync.store.erased("3 Feb 2027"))).toBeTruthy();
+  });
+
   it("shows no invitation before the server holds the whole plan, and offers another try or a stop", async () => {
     const home = new ShareHome();
     home.deafRooms.add(HOME_ROOM);

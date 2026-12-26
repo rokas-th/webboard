@@ -10,7 +10,7 @@ import { inFlight } from "../../design/ui/inFlight";
 import { toast } from "../../design/ui/Toast";
 import type { SyncPane } from "../state";
 import { usePaneCommand } from "../sync/command";
-import { useEraseDate } from "../sync/EraseLine";
+import { useEraseText } from "../sync/EraseLine";
 import { OwnerPeople } from "./OwnerPeople";
 import { Errors } from "./People";
 import { Hint, ShareStart } from "./ShareStart";
@@ -77,7 +77,7 @@ export function OwnerShareDialog(p: { listing: PlanListing; name: string; me: st
   const risks = id === null || !asking ? [] : shares.stopRisks(id);
   const sync = id === null ? null : shares.state(id);
   const lapsed = sync?.kind === "error" && sync.code === "lapsed";
-  const erased = useEraseDate();
+  const erased = useEraseText(SHARE_TEXT.ownErased);
   const last = useRef(id);
   const { onClose } = p;
   useEffect(() => {
@@ -103,7 +103,7 @@ export function OwnerShareDialog(p: { listing: PlanListing; name: string; me: st
       {start !== null && <Starting start={start} onAgain={() => shares.tryAgain(plan)} onCancel={() => shares.cancelStart(plan)} />}
       {id === null && start === null && trouble.length === 0 && <ShareStart listing={p.listing} me={p.me} onSync={p.onSync} />}
       {id !== null && work !== null && <Unfinished work={work} onAgain={() => shares.shareAgain(id)} />}
-      {lapsed && work === null && <Hint bad lines={[SHARE_TEXT.ownLapsedShared, ...(erased === null ? [] : [SHARE_TEXT.ownErased(erased)])]} action={SHARE_TEXT.openSync} onAction={() => p.onSync(null)} />}
+      {lapsed && work === null && <Hint bad lines={[SHARE_TEXT.ownLapsedShared, ...(erased === null ? [] : [erased])]} action={SHARE_TEXT.openSync} onAction={() => p.onSync(null)} />}
       {id !== null && work === null && <OwnerPeople shareId={id} />}
       {stoppable && !asking && (
         <div className="sync-buttons share-stop">

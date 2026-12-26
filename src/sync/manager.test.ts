@@ -10,6 +10,7 @@ import { planRules } from "../plan/rules";
 import { fixedClock } from "../services/clock";
 import { AppError } from "../services/ipc";
 import { faultWhole } from "./faultSaid";
+import { Licence } from "./licence";
 import { T } from "../text";
 import { decodeAction, encodeAction, PlanDoc } from "../store/doc";
 import { readActions } from "../store/read-actions";
@@ -18,7 +19,7 @@ import { act } from "../test/act";
 import { fakeFactory, type FakeFactory, type FakeProvider } from "../test/fakeProvider";
 import { memoryStore, type MemoryStore } from "../test/fixtures/store";
 import { ctxOf } from "../test/planCtx";
-import { commandsWith, hold, offeredSettings, resetTauri, tauri, type Call } from "../test/tauriMock";
+import { commandsWith, hold, offeredSettings, resetTauri, tauri, type Answer, type Call } from "../test/tauriMock";
 import { bindTextarea } from "../ui/panel/noteBinding";
 import { CONFIRM_AFTER_MS, CONFIRM_LATEST_MS, LATE_MS, SILENT_MS, WAKE_GAP_MS } from "./link";
 import { chipText, holdsPlan, SyncManager, type SyncState } from "./manager";
@@ -2174,6 +2175,67 @@ describe("SyncManager: accounts", () => {
     expect(tauri.calls.filter((c) => c.cmd === "store_delete")).toHaveLength(0);
     expect(r.plans().map((p) => p.id)).toContain("P");
     expect((await r.session("P")).readOnly).toBe(false);
+  });
+
+  describe("the erase date of a lapsed account", () => {
+    const down = fail({ code: "sync.http", message: "The server did not answer." });
+    const empty = { products: {}, sources: [], devices: 1, deviceLimit: 10, eraseAt: NOW + 86_400_000 };
+    const reads = (): number => tauri.calls.filter((c) => c.cmd === "sync_entitlement").length;
+    const lapsed = async (answer: Answer) => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const world = await startedAccount();
+      const licence = new Licence(world.m, false);
+      const leave = licence.watch(Promise.resolve());
+      syncAll(world.f);
+      tauri.answers.sync_entitlement = answer;
+      prov(world.f, ROOM_IX).closeWith(4402, "Sync lapsed");
+      await settle();
+      return { ...world, licence, leave };
+    };
+
+    it("is read again with growing pauses, is said to be unread after the third failure, and is taken when it arrives", async () => {
+      const { licence, leave } = await lapsed(down);
+      expect([reads(), licence.view().dateUnread]).toEqual([1, false]);
+      await advance(1_000);
+      expect([reads(), licence.view().dateUnread]).toEqual([2, false]);
+      await advance(2_000);
+      expect([reads(), licence.view().dateUnread]).toEqual([3, true]);
+      await advance(3_999);
+      expect(reads()).toBe(3);
+      tauri.answers.sync_entitlement = () => empty;
+      await advance(1);
+      expect([reads(), licence.view().dateUnread, licence.view().entitlement]).toEqual([4, false, empty]);
+      await advance(600_000);
+      expect(reads()).toBe(4);
+      leave();
+    });
+
+    it("is not asked for again once nobody watches or the device is signed out", async () => {
+      const first = await lapsed(down);
+      first.leave();
+      await advance(600_000);
+      expect(reads()).toBe(1);
+      const second = await lapsed(fail({ code: "sync.unknown_account", message: "x" }));
+      const from = reads();
+      await advance(600_000);
+      expect([reads(), second.licence.view().dateUnread]).toEqual([from, false]);
+      second.leave();
+    });
+
+    it("is forgotten when sync is back, and read again with the next lapse", async () => {
+      const { f, m, licence, leave } = await lapsed(() => empty);
+      expect(licence.view().entitlement).toEqual(empty);
+      await m.restart();
+      await settle();
+      syncAll(f);
+      expect(m.state().kind).toBe("synced");
+      expect(licence.view().entitlement).toBeNull();
+      const from = reads();
+      prov(f, ROOM_IX).closeWith(4402, "Sync lapsed");
+      await settle();
+      expect([reads() - from, licence.view().entitlement]).toEqual([1, empty]);
+      leave();
+    });
   });
 
   it("a version the server no longer takes stops sync and says what to do", async () => {

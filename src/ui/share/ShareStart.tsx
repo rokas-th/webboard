@@ -8,7 +8,7 @@ import { inFlight } from "../../design/ui/inFlight";
 import { canMoveToSpace } from "../shell/moving";
 import type { SyncPane } from "../state";
 import { usePaneCommand } from "../sync/command";
-import { useEraseDate } from "../sync/EraseLine";
+import { useEraseText } from "../sync/EraseLine";
 import { syncMessage } from "../sync/SyncPanes";
 import { Errors } from "./People";
 import { T } from "../../text";
@@ -67,7 +67,7 @@ export function ShareStart(p: { listing: PlanListing; me: string; onSync(pane: S
   const registry = useSyncRegistry();
   const { state } = useSyncState();
   const joined = useJoined();
-  const erased = useEraseDate();
+  const erased = useEraseText(T.sync.store.erased);
   const openSync = (): void => p.onSync(null);
   const broken = (
     <Hint bad lines={state.kind === "error" ? [SHARE_TEXT.syncBroken, syncMessage(state, docName(registry))] : [SHARE_TEXT.syncBroken]} action={SHARE_TEXT.openSync} onAction={openSync} />
@@ -76,7 +76,7 @@ export function ShareStart(p: { listing: PlanListing; me: string; onSync(pane: S
   if (joined.revoked) return broken;
   if (joined.space === null) return <Hint lines={[SHARE_TEXT.needsSync]} action={SHARE_TEXT.setUpSync} onAction={() => p.onSync("setup")} />;
   if (joined.space.syncOff === true) return <Hint lines={[SHARE_TEXT.needsSync]} action={SHARE_TEXT.turnOnSync} onAction={openSync} />;
-  if (state.kind === "error" && state.code === "lapsed") return <Hint bad lines={[SHARE_TEXT.ownLapsed, ...(erased === null ? [] : [T.sync.store.erased(erased)])]} action={SHARE_TEXT.openSync} onAction={openSync} />;
+  if (state.kind === "error" && state.code === "lapsed") return <Hint bad lines={[SHARE_TEXT.ownLapsed, ...(erased === null ? [] : [erased])]} action={SHARE_TEXT.openSync} onAction={openSync} />;
   if (!canMoveToSpace(registry, state)) return broken;
   return <StartForm listing={p.listing} me={p.me} />;
 }

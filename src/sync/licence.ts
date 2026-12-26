@@ -1,6 +1,7 @@
 import { notifyEach } from "../services/clock";
 import { AppError, answerOf, LICENCE_CHANGED, licenceStatus, syncEntitlement, syncTurnOn, type Entitlement, type LicenceChanged } from "../services/ipc";
 import { listened } from "../services/tabBar";
+import { backOffMs } from "./link";
 import type { SyncManager } from "./manager";
 
 export interface LicenceView {
@@ -13,6 +14,7 @@ export interface LicenceView {
   deaf: AppError | null;
   unsettled: AppError | null;
   refused: RefusedCommand | null;
+  dateUnread: boolean;
 }
 
 export interface RefusedCommand {
@@ -22,7 +24,11 @@ export interface RefusedCommand {
   newAccount: boolean;
 }
 
-const UNREAD: LicenceView = { read: false, entitlement: null, claimable: false, problems: [], unverified: null, pending: false, deaf: null, unsettled: null, refused: null };
+const UNREAD: LicenceView = { read: false, entitlement: null, claimable: false, problems: [], unverified: null, pending: false, deaf: null, unsettled: null, refused: null, dateUnread: false };
+
+const UNREAD_AFTER = 3;
+
+export const NOT_SIGNED_IN: readonly string[] = ["sync.unknown_account", "sync.unauthorized", "keychain.missing"];
 
 const record = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 
@@ -56,6 +62,7 @@ export class Licence {
   private off: (() => void) | null = null;
   private session = 0;
   private lapseRead = false;
+  private again: ReturnType<typeof setTimeout> | null = null;
 
   constructor(manager: SyncManager, sells: boolean) {
     this.manager = manager;
@@ -104,8 +111,10 @@ export class Licence {
     const leave = this.manager.subscribe(() => this.followLapse());
     if (!this.sells) {
       return () => {
+        this.session += 1;
         this.gen += 1;
         leave();
+        this.forgetLapse();
       };
     }
     void Promise.all([started, this.listen()]).then(async () => {
@@ -115,6 +124,7 @@ export class Licence {
       this.session += 1;
       this.gen += 1;
       leave();
+      this.forgetLapse();
       this.off?.();
       this.off = null;
     };
@@ -127,10 +137,50 @@ export class Licence {
 
   private followLapse(): void {
     const state = this.manager.state();
-    if (state.kind === "synced" || state.kind === "receiving") this.lapseRead = false;
-    if (state.kind !== "error" || state.code !== "lapsed" || this.lapseRead) return;
+    if (state.kind === "synced" || state.kind === "receiving") this.lapseOver();
+    if (!this.lapsed() || this.lapseRead) return;
     this.lapseRead = true;
-    void this.read();
+    void this.readLapse(1);
+  }
+
+  private lapsed(): boolean {
+    const state = this.manager.state();
+    return state.kind === "error" && state.code === "lapsed";
+  }
+
+  private forgetLapse(): void {
+    this.lapseRead = false;
+    if (this.again !== null) clearTimeout(this.again);
+    this.again = null;
+  }
+
+  private lapseOver(): void {
+    if (!this.lapseRead) return;
+    this.forgetLapse();
+    if (syncHeld(this.now.entitlement)) {
+      if (this.now.dateUnread) this.put({ ...this.now, dateUnread: false });
+      return;
+    }
+    this.put({ ...this.now, entitlement: null, dateUnread: false, read: !this.sells });
+    if (this.sells) void this.read();
+  }
+
+  private async readLapse(tries: number): Promise<void> {
+    const session = this.session;
+    await this.read();
+    if (session !== this.session || !this.lapseRead) return;
+    if (!this.lapsed()) {
+      this.forgetLapse();
+      return;
+    }
+    if (this.now.entitlement !== null || !this.hasAccount() || this.now.problems.some((e) => NOT_SIGNED_IN.includes(e.code))) return;
+    if (tries >= UNREAD_AFTER && !this.now.dateUnread) this.put({ ...this.now, dateUnread: true });
+    this.again = setTimeout(() => void this.readLapse(tries + 1), backOffMs(tries - 1));
+  }
+
+  private hasAccount(): boolean {
+    const joined = this.manager.joined();
+    return joined !== null && !joined.revoked && joined.space?.account !== undefined;
   }
 
   private async changed(payload: unknown): Promise<void> {
@@ -154,8 +204,7 @@ export class Licence {
     const status = this.sells ? await attempt(licenceStatus, problems) : null;
     if (gen !== this.gen) return;
     problems.push(...(status === null ? [] : status.failed).map(({ code, message }) => new AppError(code, message)));
-    const joined = this.manager.joined();
-    const account = joined !== null && !joined.revoked && joined.space?.account !== undefined;
+    const account = this.hasAccount();
     const entitlement = status !== null ? status.entitlement : account ? await attempt(syncEntitlement, problems) : null;
     if (gen !== this.gen) return;
     if (problems.some((e) => e.code === "sync.revoked")) await this.manager.markRevoked();
@@ -175,13 +224,13 @@ export class Licence {
       problems,
       unverified: status !== null ? status.unverified : this.now.unverified,
       pending: this.now.pending && account && !syncHeld(entitlement),
+      dateUnread: this.now.dateUnread && entitlement === null,
     });
   }
 
   private stopped(): boolean {
     const joined = this.manager.joined();
     if (joined === null || joined.revoked || joined.space?.account === undefined) return false;
-    const state = this.manager.state();
-    return joined.space.syncOff === true || (state.kind === "error" && state.code === "lapsed");
+    return joined.space.syncOff === true || this.lapsed();
   }
 }
