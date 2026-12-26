@@ -139,6 +139,9 @@ export function writeSource(sql: SqlStorage, now: number, input: SourceInput): '
   if (newer.length > 0) {
     return 'stale';
   }
+  if (sql.exec('SELECT 1 FROM sources LIMIT 1').toArray().length === 0) {
+    sql.exec("DELETE FROM meta WHERE key = 'lapsed_at'");
+  }
   sql.exec(
     'INSERT INTO sources (id, provider, environment, plan, grants, state, until, renews, provider_ref, event_at, checked_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET environment = excluded.environment, plan = excluded.plan, grants = excluded.grants, state = excluded.state, until = excluded.until, renews = excluded.renews, provider_ref = excluded.provider_ref, event_at = excluded.event_at, checked_at = excluded.checked_at',
     input.id,
@@ -302,10 +305,10 @@ function metaTime(sql: SqlStorage, key: string): number | null {
 
 export function eraseDate(sql: SqlStorage, now: number): number | null {
   const sources = sourcesOf(sql);
-  if (!isAccount(sql) || sources.length === 0 || Object.keys(entitlement(sources, now)).length > 0) {
+  if (!isAccount(sql) || Object.keys(entitlement(sources, now)).length > 0) {
     return null;
   }
-  return (metaTime(sql, 'lapsed_at') ?? now) + RETENTION_MS;
+  return sources.length === 0 ? lastSeen(sql) + EMPTY_ACCOUNT_MS : (metaTime(sql, 'lapsed_at') ?? now) + RETENTION_MS;
 }
 
 function openRooms(sql: SqlStorage): string[] {
@@ -328,17 +331,9 @@ function closePending(sql: SqlStorage, held: Entitlement): boolean {
   return held.webboard === undefined && metaValue(sql, 'rooms_closed_at') === null && openRooms(sql).length > 0;
 }
 
-function emptySince(sql: SqlStorage, sourceCount: number): number | null {
-  if (sourceCount > 0) {
-    return null;
-  }
-  return lastSeen(sql);
-}
-
-function eraseDue(sql: SqlStorage, sourceCount: number, now: number): boolean {
-  const lapsedAt = metaTime(sql, 'lapsed_at');
-  const empty = emptySince(sql, sourceCount);
-  return (lapsedAt !== null && now >= lapsedAt + RETENTION_MS) || (empty !== null && now >= empty + EMPTY_ACCOUNT_MS);
+function eraseDue(sql: SqlStorage, now: number): boolean {
+  const date = eraseDate(sql, now);
+  return date !== null && now >= date;
 }
 
 export function reviewStep(sql: SqlStorage, now: number): Step {
@@ -359,7 +354,7 @@ export function reviewStep(sql: SqlStorage, now: number): Step {
   } else if (sources.length > 0) {
     sql.exec("INSERT INTO meta (key, value) VALUES ('lapsed_at', ?) ON CONFLICT (key) DO NOTHING", String(now));
   }
-  if (eraseDue(sql, sources.length, now)) {
+  if (eraseDue(sql, now)) {
     return { kind: 'erase' };
   }
   return closePending(sql, held) ? { kind: 'close', account, rooms: openRooms(sql) } : { kind: 'idle' };
@@ -378,13 +373,11 @@ export function nextReview(sql: SqlStorage, now: number, retryMs: number): numbe
   }
   const sources = sourcesOf(sql);
   const held = entitlement(sources, now);
-  const lapsedAt = metaTime(sql, 'lapsed_at');
-  const empty = emptySince(sql, sources.length);
+  const erased = eraseDate(sql, now);
   const times = [
     ...Object.values(held).map((holding) => heldThrough(holding) + 1),
     ...(closePending(sql, held) ? [now + retryMs] : []),
-    ...(lapsedAt === null ? [] : [lapsedAt + RETENTION_MS]),
-    ...(empty === null ? [] : [empty + EMPTY_ACCOUNT_MS]),
+    ...(erased === null ? [] : [erased]),
     ...appleChecks(sql).map((check) => check.due),
   ];
   return times.length === 0 ? null : Math.min(...times);

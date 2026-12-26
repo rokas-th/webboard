@@ -455,11 +455,13 @@ describe('retention', () => {
     await refused(await send('/v1/entitlement', { token: first.token }), 401, UNKNOWN_DEVICE);
   });
 
-  it('tells a client of protocol 1 when the server copy is erased, only while the account holds nothing, and older clients nothing new', async () => {
+  it('tells a client of protocol 1 when the server copy is erased, also without a purchase, only while the account holds nothing, and older clients nothing new', async () => {
     const first = await newAccount();
     const answered = async (client?: string): Promise<Record<string, unknown>> => json(await send('/v1/entitlement', { token: first.token, client }));
     const PROTOCOL_1 = '1.2.0; protocol=1';
-    expect(await answered(PROTOCOL_1)).not.toHaveProperty('eraseAt');
+    const empty = (await answered(PROTOCOL_1)).eraseAt;
+    expect(empty).toBe((await lastSeenOf(first.account)) + EMPTY_ACCOUNT_MS);
+    expect(await answered()).not.toHaveProperty('eraseAt');
     await record(first.account, purchase());
     expect(await answered(PROTOCOL_1)).not.toHaveProperty('eraseAt');
     const lapsedAt = Date.now();
@@ -473,6 +475,26 @@ describe('retention', () => {
     await record(first.account, purchase({ id: 'manual:back', eventAt: Date.now() + 1 }));
     expect(await answered(PROTOCOL_1)).not.toHaveProperty('eraseAt');
     expect(await json(await send('/v1/entitlement', { token: await enrol(), client: PROTOCOL_1 }))).not.toHaveProperty('eraseAt');
+  });
+
+  it('a lapse from a purchase that went to another account shortens no later period', async () => {
+    const first = await newAccount();
+    const now = Date.now();
+    const old = now - RETENTION_MS + DAY;
+    await record(first.account, purchase({ state: 'lapsed', until: old - DAY, eventAt: old }), old);
+    expect((await metaOf(first.account)).lapsed_at).toBe(String(old));
+    await runInDurableObject(stubOf(first.account), (_space, state) => {
+      state.storage.sql.exec('DELETE FROM sources');
+    });
+    const answer = await json(await send('/v1/entitlement', { token: first.token, client: '1.2.0; protocol=1' }));
+    const seen = await lastSeenOf(first.account);
+    expect(answer.eraseAt).toBe(seen + EMPTY_ACCOUNT_MS);
+    await fire(first.account, old + RETENTION_MS);
+    expect([await links(first.account), await alarmOf(first.account)]).toEqual([1, seen + EMPTY_ACCOUNT_MS]);
+    await record(first.account, purchase({ id: 'manual:next', state: 'lapsed', until: now - 1, eventAt: now }), now);
+    expect((await metaOf(first.account)).lapsed_at).toBe(String(now));
+    await fire(first.account, seen + EMPTY_ACCOUNT_MS);
+    expect([await links(first.account), await alarmOf(first.account)]).toEqual([1, now + RETENTION_MS]);
   });
 
   it('a purchase that comes back before 90 days clears the lapse', async () => {
