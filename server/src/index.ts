@@ -21,7 +21,7 @@ import {
   type AppleWrite,
 } from './apple';
 import type { ProofReason } from './x509';
-import { BAD_DOC as BAD_PLAN, configuredSecret, DEVICE_ID, PLAN_DOC, randomBase64url, type DeviceInfo, type ErrorCode, type Failure, type Linked, type Result } from './auth';
+import { BAD_DOC as BAD_PLAN, configuredSecret, DEVICE_ID, ERASING, PLAN_DOC, randomBase64url, type DeviceInfo, type ErrorCode, type Failure, type Linked, type Result } from './auth';
 import type { Restored } from './directory';
 import { directory, isShareId, ORIGINAL_SPACE, roomJurisdiction, shareIdFrom, shareOfRoom, spaceOf } from './places';
 import { WRONG_SHARE, type InviteAsk, type MemberEdit, type ShareAdmission } from './shares';
@@ -714,7 +714,9 @@ const ROUTES: readonly Route[] = [
         }
         return joined(account, linked);
       }
-      await stub.applyApple(write, now);
+      if ((await stub.applyApple(write, now)) === 'erasing') {
+        return answer(ERASING);
+      }
       return joined(account, await stub.join(device, 'purchase'));
     },
   },
@@ -763,7 +765,9 @@ const ROUTES: readonly Route[] = [
       if (attached === 'wrong_account') {
         return refuse(403, 'wrong_account', FOREIGN_PURCHASE);
       }
-      await located.stub.applyApple(write, now);
+      if ((await located.stub.applyApple(write, now)) === 'erasing') {
+        return answer(ERASING);
+      }
       return answer(await located.stub.entitlement(located.secret));
     },
   },

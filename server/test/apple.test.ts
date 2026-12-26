@@ -1340,14 +1340,39 @@ describe('fix round: reconcile, account creation and summaries', () => {
     const otid = newTransactionId();
     const jws = await signJws(chain, transaction({ originalTransactionId: otid, appAccountToken: owner.linkId }));
     expect((await attach(owner.token, jws, apple().deps)).status).toBe(200);
-    await runInDurableObject(env.Space.getByName(owner.account), (space: Space, state) => {
+    await runInDurableObject(env.Space.getByName(owner.account), (_space, state) => {
       state.storage.sql.exec("INSERT INTO meta (key, value) VALUES ('erasing', '1')");
-      vi.spyOn(space, 'review').mockResolvedValue(undefined);
     });
     const refused = await claim(jws, apple().deps);
     expect([refused.status, await json(refused)]).toEqual([410, { error: 'gone', message: 'This account is being deleted.' }]);
+    expect(await holderOf('apple:' + otid)).toBeNull();
     const renewed = await notification('DID_RENEW', null, transaction({ originalTransactionId: otid }), renewal({ originalTransactionId: otid }));
     expect((await notify(renewed, apple().deps)).status).toBe(200);
+    const opened = await claim(jws, apple().deps);
+    expect([opened.status, (await json(opened)).account === owner.account]).toEqual([200, false]);
+  });
+
+  it('answers a notification while the account is being erased, and a post whose account is erased meanwhile, without a 500', async () => {
+    const owner = await newAccount();
+    const otid = newTransactionId();
+    const tx = transaction({ originalTransactionId: otid, appAccountToken: owner.linkId });
+    const erasing = (): Promise<void> =>
+      runInDurableObject(env.Space.getByName(owner.account), (_space, state) => {
+        state.storage.sql.exec("INSERT INTO meta (key, value) VALUES ('erasing', '1')");
+      });
+    const api = apple(async () => {
+      await erasing();
+      return statusAnswer(otid, tx, renewal({ originalTransactionId: otid }));
+    });
+    const posted = await attach(owner.token, await signJws(chain, tx), api.deps);
+    expect([posted.status, await json(posted)]).toEqual([410, { error: 'gone', message: 'This account is being deleted.' }]);
+    expect(await holderOf('apple:' + otid)).toBeNull();
+    const second = await newAccount();
+    const bought = transaction({ originalTransactionId: newTransactionId(), appAccountToken: second.linkId });
+    await runInDurableObject(env.Space.getByName(second.account), (_space, state) => {
+      state.storage.sql.exec("INSERT INTO meta (key, value) VALUES ('erasing', '1')");
+    });
+    expect((await notify(await notification('SUBSCRIBED', null, bought, renewal({ originalTransactionId: bought.originalTransactionId })), apple().deps)).status).toBe(200);
   });
 
   it('answers a summary notification 200 and records it as ignored', async () => {
