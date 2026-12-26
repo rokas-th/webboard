@@ -30,6 +30,7 @@ use super::device::{Language, UiLanguage};
 
 const CODE: &str = "file.io";
 const EXTENSION: &str = "webboard";
+const PLAN_LIMIT: u64 = 100 << 20;
 const TABLE_LIMIT: u64 = 2 << 20;
 const CSV_EXTENSION: &str = "csv";
 const ICS_EXTENSION: &str = "ics";
@@ -301,16 +302,14 @@ fn write_file(path: &Path, bytes: &[u8]) -> Result<()> {
 }
 
 #[cfg(not(target_os = "android"))]
-fn read_file(path: &Path, limit: Option<u64>) -> Result<Vec<u8>> {
+fn read_file(path: &Path, limit: u64) -> Result<Vec<u8>> {
     let fail = |e: std::io::Error| io(format!("Could not read {}: {e}.", path.display()));
-    if let Some(limit) = limit {
-        if fs::metadata(path).map_err(fail)?.len() > limit {
-            return Err(io(format!(
-                "Could not read {}: it is larger than {} MB.",
-                path.display(),
-                limit >> 20
-            )));
-        }
+    if fs::metadata(path).map_err(fail)?.len() > limit {
+        return Err(io(format!(
+            "Could not read {}: it is larger than {} MB.",
+            path.display(),
+            limit >> 20
+        )));
     }
     fs::read(path).map_err(fail)
 }
@@ -532,7 +531,7 @@ fn frame(name: &str, bytes: Vec<u8>) -> Result<Vec<u8>> {
 }
 
 #[cfg(not(target_os = "android"))]
-fn import_with(limit: Option<u64>, dialog: impl FnOnce() -> Option<FilePath>) -> Result<Vec<u8>> {
+fn import_with(limit: u64, dialog: impl FnOnce() -> Option<FilePath>) -> Result<Vec<u8>> {
     let Some(picked) = dialog() else {
         return Ok(Vec::new());
     };
@@ -620,13 +619,12 @@ mod android {
 
     use super::super::{blocking, Started};
     use super::{
-        alone, export_handed, export_request, import_handed, io, ExportRequest, CODE, TABLE_LIMIT,
+        alone, export_handed, export_request, import_handed, io, ExportRequest, CODE, PLAN_LIMIT,
+        TABLE_LIMIT,
     };
     use crate::android::Native;
 
     const STAGED: &str = "picked-file";
-    // Android's picker shows every file, so a film can be chosen where a plan is meant.
-    const IMPORT_LIMIT: u64 = 100 << 20;
 
     static PICKING: Mutex<()> = Mutex::new(());
 
@@ -700,7 +698,7 @@ mod android {
         app: AppHandle,
         native: State<'_, Started<Native>>,
     ) -> Result<Response> {
-        import("plan_import", IMPORT_LIMIT, &app, &native).await
+        import("plan_import", PLAN_LIMIT, &app, &native).await
     }
 
     #[tauri::command]
@@ -721,7 +719,7 @@ async fn import_picked<R: Runtime>(
     cmd: &str,
     filter: &'static str,
     extensions: &'static [&'static str],
-    limit: Option<u64>,
+    limit: u64,
 ) -> Result<Response> {
     let framed = super::blocking(cmd, CODE, move || {
         import_with(limit, || {
@@ -743,7 +741,7 @@ pub async fn plan_import<R: Runtime>(
 ) -> Result<Response> {
     let filter = import_filter(language.get());
     let extensions = &[EXTENSION, "gantt"];
-    import_picked(window, "plan_import", filter, extensions, None).await
+    import_picked(window, "plan_import", filter, extensions, PLAN_LIMIT).await
 }
 
 #[cfg(not(target_os = "android"))]
@@ -758,7 +756,7 @@ pub async fn table_import<R: Runtime>(
         "table_import",
         table_filter(language.get()),
         extensions,
-        Some(TABLE_LIMIT),
+        TABLE_LIMIT,
     )
     .await
 }
@@ -1831,7 +1829,8 @@ mod tests {
     fn import_frames_the_name_and_the_bytes() {
         let tmp = TempDir::new().unwrap();
         fs::write(tmp.path().join("Bridge ü.gantt"), b"<project/>").unwrap();
-        let framed = import_with(None, || Some(in_dir(tmp.path(), "Bridge ü.gantt"))).unwrap();
+        let framed =
+            import_with(PLAN_LIMIT, || Some(in_dir(tmp.path(), "Bridge ü.gantt"))).unwrap();
         let name = "Bridge ü.gantt".as_bytes();
         let mut expected = (name.len() as u32).to_le_bytes().to_vec();
         expected.extend_from_slice(name);
@@ -1842,14 +1841,14 @@ mod tests {
 
     #[test]
     fn import_on_cancel_answers_nothing() {
-        assert_eq!(import_with(None, || None), Ok(Vec::new()));
+        assert_eq!(import_with(PLAN_LIMIT, || None), Ok(Vec::new()));
     }
 
     #[test]
     fn import_names_a_file_it_cannot_read() {
         let tmp = TempDir::new().unwrap();
         let missing = tmp.path().join("Gone.webboard");
-        let e = import_with(None, || Some(FilePath::Path(missing.clone()))).unwrap_err();
+        let e = import_with(PLAN_LIMIT, || Some(FilePath::Path(missing.clone()))).unwrap_err();
         assert_eq!(e.code, "file.io");
         assert!(
             e.message
@@ -1865,7 +1864,7 @@ mod tests {
         let path = tmp.path().join("Night run.csv");
         let sized = |len: u64| {
             fs::File::create(&path).unwrap().set_len(len).unwrap();
-            import_with(Some(TABLE_LIMIT), || Some(FilePath::Path(path.clone())))
+            import_with(TABLE_LIMIT, || Some(FilePath::Path(path.clone())))
                 .map(|framed| framed.len() as u64)
         };
         assert_eq!(sized(TABLE_LIMIT), Ok(4 + 13 + TABLE_LIMIT));
@@ -1875,6 +1874,36 @@ mod tests {
                 "file.io",
                 format!("Could not read {}: it is larger than 2 MB.", path.display())
             ))
+        );
+    }
+
+    #[test]
+    fn a_plan_over_a_hundred_megabytes_is_refused_on_every_device() {
+        let tmp = TempDir::new().unwrap();
+        let path = tmp.path().join("Film.webboard");
+        fs::File::create(&path)
+            .unwrap()
+            .set_len(PLAN_LIMIT + 1)
+            .unwrap();
+        assert_eq!(
+            import_with(PLAN_LIMIT, || Some(FilePath::Path(path.clone()))),
+            Err(CommandError::new(
+                "file.io",
+                format!(
+                    "Could not read {}: it is larger than 100 MB.",
+                    path.display()
+                )
+            ))
+        );
+        let source = include_str!("file.rs");
+        let commands = source.split("#[cfg(test)]\nmod tests").next().unwrap();
+        assert_eq!(
+            [
+                "import(\"plan_import\", PLAN_LIMIT, ",
+                "import_picked(window, \"plan_import\", filter, extensions, PLAN_LIMIT)",
+            ]
+            .map(|call| commands.matches(call).count()),
+            [1, 1]
         );
     }
 
@@ -1889,7 +1918,7 @@ mod tests {
             .set_len(TABLE_LIMIT + 1)
             .unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
-        let e = import_with(Some(TABLE_LIMIT), || Some(FilePath::Path(path.clone()))).unwrap_err();
+        let e = import_with(TABLE_LIMIT, || Some(FilePath::Path(path.clone()))).unwrap_err();
         assert!(
             e.message.ends_with(": it is larger than 2 MB."),
             "{}",
@@ -1901,8 +1930,7 @@ mod tests {
     fn import_with_a_limit_names_a_file_it_cannot_read_and_answers_nothing_on_cancel() {
         let tmp = TempDir::new().unwrap();
         let missing = tmp.path().join("Gone.csv");
-        let e =
-            import_with(Some(TABLE_LIMIT), || Some(FilePath::Path(missing.clone()))).unwrap_err();
+        let e = import_with(TABLE_LIMIT, || Some(FilePath::Path(missing.clone()))).unwrap_err();
         assert_eq!(e.code, "file.io");
         assert!(
             e.message
@@ -1910,7 +1938,7 @@ mod tests {
             "{}",
             e.message
         );
-        assert_eq!(import_with(Some(TABLE_LIMIT), || None), Ok(Vec::new()));
+        assert_eq!(import_with(TABLE_LIMIT, || None), Ok(Vec::new()));
     }
 
     #[cfg(unix)]
@@ -1919,7 +1947,7 @@ mod tests {
         use std::os::unix::ffi::OsStrExt;
         let path = PathBuf::from(std::ffi::OsStr::from_bytes(b"/x/Bridge\xff.webboard"));
         assert_eq!(
-            import_with(None, || Some(FilePath::Path(path))),
+            import_with(PLAN_LIMIT, || Some(FilePath::Path(path))),
             Err(CommandError::new(
                 "file.io",
                 "The chosen file name is not UTF-8."
