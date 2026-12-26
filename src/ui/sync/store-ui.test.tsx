@@ -969,12 +969,23 @@ describe("the legal links", () => {
 });
 
 describe("the first read and the listener", () => {
+  it("asks the App Store at the start whatever the state of sync is", async () => {
+    for (const space of [NONE, OFF, ON]) {
+      tauri.calls.length = 0;
+      await mount({ space, open: false, answers: { licence_status: () => status(space === NONE ? null : PAID) } });
+      expect(calls("licence_status")).toHaveLength(1);
+      cleanup();
+    }
+  });
+
   it("sells nothing before the App Store has said what this Apple account holds", async () => {
-    await mount({ open: false });
-    const held = hold("licence_status");
-    await openSync();
+    let answer = (_: unknown): void => undefined;
+    const asked = new Promise<unknown>((resolve) => {
+      answer = resolve;
+    });
+    await mount({ answers: { licence_status: () => asked } });
     expect([kind(), buttons()]).toEqual(["waiting", []]);
-    act(() => held.resolve(status(null)));
+    act(() => answer(status(null)));
     await settle();
     expect(kind()).toBe("offer");
   });

@@ -100,7 +100,7 @@ export class Licence {
     const session = this.session;
     const leave = this.manager.subscribe(() => this.followLapse());
     void Promise.all([started, this.listen()]).then(async () => {
-      if (session === this.session && this.manager.joined()?.space?.syncOff === true) await this.read();
+      if (session === this.session && this.sellsHere()) await this.read();
     });
     return () => {
       this.session += 1;
@@ -109,6 +109,11 @@ export class Licence {
       this.off?.();
       this.off = null;
     };
+  }
+
+  private sellsHere(): boolean {
+    const joined = this.manager.joined();
+    return joined !== null && (joined.space === null || joined.space.account !== undefined);
   }
 
   private followLapse(): void {
