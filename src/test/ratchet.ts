@@ -30,7 +30,7 @@ export const KEPT: Readonly<Record<string, number>> = {
   "src/store/file.ts": 1,
   "src/store/index-doc.ts": 6,
   "src/store/persist.ts": 7,
-  "src/store/registry.ts": 23,
+  "src/store/registry.ts": 24,
   "src/store/session.ts": 2,
   "src/store/templates.ts": 7,
   "src/sync/link.ts": 1,
