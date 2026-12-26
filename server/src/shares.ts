@@ -424,7 +424,7 @@ export async function openShare(
 ): Promise<Result<{ ownerDevice: string }>> {
   const tokenHash = await sha256Hex(token);
   return inTransaction(storage, (sql): Result<{ ownerDevice: string }> => {
-    const who = caller(sql, tokenHash);
+    const who = caller(sql, tokenHash, now);
     if (!who.ok) {
       return who;
     }

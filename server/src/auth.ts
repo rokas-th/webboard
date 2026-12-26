@@ -331,12 +331,17 @@ function recordFailure(sql: SqlStorage, scopes: readonly string[], now: number):
 
 type Caller = { ok: true; id: string } | Failure;
 
-export function caller(sql: SqlStorage, tokenHash: string): Caller {
+export function caller(sql: SqlStorage, tokenHash: string, now: number): Caller {
   const rows = sql.exec('SELECT id, revoked_at IS NOT NULL AS revoked FROM devices WHERE token_hash = ?', tokenHash).toArray();
   if (rows.length === 0) {
     return UNKNOWN_DEVICE;
   }
-  return int(rows[0], 'revoked') === 1 ? REVOKED : { ok: true, id: text(rows[0], 'id') };
+  if (int(rows[0], 'revoked') === 1) {
+    return REVOKED;
+  }
+  const id = text(rows[0], 'id');
+  sql.exec('UPDATE devices SET last_seen_at = ? WHERE id = ? AND last_seen_at < ?', now, id, now);
+  return { ok: true, id };
 }
 
 function joinsOf(sql: SqlStorage, device: string): string[] {
@@ -491,7 +496,7 @@ export async function pairCode(
   const code = newCode();
   const codeHash = await sha256Hex(code);
   return inTransaction(storage, (sql): Result<{ code: string; expiresAt: number }> => {
-    const who = caller(sql, tokenHash);
+    const who = caller(sql, tokenHash, now);
     if (!who.ok) {
       return who;
     }
@@ -562,7 +567,7 @@ export async function ticket(
   const issued = randomBase64url(32);
   const ticketHash = await sha256Hex(issued);
   return inTransaction(storage, (sql): Result<{ ticket: string; expiresAt: number }> => {
-    const who = caller(sql, tokenHash);
+    const who = caller(sql, tokenHash, now);
     if (!who.ok) {
       return who;
     }
@@ -586,7 +591,6 @@ export async function ticket(
     const expiresAt = now + TICKET_TTL_MS;
     sql.exec('DELETE FROM tickets WHERE expires_at - ? <= ?', TICKET_TTL_MS, now - TICKET_KEEP_MS);
     sql.exec('INSERT INTO joins (device, doc) VALUES (?, ?) ON CONFLICT (device, doc) DO NOTHING', who.id, doc);
-    sql.exec('UPDATE devices SET last_seen_at = ? WHERE id = ?', now, who.id);
     sql.exec(
       'INSERT INTO tickets (hash, doc, device, expires_at, used_at) VALUES (?, ?, ?, ?, NULL)',
       ticketHash,
@@ -633,10 +637,10 @@ export async function consumeTicket(
   });
 }
 
-export async function devices(storage: DurableObjectStorage, token: string): Promise<Result<{ devices: DeviceEntry[] }>> {
+export async function devices(storage: DurableObjectStorage, now: number, token: string): Promise<Result<{ devices: DeviceEntry[] }>> {
   const tokenHash = await sha256Hex(token);
   return inTransaction(storage, (sql): Result<{ devices: DeviceEntry[] }> => {
-    const who = caller(sql, tokenHash);
+    const who = caller(sql, tokenHash, now);
     if (!who.ok) {
       return who;
     }
@@ -664,7 +668,7 @@ export async function removeDevice(
 ): Promise<Result<{ joins: string[] }>> {
   const tokenHash = await sha256Hex(token);
   return inTransaction(storage, (sql): Result<{ joins: string[] }> => {
-    const who = caller(sql, tokenHash);
+    const who = caller(sql, tokenHash, now);
     if (!who.ok) {
       return who;
     }
@@ -739,7 +743,7 @@ export async function purgePlan(
 ): Promise<Result<{ device: string }>> {
   const tokenHash = await sha256Hex(token);
   return inTransaction(storage, (sql): Result<{ device: string }> => {
-    const who = caller(sql, tokenHash);
+    const who = caller(sql, tokenHash, now);
     if (!who.ok) {
       return who;
     }
@@ -821,13 +825,13 @@ export async function join(storage: DurableObjectStorage, now: number, device: D
   });
 }
 
-export async function whoIs(storage: DurableObjectStorage, token: string): Promise<Result<{ deviceId: string }>> {
+export async function whoIs(storage: DurableObjectStorage, now: number, token: string): Promise<Result<{ deviceId: string }>> {
   const tokenHash = await sha256Hex(token);
   return inTransaction(storage, (sql): Result<{ deviceId: string }> => {
     if (isErasing(sql)) {
       return ERASING;
     }
-    const who = caller(sql, tokenHash);
+    const who = caller(sql, tokenHash, now);
     return who.ok ? ok({ deviceId: who.id }) : who;
   });
 }
@@ -839,7 +843,7 @@ export async function beginErase(
 ): Promise<Result<{ account: string; rooms: string[] }>> {
   const tokenHash = await sha256Hex(token);
   return inTransaction(storage, (sql): Result<{ account: string; rooms: string[] }> => {
-    const who = caller(sql, tokenHash);
+    const who = caller(sql, tokenHash, now);
     if (!who.ok) {
       return who;
     }
@@ -875,7 +879,7 @@ export type EntitlementAnswer = EntitlementView & { devices: number; deviceLimit
 export async function entitlementFor(storage: DurableObjectStorage, now: number, token: string): Promise<Result<EntitlementAnswer>> {
   const tokenHash = await sha256Hex(token);
   return inTransaction(storage, (sql): Result<EntitlementAnswer> => {
-    const who = caller(sql, tokenHash);
+    const who = caller(sql, tokenHash, now);
     if (!who.ok) {
       return who;
     }

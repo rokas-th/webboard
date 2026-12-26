@@ -471,6 +471,27 @@ describe('retention', () => {
     expect(await links(kept.account)).toBe(1);
   });
 
+  it('any call with the token counts as seen, also one that is refused as lapsed', async () => {
+    const calls: [string, (account: Account) => Promise<Response>, number][] = [
+      ['ticket', ({ account, token }) => send('/ticket', { method: 'POST', token, body: { doc: account + '.' + newDoc() } }), 402],
+      ['entitlement', ({ token }) => send('/v1/entitlement', { token }), 200],
+      ['devices', ({ token }) => send('/devices', { token }), 200],
+      ['link code', ({ token }) => send('/v1/link/code', { method: 'POST', token }), 200],
+    ];
+    for (const [name, call, status] of calls) {
+      const account = await newAccount();
+      const old = Date.now() - EMPTY_ACCOUNT_MS + 60_000;
+      await runInDurableObject(stubOf(account.account), (_space, state) => {
+        state.storage.sql.exec('UPDATE devices SET last_seen_at = ?', old);
+      });
+      const before = Date.now();
+      expect([name, (await call(account)).status]).toEqual([name, status]);
+      expect(await lastSeenOf(account.account)).toBeGreaterThanOrEqual(before);
+      await fire(account.account, old + EMPTY_ACCOUNT_MS);
+      expect([name, await links(account.account)]).toEqual([name, 1]);
+    }
+  });
+
   it('an erase that fails is logged, keeps the account and is retried by the next alarm', async () => {
     const first = await newAccount();
     await record(first.account, purchase());

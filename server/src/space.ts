@@ -158,7 +158,7 @@ export class Space extends DurableObject<Env> {
   }
 
   async devices(token: string): Promise<Result<{ devices: DeviceEntry[] }>> {
-    return auth.devices(this.ctx.storage, token);
+    return auth.devices(this.ctx.storage, Date.now(), token);
   }
 
   async removeDevice(token: string, id: string): Promise<Result<{ closed: number }>> {
@@ -283,7 +283,7 @@ export class Space extends DurableObject<Env> {
   }
 
   async whoIs(token: string): Promise<Result<{ deviceId: string }>> {
-    return auth.whoIs(this.ctx.storage, token);
+    return auth.whoIs(this.ctx.storage, Date.now(), token);
   }
 
   async eraseAccount(token: string): Promise<Result<{ account: string }>> {
