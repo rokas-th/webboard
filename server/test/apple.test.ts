@@ -843,6 +843,16 @@ describe('fix round: Status API outcomes', () => {
     expect(check.due).toBeLessThanOrEqual(Date.now() + RECHECK_MS);
   });
 
+  it('takes the posted transaction when the App Store asks to slow down, with a recheck within the hour', async () => {
+    const { response, otid, lines } = await claimAgainst(() => new Response('', { status: 429 }));
+    expect(response.status).toBe(200);
+    expect(lines).toEqual([[`Apple: the App Store Server API answered 429 for ${otid}`]]);
+    const account = String((await json(response)).account);
+    expect(await sourceRows(account)).toEqual([expect.objectContaining({ state: 'active' })]);
+    const [check] = await checksOf(account);
+    expect(check.due).toBeLessThanOrEqual(Date.now() + RECHECK_MS);
+  });
+
   it('answers any other error of the call with a plain 500, logs it and writes nothing', async () => {
     const bug = new RangeError('a bug in the caller');
     const { response, otid, lines } = await claimAgainst(() => {
@@ -864,11 +874,10 @@ describe('fix round: Status API outcomes', () => {
     }
   });
 
-  it('refuses with bad_proof and writes nothing for 404, 429, another 4xx, a body without the transaction, an unreadable body, a body that fails verification, and a mismatched transaction', async () => {
+  it('refuses with bad_proof and writes nothing for 404, another 4xx, a body without the transaction, an unreadable body, a body that fails verification, and a mismatched transaction', async () => {
     const other = await makeChain();
     const cases: [string, (otid: string) => Answer, string][] = [
       ['404', () => () => new Response('', { status: 404 }), 'the App Store answered 404'],
-      ['429', () => () => new Response('', { status: 429 }), 'the App Store answered 429'],
       ['400', () => () => new Response('', { status: 400 }), 'the App Store answered 400'],
       ['no transaction', () => () => Response.json({ data: [] }), 'the answer holds no such subscription'],
       ['not JSON', () => () => new Response('<html>', { status: 200 }), 'the answer is not JSON'],

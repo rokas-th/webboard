@@ -445,7 +445,7 @@ export async function subscriptionStatus(
     console.error(`Apple: the App Store Server API did not answer for ${originalTransactionId}`, error);
     return { ok: true, value: null };
   }
-  if (response.status >= 500) {
+  if (response.status === 429 || response.status >= 500) {
     console.error(`Apple: the App Store Server API answered ${response.status} for ${originalTransactionId}`);
     return { ok: true, value: null };
   }
