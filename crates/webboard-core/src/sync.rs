@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use reqwest::header::{HeaderMap, AUTHORIZATION, RETRY_AFTER};
-use reqwest::{RequestBuilder, Response, StatusCode, Url};
+use reqwest::{RequestBuilder, StatusCode, Url};
 use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Deserialize, Serialize};
 
@@ -226,6 +226,15 @@ pub struct Entitlement {
     pub device_limit: u32,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Held {
+    #[serde(flatten)]
+    entitlement: Entitlement,
+    #[serde(default)]
+    link_id: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncStatus {
@@ -402,6 +411,13 @@ pub fn http_client() -> Result<reqwest::Client, SyncError> {
 
 fn http(message: impl Into<String>) -> SyncError {
     SyncError::new("sync.http", message)
+}
+
+fn answered_fault(e: SyncError) -> SyncError {
+    match e.code {
+        "sync.http" => SyncError::new("sync.server_error", e.message),
+        _ => e,
+    }
 }
 
 fn refused(message: impl Into<String>) -> SyncError {
@@ -695,6 +711,22 @@ impl Local {
         Ok(stored.space)
     }
 
+    fn learn_link(&self, space_id: &str, link_id: String) -> Result<(), SyncError> {
+        let _guard = self.guard()?;
+        match self.read()? {
+            Some(mut stored)
+                if !stored.revoked
+                    && stored.space.space_id == space_id
+                    && stored.space.account.is_some()
+                    && stored.space.link_id.as_ref() != Some(&link_id) =>
+            {
+                stored.space.link_id = Some(link_id);
+                self.write(&stored)
+            }
+            _ => Ok(()),
+        }
+    }
+
     fn forget(&self, space_id: &str) -> Result<bool, SyncError> {
         let _guard = self.guard()?;
         if self.read()?.map(|s| s.space.space_id).as_deref() != Some(space_id) {
@@ -744,6 +776,12 @@ impl Local {
     }
 }
 
+struct Answered {
+    status: StatusCode,
+    retry: Option<u64>,
+    bytes: Vec<u8>,
+}
+
 pub struct SyncClient {
     local: Arc<Local>,
     http: reqwest::Client,
@@ -790,40 +828,66 @@ impl SyncClient {
         self.off(|l| l.revoke(None).map(|_| ())).await
     }
 
+    async fn send(&self, url: &Url, request: RequestBuilder) -> Result<Answered, SyncError> {
+        let lost = |e: reqwest::Error| transport(url, self.timeout, &e);
+        let response = request.timeout(self.timeout).send().await.map_err(lost)?;
+        Ok(Answered {
+            status: response.status(),
+            retry: retry_after(response.headers()),
+            bytes: response.bytes().await.map_err(lost)?.to_vec(),
+        })
+    }
+
+    async fn accept<T: DeserializeOwned>(
+        &self,
+        answered: Answered,
+        caller: Caller<'_>,
+    ) -> Result<T, SyncError> {
+        if !answered.status.is_success() {
+            return Err(self.refusal(answered, caller).await);
+        }
+        serde_json::from_slice(&answered.bytes).map_err(|e| {
+            http(format!(
+                "Server answered {} with an unexpected response: {e}",
+                answered.status.as_u16()
+            ))
+        })
+    }
+
     async fn exchange<T: DeserializeOwned>(
         &self,
         url: &Url,
         request: RequestBuilder,
         caller: Caller<'_>,
     ) -> Result<T, SyncError> {
-        let response = request
-            .timeout(self.timeout)
-            .send()
-            .await
-            .map_err(|e| transport(url, self.timeout, &e))?;
-        let status = response.status();
-        if status.is_success() {
-            let bytes = response
-                .bytes()
-                .await
-                .map_err(|e| transport(url, self.timeout, &e))?;
-            return serde_json::from_slice(&bytes).map_err(|e| {
-                http(format!(
-                    "Server answered {} with an unexpected response: {e}",
-                    status.as_u16()
-                ))
-            });
-        }
-        Err(self.refusal(url, response, caller).await)
+        let answered = self.send(url, request).await?;
+        self.accept(answered, caller).await
     }
 
-    async fn refusal(&self, url: &Url, response: Response, caller: Caller<'_>) -> SyncError {
-        let status = response.status();
-        let retry = retry_after(response.headers());
-        let bytes = match response.bytes().await {
-            Ok(bytes) => bytes,
-            Err(e) => return transport(url, self.timeout, &e),
-        };
+    async fn exchange_purchase<T: DeserializeOwned>(
+        &self,
+        url: &Url,
+        request: RequestBuilder,
+        caller: Caller<'_>,
+    ) -> Result<T, SyncError> {
+        let answered = self.send(url, request).await?;
+        self.accept(answered, caller).await.map_err(answered_fault)
+    }
+
+    async fn held(&self, member: &Member, held: Held) -> Result<Entitlement, SyncError> {
+        if let Some(link_id) = held.link_id {
+            let space_id = member.space_id.clone();
+            self.off(move |l| l.learn_link(&space_id, link_id)).await?;
+        }
+        Ok(held.entitlement)
+    }
+
+    async fn refusal(&self, answered: Answered, caller: Caller<'_>) -> SyncError {
+        let Answered {
+            status,
+            retry,
+            bytes,
+        } = answered;
         let body = serde_json::from_slice::<ErrorBody>(&bytes).ok();
         if status == StatusCode::TOO_MANY_REQUESTS {
             return rate_limited(body.map(|b| b.message), retry);
@@ -859,6 +923,9 @@ impl SyncClient {
             (403, _) if body.error == "wrong_account" => {
                 SyncError::new("sync.wrong_account", body.message)
             }
+            (403, _) if body.error == "device_removed" => {
+                SyncError::new("sync.device_removed", body.message)
+            }
             (403, _) => forbidden(format!(
                 "Server answered 403 {}: {}",
                 body.error, body.message
@@ -875,6 +942,12 @@ impl SyncClient {
             }
             (409, _) if body.error == "held_elsewhere" => {
                 SyncError::new("sync.held_elsewhere", body.message)
+            }
+            (409, _) if body.error == "stale_proof" => {
+                SyncError::new("sync.stale_proof", body.message)
+            }
+            (409, _) if body.error == "link_needed" => {
+                SyncError::new("sync.link_needed", body.message)
             }
             (400, _) if body.error == "bad_proof" => SyncError::new("sync.bad_proof", body.message),
             (500, _) if body.error == "apple_not_configured" => {
@@ -1036,16 +1109,11 @@ impl SyncClient {
         request: RequestBuilder,
         caller: Caller<'_>,
     ) -> Result<(), SyncError> {
-        let response = request
-            .timeout(self.timeout)
-            .send()
-            .await
-            .map_err(|e| transport(url, self.timeout, &e))?;
-        let status = response.status();
-        if status == StatusCode::NO_CONTENT {
+        let answered = self.send(url, request).await?;
+        if answered.status == StatusCode::NO_CONTENT {
             return Ok(());
         }
-        Err(self.refusal(url, response, caller).await)
+        Err(self.refusal(answered, caller).await)
     }
 
     async fn ready(&self, server: &str) -> Result<Url, SyncError> {
@@ -1104,7 +1172,10 @@ impl SyncClient {
         let member = self.member().await?;
         let url = endpoint(&member.server, &["v1", "entitlement"])?;
         let request = self.authorised(&member, reqwest::Method::GET, &url);
-        self.exchange(&url, request, Caller::Member(&member)).await
+        let held = self
+            .exchange(&url, request, Caller::Member(&member))
+            .await?;
+        self.held(&member, held).await
     }
 
     pub async fn delete_account(&self) -> Result<(), SyncError> {
@@ -1127,7 +1198,10 @@ impl SyncClient {
         let request = self
             .authorised(&member, reqwest::Method::POST, &url)
             .json(&serde_json::json!({ "jws": jws }));
-        self.exchange(&url, request, Caller::Member(&member)).await
+        let held = self
+            .exchange_purchase(&url, request, Caller::Member(&member))
+            .await?;
+        self.held(&member, held).await
     }
 
     pub async fn apple_claim(
@@ -1142,13 +1216,14 @@ impl SyncClient {
             .http
             .post(url.clone())
             .json(&serde_json::json!({ "jws": jws, "device": device }));
-        let joined: Joined = self.exchange(&url, request, Caller::Setup).await?;
+        let joined: Joined = self.exchange_purchase(&url, request, Caller::Setup).await?;
         if joined.account == ORIGINAL_SPACE {
-            return Err(http(
+            return Err(answered_fault(http(
                 "The server answered a restored purchase with the original space.",
-            ));
+            )));
         }
-        let (space, token) = joined_space(&server, joined, device, false)?;
+        let (space, token) =
+            joined_space(&server, joined, device, false).map_err(answered_fault)?;
         self.store(space, token).await
     }
 }
@@ -3920,7 +3995,7 @@ mod tests {
             (
                 503,
                 json!({ "error": "internal", "message": "Down." }),
-                err("sync.http", "Server answered 503 internal: Down."),
+                err("sync.server_error", "Server answered 503 internal: Down."),
             ),
         ];
         for (status, body, expected) in cases {
@@ -3996,10 +4071,76 @@ mod tests {
                 .apple_claim(&f.url(), JWS, &device())
                 .await
                 .expect_err("a refused answer");
-            assert_eq!(e.code, "sync.http", "{answer}: {e:?}");
+            assert_eq!(e.code, "sync.server_error", "{answer}: {e:?}");
             assert_eq!(f.sync_json(), None);
             assert_eq!(f.account_token(), None);
         }
+    }
+
+    #[tokio::test]
+    async fn an_answer_that_is_not_an_entitlement_is_the_servers_fault() {
+        let mut f = Fixture::new().await;
+        f.join_account(false);
+        f.answer("POST", "/v1/apple/transactions", 200, json!({ "ok": true }))
+            .await;
+        let e = f
+            .client()
+            .apple_transaction(JWS)
+            .await
+            .expect_err("no entitlement");
+        assert_eq!(e.code, "sync.server_error", "{e:?}");
+    }
+
+    #[tokio::test]
+    async fn the_link_id_the_server_answers_is_kept_for_the_next_purchase() {
+        const RENEWED: &str = "0b7f1d2e-3c4a-4b5d-8e6f-7a8b9c0d1e2f";
+        let mut body = entitlement_body();
+        body["linkId"] = json!(RENEWED);
+        for path in ["/v1/entitlement", "/v1/apple/transactions"] {
+            let mut f = Fixture::new().await;
+            f.join_account(true);
+            let method = if path == "/v1/entitlement" {
+                "GET"
+            } else {
+                "POST"
+            };
+            f.answer(method, path, 200, body.clone()).await;
+            let got = if method == "GET" {
+                f.client().entitlement().await
+            } else {
+                f.client().apple_transaction(JWS).await
+            };
+            assert_eq!(
+                serde_json::to_value(got.expect("held")).expect("json"),
+                entitlement_body()
+            );
+            let mut expected = f.account_space(true);
+            expected.link_id = Some(RENEWED.into());
+            assert_eq!(
+                f.client().status().await.expect("status").space,
+                Some(expected)
+            );
+            assert_eq!(f.account_token().as_deref(), Some(ACCT_TOKEN));
+        }
+    }
+
+    #[tokio::test]
+    async fn an_answer_without_a_link_id_changes_nothing_on_disk() {
+        let mut f = Fixture::new().await;
+        f.join_account(true);
+        let before = f.sync_json();
+        f.answer("GET", "/v1/entitlement", 200, entitlement_body())
+            .await;
+        f.client().entitlement().await.expect("held");
+        assert_eq!(f.sync_json(), before);
+        let mut null = entitlement_body();
+        null["linkId"] = json!(null);
+        let mut f = Fixture::new().await;
+        f.join_with_token();
+        let before = f.sync_json();
+        f.answer("GET", "/v1/entitlement", 200, null).await;
+        f.client().entitlement().await.expect("held");
+        assert_eq!(f.sync_json(), before);
     }
 
     #[tokio::test]
@@ -4035,6 +4176,29 @@ mod tests {
                 err(
                     "sync.rate_limited",
                     "Too many new accounts. Try again later.",
+                ),
+            ),
+            (
+                409,
+                json!({ "error": "stale_proof", "message": "An earlier period." }),
+                err("sync.stale_proof", "An earlier period."),
+            ),
+            (
+                409,
+                json!({ "error": "link_needed", "message": "In use on another device." }),
+                err("sync.link_needed", "In use on another device."),
+            ),
+            (
+                403,
+                json!({ "error": "device_removed", "message": "This device was removed." }),
+                err("sync.device_removed", "This device was removed."),
+            ),
+            (
+                500,
+                json!({ "error": "internal", "message": "Try again later." }),
+                err(
+                    "sync.server_error",
+                    "Server answered 500 internal: Try again later.",
                 ),
             ),
         ];
