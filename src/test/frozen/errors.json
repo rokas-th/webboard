@@ -20,5 +20,11 @@
   "errors.store(\"licence.platform\", \"Disk full.\")": "Subscriptions are sold only in the App Store version of WebBoard.",
   "errors.store(\"sync.http\", \"Disk full.\")": "Disk full.",
   "errors.damagedList(\"local: a record is damaged\")": "local: a record is damaged",
-  "errors.whole(\"The plan could not be saved.\", \"Disk full.\")": "The plan could not be saved. (Disk full.)"
+  "errors.whole(\"The plan could not be saved.\", \"Disk full.\")": "The plan could not be saved. (Disk full.)",
+  "errors.updateRequired.self": "This WebBoard is too old for the sync server. Your plans stay on this device. Open Settings, choose General and check for updates there.",
+  "errors.updateRequired.store": "This WebBoard is too old for the sync server. Your plans stay on this device. Update WebBoard in the App Store.",
+  "errors.updateRequired.snap-store": "This WebBoard is too old for the sync server. Your plans stay on this device. Update WebBoard in the Snap Store.",
+  "errors.updateRequired.microsoft-store": "This WebBoard is too old for the sync server. Your plans stay on this device. Update WebBoard in the Microsoft Store.",
+  "errors.updateRequired.website": "This WebBoard is too old for the sync server. Your plans stay on this device. Install the new version from rokass.org.",
+  "errors.updateRequired.none": "This WebBoard is too old for the sync server. Your plans stay on this device. This is a development copy, so build a newer one."
 }

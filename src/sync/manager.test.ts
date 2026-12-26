@@ -2176,6 +2176,15 @@ describe("SyncManager: accounts", () => {
     expect((await r.session("P")).readOnly).toBe(false);
   });
 
+  it("a version the server no longer takes stops sync and says what to do", async () => {
+    const message = "This WebBoard is too old for the sync server. Update WebBoard on this device.";
+    const { f, m } = await startedAccount({ before: (w) => (w.ticket = fail({ code: "sync.update_required", message })) });
+    expect(errorOf(m.state())).toMatchObject({ code: "failed", doc: null, cause: "sync.update_required" });
+    expect(faultWhole(errorOf(m.state()))).toBe("This WebBoard is too old for the sync server. Your plans stay on this device. Open Settings, choose General and check for updates there.");
+    for (const doc of f.providers.keys()) await stopped(f, doc);
+    expect(marks(0)).toBe(0);
+  });
+
   it("a 401 for an unknown account is its own state and stops sync", async () => {
     const message = "This device is not known to the space. Set up sync again.";
     const { r, f, m } = await startedAccount({ before: (w) => (w.ticket = fail({ code: "sync.unknown_account", message })) });

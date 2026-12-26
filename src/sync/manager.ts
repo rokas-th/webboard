@@ -568,6 +568,9 @@ export class SyncManager implements OwnRooms {
       case "keychain.io":
         this.stopAll(this.raised("keychain", null, e));
         return;
+      case "sync.update_required":
+        this.stopAll(this.raised("failed", null, e));
+        return;
       case "sync.not_configured":
         this.stopAll(this.raised("not-configured", null, e));
         return;

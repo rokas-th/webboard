@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ANDROID_PHONE, IPHONE, LINUX, MAC, MAC_DEV_COPY, MAC_STORE, MICROSOFT_STORE, setPlatform, SNAP } from "../test/platform";
 import { LANGUAGE_KEY } from "../text/lang";
 
 const load = async (lang: "en" | "de") => {
@@ -28,6 +29,28 @@ describe("an error in English", () => {
     const inner = new m.AppError("store.io", "Disk full.");
     const outer = m.wordedAround("move.partial", (why) => `Not moved: ${why}`, inner);
     expect([outer.message, outer.code, outer.cause, m.errorSaid(outer), m.errorWhole(outer)]).toEqual(["Not moved: Disk full.", "move.partial", inner, { text: "Not moved: Disk full.", detail: null }, "Not moved: Disk full."]);
+  });
+});
+
+describe("a version the server no longer takes", () => {
+  afterEach(() => setPlatform(MAC));
+
+  it.each([
+    [MAC, "check for updates", "suchen Sie dort nach Aktualisierungen"],
+    [LINUX, "check for updates", "suchen Sie dort nach Aktualisierungen"],
+    [MAC_STORE, "in the App Store", "im App Store"],
+    [IPHONE, "in the App Store", "im App Store"],
+    [SNAP, "in the Snap Store", "im Snap Store"],
+    [MICROSOFT_STORE, "in the Microsoft Store", "im Microsoft Store"],
+    [ANDROID_PHONE, "from rokass.org", "von rokass.org"],
+    [MAC_DEV_COPY, "build a newer one", "Erstellen Sie eine neuere"],
+  ])("is told what to do on %o", async (platform, en, de) => {
+    setPlatform(platform);
+    for (const [lang, says] of [["en", en], ["de", de]] as const) {
+      const m = await load(lang);
+      const said = ["sync.update_required", "share.update_required"].map((code) => m.errorSaid(new m.AppError(code, "Too old.")));
+      expect(said.map((s) => [s.text.includes(says), s.detail])).toEqual([[true, null], [true, null]]);
+    }
   });
 });
 

@@ -914,6 +914,9 @@ impl SyncClient {
             }
             (401, _) => SyncError::new("sync.unauthorized", body.message),
             (402, _) if body.error == "lapsed" => SyncError::new("sync.lapsed", body.message),
+            (403, _) if body.error == "update_required" => {
+                SyncError::new("sync.update_required", body.message)
+            }
             (403, Caller::Member(member)) if body.error == "revoked" => {
                 let member = member.clone();
                 match self.off(move |l| l.revoke(Some(&member))).await {
@@ -1275,7 +1278,7 @@ mod tests {
             SyncClient::new(
                 self.dir.path().to_path_buf(),
                 self.tokens.clone(),
-                reqwest::Client::new(),
+                http_client().expect("http client"),
             )
         }
 
@@ -3739,6 +3742,32 @@ mod tests {
         let got = f.client().entitlement().await.expect("entitlement");
         assert_eq!(got.erase_at, Some(1_800_000_000_000));
         assert_eq!(serde_json::to_value(got).expect("json"), body);
+    }
+
+    #[tokio::test]
+    async fn a_ticket_names_the_version_and_a_refused_version_is_its_own_code() {
+        let mut f = Fixture::new().await;
+        f.join_with_token();
+        let old = "This WebBoard is too old for the sync server. Update WebBoard on this device.";
+        let ticket = f
+            .server
+            .mock("POST", "/ticket")
+            .match_header(
+                crate::net::CLIENT_HEADER,
+                format!("{}; protocol=1", env!("CARGO_PKG_VERSION")).as_str(),
+            )
+            .with_status(403)
+            .with_header("content-type", "application/json")
+            .with_body(json!({ "error": "update_required", "message": old }).to_string())
+            .expect(1)
+            .create_async()
+            .await;
+        assert_eq!(
+            f.client().ticket("pl0000000001").await.map(|_| ()),
+            Err(err("sync.update_required", old))
+        );
+        ticket.assert_async().await;
+        assert!(!f.client().status().await.expect("status").revoked);
     }
 
     #[tokio::test]

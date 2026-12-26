@@ -97,6 +97,7 @@ export const BY_CODE: Readonly<Record<string, German>> = {
   "share.unknown": "Dieser geteilte Plan ist auf diesem Gerät nicht bekannt.",
   "share.unsynced": "Die Änderung am geteilten Plan ist gemacht, aber vielleicht nicht dauerhaft auf diesem Gerät gespeichert.",
   "share.untold": "Die Änderung ist gemacht, aber verbundene Geräte wissen noch nichts davon. Der Sync-Server versucht es weiter.",
+  "share.update_required": "Dieses WebBoard ist zu alt für den Sync-Server. Aktualisieren Sie es.",
   "share.wrong_share": "Dieses Gerät gehört nicht zu diesem geteilten Plan.",
   "store.corrupt": "Daten, die WebBoard auf diesem Gerät gespeichert hat, sind beschädigt.",
   "store.foreign": "Im Datenordner liegt etwas, das nicht von WebBoard stammt.",
@@ -132,6 +133,7 @@ export const BY_CODE: Readonly<Record<string, German>> = {
   "sync.unauthorized": "Der Einrichtungsschlüssel ist falsch, oder dieses Gerät ist nicht im Space.",
   "sync.unknown_account": "Dieses Gerät ist im Space nicht bekannt. Richten Sie die Synchronisierung erneut ein.",
   "sync.unknown_plan": "Der Sync-Server kennt diesen Plan noch nicht. Lassen Sie ihn synchronisieren und löschen Sie ihn dann erneut.",
+  "sync.update_required": "Dieses WebBoard ist zu alt für den Sync-Server. Aktualisieren Sie es.",
   "sync.unsynced": "Das Gerät ist verbunden, aber das ist vielleicht nicht dauerhaft gespeichert. Ist die Synchronisierung nach dem nächsten Start aus, richten Sie sie erneut ein.",
   "sync.wrong_account": "Dieses Gerät gehört nicht zu diesem Sync-Konto.",
   "templates.corrupt": "Die gespeicherten Vorlagen sind beschädigt.",
@@ -144,9 +146,19 @@ const byCode = (code: string, message: string): string => {
   return typeof said === "string" ? said : said(message);
 };
 
+const tooOld = "Dieses WebBoard ist zu alt für den Sync-Server. Ihre Pläne bleiben auf diesem Gerät.";
+
 export const errors: ErrorsText = {
   byCode,
   store: byCode,
+  updateRequired: {
+    self: `${tooOld} Öffnen Sie in den Einstellungen «Allgemein» und suchen Sie dort nach Aktualisierungen.`,
+    store: `${tooOld} Aktualisieren Sie WebBoard im App Store.`,
+    "snap-store": `${tooOld} Aktualisieren Sie WebBoard im Snap Store.`,
+    "microsoft-store": `${tooOld} Aktualisieren Sie WebBoard im Microsoft Store.`,
+    website: `${tooOld} Installieren Sie die neue Version von rokass.org.`,
+    none: `${tooOld} Dies ist eine Entwicklungskopie. Erstellen Sie eine neuere.`,
+  },
   damagedList: () => "Die Planliste auf diesem Gerät ist beschädigt.",
   whole: (text, original) => `${text} (${original})`,
 };

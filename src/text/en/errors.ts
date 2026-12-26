@@ -16,9 +16,19 @@ const LICENCE: ReadonlyMap<string, string> = new Map([
   ["licence.platform", "Subscriptions are sold only in the App Store version of WebBoard."],
 ]);
 
+const tooOld = "This WebBoard is too old for the sync server. Your plans stay on this device.";
+
 export const errors = {
   byCode: (_code: string, message: string): string => message,
   store: (code: string, message: string): string => (code === "licence.system" ? `The App Store reported a problem. ${message}` : (LICENCE.get(code) ?? message)),
+  updateRequired: {
+    self: `${tooOld} Open Settings, choose General and check for updates there.`,
+    store: `${tooOld} Update WebBoard in the App Store.`,
+    "snap-store": `${tooOld} Update WebBoard in the Snap Store.`,
+    "microsoft-store": `${tooOld} Update WebBoard in the Microsoft Store.`,
+    website: `${tooOld} Install the new version from rokass.org.`,
+    none: `${tooOld} This is a development copy, so build a newer one.`,
+  },
   damagedList: (message: string): string => message,
   whole: (text: string, original: string): string => `${text} (${original})`,
 } as const;

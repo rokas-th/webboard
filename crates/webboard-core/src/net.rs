@@ -4,6 +4,17 @@ pub(crate) const USER_AGENT: &str = concat!(
     " (+https://webboard.rokass.org)"
 );
 
+pub(crate) const CLIENT_HEADER: &str = "x-webboard-client";
+pub(crate) const PROTOCOL: u32 = 1;
+
+fn client_version() -> reqwest::header::HeaderMap {
+    let value = format!("{}; protocol={PROTOCOL}", env!("CARGO_PKG_VERSION"));
+    reqwest::header::HeaderMap::from_iter([(
+        reqwest::header::HeaderName::from_static(CLIENT_HEADER),
+        reqwest::header::HeaderValue::from_str(&value).expect("the version is plain text"),
+    )])
+}
+
 #[cfg(not(target_os = "android"))]
 pub(crate) fn client_builder() -> reqwest::ClientBuilder {
     reqwest::Client::builder().user_agent(USER_AGENT)
@@ -26,7 +37,9 @@ fn bundled_roots_builder() -> reqwest::ClientBuilder {
 }
 
 pub(crate) fn token_client_builder() -> reqwest::ClientBuilder {
-    client_builder().redirect(reqwest::redirect::Policy::none())
+    client_builder()
+        .default_headers(client_version())
+        .redirect(reqwest::redirect::Policy::none())
 }
 
 pub(crate) fn innermost(e: &(dyn std::error::Error + 'static)) -> String {
@@ -96,6 +109,17 @@ mod tests {
             .build()
             .unwrap_err();
         assert!(refused.is_builder(), "{refused:?}");
+    }
+
+    #[test]
+    fn requests_to_the_sync_server_name_the_version_and_the_protocol() {
+        assert_eq!(PROTOCOL, 1);
+        assert_eq!(
+            client_version()
+                .get(CLIENT_HEADER)
+                .and_then(|v| v.to_str().ok()),
+            Some(format!("{}; protocol=1", env!("CARGO_PKG_VERSION")).as_str())
+        );
     }
 
     #[test]
