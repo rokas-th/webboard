@@ -241,7 +241,7 @@ const seedLinks = (): string[] => MESA_SEED.flatMap((s) => (s.deps ?? []).map((d
 
 const linksOf = (plan: ReturnType<typeof projectPlan>): string[] => [...plan.links.values()].map((l) => `${l.from}>${l.to} ${l.type} ${l.lag}`).sort();
 
-const MAC_STORE_STATES = ["mesa-store", "mesa-store-no-sync", "empty-store-no-sync", "store-offer", "store-subscribed"];
+const MAC_STORE_STATES = ["mesa-store", "mesa-store-no-sync", "empty-store-no-sync", "share-owner-store", "share-owner-lapsed", "store-offer", "store-subscribed"];
 const EARLIER_STATES = ["mesa-store-no-sync", "mesa-no-sync-ios-phone"];
 const NO_SYNC_STATES = ["mesa-store-no-sync", "empty-store-no-sync", "mesa-no-sync-ios-phone"];
 const isAndroid = (name: string): boolean => name in ANDROID_STATES;
@@ -319,8 +319,10 @@ describe("layout fixtures", () => {
       "share-history-removed",
       "share-lapsed",
       "share-owner",
+      "share-owner-lapsed",
       "share-owner-refused",
       "share-owner-stopping",
+      "share-owner-store",
       "share-removed",
       "share-viewer",
       "store-offer",
@@ -358,7 +360,7 @@ describe("layout fixtures", () => {
   it("answers sync_status in every state with sync, local only unless the state joins a space", () => {
     const joined = { space: { server: "https://probe.invalid", spaceId: "sp000000000", deviceId: "mac", deviceName: "Mac" }, revoked: false };
     const account = { ...joined, space: { ...joined.space, account: "sp000000000", linkId: "6f1c2b3a-0d4e-4f5a-9b8c-7d6e5f4a3b2c" } };
-    const expected: Record<string, unknown> = { "sync-space": joined, "sync-space-note": joined, "share-owner": joined, "share-history-owner": joined, "share-owner-refused": joined, "share-owner-stopping": joined, "sync-local": joined, "sync-receiving": joined, "sync-removed": { ...joined, revoked: true }, "sync-removed-ios-pad": { ...joined, revoked: true }, "phone-removed-banner": { ...joined, revoked: true }, "phone-removed-banner-ios": { ...joined, revoked: true }, "store-subscribed": account, "store-subscribed-ios-phone": account };
+    const expected: Record<string, unknown> = { "sync-space": joined, "sync-space-note": joined, "share-owner": joined, "share-history-owner": joined, "share-owner-refused": joined, "share-owner-stopping": joined, "share-owner-store": joined, "share-owner-lapsed": joined, "sync-local": joined, "sync-receiving": joined, "sync-removed": { ...joined, revoked: true }, "sync-removed-ios-pad": { ...joined, revoked: true }, "phone-removed-banner": { ...joined, revoked: true }, "phone-removed-banner-ios": { ...joined, revoked: true }, "store-subscribed": account, "store-subscribed-ios-phone": account };
     const synced = Object.entries(FIXTURES).filter(([name]) => !NO_SYNC_STATES.includes(name) && !isAndroid(name));
     synced.forEach(([name, f]) => expect(f.ipc.sync_status, name).toEqual(expected[name] ?? { space: null, revoked: false }));
   });
@@ -408,7 +410,7 @@ describe("layout fixtures", () => {
 
   it("gives every space state its index doc and a ticket, and no other state either", () => {
     Object.entries(FIXTURES).forEach(([name, f]) => {
-      const space = ["sync-space", "sync-space-note", "share-owner", "share-history-owner", "share-owner-refused", "share-owner-stopping", "sync-local", "sync-receiving", "sync-removed", "sync-removed-ios-pad", "phone-removed-banner", "phone-removed-banner-ios", "store-subscribed", "store-subscribed-ios-phone"].includes(name);
+      const space = ["sync-space", "sync-space-note", "share-owner", "share-history-owner", "share-owner-refused", "share-owner-stopping", "share-owner-store", "share-owner-lapsed", "sync-local", "sync-receiving", "sync-removed", "sync-removed-ios-pad", "phone-removed-banner", "phone-removed-banner-ios", "store-subscribed", "store-subscribed-ios-phone"].includes(name);
       expect("ix-sp000000000" in f.docs, name).toBe(space || EARLIER_STATES.includes(name));
       expect(f.ipc.sync_ticket, name).toEqual(space ? { ticket: "tk_probe", expiresAt: new Date(2026, 10, 9, 10, 0, 0, 0).getTime() } : undefined);
     });

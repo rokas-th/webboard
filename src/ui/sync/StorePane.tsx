@@ -12,6 +12,7 @@ import {
   syncDeleteAccount,
   syncLinkClaim,
   syncLinkCode,
+  syncPairJoin,
   syncReset,
   syncTurnOn,
   type Entitlement,
@@ -21,6 +22,7 @@ import {
 } from "../../services/ipc";
 import { WordedError } from "../../services/appError";
 import { openLink } from "../../services/links";
+import { codeKind } from "../../sync/codes";
 import { syncHeld, type LicenceView } from "../../sync/licence";
 import { chipText, type SyncState } from "../../sync/manager";
 import { shareOffered } from "../../sync/offered";
@@ -42,6 +44,7 @@ import { DEFAULT_SERVER } from "./SetupPane";
 import { SIGNED_OUT } from "./storeRule";
 import { accessText, errorSentence, LINK_WORDS, periodText, planText, STORE_TEXT, storeSaid, storeWhole } from "./storeText";
 import { errorSaid, errorWhole } from "../../services/errorSaid";
+import { T } from "../../text";
 import { SaidText } from "../common/SaidText";
 import { faultWhole } from "../../sync/faultSaid";
 
@@ -159,6 +162,15 @@ function Products(p: { busy: boolean; primary: boolean; onBuy(id: string): void 
   );
 }
 
+const ENROL = { pair: syncPairJoin, link: syncLinkClaim } as const;
+
+const enrolBy = (code: string): (typeof ENROL)[keyof typeof ENROL] => {
+  const kind = codeKind(code);
+  if (kind === null) throw new Refused(STORE_TEXT.codeUnknown);
+  if (kind === "invite") throw new Refused(shareOffered() ? STORE_TEXT.codeInvite : STORE_TEXT.codeInviteElsewhere);
+  return ENROL[kind];
+};
+
 function LinkClaim(p: { asked: boolean; busy: boolean; onClaim(code: string): void }) {
   const [revealed, setRevealed] = useState(false);
   const [code, setCode] = useState("");
@@ -178,6 +190,7 @@ function LinkClaim(p: { asked: boolean; busy: boolean; onClaim(code: string): vo
   return (
     <>
       <p className="sync-store-line">{STORE_TEXT.haveCode}</p>
+      <p className="sync-store-line dim">{STORE_TEXT.codeWhere}</p>
       <label className="sync-field" htmlFor={id}>
         <span>{STORE_TEXT.linkCode}</span>
         <input ref={input} id={id} type="text" autoComplete="off" value={code} onChange={(e) => setCode(e.target.value)} />
@@ -271,7 +284,7 @@ function PlanLine(p: { entitlement: Entitlement; access: ProductAccess }) {
   );
 }
 
-export function StorePane(p: { frame: "dialog" | "sheet"; claim: boolean }) {
+export function StorePane(p: { frame: "dialog" | "sheet"; claim: boolean; onSpace(): void }) {
   const { state, restart } = useSyncState();
   const registry = useSyncRegistry();
   const joined = useJoined();
@@ -370,12 +383,15 @@ export function StorePane(p: { frame: "dialog" | "sheet"; claim: boolean }) {
     }, true);
   const claim = (code: string): void =>
     run(async () => {
+      const enrol = enrolBy(code);
       const name = normalizeName(registry.device.name);
+      let original = false;
       await enrolThenRestart(async () => {
-        await syncLinkClaim(DEFAULT_SERVER, code, name);
+        original = (await enrol(DEFAULT_SERVER, code, name)).account === undefined;
+        if (original) p.onSpace();
       }, restart);
-      toast(STORE_TEXT.joined);
-      await licence.read();
+      toast(original ? T.sync.form.joined : STORE_TEXT.joined);
+      if (!original) await licence.read();
     });
   const manage = (): void =>
     run(async () => {

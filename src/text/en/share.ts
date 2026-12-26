@@ -100,6 +100,7 @@ export const share = {
   tryAgain: "Try again",
   ownDevices: "Your own devices open this plan through your sync space.",
   viaComputer: "Changes from your iPhone, iPad or an older WebBoard reach the others while WebBoard runs on a Mac or Linux computer of yours.",
+  viaComputerStore: "Changes from your iPhone, iPad or an older WebBoard reach the others while WebBoard runs on a computer of yours.",
   invite: "+ Invite a person",
   inviteName: "Their name",
   inviteNameEmpty: "Their name is empty. Type the name of the person you invite.",

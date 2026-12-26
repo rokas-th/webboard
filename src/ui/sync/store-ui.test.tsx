@@ -143,6 +143,14 @@ const openSync = async (): Promise<void> => {
   await click(chip);
 };
 
+const claim = async (code: string): Promise<void> => {
+  act(() => {
+    fireEvent.change(within(store()).getByLabelText(STORE_TEXT.linkCode), { target: { value: code } });
+  });
+  await press(STORE_TEXT.join);
+};
+
+const FIRST = { space: SPACE, revoked: false };
 const OFF = { space: { ...ACCOUNT, syncOff: true }, revoked: false };
 const ON = { space: ACCOUNT, revoked: false };
 
@@ -389,7 +397,7 @@ describe("buying", () => {
       return ACCOUNT;
     };
     await press(STORE_TEXT.haveCode);
-    await press("Join this device");
+    await claim("ABCDE12345");
     expect([kind(), buttons().includes(STORE_TEXT.deleteAccount)]).toEqual(["offer", true]);
   });
 
@@ -412,7 +420,7 @@ describe("buying", () => {
       return ACCOUNT;
     };
     await press(STORE_TEXT.haveCode);
-    await press("Join this device");
+    await claim("ABCDE12345");
     expect([kind(), calls("sync_link_claim").length]).toEqual(["offer", 1]);
   });
 
@@ -602,7 +610,7 @@ describe("restoring and linking", () => {
     ["lapsed", LAPSED],
   ])("an account %s takes no link code and is told to delete itself first", async (_, entitlement) => {
     await mount({ space: ON, answers: { licence_status: () => status(entitlement) } });
-    expect([kind(), buttons().includes(STORE_TEXT.haveCode), within(store()).queryByLabelText("Link code")]).toEqual(["offer", false, null]);
+    expect([kind(), buttons().includes(STORE_TEXT.haveCode), within(store()).queryByLabelText(STORE_TEXT.linkCode)]).toEqual(["offer", false, null]);
     expect(within(store()).getByText(STORE_TEXT.oneAccount)).toBeTruthy();
     expect(buttons()).toContain(STORE_TEXT.deleteAccount);
   });
@@ -623,12 +631,11 @@ describe("restoring and linking", () => {
       },
     });
     await press(STORE_TEXT.haveCode);
-    const input = within(store()).getByLabelText("Link code");
+    const input = within(store()).getByLabelText(STORE_TEXT.linkCode);
     expect(document.activeElement).toBe(input);
-    act(() => {
-      fireEvent.change(input, { target: { value: "ABCDE12345" } });
-    });
-    await press("Join this device");
+    expect(within(store()).getByText(STORE_TEXT.codeWhere)).toBeTruthy();
+    await claim("ABCDE12345");
+    expect(calls("sync_pair_join")).toEqual([]);
     expect(calls("sync_link_claim")).toEqual([{ server: "https://webboard.rokass.org", code: "ABCDE12345", deviceName: "Mac" }]);
     expect(kind()).toBe("subscribed");
   });
@@ -636,8 +643,82 @@ describe("restoring and linking", () => {
   it("a refused link code shows the server's message", async () => {
     await mount({ answers: { sync_link_claim: fail({ code: "sync.bad_code", message: "That code is not valid." }) } });
     await press(STORE_TEXT.haveCode);
-    await press("Join this device");
-    expect([kind(), errors()]).toEqual(["offer", ["That code is not valid."]]);
+    await claim("ABCDE-12345");
+    expect([kind(), errors(), calls("sync_pair_join")]).toEqual(["offer", ["That code is not valid."], []]);
+  });
+
+  it.each([
+    ["the Mac", MAC_STORE],
+    ["the iPad", IPAD],
+    ["the iPhone", IPHONE],
+  ])("on %s a pairing code joins the space without a purchase, and shows the normal panes", async (_, platform) => {
+    const { w } = await mount({
+      platform,
+      answers: {
+        sync_pair_join: () => {
+          w.status = () => FIRST;
+          return SPACE;
+        },
+      },
+    });
+    await press(STORE_TEXT.haveCode);
+    const reads = calls("licence_status").length;
+    await claim(" abcd-2345 ");
+    const name = calls("sync_pair_join")[0]?.deviceName;
+    expect(calls("sync_pair_join")).toEqual([{ server: "https://webboard.rokass.org", code: " abcd-2345 ", deviceName: name }]);
+    expect(document.querySelector(".sync-store")).toBeNull();
+    const tab = within(settings()).getByRole("tab", { selected: true });
+    expect([tab.textContent, document.activeElement === tab]).toEqual(["Devices", true]);
+    expect(within(settings()).getAllByRole("tab")).toHaveLength(4);
+    expect(calls("licence_status")).toHaveLength(reads);
+    expect(tauri.calls.filter((c) => ["sync_link_claim", "licence_purchase", "licence_restore", "sync_create_account", "sync_turn_on"].includes(c.cmd))).toEqual([]);
+  });
+
+  it.each([
+    ["the Mac", MAC_STORE],
+    ["the iPad", IPAD],
+    ["the iPhone", IPHONE],
+  ])("%s that starts in the original space syncs at once and never shows the subscription", async (_, platform) => {
+    const { f } = await mount({ platform, space: FIRST });
+    expect([...f.providers.values()].some((p) => p.calls.includes("connect"))).toBe(true);
+    expect(document.querySelector(".sync-store")).toBeNull();
+    expect(within(settings()).getAllByRole("tab")).toHaveLength(4);
+    expect(tauri.calls.filter((c) => c.cmd.startsWith("licence_"))).toEqual([]);
+  });
+
+  it("a link code for the original space joins it as a pairing code does", async () => {
+    const { w } = await mount({
+      answers: {
+        sync_link_claim: () => {
+          w.status = () => FIRST;
+          return SPACE;
+        },
+      },
+    });
+    await press(STORE_TEXT.haveCode);
+    await claim("K7M2Q-9QXD4");
+    expect(document.querySelector(".sync-store")).toBeNull();
+    expect(within(settings()).getByRole("tab", { selected: true }).textContent).toBe("Devices");
+  });
+
+  it("a refused pairing code shows that refusal and is not tried as a link code", async () => {
+    await mount({ answers: { sync_pair_join: fail({ code: "sync.bad_code", message: "That pairing code is used." }) } });
+    await press(STORE_TEXT.haveCode);
+    await claim("ABCD-2345");
+    expect([kind(), errors(), calls("sync_link_claim")]).toEqual(["offer", ["That pairing code is used."], []]);
+  });
+
+  it.each([
+    ["an invite code on the Mac", "ABCD-EFGH-JKLM", MAC_STORE, () => STORE_TEXT.codeInvite],
+    ["an invite code on the iPad", "ABCD-EFGH-JKLM", IPAD, () => STORE_TEXT.codeInviteElsewhere],
+    ["half a code", "ABCD-23", MAC_STORE, () => STORE_TEXT.codeUnknown],
+    ["nothing", "", MAC_STORE, () => STORE_TEXT.codeUnknown],
+  ])("%s is answered here and sent to no server", async (_, code, platform, says) => {
+    await mount({ platform });
+    await press(STORE_TEXT.haveCode);
+    await claim(code);
+    expect(errors()).toEqual([says()]);
+    expect([...calls("sync_pair_join"), ...calls("sync_link_claim"), ...calls("share_claim")]).toEqual([]);
   });
 });
 

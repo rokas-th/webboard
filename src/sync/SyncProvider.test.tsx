@@ -626,6 +626,7 @@ describe("SyncProvider on the phone", () => {
     await click(within(plansSheet()).getByRole("button", { name: "Join with a code" }));
     expect(storePane()).toBeTruthy();
     w.status = () => ({ space: SPACE, revoked: false });
+    fireEvent.change(within(storePane()).getByLabelText("Pairing or link code"), { target: { value: "K7M2Q-9QXD4" } });
     await click(within(storePane()).getByRole("button", { name: "Join this device" }));
     await closeSync();
     act(() => remoteIndex(prov(IX), "s-S", [ip("S", false)]));
@@ -658,6 +659,7 @@ describe("SyncProvider on the phone", () => {
     await click(within(emptyState()).getByRole("button", { name: "Join with a code" }));
     expect(storePane()).toBeTruthy();
     w.status = () => ({ space: SPACE, revoked: false });
+    fireEvent.change(within(storePane()).getByLabelText("Pairing or link code"), { target: { value: "K7M2Q-9QXD4" } });
     await click(within(storePane()).getByRole("button", { name: "Join this device" }));
     await closeSync();
     act(() => remoteIndex(prov(IX), "s-S", [ip("S", false)]));
@@ -783,6 +785,7 @@ describe("SyncProvider on the phone", () => {
     expect(screen.queryByRole("dialog", { name: "Plans" })).toBeNull();
     expect(storePane()).toBeTruthy();
     w.status = () => ({ space: SPACE, revoked: false });
+    fireEvent.change(within(storePane()).getByLabelText("Pairing or link code"), { target: { value: "K7M2Q-9QXD4" } });
     await click(within(storePane()).getByRole("button", { name: "Join this device" }));
     expect(prov(IX).calls).toContain("connect");
     expect(tauri.calls.filter((c) => c.cmd === "store_load" && argsOf(c).doc === IX)).toHaveLength(1);

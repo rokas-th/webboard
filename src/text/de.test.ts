@@ -148,6 +148,9 @@ describe("German words that name something on screen", () => {
     [settings.general.meHint("MESA 1.0"), [filter.only.mine, filter.more]],
     [settings.general.languageHint, [common.undo, settings.section.theme]],
     [share.addDeviceHint, [share.open]],
+    [sync.store.codeInvite, [share.open]],
+    [sync.store.codeWhere, [sync.pane.pair]],
+    [sync.store.codeWhere, [sync.store.addDevice]],
     [shell.update.notesKept, [common.undo]],
     [filter.view.nameReserved(names.allTasks), [names.allTasks]],
   ])("%s", (sentence, named) => {

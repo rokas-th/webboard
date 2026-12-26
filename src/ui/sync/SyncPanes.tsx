@@ -145,6 +145,15 @@ export function SyncPanes(p: { pane: SyncPane | null; frame: "dialog" | "sheet";
     if (target === undefined) throw new Error("Sync panes have nothing to focus");
     target.focus();
   }, [confirm]);
+  const wasStore = useRef(store);
+  useEffect(() => {
+    if (wasStore.current === store) return;
+    wasStore.current = store;
+    if (store || (document.activeElement !== null && document.activeElement !== document.body)) return;
+    const tab = rootRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+    if (tab == null) throw new Error("Sync panes have no selected tab to focus");
+    tab.focus();
+  }, [store]);
   const pane = p.pane ?? opened;
   const error = state.kind === "error" ? state : null;
   const indexDoc = error !== null && error.code === "local-failed" && error.doc !== null && error.doc.startsWith(SPACE_PREFIX);
@@ -167,7 +176,7 @@ export function SyncPanes(p: { pane: SyncPane | null; frame: "dialog" | "sheet";
             {indexDoc ? <IndexActions offer={offer} asking={native && confirm !== null} reloadRef={reloadRef} onReload={setConfirm} /> : <SyncActionButtons holds={holds} onReset={() => p.onPane("join")} />}
           </div>
         )}
-        {store && <StorePane frame={p.frame} claim={p.pane === "join"} />}
+        {store && <StorePane frame={p.frame} claim={p.pane === "join"} onSpace={() => p.onPane("devices")} />}
         {!store && (
           <>
             <div className="sync-tabs" role="tablist" aria-label={TEXT.label}>

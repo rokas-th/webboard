@@ -2465,6 +2465,21 @@ function states() {
       ],
     });
   });
+  ["standard", "narrow"].forEach((sizes) => {
+    add(`share/owner-store/${sizes}`, "share-owner-store", {
+      ...owned,
+      sizes,
+      dialog: true,
+      actions: [viewExpect("timeline"), ...ownerPeople, expect(`${D} p`, "Your own devices open this plan through your sync space. Changes from your iPhone, iPad or an older WebBoard reach the others while WebBoard runs on a computer of yours."), inWindow(D)],
+    });
+    add(`share/owner-lapsed/${sizes}`, "share-owner-lapsed", {
+      ...lapse,
+      clip: ownerClip,
+      sizes,
+      dialog: true,
+      actions: [viewExpect("timeline"), click(".plan-head .share-role-button"), expect(`${D} p`, "Your subscription has ended, so this plan is not syncing with the people you invited. Sharing goes on when you renew it."), expect(`${D} button`, "Open sync"), count(`${D} .modal-close`, 1), inWindow(D)],
+    });
+  });
   add("share/owner-fault-line", "share-owner-refused", { ...owned, sizes: "widest", actions: [viewExpect("timeline"), count(`${SHARED} .entry-bad`, 1), expect(manage, "Sharing…")] });
   add("share/owner-section", "share-owner", { ...owned, sizes: "widest", actions: [viewExpect("timeline"), expect(`${SHARED} .tag-shared`, "3 PEOPLE")] });
   ["standard", "narrow"].forEach((sizes) => {
@@ -2550,7 +2565,7 @@ function states() {
     count(`${scope} button.sync-product`, 4),
     expect(`${scope} button.sync-product[data-product="org.rokass.webboard.sync.year"].button-primary .sync-product-price`, "CHF 11.11 per year"),
     expect(`${scope} .sync-store button`, "Restore purchases"),
-    expect(`${scope} .sync-store button.sync-have-code`, "Already syncing on another device? Enter its link code"),
+    expect(`${scope} .sync-store button.sync-have-code`, "Already syncing on another device? Enter its code"),
   ];
   const subscribed = (scope) => [
     count(`${scope} .settings-sync [role="tab"]`, 0),
@@ -2561,6 +2576,13 @@ function states() {
     expect(`${scope} .sync-store button`, "Manage subscription"),
     expect(`${scope} .sync-store button`, "Delete sync account…"),
   ];
+  const CODE_WHERE = "On the other device, open Sync in Settings and choose Add a device.";
+  const claiming = (scope) => [
+    click(`${scope} button.sync-have-code`),
+    expect(`${scope} .sync-store p`, CODE_WHERE),
+    expect(`${scope} .sync-store .sync-field`, "Pairing or link code"),
+    reveal(`${scope} .sync-store button`, "Join this device"),
+  ];
   const DELETE_ACCOUNT = '[role="dialog"][aria-label="Delete the sync account?"]';
   const DELETE_ACCOUNT_ASK = [
     ["Delete the sync account?", "The copy on the server is erased now and your other devices stop syncing. The plans stay on each device. This does not cancel the subscription. You cancel that in your App Store account."],
@@ -2568,6 +2590,24 @@ function states() {
   const openMacStore = (label) => [click(".toolbar .sync-chip", label), ...sectionOn("Sync")];
   const openPhoneStore = [click(".phone-head button.sync-chip"), expect(SHEET_TITLE, "Sync")];
   add("store/offer", "store-offer", { sizes: "dialog", dialog: true, actions: [...openMacStore("Local only"), ...offered(SETTINGS_SHOWN), inWindow(SETTINGS_MODAL)] });
+  add("store/invited", "store-offer", {
+    sizes: "dialog",
+    dialog: true,
+    actions: [...openMacStore("Local only"), expect(`${SETTINGS_SHOWN} .sync-store button`, OPEN_SHARED), inWindow(SETTINGS_MODAL)],
+  });
+  add("store/claim", "store-offer", { sizes: "dialog", dialog: true, actions: [...openMacStore("Local only"), ...claiming(SETTINGS_SHOWN), inWindow(SETTINGS_MODAL)] });
+  add("store/claim-invite", "store-offer", {
+    sizes: "dialog",
+    dialog: true,
+    actions: [
+      ...openMacStore("Local only"),
+      ...claiming(SETTINGS_SHOWN),
+      fill(`${SETTINGS_SHOWN} .sync-store .sync-field input`, SHARE_CODE),
+      click(`${SETTINGS_SHOWN} .sync-store button`, "Join this device"),
+      expect(`${SETTINGS_SHOWN} .sync-store .sync-error`, "This looks like an invite code for a shared plan. Choose “Open a shared plan…” and enter it there."),
+      inWindow(SETTINGS_MODAL),
+    ],
+  });
   add("store/subscribed", "store-subscribed", { sizes: "dialog", dialog: true, net: { ws: "sync" }, actions: [...openMacStore("Synced"), ...subscribed(SETTINGS_SHOWN), inWindow(SETTINGS_MODAL)] });
   add("store/delete", "store-subscribed", {
     sizes: "dialog",
@@ -2576,6 +2616,7 @@ function states() {
     actions: [
       ...openMacStore("Synced"),
       click(`${SETTINGS_SHOWN} .sync-store button`, "Delete sync account…"),
+      expect(`${DELETE_ACCOUNT} p`, "Every plan you share stops being shared. The people you invited keep a copy to read and export."),
       whole(`${DELETE_ACCOUNT} .modal-head`),
       whole(`${DELETE_ACCOUNT} .modal-actions`),
       expect(`${DELETE_ACCOUNT} .modal-head .modal-close`),
@@ -2587,7 +2628,7 @@ function states() {
   add("store/phone-claim", "store-offer-ios-phone", {
     sizes: "phone",
     dialog: true,
-    actions: [...openPhoneStore, click(`${sheetPage("sync")} button.sync-have-code`), expect(`${sheetPage("sync")} .sync-store button`, "Join this device"), height(`${sheetPage("sync")} .sync-store input`, 44, 60), hitChrome("sheetHead", "store"), inWindow(SETTINGS_SHEET)],
+    actions: [...openPhoneStore, ...claiming(sheetPage("sync")), height(`${sheetPage("sync")} .sync-store input`, 44, 60), hitChrome("sheetHead", "store"), inWindow(SETTINGS_SHEET)],
   });
   add("store/phone-subscribed", "store-subscribed-ios-phone", { sizes: "phone", dialog: true, net: { ws: "sync" }, actions: [...openPhoneStore, ...subscribed(sheetPage("sync")), hitChrome("sheetHead", "store"), inWindow(SETTINGS_SHEET)] });
   add("store/phone-delete", "store-subscribed-ios-phone", {
@@ -6034,6 +6075,11 @@ function states() {
   addDe("settings/defaults/gone", "mesa-defaults", { sizes: "smallest", dialog: true, actions: [...deSettings("defaults"), expect(`${SETTINGS_SHOWN} p.defaults-line`), ...german(SETTINGS_MODAL)] });
   addDe("settings/people/filled", "mesa-people", { sizes: "smallest", dialog: true, actions: [...deSettings("people"), count(`${SETTINGS_SHOWN} li.people-row`, 3), ...german(SETTINGS_MODAL)] });
   addDe("settings/store/desk", "store-offer", { sizes: "smallest", dialog: true, actions: [...deSettings("sync"), count(`${SETTINGS_SHOWN} button.sync-product`, 4), inWindow(SETTINGS_MODAL), ...german(SETTINGS_MODAL)] });
+  addDe("settings/claim/desk", "store-offer", {
+    sizes: "smallest",
+    dialog: true,
+    actions: [...deSettings("sync"), click(`${SETTINGS_SHOWN} button.sync-have-code`), reveal(`${SETTINGS_SHOWN} .sync-store button`, "Dieses Gerät verbinden"), inWindow(SETTINGS_MODAL), ...german(SETTINGS_MODAL)],
+  });
   addDe("settings/store/phone", "store-offer-ios-phone", { sizes: "phones", dialog: true, actions: [...dePhoneSection("sync"), count(`${dePage("sync")} button.sync-product`, 4), hitChrome("sheetHead", "store"), ...german(DE_SHEET)] });
   const DE_OTHER_DEVICE = `${dePage("sync")} li.sync-device:nth-child(2) .sync-device-name`;
   addDe("settings/subscribed/phone", "store-subscribed-ios-phone", { sizes: "phones", dialog: true, net: { ws: "sync" }, actions: [...dePhoneSection("sync"), count(`${dePage("sync")} li.sync-device`, 2), expect(DE_OTHER_DEVICE, "Mac"), width(DE_OTHER_DEVICE, 20, 300), hitChrome("sheetHead", "store"), ...german(DE_SHEET)] });
@@ -6559,7 +6605,7 @@ const SHIM = String.raw`
       if ((P.net.ws !== "sync" && P.net.ws !== "lapse") || b[0] !== 0 || b[1] !== 0) return;
       setTimeout(() => {
         if (this.readyState === 1) this.dispatchEvent(new MessageEvent("message", { data: new Uint8Array(SYNCED).buffer }));
-        if (P.net.ws !== "lapse" || lapsedOnce) return;
+        if (P.net.ws !== "lapse" || lapsedOnce || !this.url.includes("/s-")) return;
         lapsedOnce = true;
         this.close(4402);
       }, 0);

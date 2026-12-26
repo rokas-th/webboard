@@ -1146,6 +1146,8 @@ export function buildFixtures() {
     "share-history-removed": historyPlan({ state: "removed", answers: (names) => ({ share_authors_held: names }) }),
     "share-lapsed": sharedPlan({ role: "editor", state: "live", answers: { share_ticket: { __once: { ...PROBE_TICKET }, __then: { __reject: { ...SHARE_LAPSED } } } } }),
     "share-owner": ownedPlan(),
+    "share-owner-store": onMacStore(ownedPlan()),
+    "share-owner-lapsed": onMacStore(ownedPlan({ answers: { share_ticket: { __once: { ...PROBE_TICKET }, __then: { __reject: { ...SHARE_LAPSED } } } } })),
     "share-owner-refused": ownedPlan({ answers: { share_list: [], share_adopt: { __reject: { ...SHARE_ADOPT_REFUSED } } } }),
     "share-owner-stopping": ownedPlan({ stage: "ending", answers: { share_end: { __reject: { ...SHARE_END_REFUSED } } } }),
     "share-viewer": sharedPlan({ role: "viewer", state: "live" }),
@@ -1186,7 +1188,7 @@ export function buildFixtures() {
   return Object.fromEntries(Object.entries(answered).map(([name, f]) => [name, f.platform.updates === "website" || WITHOUT_UPDATER.includes(name) ? withoutUpdater(f) : f]));
 }
 
-const WITHOUT_UPDATER = ["mesa-store", "mesa-store-no-sync", "empty-store-no-sync", "store-offer", "store-subscribed"];
+const WITHOUT_UPDATER = ["mesa-store", "mesa-store-no-sync", "empty-store-no-sync", "share-owner-store", "share-owner-lapsed", "store-offer", "store-subscribed"];
 
 const withoutUpdater = (f) => ({
   ...f,

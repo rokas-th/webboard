@@ -91,6 +91,7 @@
   "share.tryAgain": "Try again",
   "share.ownDevices": "Your own devices open this plan through your sync space.",
   "share.viaComputer": "Changes from your iPhone, iPad or an older WebBoard reach the others while WebBoard runs on a Mac or Linux computer of yours.",
+  "share.viaComputerStore": "Changes from your iPhone, iPad or an older WebBoard reach the others while WebBoard runs on a computer of yours.",
   "share.invite": "+ Invite a person",
   "share.inviteName": "Their name",
   "share.inviteNameEmpty": "Their name is empty. Type the name of the person you invite.",

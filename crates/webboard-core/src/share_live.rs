@@ -12,7 +12,7 @@ use crate::share::{
     Holder, InviteAsk, InviteCode, InviteKind, MemberEdit, MemberState, Membership, ShareClient,
     ShareRole, ShareStage, ShareState,
 };
-use crate::sync::{http_client, Device, MemoryTokens, SyncClient, SyncError, TokenStore};
+use crate::sync::{http_client, Device, MemoryTokens, Provider, SyncClient, SyncError, TokenStore};
 
 const BAD_CODE: &str =
     "The invitation code is wrong, used, cancelled or expired. Ask for a new one.";
@@ -469,19 +469,59 @@ async fn a_guest_adds_and_removes_a_second_computer() {
 
 #[tokio::test]
 #[ignore = "needs a local Worker: see WEBBOARD_LOCAL_WORKER"]
-async fn a_second_owner_computer_joins_by_link_code_and_adopts_the_share() {
+async fn a_second_owner_computer_joins_with_either_code_and_adopts_the_share() {
     let mac = Computer::owner("Mac", "devAdoAAAAA").await;
     let owned = mac.share("planAdoAAAA").await;
     let laptop = Computer::new("Laptop");
-    let code = mac.space.link_code().await.expect("link code");
-    let device = Device::webboard("devAdoBBBBB", "Laptop", "linux", "direct");
+    let pairing = mac.space.pair_code().await.expect("pairing code").code;
+    let link = mac.space.link_code().await.expect("link code").code;
+    let lengths = [&pairing, &link].map(|c| c.replace('-', "").len());
+    assert_eq!(lengths, [8, 10]);
+    let device = Device::webboard("devAdoBBBBB", "Laptop", "macos", "store");
+    let crossed = [
+        laptop.space.link_claim(&server(), &pairing, &device).await,
+        laptop
+            .space
+            .pair_join(&server(), &link, &device.id, &device.name)
+            .await,
+    ];
+    assert_eq!(
+        crossed.map(|r| r.map_err(|e| e.code)),
+        [Err("sync.bad_code"), Err("sync.bad_code")]
+    );
+    let paired = laptop
+        .space
+        .pair_join(&server(), &pairing, &device.id, &device.name)
+        .await
+        .expect("join by pairing code");
     let space = laptop
         .space
-        .link_claim(&server(), &code.code, &device)
+        .link_claim(&server(), &link, &device)
         .await
-        .expect("join the space");
+        .expect("join by link code");
+    assert_eq!(paired, space);
     let own = mac.space.status().await.expect("status").space.expect("in");
     assert_eq!(space.space_id, own.space_id);
+    assert_eq!((&space.account, &space.link_id), (&None, &None));
+    assert!(!space.sync_off);
+    let restarted = SyncClient::new(
+        laptop._home.path().to_path_buf(),
+        laptop.tokens.clone(),
+        http_client().expect("http client"),
+    );
+    let status = restarted.status().await.expect("status after a restart");
+    assert_eq!(status.space.as_ref(), Some(&space));
+    assert!(!status.revoked);
+    let held = restarted.entitlement().await.expect("entitlement");
+    assert_eq!(held.sources.len(), 1);
+    assert_eq!(held.sources[0].provider, Provider::Owner);
+    assert_eq!(restarted.turn_on().await.expect("turn on"), space);
+    let refused = restarted.delete_account().await.expect_err("no account");
+    assert_eq!(
+        refused.message,
+        "Server answered 400 bad_request: The original sync space cannot be deleted."
+    );
+    restarted.ticket(&owned.plan).await.expect("a ticket");
     let adopted = laptop
         .shares
         .adopt(&laptop.space, &owned.share_id, &owned.plan, "Laptop")

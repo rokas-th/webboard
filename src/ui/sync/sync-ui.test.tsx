@@ -529,7 +529,8 @@ describe("the sync panes", () => {
         render(el);
         await settle();
         await openChip();
-        await click(within(dialog()).getByRole("button", { name: "Already syncing on another device? Enter its link code" }));
+        await click(within(dialog()).getByRole("button", { name: "Already syncing on another device? Enter its code" }));
+        fireEvent.change(within(dialog()).getByLabelText("Pairing or link code"), { target: { value: "K7M2Q-9QXD4" } });
         await click(within(dialog()).getByRole("button", { name: "Join this device" }));
         expect(tauri.calls.filter((c) => c.cmd === "sync_link_claim").map((c) => argsOf(c).deviceName)).toEqual([want]);
         await fresh();

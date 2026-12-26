@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { normalizeName } from "../../actions/build";
 import { Refused } from "../../actions/intents";
+import { readPlatform } from "../../platform";
 import { CANCEL_LABEL } from "../../services/alert";
 import { shareCancelInvite, shareEditMember, shareInvite, shareRemoveMember, type GuestRole, type InviteCode, type ShareInvite, type ShareMember } from "../../services/ipc";
 import type { OwnerView } from "../../sync/shares";
@@ -301,7 +302,7 @@ export function OwnerPeople(p: { shareId: string }) {
         </>
       )}
       <RoleTable />
-      <p className="share-text dim">{`${SHARE_TEXT.ownDevices} ${SHARE_TEXT.viaComputer}`}</p>
+      <p className="share-text dim">{`${SHARE_TEXT.ownDevices} ${readPlatform(window).updates === "store" ? SHARE_TEXT.viaComputerStore : SHARE_TEXT.viaComputer}`}</p>
     </>
   );
 }

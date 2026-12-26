@@ -120,6 +120,19 @@ describe("sharing from the plan", () => {
     expect(within(section).queryByRole("button", { name: "Move to Trash" })).toBeNull();
   });
 
+  it.each([
+    ["the direct Mac build", MAC, () => SHARE_TEXT.viaComputer],
+    ["Linux", LINUX, () => SHARE_TEXT.viaComputer],
+    ["the Mac App Store", MAC_STORE, () => SHARE_TEXT.viaComputerStore],
+  ])("on %s it says which computer passes changes on, and a store build names no other platform", async (_, platform, says) => {
+    await shown(new ShareHome(), { platform });
+    await click(head());
+    type(within(dialog()).getByLabelText(SHARE_TEXT.yourName), "Mira");
+    await click(button(SHARE_TEXT.start, dialog()));
+    expect(within(dialog()).getByText(says(), { exact: false })).toBeTruthy();
+    if (platform === MAC_STORE) expect(dialog().textContent).not.toMatch(/Linux|Windows|Android/);
+  });
+
   it("does not start without a name", async () => {
     const { d } = await opened();
     await click(button(SHARE_TEXT.start, d));

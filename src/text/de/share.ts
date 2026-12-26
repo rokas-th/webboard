@@ -120,6 +120,7 @@ export const share: ShareText = {
   tryAgain: "Erneut versuchen",
   ownDevices: "Ihre eigenen Geräte öffnen diesen Plan über Ihren Space.",
   viaComputer: "Änderungen von Ihrem iPhone, Ihrem iPad oder einem älteren WebBoard erreichen die anderen, solange WebBoard auf Ihrem Mac oder Linux-Computer läuft.",
+  viaComputerStore: "Änderungen von Ihrem iPhone, Ihrem iPad oder einem älteren WebBoard erreichen die anderen, solange WebBoard auf einem Ihrer Computer läuft.",
   invite: "+ Person einladen",
   inviteName: "Name der Person",
   inviteNameEmpty: "Der Name ist leer. Geben Sie den Namen der Person ein, die Sie einladen.",
