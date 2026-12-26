@@ -1493,7 +1493,7 @@ function states() {
   const PLAN_NAME = "MESA 1.0";
   const sectionOn = (label) => [expect(`${SETTINGS_MODAL} .modal-head h3`, label), expect(`${SETTINGS_MODAL} .settings-nav-item[aria-current="page"]`, label), count(`${SETTINGS_MODAL} section.settings-section:not([hidden])`, 1)];
   const ICS_HINT = `Dated milestones of “${PLAN_NAME}” as all-day events.`;
-  const BACKUP_HINT = "One .zip with every plan as a .webboard file. Unzip it and import a plan to restore it. Templates and saved views are not included.";
+  const BACKUP_HINT = "One .zip with every plan as a .webboard file. Unzip it and import a plan to restore it. Templates, saved views and plans in the Trash are not included.";
   const PEOPLE_EMPTY_LINE = "No people yet. Add someone to assign tasks and milestones.";
   const peopleTable = (scope) => [
     expect(`${scope} [data-settings-row="people.people"] .settings-label`, "People"),

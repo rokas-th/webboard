@@ -9,6 +9,11 @@ export interface Unopened {
 
 const aPlan = (name: string | null): string => (name === null ? "A plan" : q(name));
 
+const unopenedLine = (plan: Unopened): string => `${aPlan(plan.name)}: ${plan.why}`;
+
+const leftOut = (left: readonly Unopened[]): string =>
+  left.length === 0 ? "" : [` ${count(left.length, "plan", "plans")} could not be opened and ${left.length === 1 ? "is" : "are"} missing from the backup:`, ...left.map(unopenedLine)].join("\n");
+
 const unread = (n: number): string => {
   if (n === 0) return "";
   return n === 1
@@ -63,12 +68,12 @@ export const files = {
   },
   backup: {
     empty: (earlier: string | null): string => (earlier === null ? noPlans : `${noPlans} ${earlier}`),
-    made: (plans: number, file: string, unreadable: number, earlier: string | null): string =>
-      `Backed up ${count(plans, "plan", "plans")} to ${file}${earlier === null ? unread(unreadable) : `.${unread(unreadable)} ${earlier}`}`,
+    made: (plans: number, file: string, unreadable: number, earlier: string | null, left: readonly Unopened[]): string =>
+      `Backed up ${count(plans, "plan", "plans")} to ${file}${earlier === null && left.length === 0 ? unread(unreadable) : `.${unread(unreadable)}${earlier === null ? "" : ` ${earlier}`}${leftOut(left)}`}`,
     unopened: (plan: Unopened): string => `${aPlan(plan.name)} could not be opened, so nothing was backed up. ${plan.why}`,
     severalUnopened: (names: readonly (string | null)[]): string =>
       `${list("en", names.map((name, i) => (name !== null ? q(name) : i === 0 ? "A plan" : "a plan")))} could not be opened, so nothing was backed up.`,
-    unopenedLine: (plan: Unopened): string => `${aPlan(plan.name)}: ${plan.why}`,
+    unopenedLine,
     unwritable: (plan: string): string => `The plan name ${q(plan)} holds a character that cannot be written to a file name; rename the plan and back up again.`,
     nameless: (plan: string): string => `The plan ${q(plan)} has no name to back up under; rename it and back up again.`,
     date: (first: number, last: number, shown: string): string => `A backup cannot carry a date before ${first} or after ${last} (${shown}).`,

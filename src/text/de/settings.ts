@@ -117,7 +117,7 @@ export const settings: SettingsText = {
     csvExport: "Liste als CSV exportieren…",
     csvLine: "Die CSV-Datei enthält die Spalten und die Sortierung der Liste sowie die Aufgaben, die der Filter auf diesem Gerät zeigt.",
     backupHint:
-      "Eine ZIP-Datei mit jedem Plan als .webboard-Datei. Entpacken Sie sie und importieren Sie einen Plan, um ihn wiederherzustellen. Vorlagen und gespeicherte Ansichten sind nicht enthalten.",
+      "Eine ZIP-Datei mit jedem Plan als .webboard-Datei. Entpacken Sie sie und importieren Sie einen Plan, um ihn wiederherzustellen. Vorlagen, gespeicherte Ansichten und Pläne im Papierkorb sind nicht enthalten.",
     backUp: "Sichern…",
   },
   overview: { planName: "Name des Plans" },

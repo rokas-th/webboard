@@ -112,7 +112,7 @@ export const settings = {
     planExport: "Export plan…",
     csvExport: "Export List as CSV…",
     csvLine: "CSV holds the List's columns and sort, and the tasks the filter shows, on this device.",
-    backupHint: "One .zip with every plan as a .webboard file. Unzip it and import a plan to restore it. Templates and saved views are not included.",
+    backupHint: "One .zip with every plan as a .webboard file. Unzip it and import a plan to restore it. Templates, saved views and plans in the Trash are not included.",
     backUp: "Back up…",
   },
   overview: { planName: "Plan name" },

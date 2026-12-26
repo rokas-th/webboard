@@ -8,6 +8,11 @@ const plans = (n: number): string => count(n, "Plan", "Pläne");
 
 const milestones = (n: number): string => count(n, "Meilenstein", "Meilensteine");
 
+const unopenedLine = (plan: Unopened): string => `${aPlan(plan.name)}: ${plan.why}`;
+
+const leftOut = (left: readonly Unopened[]): string =>
+  left.length === 0 ? "" : [` ${plans(left.length)} ${left.length === 1 ? "liess" : "liessen"} sich nicht öffnen und ${left.length === 1 ? "fehlt" : "fehlen"} in der Sicherung:`, ...left.map(unopenedLine)].join("\n");
+
 const unread = (n: number): string => {
   if (n === 0) return "";
   return n === 1
@@ -64,13 +69,13 @@ export const files: FilesText = {
   },
   backup: {
     empty: (earlier) => (earlier === null ? noPlans : `${noPlans} ${earlier}`),
-    made: (n, file, unreadable, earlier) => {
+    made: (n, file, unreadable, earlier, left) => {
       const done = `${plans(n)} in ${file} gesichert`;
-      return unreadable === 0 && earlier === null ? done : `${done}.${unread(unreadable)}${earlier === null ? "" : ` ${earlier}`}`;
+      return unreadable === 0 && earlier === null && left.length === 0 ? done : `${done}.${unread(unreadable)}${earlier === null ? "" : ` ${earlier}`}${leftOut(left)}`;
     },
     unopened: (plan: Unopened) => `${aPlan(plan.name)} konnte nicht geöffnet werden, ${nothingSaved} ${ended(plan.why)}`,
     severalUnopened: (names) => `${list("de", names.map((name, i) => (name !== null ? q(name) : i === 0 ? "Ein Plan" : "ein Plan")))} konnten nicht geöffnet werden, ${nothingSaved}`,
-    unopenedLine: (plan: Unopened) => `${aPlan(plan.name)}: ${plan.why}`,
+    unopenedLine,
     unwritable: (plan) => `Der Name des Plans ${q(plan)} enthält ein Zeichen, das in einem Dateinamen nicht möglich ist. Benennen Sie den Plan um und sichern Sie noch einmal.`,
     nameless: (plan) => `Der Plan ${q(plan)} hat keinen Namen, unter dem er sich sichern lässt. Benennen Sie ihn um und sichern Sie noch einmal.`,
     date: (first, last, shown) => `Eine Sicherung kann kein Datum vor ${first} oder nach ${last} enthalten (${shown}).`,

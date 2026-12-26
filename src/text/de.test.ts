@@ -224,7 +224,7 @@ describe("German sentences about files, dates and errors", () => {
     const { files, import: table, settings, shell, sync } = de;
     expect([
       files.ics.exported(1, "Meilensteine.ics", 1),
-      files.backup.made(3, "Sicherung.zip", 1, null),
+      files.backup.made(3, "Sicherung.zip", 1, null, []),
       files.damaged(files.damage.headerUnreadable("bad token")),
       table.row.dayOff(3, "Survey", near("2026-12-24"), near("2026-12-28")),
       table.dialog.missing([2028, 2029, 2030, 2032]),

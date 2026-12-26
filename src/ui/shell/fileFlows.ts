@@ -1,6 +1,7 @@
 import type { PlanId } from "../../domain/model";
 import { AppError } from "../../services/ipc";
 import { T } from "../../text";
+import type { Unopened } from "../../text/en/files";
 import type { Clock } from "../../services/clock";
 import { Refused } from "../../actions/intents";
 import type { UpdateFile } from "../../actions/update";
@@ -48,7 +49,8 @@ async function exportOnce(session: PlanSession): Promise<void> {
   const written = await shown(exportPlan(session));
   if (!written.ok || written.value === null) return;
   const { name, unreadable } = written.value;
-  toast(unreadable === 0 ? TEXT.exported(name) : TEXT.exportedUnread(unreadable));
+  if (unreadable === 0) toast(TEXT.exported(name));
+  else toast(TEXT.exportedUnread(unreadable), "bad");
 }
 
 async function exportCsvOnce(session: PlanSession, { me, week }: Viewer): Promise<void> {
@@ -124,8 +126,7 @@ interface OpenRefusal {
 
 const isRefusal = (f: OpenFailure): f is OpenRefusal => f.reason instanceof AppError;
 
-function openFailedText(refused: readonly OpenRefusal[]): [string, string | null] {
-  const unopened = refused.map((r) => ({ name: r.name, why: errorWhole(r.reason) }));
+function openFailedText(unopened: readonly Unopened[]): [string, string | null] {
   if (unopened.length === 1) return [TEXT.backup.unopened(unopened[0]), null];
   return [TEXT.backup.severalUnopened(unopened.map((u) => u.name)), unopened.map(TEXT.backup.unopenedLine).join("\n")];
 }
@@ -158,18 +159,20 @@ async function backupOnce(registry: Registry, clock: Clock): Promise<void> {
   const failures = opened.flatMap((o, i): OpenFailure[] => (o.status === "rejected" ? [{ reason: o.reason, name: listed[i].name }] : []));
   const bug = failures.find((f) => !isRefusal(f));
   if (bug !== undefined) throw bug.reason;
-  const refused = failures.filter(isRefusal);
-  if (refused.length > 0) {
-    const [text, details] = openFailedText(refused);
+  const left = failures.filter(isRefusal).map((r) => ({ name: r.name, why: errorWhole(r.reason) }));
+  const sessions = opened.flatMap((o) => (o.status === "fulfilled" ? [o.value] : []));
+  if (sessions.length === 0) {
+    const [text, details] = openFailedText(left);
     if (details === null) toast(text, "bad");
     else toast(text, "bad", details);
     return;
   }
-  const sessions = opened.flatMap((o) => (o.status === "fulfilled" ? [o.value] : []));
   const written = await shown(exportBackup(sessions, clock.today(), new Date(clock.now())));
   if (!written.ok || written.value === null) return;
   const { name, plans, unreadable } = written.value;
-  toast(TEXT.backup.made(plans, name, unreadable, earlier));
+  const text = TEXT.backup.made(plans, name, unreadable, earlier, left);
+  if (unreadable === 0 && left.length === 0) toast(text);
+  else toast(text, "bad");
 }
 
 export function exportIcsFlow(session: PlanSession, clock: Clock): Promise<void> {

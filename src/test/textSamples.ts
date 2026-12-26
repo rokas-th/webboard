@@ -680,10 +680,12 @@ export const SAMPLES: Samples<typeof en> = {
     backup: {
       empty: [[null], ["1 plan from an earlier version is stored on this device."]],
       made: [
-        [1, "Backup.zip", 0, null],
-        [3, "Backup.zip", 1, null],
-        [3, "Backup.zip", 0, "1 plan from an earlier version is stored on this device."],
-        [3, "Backup.zip", 2, "1 plan from an earlier version is stored on this device."],
+        [1, "Backup.zip", 0, null, []],
+        [3, "Backup.zip", 1, null, []],
+        [3, "Backup.zip", 0, "1 plan from an earlier version is stored on this device.", []],
+        [3, "Backup.zip", 2, "1 plan from an earlier version is stored on this device.", []],
+        [1, "Backup.zip", 0, null, [{ name: "MESA 1.0", why: "Disk full." }]],
+        [3, "Backup.zip", 1, "1 plan from an earlier version is stored on this device.", [{ name: "MESA 1.0", why: "Disk full." }, { name: null, why: "Disk full." }]],
       ],
       unopened: [[{ name: "MESA 1.0", why: "Disk full." }], [{ name: null, why: "Disk full." }]],
       severalUnopened: [[["MESA 1.0", "Dome"]], [["MESA 1.0", null, null]], [[null, null]]],

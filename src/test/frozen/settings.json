@@ -110,7 +110,7 @@
   "settings.files.planExport": "Export plan…",
   "settings.files.csvExport": "Export List as CSV…",
   "settings.files.csvLine": "CSV holds the List's columns and sort, and the tasks the filter shows, on this device.",
-  "settings.files.backupHint": "One .zip with every plan as a .webboard file. Unzip it and import a plan to restore it. Templates and saved views are not included.",
+  "settings.files.backupHint": "One .zip with every plan as a .webboard file. Unzip it and import a plan to restore it. Templates, saved views and plans in the Trash are not included.",
   "settings.files.backUp": "Back up…",
   "settings.overview.planName": "Plan name",
   "settings.danger.trashLine(\"MESA 1.0\")": "Moves “MESA 1.0” to the Trash. Restore it from the plan list's Trash.",

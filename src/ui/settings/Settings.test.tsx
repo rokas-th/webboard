@@ -689,7 +689,7 @@ describe("Settings in the modal frame", () => {
     const backup = within(rowOf("backup")).getByRole("button", { name: "Back up…" });
     expect([rowOf("backup").querySelector(".settings-label")?.textContent, rowOf("backup").querySelector(".settings-hint")?.textContent, backup.getAttribute("aria-describedby")]).toEqual([
       "Back up all plans",
-      "One .zip with every plan as a .webboard file. Unzip it and import a plan to restore it. Templates and saved views are not included.",
+      "One .zip with every plan as a .webboard file. Unzip it and import a plan to restore it. Templates, saved views and plans in the Trash are not included.",
       rowOf("backup").querySelector(".settings-hint")?.id,
     ]);
     fireEvent.click(backup);

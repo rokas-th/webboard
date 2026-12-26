@@ -137,7 +137,7 @@ describe("exportFlow", () => {
     await exportFlow(t.session);
     expect(tauri.calls.slice(from).map((c) => c.cmd)).toEqual(["plan_export"]);
     expect(toasts()).toEqual([
-      ["Exported. This file holds 1 action this app cannot read yet, so Import will refuse it until they are resolved."],
+      ["Exported. This file holds 1 action this app cannot read yet, so Import will refuse it until they are resolved.", "bad"],
     ]);
   });
 
@@ -146,7 +146,7 @@ describe("exportFlow", () => {
     expect([t.session.view().unreadable.length, t.session.view().pending]).toEqual([1, 1]);
     await exportFlow(t.session);
     expect(toasts()).toEqual([
-      ["Exported. This file holds 2 actions this app cannot read yet, so Import will refuse it until they are resolved."],
+      ["Exported. This file holds 2 actions this app cannot read yet, so Import will refuse it until they are resolved.", "bad"],
     ]);
   });
   it("reports the unreadable count of the state it encoded, not of a view that changed during the write", async () => {
@@ -614,7 +614,7 @@ describe("backupFlow", () => {
     tauri.answers.plan_export = () => "WebBoard backup 2026-11-23.zip";
     await backupFlow(registry, CLOCK);
     expect(toasts()).toEqual([
-      ["Backed up 2 plans to WebBoard backup 2026-11-23.zip 1 plan holds changes this app cannot read yet; Import will refuse it until they are resolved."],
+      ["Backed up 2 plans to WebBoard backup 2026-11-23.zip 1 plan holds changes this app cannot read yet; Import will refuse it until they are resolved.", "bad"],
     ]);
   });
 
@@ -630,7 +630,7 @@ describe("backupFlow", () => {
     vi.mocked(exportBackup).mockResolvedValueOnce({ name: "WebBoard backup 2026-11-23.zip", plans: 2, unreadable: 2 });
     await backupFlow(p.registry, CLOCK);
     expect(toasts()).toEqual([
-      ["Backed up 2 plans to WebBoard backup 2026-11-23.zip 2 plans hold changes this app cannot read yet; Import will refuse them until they are resolved."],
+      ["Backed up 2 plans to WebBoard backup 2026-11-23.zip 2 plans hold changes this app cannot read yet; Import will refuse them until they are resolved.", "bad"],
     ]);
   });
 
@@ -643,8 +643,23 @@ describe("backupFlow", () => {
     expect(toasts()).toEqual([["There are no plans to back up."]]);
   });
 
-  it("writes nothing when one plan cannot be opened, and names it with its reason", async () => {
-    const p = await plansOf(["MESA 1.0", "Survey", "Optics"], { failing: { Survey: new AppError("store.io", "Could not read the plan: disk error.") } });
+  it("backs up the plans that open, and names each one it left out with its reason", async () => {
+    const p = await plansOf(["MESA 1.0", "Survey", "Optics", "Dome"], {
+      failing: { Survey: new AppError("store.io", "Could not read the plan: disk error."), Dome: new AppError("plan.incomplete", "Third failure.") },
+    });
+    tauri.answers.plan_export = () => "WebBoard backup 2026-11-23.zip";
+    await backupFlow(p.registry, CLOCK);
+    expect(vi.mocked(exportBackup).mock.calls.map(([sessions]) => sessions.map((s) => s.view().plan.name))).toEqual([["MESA 1.0", "Optics"]]);
+    expect(toasts()).toEqual([
+      [
+        "Backed up 2 plans to WebBoard backup 2026-11-23.zip. 2 plans could not be opened and are missing from the backup:\n“Survey”: Could not read the plan: disk error.\n“Dome”: Third failure.",
+        "bad",
+      ],
+    ]);
+  });
+
+  it("writes nothing when the only plan cannot be opened, and names it with its reason", async () => {
+    const p = await plansOf(["Survey"], { failing: { Survey: new AppError("store.io", "Could not read the plan: disk error.") } });
     const from = tauri.calls.length;
     await backupFlow(p.registry, CLOCK);
     expect(vi.mocked(exportBackup)).not.toHaveBeenCalled();
@@ -652,8 +667,8 @@ describe("backupFlow", () => {
     expect(toasts()).toEqual([["“Survey” could not be opened, so nothing was backed up. Could not read the plan: disk error.", "bad"]]);
   });
 
-  it("names every plan that could not be opened, each with its reason in the details", async () => {
-    const p = await plansOf(["MESA 1.0", "Survey", "Optics", "Dome"], {
+  it("writes nothing when no plan can be opened, and names every one with its reason in the details", async () => {
+    const p = await plansOf(["Survey", "Optics", "Dome"], {
       failing: { Survey: new AppError("store.io", "Could not read the plan: disk error."), Optics: new AppError("store.io", "Second failure."), Dome: new AppError("plan.incomplete", "Third failure.") },
     });
     await backupFlow(p.registry, CLOCK);
