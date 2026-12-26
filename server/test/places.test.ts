@@ -176,7 +176,7 @@ describe('store accounts are addressed in the EU', () => {
     expect(purged.asked).toEqual([IN_EU.directory, IN_EU.space, IN_EU.room]);
     await open(kept, await ticket(owner.token, kept));
     const erased = await recordedBy(() => send('/v1/account', { method: 'DELETE', token: owner.token }, 204));
-    expect(erased.asked).toEqual([IN_EU.directory, IN_EU.space, IN_EU.room, IN_EU.room, IN_EU.directory]);
+    expect(erased.asked).toEqual([IN_EU.directory, IN_EU.space, IN_EU.room, IN_EU.directory]);
   });
 
   it('asks for eu when a lapse closes the rooms of an account', async () => {

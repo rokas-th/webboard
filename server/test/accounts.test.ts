@@ -499,6 +499,52 @@ describe('accounts', () => {
     }
   });
 
+  it('an account erase calls no room of a plan that is erased already, but once a room an earlier server erased', async () => {
+    const first = await newAccount();
+    const [now, before, waiting, live] = [newDoc(), newDoc(), newDoc(), newDoc()].map((doc) => first.account + '.' + doc);
+    await entitled(first.account);
+    for (const doc of [now, before, waiting, live]) {
+      await ticketFor(first.token, doc);
+    }
+    for (const doc of [now, before, waiting]) {
+      expect((await send('/plans/' + doc, { method: 'DELETE', token: first.token })).status).toBe(200);
+    }
+    const called: string[] = [];
+    let failing = true;
+    await runInDurableObject(env.Space.getByName(first.account), (instance: Space, state) => {
+      state.storage.sql.exec('UPDATE purged SET clears = 0 WHERE doc = ?', before);
+      state.storage.sql.exec('UPDATE purged SET erased_at = NULL, clears = 0 WHERE doc = ?', waiting);
+      const real = instance.rooms.purge;
+      vi.spyOn(instance.rooms, 'purge').mockImplementation(async (doc, erased) => {
+        called.push(`${erased} ${doc}`);
+        if (failing && doc === live) {
+          throw new Error('room down');
+        }
+        return real(doc, erased);
+      });
+    });
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect((await send('/v1/account', { method: 'DELETE', token: first.token })).status).toBe(500);
+    expect(called.sort()).toEqual([`account ${live}`, `plan ${before}`, `plan ${waiting}`].sort());
+    called.length = 0;
+    failing = false;
+    expect((await send('/v1/account', { method: 'DELETE', token: first.token })).status).toBe(204);
+    expect(called).toEqual([`account ${live}`]);
+  });
+
+  it('a space from an earlier server keeps its deleted plans and learns the new column', async () => {
+    const first = await newAccount();
+    const rows = await runInDurableObject(env.Space.getByName(first.account), (_space, state) => {
+      const { sql } = state.storage;
+      sql.exec('ALTER TABLE purged DROP COLUMN clears');
+      sql.exec("INSERT INTO purged (doc, device, at, erased_at) VALUES ('a', 'b', 1, 2)");
+      schema(sql);
+      schema(sql);
+      return sql.exec('SELECT doc, device, at, erased_at, clears FROM purged').toArray();
+    });
+    expect(rows).toEqual([{ doc: 'a', device: 'b', at: 1, erased_at: 2, clears: 0 }]);
+  });
+
   it('DELETE /v1/account refuses the old space', async () => {
     const owner = await enrol(newDevice());
     await refused(await send('/v1/account', { method: 'DELETE', token: owner.token }), 400, NOT_AN_ACCOUNT);

@@ -707,7 +707,12 @@ export class Space extends DurableObject<Env> {
   }
 
   private async finishErase({ account, rooms }: auth.AccountErase): Promise<number> {
-    const settled = await this.inChunks(rooms, ({ doc, erased }) => this.rooms.purge(doc, erased));
+    const settled = await this.inChunks(rooms, async ({ doc, erased }) => {
+      await this.rooms.purge(doc, erased);
+      if (erased === 'plan') {
+        auth.markErased(this.ctx.storage, Date.now(), doc);
+      }
+    });
     const unended = await this.endShares(account, sharesOf(this.ctx.storage.sql));
     const unerased = this.logFailures('purge', account, rooms.map(({ doc }) => doc), settled) + unended;
     if (unerased > 0) {

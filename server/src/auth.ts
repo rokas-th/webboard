@@ -1,7 +1,7 @@
 import { entitlementView, eraseDate, holdsSync, type EntitlementView } from './purchases';
 import type { Erased } from './room';
 import { queueRemovals, sharesOf, type SharedPlan } from './share-list';
-import { int, metaValue, text } from './sql';
+import { hasColumn, int, metaValue, text } from './sql';
 import { dropBytes } from './usage';
 
 export type ErrorCode =
@@ -298,8 +298,11 @@ export function schema(sql: SqlStorage): void {
   sql.exec('CREATE TABLE IF NOT EXISTS untold (device TEXT NOT NULL, doc TEXT NOT NULL, PRIMARY KEY (device, doc))');
   sql.exec('CREATE TABLE IF NOT EXISTS retry (device TEXT PRIMARY KEY, delay INTEGER NOT NULL, due INTEGER NOT NULL)');
   sql.exec(
-    'CREATE TABLE IF NOT EXISTS purged (doc TEXT PRIMARY KEY, device TEXT NOT NULL, at INTEGER NOT NULL, erased_at INTEGER)',
+    'CREATE TABLE IF NOT EXISTS purged (doc TEXT PRIMARY KEY, device TEXT NOT NULL, at INTEGER NOT NULL, erased_at INTEGER, clears INTEGER NOT NULL DEFAULT 0)',
   );
+  if (!hasColumn(sql, 'purged', 'clears')) {
+    sql.exec('ALTER TABLE purged ADD COLUMN clears INTEGER NOT NULL DEFAULT 0');
+  }
   sql.exec('CREATE TABLE IF NOT EXISTS attempts (scope TEXT NOT NULL, at INTEGER NOT NULL)');
   sql.exec('CREATE INDEX IF NOT EXISTS attempts_scope ON attempts (scope, at)');
 }
@@ -821,7 +824,7 @@ export function purgedShares(sql: SqlStorage): SharedPlan[] {
 }
 
 export function markErased(storage: DurableObjectStorage, now: number, doc: string): void {
-  storage.sql.exec('UPDATE purged SET erased_at = ? WHERE doc = ? AND erased_at IS NULL', now, doc);
+  storage.sql.exec('UPDATE purged SET erased_at = COALESCE(erased_at, ?), clears = 1 WHERE doc = ?', now, doc);
 }
 
 export function unerased(storage: DurableObjectStorage): { doc: string; device: string }[] {
@@ -958,7 +961,7 @@ export interface AccountErase {
 function markErasing(sql: SqlStorage, now: number, account: string): AccountErase {
   sql.exec("INSERT INTO meta (key, value) VALUES ('erasing', ?) ON CONFLICT (key) DO NOTHING", String(now));
   const rooms = sql
-    .exec('SELECT doc, 0 AS purged FROM joins WHERE doc NOT IN (SELECT doc FROM purged) UNION SELECT doc, 1 AS purged FROM purged ORDER BY doc')
+    .exec('SELECT doc, 0 AS purged FROM joins WHERE doc NOT IN (SELECT doc FROM purged) UNION SELECT doc, 1 AS purged FROM purged WHERE erased_at IS NULL OR clears = 0 ORDER BY doc')
     .toArray()
     .map((row): AccountErase['rooms'][number] => ({ doc: text(row, 'doc'), erased: int(row, 'purged') === 1 ? 'plan' : 'account' }));
   return { account, rooms };
