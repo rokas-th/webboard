@@ -359,7 +359,7 @@ interface ProvenPurchase {
   transaction: AppleTransaction;
 }
 
-async function provenPurchase(env: Env, apple: AppleDeps, jws: string, ip: string): Promise<ProvenPurchase | Response> {
+async function provenPurchase(env: Env, apple: AppleDeps, jws: string, ip: string, route: 'claim' | 'post'): Promise<ProvenPurchase | Response> {
   const secrets = appleSecrets(env);
   if (!secrets.ok) {
     return answer(secrets);
@@ -368,7 +368,9 @@ async function provenPurchase(env: Env, apple: AppleDeps, jws: string, ip: strin
   if (!proof.ok) {
     return proofRefused(proof.reason);
   }
-  const admitted = await directory(env).admitProof(purchaseKey(proof.value.originalTransactionId), ip);
+  const { originalTransactionId, transactionId, signedDate } = proof.value;
+  const copy = [route, purchaseKey(originalTransactionId), transactionId, signedDate].join(':');
+  const admitted = await directory(env).admitProof(copy, ip);
   if (!admitted.ok) {
     return answer(admitted);
   }
@@ -670,7 +672,7 @@ const ROUTES: readonly Route[] = [
       if (device instanceof Response) {
         return device;
       }
-      const purchase = await provenPurchase(env, apple, fields.jws, ip);
+      const purchase = await provenPurchase(env, apple, fields.jws, ip, 'claim');
       if (purchase instanceof Response) {
         return purchase;
       }
@@ -744,7 +746,7 @@ const ROUTES: readonly Route[] = [
       if (fields === null || typeof fields.jws !== 'string') {
         return refuse(400, 'bad_request', MALFORMED);
       }
-      const purchase = await provenPurchase(env, apple, fields.jws, ip);
+      const purchase = await provenPurchase(env, apple, fields.jws, ip, 'post');
       if (purchase instanceof Response) {
         return purchase;
       }

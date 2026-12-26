@@ -743,13 +743,31 @@ describe('limits on purchases sent by a device', () => {
     expect(answers.map(({ status }) => status)).toEqual([...Array<number>(30).fill(200), 429]);
     expect(Number(answers[30].headers.get('Retry-After'))).toBeGreaterThan(0);
     expect(await json(answers[30])).toEqual({ error: 'rate_limited', message: 'This purchase was sent too often.' });
-    expect((await claim(jws, api.deps)).status).toBe(429);
     expect(api.calls).toHaveLength(30);
+    expect((await claim(jws, api.deps)).status).toBe(200);
     const refunded = transaction({ originalTransactionId: otid, revocationDate: Date.now() });
     const refund = apple(() => statusAnswer(otid, refunded, renewal({ originalTransactionId: otid })));
     expect((await notify(await notification('REFUND', null, refunded, renewal({ originalTransactionId: otid })), refund.deps)).status).toBe(200);
     expect(refund.calls).toHaveLength(1);
     expect(await sourceRows(owner.account)).toEqual([expect.objectContaining({ state: 'revoked' })]);
+  });
+
+  it('an old copy of a purchase that is sent again and again leaves the owner able to restore and to post', async () => {
+    const owner = await newAccount();
+    const stranger = await newAccount();
+    const otid = newTransactionId();
+    const now = Date.now();
+    const current = transaction({ originalTransactionId: otid, purchaseDate: now - 5 * DAY });
+    const api = apple(() => statusAnswer(otid, current, renewal({ originalTransactionId: otid })));
+    expect((await attach(owner.token, await signJws(chain, current), api.deps)).status).toBe(200);
+    const old = await signJws(chain, transaction({ originalTransactionId: otid, purchaseDate: now - 370 * DAY, expiresDate: now - 5 * DAY, signedDate: now - 300 * DAY }));
+    const claims = await repeated(31, () => claim(old, api.deps));
+    expect(claims.map(({ status }) => status)).toEqual([...Array<number>(30).fill(409), 429]);
+    const posts = await repeated(31, () => attach(stranger.token, old, api.deps));
+    expect(posts.map(({ status }) => status)).toEqual([...Array<number>(30).fill(409), 429]);
+    const restored = await claim(await signJws(chain, current), api.deps);
+    expect([restored.status, (await json(restored)).account]).toEqual([200, owner.account]);
+    expect((await attach(owner.token, await signJws(chain, current), api.deps)).status).toBe(200);
   });
 
   it('stops asking after 60 purchases from one address, and never counts notifications against it', async () => {
