@@ -252,6 +252,15 @@ async fn read_if_unknown<S: Server>(server: &S, mut settled: Settled) -> Settled
     settled
 }
 
+const REFUSED_CLAIMS: [&str; 6] = [
+    "sync.bad_proof",
+    "sync.device_limit",
+    "sync.gone",
+    "licence.stale_proof",
+    "licence.device_removed",
+    "licence.link_needed",
+];
+
 struct Claimed {
     at: Option<(usize, SpaceInfo)>,
     failed: Vec<Unsettled>,
@@ -272,7 +281,14 @@ async fn claim_first<S: Server>(
                     failed: vec![],
                 }
             }
-            Err(e) => failed.push(posted(e).into()),
+            Err(e) => {
+                let e = posted(e);
+                let refused = REFUSED_CLAIMS.contains(&e.code.as_str());
+                failed.push(e.into());
+                if !refused {
+                    break;
+                }
+            }
         }
     }
     Claimed { at: None, failed }
@@ -1379,6 +1395,53 @@ mod tests {
                 ]
             ))
         );
+    }
+
+    #[test]
+    fn only_a_definite_refusal_of_a_claim_goes_on_to_the_next_purchase() {
+        let cases = [
+            ("sync.bad_proof", "sync.bad_proof", true),
+            ("sync.device_limit", "sync.device_limit", true),
+            ("sync.gone", "sync.gone", true),
+            ("sync.stale_proof", "licence.stale_proof", true),
+            ("sync.device_removed", "licence.device_removed", true),
+            ("sync.link_needed", "licence.link_needed", true),
+            ("sync.http", "licence.server_unreachable", false),
+            ("sync.server_error", "licence.server_error", false),
+            ("sync.rate_limited", "sync.rate_limited", false),
+            (
+                "sync.apple_not_configured",
+                "sync.apple_not_configured",
+                false,
+            ),
+            ("sync.apple_key_refused", "sync.apple_key_refused", false),
+            ("sync.refused", "sync.refused", false),
+            ("sync.forbidden", "sync.forbidden", false),
+            ("sync.io", "sync.io", false),
+        ];
+        for (answer, code, goes_on) in cases {
+            let log = Log::default();
+            let desk = Desk::new(&log, alone())
+                .claims(Err(refusal(answer, "First.")))
+                .claims(Err(refusal("sync.bad_proof", "Second.")));
+            let fake = Fake::new(&log).restores(Ok(Restored::Synced {
+                entitled: holding(&[1, 2]),
+            }));
+            let mut expected = vec![code.to_string()];
+            if goes_on {
+                expected.push("sync.bad_proof".into());
+            }
+            assert_eq!(
+                restoring(&desk, &fake).map(|r| (r.outcome, codes(&r.failed))),
+                Ok((Outcome::Failed, expected)),
+                "{answer}"
+            );
+            let asked = lines(&log)
+                .iter()
+                .filter(|l| l.starts_with("claim"))
+                .count();
+            assert_eq!(asked, if goes_on { 2 } else { 1 }, "{answer}");
+        }
     }
 
     #[test]
