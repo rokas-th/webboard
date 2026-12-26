@@ -3,6 +3,7 @@ import { hasTable, text } from './sql';
 import { dropBytes } from './usage';
 
 export const MAX_SHARES = 20;
+export const ENDED_KEEP_MS = 365 * 86_400_000;
 
 export interface SharedPlan {
   id: string;
@@ -67,10 +68,23 @@ export function pendingShares(sql: SqlStorage): PendingShare[] {
     .map((row) => ({ id: text(row, 'id'), plan: text(row, 'plan'), kind: pendingKind(row), device: text(row, 'device') }));
 }
 
-export function unlistShare(sql: SqlStorage, id: string): void {
+function recordEnded(sql: SqlStorage, now: number, id: string): void {
+  sql.exec('CREATE TABLE IF NOT EXISTS ended_shares (id TEXT PRIMARY KEY, at INTEGER NOT NULL)');
+  sql.exec('DELETE FROM ended_shares WHERE at <= ?', now - ENDED_KEEP_MS);
+  sql.exec('INSERT INTO ended_shares (id, at) VALUES (?, ?) ON CONFLICT (id) DO NOTHING', id, now);
+}
+
+export function hasEnded(sql: SqlStorage, id: string): boolean {
+  return hasTable(sql, 'ended_shares') && sql.exec('SELECT 1 FROM ended_shares WHERE id = ?', id).toArray().length > 0;
+}
+
+export function unlistShare(sql: SqlStorage, now: number, id: string): void {
   sharesOf(sql)
     .filter((shared) => shared.id === id)
-    .forEach(({ plan }) => dropBytes(sql, shareRoom(id, plan)));
+    .forEach(({ plan }) => {
+      dropBytes(sql, shareRoom(id, plan));
+      recordEnded(sql, now, id);
+    });
   if (hasTable(sql, 'shares')) {
     sql.exec('DELETE FROM shares WHERE id = ?', id);
   }

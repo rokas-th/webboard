@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import * as syncProtocol from 'y-protocols/sync';
 import * as Y from 'yjs';
 import { CHUNK_BYTES, DEVICE_HEADER, MAX_MESSAGE_BYTES, MAX_PLAN_BYTES, WARN_SHARE } from '../src/limits';
-import type { Room } from '../src/room';
+import { TOMBSTONE_KEEP_MS, type Room } from '../src/room';
 import { blob, int } from '../src/sql';
 import { connectDoc, type TestClient } from './client';
 
@@ -766,7 +766,7 @@ describe('Room', () => {
 });
 
 describe('Room purge', () => {
-  it('erases a plan: closes its sockets with 4410, keeps no history, no alarm and one gone row', async () => {
+  it('erases a plan: closes its sockets with 4410, keeps no history and one gone row for a day', async () => {
     const doc = 'purge-erase';
     const a = await join(doc, DEV_A);
     actions(a).set('a1', { lbl: 'one' });
@@ -776,7 +776,7 @@ describe('Room purge', () => {
     expect(await a.closed).toEqual(PLAN_DELETED);
     expect(await tablesOf(doc)).toEqual(['gone']);
     expect(await goneRows(doc)).toBe(1);
-    expect(await alarmIn(doc)).toBeNull();
+    expect(await alarmIn(doc)).toBeGreaterThan(Date.now() + TOMBSTONE_KEEP_MS - 60_000);
     expect(await keysIn(doc)).toEqual([]);
   });
 
@@ -841,13 +841,19 @@ describe('Room purge', () => {
     expect(await cold.closed).toEqual(PLAN_DELETED);
   });
 
-  it('an alarm on a purged room writes nothing', async () => {
+  it('the alarm of a purged room removes the last row, and a room purged before this version gets that alarm with the next purge', async () => {
     const doc = 'purge-alarm';
     expect(await stubOf(doc).purge()).toBe(0);
+    await runInDurableObject(stubOf(doc), async (_room, state) => state.storage.deleteAlarm());
+    expect(await stubOf(doc).purge()).toBe(0);
     await evictDurableObject(stubOf(doc));
-    await runInDurableObject(stubOf(doc), async (_room, state) => state.storage.setAlarm(Date.now() + 60_000));
     expect(await runDurableObjectAlarm(stubOf(doc))).toBe(true);
-    expect(await tablesOf(doc)).toEqual(['gone']);
+    expect(await tablesOf(doc)).toEqual([]);
+    expect(await keysIn(doc)).toEqual([]);
+    expect(await alarmIn(doc)).toBeNull();
+    const late = await connectDoc(opener(doc, DEV_B));
+    expect(await late.closed).toEqual(PLAN_DELETED);
+    expect(await tablesOf(doc)).toEqual([]);
   });
 
   it('closing or restoring a device in a purged room does nothing', async () => {

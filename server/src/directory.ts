@@ -261,6 +261,13 @@ export class Directory extends DurableObject<Env> {
     return this.ctx.storage.sql.exec('SELECT 1 FROM shares WHERE id = ?', shareId).toArray().length > 0;
   }
 
+  async forgetShare(shareId: string): Promise<void> {
+    this.ctx.storage.transactionSync(() => {
+      this.ctx.storage.sql.exec('DELETE FROM share_codes WHERE share = ?', shareId);
+      this.ctx.storage.sql.exec('DELETE FROM shares WHERE id = ?', shareId);
+    });
+  }
+
   async addShareCode(hash: string, shareId: string, expiresAt: number): Promise<void> {
     this.ctx.storage.transactionSync(() => {
       const sql = this.ctx.storage.sql;

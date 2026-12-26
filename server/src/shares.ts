@@ -25,7 +25,7 @@ import {
 import { shareRoom } from './places';
 import { holdsSync } from './purchases';
 import type { AuthorsPage } from './room';
-import { listShare, markPending, MAX_SHARES, pendingShares, sharesOf } from './share-list';
+import { ENDED_KEEP_MS, listShare, markPending, MAX_SHARES, pendingShares, sharesOf } from './share-list';
 import { hasTable, int, metaValue, text } from './sql';
 import { countShareStart, isFull, shareStartWait } from './usage';
 
@@ -981,8 +981,26 @@ export function pendingEnd(storage: DurableObjectStorage): ShareEnd | null {
 
 export function finishEnd(storage: DurableObjectStorage): void {
   inTransaction(storage, (sql) => {
+    const shareId = metaValue(sql, 'share');
+    if (shareId === null) {
+      throw new Error('Space: a share without an id cannot end');
+    }
     ['members', 'devices', 'invites', 'role_changes', 'tickets', 'joins', 'untold', 'retry', 'meta'].forEach((table) =>
       sql.exec(`DELETE FROM ${table}`),
     );
+    sql.exec("UPDATE share SET plan = '', owner_space = ''");
+    sql.exec("INSERT INTO meta (key, value) VALUES ('ended_share', ?)", shareId);
   });
+}
+
+export function endedShare(sql: SqlStorage): { shareId: string; due: number } | null {
+  const shareId = metaValue(sql, 'ended_share');
+  if (shareId === null) {
+    return null;
+  }
+  const share = shareRow(sql);
+  if (share === null || share.endedAt === null) {
+    throw new Error('Space: share ' + shareId + ' is kept as ended without its end');
+  }
+  return { shareId, due: share.endedAt + ENDED_KEEP_MS };
 }

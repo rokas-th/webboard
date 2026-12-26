@@ -125,6 +125,8 @@ function shareSocket(request: Request, room: string): ShareSocket | null {
   return { member, role, change: Number(change) };
 }
 
+export const TOMBSTONE_KEEP_MS = 86_400_000;
+
 interface Presence {
   client: number;
   clock: number;
@@ -670,6 +672,7 @@ export class Room extends YServer {
 
   async onAlarm(): Promise<void> {
     if (this.isGone()) {
+      await this.ctx.storage.deleteAll();
       return;
     }
     this.compact();
@@ -804,6 +807,9 @@ export class Room extends YServer {
     const open = [...this.getConnections()];
     if (this.isGone() && this.tombstone === 'stored') {
       open.forEach((conn) => conn.close(4410, 'Plan deleted'));
+      if ((await this.ctx.storage.getAlarm()) === null) {
+        await this.ctx.storage.setAlarm(Date.now() + TOMBSTONE_KEEP_MS);
+      }
       return open.length;
     }
     this.tombstone = 'erasing';
@@ -811,6 +817,7 @@ export class Room extends YServer {
     await this.ctx.storage.deleteAll();
     this.ctx.storage.sql.exec('CREATE TABLE gone (at INTEGER NOT NULL)');
     this.ctx.storage.sql.exec('INSERT INTO gone (at) VALUES (?)', Date.now());
+    await this.ctx.storage.setAlarm(Date.now() + TOMBSTONE_KEEP_MS);
     this.tombstone = 'stored';
     return open.length;
   }

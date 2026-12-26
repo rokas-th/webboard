@@ -910,7 +910,7 @@ export async function beginErase(
 function markErasing(sql: SqlStorage, now: number, account: string): { account: string; rooms: string[] } {
   sql.exec("INSERT INTO meta (key, value) VALUES ('erasing', ?) ON CONFLICT (key) DO NOTHING", String(now));
   const rooms = sql
-    .exec('SELECT doc FROM joins UNION SELECT doc FROM purged WHERE erased_at IS NULL ORDER BY doc')
+    .exec('SELECT doc FROM joins UNION SELECT doc FROM purged ORDER BY doc')
     .toArray()
     .map((row) => text(row, 'doc'));
   return { account, rooms };

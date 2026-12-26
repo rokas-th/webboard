@@ -17,7 +17,7 @@ import type { Admission, DeviceEntry, DeviceInfo, EntitlementAnswer, Enrolled, F
 import { directory, ORIGINAL_SPACE, roomOf, shareOfRoom, shareRoom, spaceOf } from './places';
 import * as purchases from './purchases';
 import type { AppleCheck, SourceInput } from './purchases';
-import { dropRemoval, markOpened, markPending, pendingShares, removalsOf, sharesOf, unlistShare, type SharedPlan, type ShareRemoval } from './share-list';
+import { dropRemoval, hasEnded, markOpened, markPending, pendingShares, removalsOf, sharesOf, unlistShare, type SharedPlan, type ShareRemoval } from './share-list';
 import type { AuthorsPage } from './room';
 import * as shares from './shares';
 import type {
@@ -97,6 +97,7 @@ export interface ShareCalls {
   removeDevice(removal: ShareRemoval): Promise<{ closed: number; untold: number }>;
   endedFor(shareId: string, owner: string): Promise<boolean>;
   note(owner: string, doc: string, bytes: number): Promise<boolean>;
+  forget(shareId: string): Promise<void>;
 }
 
 export class Space extends DurableObject<Env> {
@@ -123,6 +124,7 @@ export class Space extends DurableObject<Env> {
     removeDevice: ({ share, device }) => spaceOf(this.env, share).removeOwnerDevice(device),
     endedFor: (shareId, owner) => spaceOf(this.env, shareId).isEndedFor(owner),
     note: (owner, doc, bytes) => spaceOf(this.env, owner).noteBytes(doc, bytes),
+    forget: (shareId) => directory(this.env).forgetShare(shareId),
   };
 
   apple: AppleDeps = PRODUCTION_APPLE;
@@ -445,6 +447,9 @@ export class Space extends DurableObject<Env> {
   }
 
   private async unlisted(shareId: string): Promise<Failure> {
+    if (hasEnded(this.ctx.storage.sql, shareId)) {
+      return shares.SHARE_ENDED;
+    }
     const known = await directory(this.env).knowsShare(shareId);
     return known && (await this.shares.endedFor(shareId, this.account())) ? shares.SHARE_ENDED : shares.WRONG_SHARE;
   }
@@ -500,7 +505,7 @@ export class Space extends DurableObject<Env> {
   }
 
   async unlistShare(shareId: string): Promise<void> {
-    unlistShare(this.ctx.storage.sql, shareId);
+    unlistShare(this.ctx.storage.sql, Date.now(), shareId);
   }
 
   async createShare(asked: NewShare): Promise<Result<ShareOpened>> {
@@ -630,7 +635,28 @@ export class Space extends DurableObject<Env> {
       return false;
     }
     shares.finishEnd(this.ctx.storage);
+    await this.ctx.storage.deleteAlarm();
+    await this.arm();
     return true;
+  }
+
+  private async forgetEnded(now: number): Promise<boolean> {
+    const ended = shares.endedShare(this.ctx.storage.sql);
+    if (ended === null || ended.due > now) {
+      return false;
+    }
+    const settled = await Promise.allSettled([this.shares.forget(ended.shareId)]);
+    if (this.logFailures('forgetShare', ended.shareId, [ended.shareId], settled) > 0) {
+      return false;
+    }
+    await this.wipe();
+    return true;
+  }
+
+  private async wipe(): Promise<void> {
+    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.deleteAll();
+    auth.schema(this.ctx.storage.sql);
   }
 
   private async tellRole(room: string, change: RoleChange): Promise<number | null> {
@@ -665,7 +691,7 @@ export class Space extends DurableObject<Env> {
       const outcome = settled[index];
       return outcome.status === 'fulfilled' && outcome.value;
     });
-    ended.forEach(({ id }) => unlistShare(this.ctx.storage.sql, id));
+    ended.forEach(({ id }) => unlistShare(this.ctx.storage.sql, Date.now(), id));
     return listed.length - ended.length;
   }
 
@@ -677,9 +703,7 @@ export class Space extends DurableObject<Env> {
       return unerased;
     }
     await directory(this.env).forget(account);
-    await this.ctx.storage.deleteAlarm();
-    await this.ctx.storage.deleteAll();
-    auth.schema(this.ctx.storage.sql);
+    await this.wipe();
     return 0;
   }
 
@@ -692,6 +716,9 @@ export class Space extends DurableObject<Env> {
   }
 
   async alarm(): Promise<void> {
+    if (await this.forgetEnded(Date.now())) {
+      return;
+    }
     await auth.dueUntoldDevices(this.ctx.storage, Date.now()).reduce<Promise<void>>(async (done, device) => {
       await done;
       await this.serialised(device, async () => {
@@ -745,6 +772,7 @@ export class Space extends DurableObject<Env> {
   private async arm(now: number = Date.now()): Promise<void> {
     const retry = auth.nextUntoldRetry(this.ctx.storage);
     const review = purchases.nextReview(this.ctx.storage.sql, now, PURGE_RETRY_MS);
+    const ended = shares.endedShare(this.ctx.storage.sql);
     const sharePending =
       shares.untoldRoles(this.ctx.storage).length > 0 ||
       shares.pendingEnd(this.ctx.storage) !== null ||
@@ -755,6 +783,7 @@ export class Space extends DurableObject<Env> {
       ...(retry === null ? [] : [retry]),
       ...(auth.unerased(this.ctx.storage).length > 0 ? [now + PURGE_RETRY_MS] : []),
       ...(review === null ? [] : [review]),
+      ...(ended === null ? [] : [ended.due > now ? ended.due : now + PURGE_RETRY_MS]),
       ...(sharePending || auth.nextLink(this.ctx.storage.sql) !== null ? [now + PURGE_RETRY_MS] : []),
     ];
     if (wanted.length === 0) {
