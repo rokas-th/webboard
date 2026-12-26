@@ -2,6 +2,7 @@ import { routePartykitRequest, type Lobby } from 'partyserver';
 import { addressKey } from './address';
 import {
   appleSecrets,
+  asksFirst,
   appleWrite,
   eventTime,
   HANDLED_NOTIFICATIONS,
@@ -12,6 +13,8 @@ import {
   verifyPair,
   verifyTransaction,
   type AppleDeps,
+  type AppleNotification,
+  type ApplePair,
   type AppleSecrets,
   type AppleTransaction,
   type AppleWrite,
@@ -365,16 +368,13 @@ async function provenPurchase(env: Env, apple: AppleDeps, jws: string): Promise<
   return { secrets: secrets.value, transaction: proof.value };
 }
 
+function currentState(apple: AppleDeps, { secrets, transaction }: ProvenPurchase, now: number): Promise<Result<ApplePair | null>> {
+  return subscriptionStatus(apple, secrets, transaction.environment, transaction.bundleId, transaction.originalTransactionId, now);
+}
+
 async function freshWrite(apple: AppleDeps, purchase: ProvenPurchase, now: number): Promise<Result<AppleWrite>> {
   const { transaction } = purchase;
-  const answered = await subscriptionStatus(
-    apple,
-    purchase.secrets,
-    transaction.environment,
-    transaction.bundleId,
-    transaction.originalTransactionId,
-    now,
-  );
+  const answered = await currentState(apple, purchase, now);
   if (!answered.ok) {
     return answered;
   }
@@ -382,6 +382,15 @@ async function freshWrite(apple: AppleDeps, purchase: ProvenPurchase, now: numbe
     return { ok: true, value: appleWrite({ transaction, renewal: null }, now, transaction.signedDate, null, false) };
   }
   return { ok: true, value: appleWrite(answered.value, now, eventTime(answered.value), null, true) };
+}
+
+async function askedWrite(env: Env, apple: AppleDeps, transaction: AppleTransaction, event: AppleNotification, now: number): Promise<AppleWrite | null> {
+  const secrets = appleSecrets(env);
+  const answered = secrets.ok ? await currentState(apple, { secrets: secrets.value, transaction }, now) : secrets;
+  if (!answered.ok || answered.value === null) {
+    return null;
+  }
+  return appleWrite(answered.value, now, Math.max(event.signedDate, eventTime(answered.value)), event.notificationUUID, true);
 }
 
 async function openedAccount(env: Env, account: string, linkId: string, device: DeviceInfo): Promise<Result<Linked>> {
@@ -760,8 +769,19 @@ const ROUTES: readonly Route[] = [
       if (owner === null) {
         return new Response(null, { status: 200 });
       }
+      const holder = purchaseHolder(env, owner);
+      if (asksFirst(notificationType, pair.value.transaction)) {
+        const asked = await askedWrite(env, apple, pair.value.transaction, notification.value, now);
+        if (asked === null) {
+          console.error(`Apple: notification ${named} for ${originalTransactionId} waits: the current state is not known and is asked again`);
+          await holder.recheckApple(pair.value.transaction, now);
+          return new Response(null, { status: 200 });
+        }
+        await holder.applyApple(asked, now);
+        return new Response(null, { status: 200 });
+      }
       const write = appleWrite(pair.value, now, notification.value.signedDate, notification.value.notificationUUID, pair.value.renewal !== null);
-      await purchaseHolder(env, owner).applyApple(write, now);
+      await holder.applyApple(write, now);
       return new Response(null, { status: 200 });
     },
   },

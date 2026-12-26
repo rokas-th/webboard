@@ -4,10 +4,12 @@ import {
   appleWrite,
   eventTime,
   PRODUCTION_APPLE,
+  purchaseKey,
   RECHECK_MS,
   subscriptionStatus,
   type AppleDeps,
   type AppleSecrets,
+  type AppleTransaction,
   type AppleWrite,
 } from './apple';
 import * as auth from './auth';
@@ -211,6 +213,14 @@ export class Space extends DurableObject<Env> {
     const outcome = this.ctx.storage.transactionSync(() => purchases.writeApple(this.ctx.storage.sql, now, write));
     await this.review(now);
     return outcome;
+  }
+
+  async recheckApple(transaction: AppleTransaction, now: number): Promise<void> {
+    const { originalTransactionId, environment, bundleId } = transaction;
+    this.ctx.storage.transactionSync(() =>
+      purchases.recheckSoon(this.ctx.storage.sql, now, purchaseKey(originalTransactionId), environment, bundleId),
+    );
+    await this.arm(now);
   }
 
   private async reconcile(now: number): Promise<void> {

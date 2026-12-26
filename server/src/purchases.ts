@@ -1,4 +1,4 @@
-import { dueAfter, type AppleWrite } from './apple';
+import { dueAfter, RECHECK_MS, type AppleWrite } from './apple';
 import { grantsOf, PRODUCTS, type Product } from './catalogue';
 import { entitlement, heldThrough, PROVIDERS, SOURCE_STATES, type Entitlement, type Provider, type Source, type SourceState } from './entitlement';
 import { shareRooms } from './share-list';
@@ -196,6 +196,15 @@ export function scheduleCheck(sql: SqlStorage, id: string, environment: Environm
     bundleId,
     due,
   );
+}
+
+export function recheckSoon(sql: SqlStorage, now: number, id: string, environment: Environment, bundleId: string): void {
+  if (metaValue(sql, 'erasing') !== null) {
+    return;
+  }
+  appleTables(sql);
+  const planned = appleChecks(sql).find((check) => check.id === id);
+  scheduleCheck(sql, id, environment, bundleId, Math.min(now + RECHECK_MS, planned?.due ?? Infinity));
 }
 
 export interface AppleCheck {

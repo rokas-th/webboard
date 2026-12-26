@@ -572,24 +572,85 @@ describe('POST /v1/apple/notifications', () => {
     const outcomes = await Promise.all(
       cases.map(async ({ type, subtype, tx, info, row }) => {
         const { owner, otid } = await subscribed();
-        const signed = await notification(
-          type,
-          subtype,
-          transaction({ originalTransactionId: otid, appAccountToken: owner.linkId, ...tx }),
-          info === null ? null : renewal({ originalTransactionId: otid, ...info }),
-        );
+        const current = transaction({ originalTransactionId: otid, appAccountToken: owner.linkId, ...tx });
+        const renewing = info === null ? null : renewal({ originalTransactionId: otid, ...info });
+        const signed = await notification(type, subtype, current, renewing);
+        const api = apple(() => statusAnswer(otid, current, renewing));
         const before = Date.now();
-        const response = await notify(signed, apple().deps);
+        const response = await notify(signed, api.deps);
         const after = Date.now();
         const rows = await sourceRows(owner.account);
         const untilInRange = row.state === 'revoked' ? rows[0].until >= before && rows[0].until <= after : true;
-        return { type, status: response.status, body: await response.text(), rows, row, untilInRange, holder: await holderOf('apple:' + otid), account: owner.account };
+        return { type, asked: api.calls.length, status: response.status, body: await response.text(), rows, row, untilInRange, holder: await holderOf('apple:' + otid), account: owner.account };
       }),
     );
+    expect(outcomes.filter(({ asked }) => asked > 0).map(({ type }) => type)).toEqual(['REFUND', 'REFUND_REVERSED', 'REVOKE']);
     outcomes.forEach(({ type, status, body, rows, row, untilInRange, holder, account }) => {
       expect({ type, status, body, untilInRange, holder }).toEqual({ type, status: 200, body: '', untilInRange: true, holder: account });
       expect({ type, rows }).toEqual({ type, rows: [expect.objectContaining({ plan: 'webboard.year', environment: 'sandbox', ...row })] });
     });
+  });
+
+  async function paidAccount(): Promise<{ owner: Account; otid: string; paid: Record<string, unknown>; rows: SourceRow[] }> {
+    const { owner, otid } = await subscribed();
+    const paid = transaction({ originalTransactionId: otid, appAccountToken: owner.linkId, expiresDate: Date.now() + 200 * DAY });
+    const api = apple(() => statusAnswer(otid, paid, renewal({ originalTransactionId: otid })));
+    expect((await attach(owner.token, await signJws(chain, paid), api.deps)).status).toBe(200);
+    return { owner, otid, paid, rows: await sourceRows(owner.account) };
+  }
+
+  const lastYear = (otid: string): Record<string, unknown> =>
+    transaction({ originalTransactionId: otid, purchaseDate: Date.now() - 500 * DAY, expiresDate: Date.now() - 135 * DAY, revocationDate: Date.now() - 60_000 });
+
+  it.each(['REFUND', 'REVOKE', 'DID_CHANGE_RENEWAL_STATUS'])('a %s that carries an older refunded period leaves the paid current period on', async (type) => {
+    const { owner, otid, paid, rows } = await paidAccount();
+    const api = apple(() => statusAnswer(otid, { ...paid, signedDate: Date.now() }, renewal({ originalTransactionId: otid })));
+    const signed = await notification(type, null, lastYear(otid), renewal({ originalTransactionId: otid }));
+    expect((await notify(signed, api.deps)).status).toBe(200);
+    expect(api.calls.map(({ url }) => url)).toEqual([`https://api.storekit-sandbox.apple.com/inApps/v1/subscriptions/${otid}`]);
+    expect(rows).toEqual([expect.objectContaining({ state: 'active', renews: 1 })]);
+    expect(await sourceRows(owner.account)).toEqual([{ ...rows[0], event_at: expect.any(Number) }]);
+  });
+
+  it('keeps the paid state while the App Store cannot be asked about a refund, and the recheck then writes what is true', async () => {
+    const answers: [string, Answer][] = [
+      ['503', () => new Response('', { status: 503 })],
+      ['429', () => new Response('', { status: 429 })],
+      ['401', () => new Response('', { status: 401 })],
+      ['404', () => new Response('', { status: 404 })],
+    ];
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    for (const [name, answer] of answers) {
+      const { owner, otid, paid, rows } = await paidAccount();
+      const before = Date.now();
+      const signed = await notification('REFUND', null, { ...paid, revocationDate: before }, renewal({ originalTransactionId: otid }));
+      expect([name, (await notify(signed, apple(answer).deps)).status]).toEqual([name, 200]);
+      expect([name, await sourceRows(owner.account)]).toEqual([name, rows]);
+      const [check] = await checksOf(owner.account);
+      expect(check.due).toBeGreaterThanOrEqual(before + RECHECK_MS);
+      expect(check.due).toBeLessThanOrEqual(Date.now() + RECHECK_MS);
+      const refunded = apple(() => statusAnswer(otid, { ...paid, revocationDate: before, signedDate: Date.now() }, renewal({ originalTransactionId: otid })));
+      await runInDurableObject(env.Space.getByName(owner.account), async (space: Space, state) => {
+        expect(await state.storage.getAlarm()).toBeLessThanOrEqual(check.due);
+        space.apple = refunded.deps;
+        space.appleKeys = () => ({ ok: true, value: secrets });
+        await space.review(check.due);
+      });
+      expect([name, await sourceRows(owner.account)]).toEqual([name, [expect.objectContaining({ state: 'revoked' })]]);
+    }
+    logged.mockRestore();
+  });
+
+  it('keeps the paid state on a refund while the server has no App Store key', async () => {
+    const { owner, otid, paid, rows } = await paidAccount();
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const signedPayload = await notification('REFUND', null, { ...paid, revocationDate: Date.now() }, null);
+    const response = await handle(request('/v1/apple/notifications', { method: 'POST', body: { signedPayload } }), env, apple().deps);
+    expect(logged).toHaveBeenLastCalledWith(`Apple: notification REFUND for ${otid} waits: the current state is not known and is asked again`);
+    logged.mockRestore();
+    expect(response.status).toBe(200);
+    expect(await sourceRows(owner.account)).toEqual(rows);
+    expect((await checksOf(owner.account))[0].due).toBeLessThanOrEqual(Date.now() + RECHECK_MS);
   });
 
   it('answers 200 and changes nothing for a type outside the table', async () => {

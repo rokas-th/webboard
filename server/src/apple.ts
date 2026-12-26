@@ -50,6 +50,8 @@ export const HANDLED_NOTIFICATIONS = [
   'RENEWAL_EXTENDED',
 ] as const;
 
+const ASK_BEFORE_WRITING: readonly string[] = ['REFUND', 'REFUND_REVERSED', 'REVOKE'];
+
 const SUBSCRIPTION = 'Auto-Renewable Subscription';
 const STORE_ENVIRONMENTS: Readonly<Record<string, Environment>> = { Production: 'production', Sandbox: 'sandbox' };
 const API_BASES: Readonly<Record<Environment, string>> = {
@@ -341,6 +343,10 @@ export function fromApple(transaction: AppleTransaction, renewal: AppleRenewal |
     return { state: 'active', until: transaction.expiresDate, renews: renewal?.autoRenews ?? false };
   }
   return { state: 'lapsed', until: transaction.expiresDate, renews: false };
+}
+
+export function asksFirst(notificationType: string, transaction: AppleTransaction): boolean {
+  return ASK_BEFORE_WRITING.includes(notificationType) || transaction.revocationDate !== null;
 }
 
 export function purchaseKey(originalTransactionId: string): string {
