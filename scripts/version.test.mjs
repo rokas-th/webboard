@@ -123,6 +123,18 @@ test("--check names server/package.json when only it is bumped", async (t) => {
   assert.match(r.stderr, /1 of 15 places disagree/);
 });
 
+test("--check names webboard-core when its version is not that of the app", async (t) => {
+  const root = await fixture();
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  await edit(root, "crates/webboard-core/Cargo.toml", `version = "${CURRENT}"`, `version = "${PATCHED}"`);
+
+  const r = version(root, ["--check"]);
+  assert.notEqual(r.status, 0, "a webboard-core of another version must not pass --check");
+  assert.match(r.stdout, new RegExp(`! ${PATCHED_RE} {2}crates/webboard-core/Cargo\\.toml`));
+  assert.match(r.stderr, /1 of 15 places disagree/);
+});
+
 test("project.yml version keys must match package.json", async (t) => {
   const root = await fixture();
   t.after(() => rm(root, { recursive: true, force: true }));
