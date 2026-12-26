@@ -779,6 +779,7 @@ mod tests {
             sources: vec![],
             devices,
             device_limit: 10,
+            erase_at: None,
         }
     }
 

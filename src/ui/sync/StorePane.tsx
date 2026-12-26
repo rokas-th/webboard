@@ -36,6 +36,7 @@ import { OutLink } from "../common/OutLink";
 import { Sheet } from "../common/Sheet";
 import { toast } from "../../design/ui/Toast";
 import { useDateStyle } from "../DeviceProvider";
+import { EraseLine } from "./EraseLine";
 import { SHARE_TEXT } from "../share/text";
 import { useUiValue } from "../state";
 import { enrolThenRestart, PaneFailures, usePaneCommand } from "./command";
@@ -501,6 +502,7 @@ export function StorePane(p: { frame: "dialog" | "sheet"; claim: boolean; onSpac
           <>
             <h4 className="sync-store-title">{shown.lapsed ? STORE_TEXT.lapsedTitle : STORE_TEXT.offerTitle}</h4>
             {shown.lapsed && <p className="sync-store-line">{STORE_TEXT.lapsedLine}</p>}
+            {shown.lapsed && <EraseLine className="sync-store-line" />}
             {notApproved && (
               <p className="sync-store-line" role="status">
                 {STORE_TEXT.notApproved}

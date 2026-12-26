@@ -82,7 +82,7 @@ export function SyncProvider(props: { registry: Registry; factory?: ProviderFact
     [registry, factory],
   );
   const shares = useMemo(() => new ShareManager({ factory, registry, own: manager, online: () => navigator.onLine, onlineChange, awake, now: Date.now }), [registry, factory, manager]);
-  const licence = useMemo(() => new Licence(manager), [manager]);
+  const licence = useMemo(() => new Licence(manager, readPlatform(window).updates === "store"), [manager]);
   useEffect(() => {
     if (!syncOffered()) {
       running.set(registry, "not started");
@@ -98,9 +98,9 @@ export function SyncProvider(props: { registry: Registry; factory?: ProviderFact
     running.set(registry, both);
     const started = manager.start();
     if (sharing) void shares.start();
-    const off = readPlatform(window).updates === "store" ? licence.watch(started) : null;
+    const off = licence.watch(started);
     return () => {
-      off?.();
+      off();
       both.stop();
       if (running.get(registry) === both) running.set(registry, "not started");
     };

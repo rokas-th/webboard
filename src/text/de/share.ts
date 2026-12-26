@@ -92,6 +92,7 @@ export const share: ShareText = {
   pending: "Ein anderer Ihrer Computer richtet das Teilen gerade ein. Dieser kommt in einer Minute dazu.",
   cancelStart: "Nicht von hier aus teilen",
   ownLapsed: "Ihr Abo ist abgelaufen. Verlängern Sie es, um zu teilen.",
+  ownErased: (date) => `Am ${date} löscht der Server seine Kopie. Damit endet das Teilen endgültig. Sie behalten den Plan, und die eingeladenen Personen behalten ihre vorhandene Kopie.`,
   ownLapsedShared: "Ihr Abo ist abgelaufen, deshalb wird dieser Plan nicht mit den eingeladenen Personen synchronisiert. Sobald Sie es verlängern, geht das Teilen weiter.",
   ownDeviceRemoved: "Dieser Computer wurde aus der Freigabe dieses Plans entfernt. Änderungen von anderen kommen hier nicht direkt an.",
   connectToShare: "Verbinden Sie sich mit dem Internet, um diesen Plan zu teilen.",

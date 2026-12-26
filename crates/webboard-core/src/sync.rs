@@ -224,6 +224,8 @@ pub struct Entitlement {
     pub sources: Vec<PurchaseSource>,
     pub devices: u32,
     pub device_limit: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub erase_at: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -3674,7 +3676,8 @@ mod tests {
                     renews: true
                 }],
                 devices: 2,
-                device_limit: 10
+                device_limit: 10,
+                erase_at: None
             }
         );
         assert_eq!(serde_json::to_value(&got).expect("json"), body);
@@ -3725,6 +3728,17 @@ mod tests {
             .products
             .values()
             .all(|p| p.via == Provider::Owner && p.until.is_none()));
+    }
+
+    #[tokio::test]
+    async fn an_entitlement_carries_the_erase_date_only_when_the_server_sent_one() {
+        let mut f = Fixture::new().await;
+        f.join_account(false);
+        let body = json!({ "products": {}, "sources": [], "devices": 1, "deviceLimit": 10, "eraseAt": 1_800_000_000_000i64 });
+        f.answer("GET", "/v1/entitlement", 200, body.clone()).await;
+        let got = f.client().entitlement().await.expect("entitlement");
+        assert_eq!(got.erase_at, Some(1_800_000_000_000));
+        assert_eq!(serde_json::to_value(got).expect("json"), body);
     }
 
     #[tokio::test]

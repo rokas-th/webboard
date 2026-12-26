@@ -199,5 +199,6 @@
   "share.chip.stopped(null)": "Sync stopped",
   "share.chip.stopped(\"Disk full.\")": "Sync stopped: Disk full.",
   "share.accountFull": "The owner’s sync account has no space left on the server. This shared plan keeps working on this device, but its changes are no longer sent. The owner can make room by deleting plans forever from the Trash.",
-  "share.chip.accountFull": "No space left in the owner’s sync account"
+  "share.chip.accountFull": "No space left in the owner’s sync account",
+  "share.ownErased(\"3 Nov 2026\")": "The server deletes its copy on 3 Nov 2026. Sharing then ends for good. You keep the plan, and the people you invited keep the copy they have."
 }

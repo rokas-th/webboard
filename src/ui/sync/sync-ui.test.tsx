@@ -24,6 +24,7 @@ import { exportFlow } from "../shell/fileFlows";
 import { Shell } from "../shell/Shell";
 import { SyncChip } from "../shell/SyncChip";
 import { PLACE_KEY, UiContext, useUi, type UiState } from "../state";
+import { T } from "../../text";
 import { RemovedBanner } from "./RemovedBanner";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
@@ -1509,6 +1510,15 @@ describe("removal and the space", () => {
 });
 
 describe("plan errors in the dialog", () => {
+  it("a lapsed subscription is said with the day the server copy is erased", async () => {
+    const eraseAt = new Date(2027, 1, 3, 9).getTime();
+    const w = await spaceWorld({ answers: { sync_ticket: fail({ code: "sync.lapsed", message: "x" }), sync_entitlement: () => ({ products: {}, sources: [], devices: 1, deviceLimit: 10, eraseAt }) } });
+    w.status = () => ({ space: { ...SPACE, account: SPACE.spaceId }, revoked: false });
+    await mounted(w);
+    await openChip();
+    expect([...dialog().querySelectorAll(".sync-message")].map((e) => e.textContent)).toEqual([T.sync.fault.lapsed, T.sync.store.erased("3 Feb 2027")]);
+  });
+
   it("too large offers export and retry", async () => {
     const w = await spaceWorld();
     place("P");

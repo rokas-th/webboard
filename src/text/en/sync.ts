@@ -97,6 +97,7 @@ export const sync = {
     invited: "Did someone invite you to a shared plan? You need no subscription for it.",
     lapsedTitle: "Your subscription ended",
     lapsedLine: "Sync is paused. Your plans are still on this device, and on the server for now. Subscribe again to carry on where you stopped.",
+    erased: (date: string): string => `The server deletes its copy on ${date}. The plans on your devices stay.`,
     loadingProducts: "Asking the App Store for prices…",
     noProducts: "The App Store returned no products.",
     retry: "Retry",

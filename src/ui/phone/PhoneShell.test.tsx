@@ -37,6 +37,7 @@ import { revertText } from "../panel/historyText";
 import type { HistoryEntry } from "../../store/session";
 import { SyncManager, type SyncState } from "../../sync/manager";
 import { fakeFactory, type FakeFactory, type FakeProvider } from "../../test/fakeProvider";
+import { T } from "../../text";
 import { argsOf, fail, IX, ip, ixAct, NOW, own, remoteIndex, RESET_HINT, seedIndex, seedPlan, seedSpace, SPACE, syncWorld, TODAY, type SyncWorld } from "../../test/syncWorld";
 import type { Answer } from "../../test/tauriMock";
 import { NO_REGION } from "./PhoneStatus";
@@ -2549,6 +2550,17 @@ describe("PhoneShell sync (Task 6.7 Step 2)", () => {
       expect(names(row)).toEqual(["Export…", "Try again", "Open sync"]);
       await tap(within(row).getByRole("button", { name: "Export…" }));
       expect(vi.mocked(exportFlow).mock.calls).toEqual([[await r.session("P")]]);
+    });
+
+    it("a lapsed subscription, with the day the server copy is erased", async () => {
+      const w = world({
+        answers: { sync_ticket: fail({ code: "sync.lapsed", message: "x" }), sync_entitlement: () => ({ products: {}, sources: [], devices: 1, deviceLimit: 10, eraseAt: new Date(2027, 1, 3, 9).getTime() }) },
+      });
+      w.status = () => ({ space: { ...SPACE, account: SPACE.spaceId }, revoked: false });
+      await mounted(w);
+      await deep();
+      const row = await syncRow(T.sync.chip.lapsed);
+      expect([...row.querySelectorAll(".sync-message")].map((e) => e.textContent)).toEqual([T.sync.fault.lapsed, T.sync.store.erased("3 Feb 2027")]);
     });
 
     it("a plan near its largest size", async () => {

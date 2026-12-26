@@ -12,7 +12,7 @@ import { fakeFactory, type FakeFactory } from "../../test/fakeProvider";
 import { IPAD, IPAD_ABSENT, IPHONE, IPHONE_ABSENT, MAC, MAC_STORE, MAC_STORE_ABSENT } from "../../test/platform";
 import { setScreen } from "../../test/setup";
 import { argsOf, ip, IX, ixAct, NOW, own, seedIndex, seedPlan, seedSpace, SPACE, syncWorld, TODAY, type SyncWorld } from "../../test/syncWorld";
-import { tauri } from "../../test/tauriMock";
+import { listenerCount, tauri } from "../../test/tauriMock";
 import { themed } from "../../test/theme";
 import { clearToasts } from "../../design/ui/Toast";
 import { SETTINGS_KEY } from "../settings/lastSection";
@@ -372,8 +372,10 @@ describe("a store build without sync", () => {
 
   it("a direct build starts sync without the licence listener", async () => {
     const start = vi.spyOn(SyncManager.prototype, "start");
-    const watch = vi.spyOn(Licence.prototype, "watch");
     await mount(MAC);
-    expect([start.mock.calls.length, watch.mock.calls.length]).toEqual([1, 0]);
+    expect([start.mock.calls.length, listenerCount("licence-changed"), tauri.calls.filter((c) => c.cmd === "licence_status").length]).toEqual([1, 0, 0]);
+    cleanup();
+    await mount(MAC_STORE);
+    expect(listenerCount("licence-changed")).toBe(1);
   });
 });
