@@ -34,6 +34,7 @@ export const KEPT: Readonly<Record<string, number>> = {
   "src/store/session.ts": 2,
   "src/store/templates.ts": 7,
   "src/sync/link.ts": 1,
+  "src/sync/manager.ts": 1,
   "src/sync/owned.ts": 1,
   "src/ui/common/Dialog.tsx": 2,
   "src/ui/common/menu.ts": 2,

@@ -8,6 +8,7 @@ import { normalizeCode, randomBase64url, sha256Hex } from '../src/auth';
 import { DIRECTORY_NAME } from '../src/directory';
 import { isShareId, shareIdFrom, shareRoom } from '../src/places';
 import { RETENTION_MS } from '../src/purchases';
+import { ENDED_KEEP_MS } from '../src/share-list';
 import type { Room } from '../src/room';
 import { Space } from '../src/space';
 import { connectDoc, type TestClient } from './client';
@@ -490,7 +491,8 @@ describe('shares', () => {
     expect(await client.closed).toEqual(PLAN_DELETED);
     await refused(at(ben, '/ticket'), { token: ben.token }, 410, 'share_ended');
     expect(await rows(owner.shareId, 'SELECT * FROM members')).toEqual([]);
-    expect(await rows(account.account, "SELECT name FROM sqlite_master WHERE name = 'shares'")).toEqual([]);
+    expect(await rows(owner.shareId, 'SELECT plan, owner_space FROM share')).toEqual([{ plan: '', owner_space: '' }]);
+    expect(await rows(account.account, "SELECT name FROM sqlite_master WHERE name IN ('shares', 'ended_shares', 'room_bytes', 'share_starts')")).toEqual([]);
     await refused('/devices', { method: 'GET', token: account.token }, 401, 'unauthorized');
   });
 
@@ -535,9 +537,61 @@ describe('shares', () => {
     );
     expect(roomTables).toEqual(['gone']);
     const left = await Promise.all(['members', 'devices', 'invites', 'tickets', 'joins', 'meta'].map((table) => rows(owner.shareId, `SELECT * FROM ${table}`)));
-    expect(left).toEqual([[], [], [], [], [], []]);
-    expect(await rows(owner.shareId, 'SELECT ended_at FROM share')).toEqual([{ ended_at: expect.any(Number) }]);
+    expect(left).toEqual([[], [], [], [], [], [{ key: 'ended_share', value: owner.shareId }]]);
+    expect(await rows(owner.shareId, 'SELECT plan, owner_space, ended_at FROM share')).toEqual([{ plan: '', owner_space: '', ended_at: expect.any(Number) }]);
     expect(await rows(account.account, 'SELECT id FROM shares')).toEqual([]);
+    expect(await rows(account.account, 'SELECT id FROM ended_shares')).toEqual([{ id: owner.shareId }]);
+  });
+
+  it('is forgotten a year after its end, by its own space and by the directory, also after a failure', async () => {
+    silence();
+    const account = await subscriber();
+    const owner = await share(account.token);
+    const ben = await guest(owner, 'editor');
+    await invite(owner);
+    expect((await send(at(owner), { method: 'DELETE', token: owner.token })).status).toBe(204);
+    const [{ ended_at: endedAt }] = await rows(owner.shareId, 'SELECT ended_at FROM share');
+    const due = Number(endedAt) + ENDED_KEEP_MS;
+    expect(await alarmOf(owner.shareId)).toBe(due);
+    const wake = (now: number, failing: boolean): Promise<void> =>
+      runInDurableObject(env.Space.getByName(owner.shareId), async (space: Space, state) => {
+        await state.storage.deleteAlarm();
+        vi.spyOn(Date, 'now').mockReturnValue(now);
+        if (failing) {
+          vi.spyOn(space.shares, 'forget').mockRejectedValueOnce(new Error('directory down'));
+        }
+        await space.alarm();
+        vi.mocked(Date.now).mockRestore();
+      });
+    await wake(due - 1, false);
+    expect(await alarmOf(owner.shareId)).toBe(due);
+    await refused(at(ben, '/ticket'), { token: ben.token }, 410, 'share_ended');
+    await wake(due, true);
+    expect(await alarmOf(owner.shareId)).toBe(due + 60_000);
+    await refused(at(ben, '/ticket'), { token: ben.token }, 410, 'share_ended');
+    await wake(due + 60_000, false);
+    expect(await alarmOf(owner.shareId)).toBeNull();
+    expect(await rows(owner.shareId, "SELECT name FROM sqlite_master WHERE name = 'share'")).toEqual([]);
+    expect(await rows(owner.shareId, 'SELECT * FROM meta')).toEqual([]);
+    const known = await runInDurableObject(env.Directory.getByName(DIRECTORY_NAME), (_directory, state) =>
+      ['SELECT id FROM shares WHERE id = ?', 'SELECT share FROM share_codes WHERE share = ?'].map((query) => state.storage.sql.exec(query, owner.shareId).toArray()),
+    );
+    expect(known).toEqual([[], []]);
+    await refused(at(ben, '/ticket'), { token: ben.token }, 401, 'unauthorized');
+  });
+
+  it('that ended before this version still says so to its owner space', async () => {
+    const account = await subscriber();
+    const owner = await share(account.token);
+    expect((await send(at(owner), { method: 'DELETE', token: owner.token })).status).toBe(204);
+    await runInDurableObject(env.Space.getByName(owner.shareId), (_space, state) => {
+      state.storage.sql.exec('UPDATE share SET owner_space = ?', account.account);
+      state.storage.sql.exec('DELETE FROM meta');
+    });
+    await runInDurableObject(env.Space.getByName(account.account), (_space, state) => {
+      state.storage.sql.exec('DROP TABLE ended_shares');
+    });
+    await refused(at(owner), { method: 'DELETE', token: account.token }, 410, 'share_ended');
   });
 
   it('finishes ending later when the room could not be wiped', async () => {
@@ -554,7 +608,7 @@ describe('shares', () => {
     expect(await rows(owner.shareId, 'SELECT id FROM members')).toHaveLength(1);
     expect(await runDurableObjectAlarm(stub)).toBe(true);
     expect(await rows(owner.shareId, 'SELECT id FROM members')).toEqual([]);
-    expect(await alarmOf(owner.shareId)).toBeNull();
+    expect(await alarmOf(owner.shareId)).toBeGreaterThan(Date.now() + ENDED_KEEP_MS - DAY);
   });
 
   async function secondDevice(owner: Owner): Promise<Owner & { deviceId: string }> {

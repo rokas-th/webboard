@@ -18,6 +18,7 @@ export class FakeProvider implements ProviderLike {
   private readonly statusCbs = new Set<(s: { status: ProviderStatus }) => void>();
   private readonly syncedCbs = new Set<(synced: boolean) => void>();
   private readonly closeCbs = new Set<(ev: { code: number; reason: string }) => void>();
+  private readonly messageCbs = new Set<(message: string) => void>();
   private watching = false;
   private destroyed = false;
 
@@ -65,9 +66,14 @@ export class FakeProvider implements ProviderLike {
   on(e: "status", cb: (s: { status: ProviderStatus }) => void): void;
   on(e: "synced", cb: (synced: boolean) => void): void;
   on(e: "connection-close", cb: (ev: { code: number; reason: string }) => void): void;
-  on(e: "status" | "synced" | "connection-close", cb: ((s: { status: ProviderStatus }) => void) | ((synced: boolean) => void) | ((ev: { code: number; reason: string }) => void)): void {
+  on(e: "custom-message", cb: (message: string) => void): void;
+  on(
+    e: "status" | "synced" | "connection-close" | "custom-message",
+    cb: ((s: { status: ProviderStatus }) => void) | ((synced: boolean) => void) | ((ev: { code: number; reason: string }) => void) | ((message: string) => void),
+  ): void {
     if (e === "status") this.statusCbs.add(cb as (s: { status: ProviderStatus }) => void);
     else if (e === "synced") this.syncedCbs.add(cb as (synced: boolean) => void);
+    else if (e === "custom-message") this.messageCbs.add(cb as (message: string) => void);
     else this.closeCbs.add(cb as (ev: { code: number; reason: string }) => void);
   }
 
@@ -100,6 +106,10 @@ export class FakeProvider implements ProviderLike {
   closeWith(code: number, reason: string): void {
     [...this.closeCbs].forEach((cb) => cb({ code, reason }));
     this.emitStatus("disconnected");
+  }
+
+  tell(message: unknown): void {
+    [...this.messageCbs].forEach((cb) => cb(JSON.stringify(message)));
   }
 
   deliver(update: Uint8Array): void {

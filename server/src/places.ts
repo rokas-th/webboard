@@ -31,6 +31,10 @@ export function shareOfRoom(doc: string): string | null {
   return match === null ? null : match[1];
 }
 
+export function isListRoom(doc: string): boolean {
+  return doc.slice(doc.indexOf('.') + 1).startsWith('ix-');
+}
+
 export function roomJurisdiction(doc: string): DurableObjectJurisdiction | undefined {
   return doc.includes('.') ? ACCOUNT_JURISDICTION : undefined;
 }

@@ -342,6 +342,18 @@ describe("the banner of a guest plan", () => {
     expect(screen.getByRole("button", { name: "+ New" }).hasAttribute("disabled")).toBe(true);
   });
 
+  it.each([
+    ["editor", 1],
+    ["viewer", 0],
+  ] as const)("a shared plan near its largest size is told to an %s %i times", async (role, times) => {
+    const w = await shown({ role });
+    await up(w);
+    act(() => prov(w).tell({ kind: "size", near: true, used: 13_000_000, most: 15_728_640 }));
+    await settle();
+    const told = [...document.querySelectorAll(".size-banner")].map((b) => b.textContent);
+    expect(told).toEqual(Array.from({ length: times }, () => "This shared plan is close to the largest size that can sync. Ask the owner to share a smaller copy."));
+  });
+
   it("offers Try again for a room that stopped", async () => {
     const w = await shown();
     await up(w);

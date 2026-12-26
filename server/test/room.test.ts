@@ -5,8 +5,8 @@ import * as encoding from 'lib0/encoding';
 import { describe, expect, it, vi } from 'vitest';
 import * as syncProtocol from 'y-protocols/sync';
 import * as Y from 'yjs';
-import { CHUNK_BYTES, DEVICE_HEADER, MAX_MESSAGE_BYTES } from '../src/limits';
-import type { Room } from '../src/room';
+import { CHUNK_BYTES, DEVICE_HEADER, MAX_MESSAGE_BYTES, MAX_PLAN_BYTES, WARN_SHARE } from '../src/limits';
+import { TOMBSTONE_KEEP_MS, type Room } from '../src/room';
 import { blob, int } from '../src/sql';
 import { connectDoc, type TestClient } from './client';
 
@@ -169,6 +169,50 @@ async function count(doc: string, table: 'updates' | 'snapshot'): Promise<number
 
 async function stateBytes(doc: string): Promise<number> {
   return runInDurableObject(stubOf(doc), (room: Room) => room.stateBytes);
+}
+
+const PLAN_FULL = { code: 4413, reason: 'Plan full' };
+
+async function seed(doc: string, updates: readonly Uint8Array[]): Promise<void> {
+  await closeAll(await join(doc, DEV_A));
+  await runInDurableObject(stubOf(doc), (_room, state) => {
+    updates.forEach((update, id) =>
+      Array.from({ length: Math.ceil(update.length / CHUNK_BYTES) }, (_, part) =>
+        state.storage.sql.exec(
+          'INSERT INTO updates (id, part, data) VALUES (?, ?, ?)',
+          id + 1,
+          part,
+          update.slice(part * CHUNK_BYTES, (part + 1) * CHUNK_BYTES).buffer,
+        ),
+      ),
+    );
+  });
+  await evictDurableObject(stubOf(doc), { webSockets: 'close' });
+}
+
+function updatesOf(write: (map: Y.Map<unknown>, i: number) => void, length: number): Uint8Array[] {
+  const ydoc = new Y.Doc();
+  const updates: Uint8Array[] = [];
+  ydoc.on('update', (update: Uint8Array) => updates.push(update));
+  Array.from({ length }, (_, i) => write(ydoc.getMap('actions'), i));
+  return updates;
+}
+
+async function countCompactions(doc: string): Promise<() => number> {
+  let compactions = 0;
+  await runInDurableObject(stubOf(doc), (room: Room) => {
+    const counted = room as unknown as { compact(): void };
+    const compact = counted.compact.bind(room);
+    counted.compact = () => {
+      compactions += 1;
+      compact();
+    };
+  });
+  return () => compactions;
+}
+
+function toldOf(client: TestClient): unknown[] {
+  return client.errors.map((message): unknown => JSON.parse(message.slice('__YPS:'.length)));
 }
 
 const PLAN_DELETED = { code: 4410, reason: 'Plan deleted' };
@@ -582,29 +626,123 @@ describe('Room', () => {
 
   it('refuses a connect when the stored plan is over MAX_MESSAGE_BYTES with 4413', async () => {
     const doc = 'oversized-plan';
-    const a = await join(doc, DEV_A);
-    const writes = MAX_MESSAGE_BYTES / MIB + 1;
-    Array.from({ length: writes }, (_, i) => writeMany(a, `m${i}-`, 1, MIB - 256));
-    await until(async () => (await count(doc, 'updates')) === writes, 'every 1 MiB write to be stored', 30_000);
+    await seed(doc, updatesOf((map, i) => map.set(`m${i}`, { lbl: randomText(MIB) }), MAX_MESSAGE_BYTES / MIB + 1));
     const c = await connectDoc(opener(doc, DEV_C));
     expect(await c.closed).toEqual({ code: 4413, reason: 'Too large to sync' });
     expect(await count(doc, 'updates')).toBe(0);
     expect(await stateBytes(doc)).toBeGreaterThan(MAX_MESSAGE_BYTES);
-    await closeAll(a);
   });
 
   it('compacts before refusing a connect whose rewrites passed MAX_MESSAGE_BYTES', async () => {
     const doc = 'rewrites';
-    const a = await join(doc, DEV_A);
     const rewrites = MAX_MESSAGE_BYTES / MIB + 1;
-    Array.from({ length: rewrites }, () => actions(a).set('big', { lbl: randomText(MIB) }));
-    await until(async () => (await count(doc, 'updates')) === rewrites, 'every rewrite to be stored', 30_000);
-    expect(await stateBytes(doc)).toBeGreaterThan(MAX_MESSAGE_BYTES);
+    await seed(doc, updatesOf((map, i) => map.set('big', { at: i, lbl: randomText(MIB) }), rewrites));
     const c = await join(doc, DEV_C);
-    expect(actions(c).get('big')).toEqual(actions(a).get('big'));
+    expect(actions(c).get('big')).toMatchObject({ at: rewrites - 1 });
     expect(await count(doc, 'updates')).toBe(0);
     expect(await stateBytes(doc)).toBeLessThan(2 * MIB);
+    await closeAll(c);
+  });
+
+  it('takes rewrites whose sum passes MAX_PLAN_BYTES', async () => {
+    const doc = 'rewrites-live';
+    const a = await join(doc, DEV_A);
+    const c = await join(doc, DEV_C);
+    Array.from({ length: 12 }, (_, i) => writeMany(a, `m${i}-`, 1, MIB));
+    const rewrites = 6;
+    Array.from({ length: rewrites }, (_, i) => actions(a).set('big', { at: i, lbl: randomText(MIB) }));
+    await until(() => (actions(c).get('big') as { at: number } | undefined)?.at === rewrites - 1, 'every rewrite to arrive', 30_000);
+    expect(await stateBytes(doc)).toBeLessThanOrEqual(MAX_PLAN_BYTES);
     await closeAll(a, c);
+  });
+
+  it('refuses the write that would pass MAX_PLAN_BYTES with 4413, keeps the plan loadable and serves everybody else', async () => {
+    const doc = 'full';
+    const a = await join(doc, DEV_A);
+    const b = await join(doc, DEV_B);
+    const writes = MAX_PLAN_BYTES / MIB - 1;
+    Array.from({ length: writes }, (_, i) => writeMany(a, `m${i}-`, 1, MIB));
+    await until(() => actions(b).size === writes, 'every write to arrive', 30_000);
+    writeMany(a, 'late-', 1, MIB);
+    expect(await a.closed).toEqual(PLAN_FULL);
+    expect(actions(b).has('late-0')).toBe(false);
+    actions(b).set('small', { lbl: 'still here' });
+    const c = await join(doc, DEV_C);
+    await until(() => actions(c).has('small'), 'the edit of B to arrive');
+    expect(actions(c).size).toBe(writes + 1);
+    expect(actions(c).has('late-0')).toBe(false);
+    const compactions = await countCompactions(doc);
+    const again = await connectDoc(opener(doc, DEV_A), a.ydoc);
+    expect(await again.closed).toEqual(PLAN_FULL);
+    expect(actions(again).has('late-0')).toBe(true);
+    const third = await connectDoc(opener(doc, DEV_A), a.ydoc);
+    expect(await third.closed).toEqual(PLAN_FULL);
+    expect(compactions()).toBeLessThanOrEqual(1);
+    await closeAll(b, c);
+  });
+
+  it('measures a filling plan a few times, not on every message', async () => {
+    const doc = 'measured';
+    const a = await join(doc, DEV_A);
+    const b = await join(doc, DEV_B);
+    const compactions = await countCompactions(doc);
+    Array.from({ length: 14 }, (_, i) => writeMany(a, `m${i}-`, 1, MIB));
+    const more = 400;
+    Array.from({ length: more }, (_, i) => writeMany(a, `s${i}-`, 1, 2_000));
+    await until(() => actions(b).size === 14 + more, 'every write to arrive', 30_000);
+    expect(compactions()).toBeGreaterThan(0);
+    expect(compactions()).toBeLessThan(8);
+    await closeAll(a, b);
+  });
+
+  it('takes a whole plan of many actions just under MAX_PLAN_BYTES in one sync step 2', async () => {
+    const doc = 'whole-plan';
+    const mine = new Y.Doc();
+    const label = randomText(1_000);
+    const size = 14_400;
+    mine.transact(() => Array.from({ length: size }, (_, i) => mine.getMap('actions').set(`id-${String(i).padStart(8, '0')}`, { lbl: label })));
+    expect(Y.encodeStateAsUpdate(mine).length).toBeGreaterThan(MAX_PLAN_BYTES - MIB);
+    expect(Y.encodeStateAsUpdate(mine).length).toBeLessThan(MAX_PLAN_BYTES);
+    const a = await join(doc, DEV_A, mine);
+    await until(async () => (await stateBytes(doc)) > MAX_PLAN_BYTES - MIB, 'the plan to be stored', 30_000);
+    const c = await join(doc, DEV_C);
+    expect(actions(c).size).toBe(size);
+    await closeAll(a, c);
+  });
+
+  it('tells everybody once when a plan comes near its limit, and each later device when it connects', async () => {
+    const doc = 'near';
+    const a = await join(doc, DEV_A);
+    const b = await join(doc, DEV_B);
+    const near = Math.ceil((MAX_PLAN_BYTES * WARN_SHARE) / MIB);
+    Array.from({ length: near - 1 }, (_, i) => writeMany(a, `m${i}-`, 1, MIB));
+    await until(() => actions(b).size === near - 1, 'the writes to arrive', 30_000);
+    expect([toldOf(a), toldOf(b)]).toEqual([[], []]);
+    writeMany(a, 'last-', 1, MIB);
+    actions(a).set('small', { lbl: 'one more' });
+    await until(() => actions(b).has('small'), 'the last writes to arrive');
+    const told = { kind: 'size', near: true, used: expect.any(Number) as number, most: MAX_PLAN_BYTES };
+    expect(toldOf(a)).toEqual([told]);
+    expect(toldOf(b)).toEqual([told]);
+    const c = await join(doc, DEV_C);
+    await until(() => c.errors.length === 1, 'the notice for a new device');
+    expect(toldOf(c)).toEqual([told]);
+    expect(toldOf(b)).toEqual([told]);
+    await closeAll(a, b, c);
+  });
+
+  it('takes the notice back when the plan has room again', async () => {
+    const doc = 'near-no-more';
+    const a = await join(doc, DEV_A);
+    Array.from({ length: 13 }, (_, i) => writeMany(a, `m${i}-`, 1, MIB));
+    await until(() => a.errors.length === 1, 'the notice', 30_000);
+    a.ydoc.transact(() => Array.from({ length: 6 }, (_, i) => actions(a).delete(`m${i}-0`)));
+    await until(async () => (await count(doc, 'updates')) > 0, 'the deletion to be stored');
+    await sleep(200);
+    expect(await runDurableObjectAlarm(stubOf(doc))).toBe(true);
+    await until(() => a.errors.length === 2, 'the second message');
+    expect(toldOf(a)[1]).toMatchObject({ kind: 'size', near: false });
+    await closeAll(a);
   });
 
   it('sends a first sync just under MAX_MESSAGE_BYTES', async () => {
@@ -613,7 +751,7 @@ describe('Room', () => {
     const a = await join(doc, DEV_A);
     const writes = Math.floor(target / MIB);
     Array.from({ length: writes }, (_, i) => writeMany(a, `m${i}-`, 1, MIB - 256));
-    await until(async () => (await count(doc, 'updates')) === writes, 'every 1 MiB write to be stored', 30_000);
+    await until(async () => (await stateBytes(doc)) > target - 8 * 1024, 'every 1 MiB write to be stored', 30_000);
     const stored = await stateBytes(doc);
     expect(stored).toBeLessThanOrEqual(target);
     expect(stored).toBeGreaterThan(target - 8 * 1024);
@@ -628,7 +766,7 @@ describe('Room', () => {
 });
 
 describe('Room purge', () => {
-  it('erases a plan: closes its sockets with 4410, keeps no history, no alarm and one gone row', async () => {
+  it('erases a plan: closes its sockets with 4410, keeps no history and one gone row for a day', async () => {
     const doc = 'purge-erase';
     const a = await join(doc, DEV_A);
     actions(a).set('a1', { lbl: 'one' });
@@ -638,7 +776,7 @@ describe('Room purge', () => {
     expect(await a.closed).toEqual(PLAN_DELETED);
     expect(await tablesOf(doc)).toEqual(['gone']);
     expect(await goneRows(doc)).toBe(1);
-    expect(await alarmIn(doc)).toBeNull();
+    expect(await alarmIn(doc)).toBeGreaterThan(Date.now() + TOMBSTONE_KEEP_MS - 60_000);
     expect(await keysIn(doc)).toEqual([]);
   });
 
@@ -703,13 +841,19 @@ describe('Room purge', () => {
     expect(await cold.closed).toEqual(PLAN_DELETED);
   });
 
-  it('an alarm on a purged room writes nothing', async () => {
+  it('the alarm of a purged room removes the last row, and a room purged before this version gets that alarm with the next purge', async () => {
     const doc = 'purge-alarm';
     expect(await stubOf(doc).purge()).toBe(0);
+    await runInDurableObject(stubOf(doc), async (_room, state) => state.storage.deleteAlarm());
+    expect(await stubOf(doc).purge()).toBe(0);
     await evictDurableObject(stubOf(doc));
-    await runInDurableObject(stubOf(doc), async (_room, state) => state.storage.setAlarm(Date.now() + 60_000));
     expect(await runDurableObjectAlarm(stubOf(doc))).toBe(true);
-    expect(await tablesOf(doc)).toEqual(['gone']);
+    expect(await tablesOf(doc)).toEqual([]);
+    expect(await keysIn(doc)).toEqual([]);
+    expect(await alarmIn(doc)).toBeNull();
+    const late = await connectDoc(opener(doc, DEV_B));
+    expect(await late.closed).toEqual(PLAN_DELETED);
+    expect(await tablesOf(doc)).toEqual([]);
   });
 
   it('closing or restoring a device in a purged room does nothing', async () => {

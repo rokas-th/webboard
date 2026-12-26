@@ -300,6 +300,14 @@ function metaTime(sql: SqlStorage, key: string): number | null {
   return time;
 }
 
+export function eraseDate(sql: SqlStorage, now: number): number | null {
+  const sources = sourcesOf(sql);
+  if (!isAccount(sql) || sources.length === 0 || Object.keys(entitlement(sources, now)).length > 0) {
+    return null;
+  }
+  return (metaTime(sql, 'lapsed_at') ?? now) + RETENTION_MS;
+}
+
 function openRooms(sql: SqlStorage): string[] {
   const joined = sql
     .exec('SELECT DISTINCT doc FROM joins ORDER BY doc')

@@ -37,6 +37,7 @@ import { revertText } from "../panel/historyText";
 import type { HistoryEntry } from "../../store/session";
 import { SyncManager, type SyncState } from "../../sync/manager";
 import { fakeFactory, type FakeFactory, type FakeProvider } from "../../test/fakeProvider";
+import { T } from "../../text";
 import { argsOf, fail, IX, ip, ixAct, NOW, own, remoteIndex, RESET_HINT, seedIndex, seedPlan, seedSpace, SPACE, syncWorld, TODAY, type SyncWorld } from "../../test/syncWorld";
 import type { Answer } from "../../test/tauriMock";
 import { NO_REGION } from "./PhoneStatus";
@@ -2318,8 +2319,8 @@ describe("PhoneShell sync (Task 6.7 Step 2)", () => {
   const NAMES = { P: "Launch", L: "Alpha", P2: "Pod" };
   const REMOVED = "This device was removed from the space. Its plans are read-only. Export saves changes the server never received.";
   const NO_KEY = "This device has no sync key. Join the space again with a pairing code.";
-  const TOO_LARGE_HELD = "This plan is too large to sync. It keeps working on this device; export it to keep a copy.";
-  const TOO_LARGE_MISSING = "This plan is too large to send to this device. Export it on a device that has it.";
+  const TOO_LARGE_HELD = "This plan is too large to sync. It keeps working on this device, but its changes are no longer sent. “Duplicate plan…” makes a smaller copy without the history, and the copy syncs.";
+  const TOO_LARGE_MISSING = "This plan is too large to send to this device. On a device that has it, “Duplicate plan…” makes a smaller copy without the history, and the copy syncs.";
   const REJECTED = "The server refused a change from this device. Update WebBoard, then try again.";
   const NOT_IN_SPACE = "Not in the space — set up sync again";
   const ACTIONS = ["Export…", "Reset sync", "Try again", RELOAD, "Open sync"];
@@ -2549,6 +2550,31 @@ describe("PhoneShell sync (Task 6.7 Step 2)", () => {
       expect(names(row)).toEqual(["Export…", "Try again", "Open sync"]);
       await tap(within(row).getByRole("button", { name: "Export…" }));
       expect(vi.mocked(exportFlow).mock.calls).toEqual([[await r.session("P")]]);
+    });
+
+    it("a lapsed subscription, with the day the server copy is erased", async () => {
+      const w = world({
+        answers: { sync_ticket: fail({ code: "sync.lapsed", message: "x" }), sync_entitlement: () => ({ products: {}, sources: [], devices: 1, deviceLimit: 10, eraseAt: new Date(2027, 1, 3, 9).getTime() }) },
+      });
+      w.status = () => ({ space: { ...SPACE, account: SPACE.spaceId }, revoked: false });
+      await mounted(w);
+      await deep();
+      const row = await syncRow(T.sync.chip.lapsed);
+      expect([...row.querySelectorAll(".sync-message")].map((e) => e.textContent)).toEqual([T.sync.fault.lapsed, T.sync.store.erased("3 Feb 2027")]);
+    });
+
+    it("a plan near its largest size", async () => {
+      const { f } = await mounted(world());
+      syncAll(f);
+      await deep();
+      await openNamed("Launch");
+      act(() => prov(f, "P").tell({ kind: "size", near: true, used: 13_000_000, most: 15_728_640 }));
+      await deep();
+      const notice = document.querySelector<HTMLElement>(".size-banner");
+      if (notice === null) throw new Error("no size banner");
+      expect(notice.querySelector(".banner-text")?.textContent).toBe("This plan is close to the largest size that can sync. “Duplicate plan…” makes a smaller copy without the history.");
+      await tap(within(notice).getByRole("button", { name: "Duplicate plan…" }));
+      expect(screen.getByRole("dialog", { name: "Duplicate plan" })).toBeTruthy();
     });
 
     it("a removed device whose state could not be saved", async () => {

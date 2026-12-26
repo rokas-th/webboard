@@ -1,8 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { readPlatform } from "../platform";
 import type { SyncStatus } from "../services/ipc";
-import type { Registry } from "../store/registry";
+import type { PlanListing, Registry } from "../store/registry";
 import { Licence, type LicenceView } from "./licence";
+import type { PlanSize } from "./link";
 import { SyncManager, type SyncState } from "./manager";
 import { shareOffered, syncOffered } from "./offered";
 import { PaneCommands } from "./paneCommands";
@@ -81,7 +82,7 @@ export function SyncProvider(props: { registry: Registry; factory?: ProviderFact
     [registry, factory],
   );
   const shares = useMemo(() => new ShareManager({ factory, registry, own: manager, online: () => navigator.onLine, onlineChange, awake, now: Date.now }), [registry, factory, manager]);
-  const licence = useMemo(() => new Licence(manager), [manager]);
+  const licence = useMemo(() => new Licence(manager, readPlatform(window).updates === "store"), [manager]);
   useEffect(() => {
     if (!syncOffered()) {
       running.set(registry, "not started");
@@ -97,9 +98,9 @@ export function SyncProvider(props: { registry: Registry; factory?: ProviderFact
     running.set(registry, both);
     const started = manager.start();
     if (sharing) void shares.start();
-    const off = readPlatform(window).updates === "store" ? licence.watch(started) : null;
+    const off = licence.watch(started);
     return () => {
-      off?.();
+      off();
       both.stop();
       if (running.get(registry) === both) running.set(registry, "not started");
     };
@@ -138,6 +139,21 @@ export function useShareState(shareId: string): ShareSyncState {
   const { shares } = useSyncValue();
   const subscribe = useCallback((cb: () => void) => shares.subscribe(cb), [shares]);
   return useSyncExternalStore(subscribe, () => shares.state(shareId));
+}
+
+export interface PlanSizes {
+  own: PlanSize;
+  shared: PlanSize;
+}
+
+export function usePlanSizes(listing: PlanListing | undefined): PlanSizes {
+  const { manager, shares } = useSyncValue();
+  const ofManager = useCallback((cb: () => void) => manager.subscribe(cb), [manager]);
+  const ofShares = useCallback((cb: () => void) => shares.subscribe(cb), [shares]);
+  const share = listing?.share;
+  const own = useSyncExternalStore(ofManager, () => (listing === undefined ? "fine" : manager.size(listing.id)));
+  const shared = useSyncExternalStore(ofShares, () => (share === undefined ? "fine" : shares.size(share.id)));
+  return { own, shared };
 }
 
 export function useSyncRegistry(): Registry {

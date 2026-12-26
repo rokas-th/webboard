@@ -69,12 +69,13 @@ const workerFactory: ProviderFactory = (host, room, ydoc, params) => {
   function on(e: 'status', cb: (s: { status: ProviderStatus }) => void): void;
   function on(e: 'synced', cb: (on: boolean) => void): void;
   function on(e: 'connection-close', cb: (ev: { code: number; reason: string }) => void): void;
-  function on(...[e, cb]: ['status', (s: { status: ProviderStatus }) => void] | ['synced', (on: boolean) => void] | ['connection-close', (ev: { code: number; reason: string }) => void]): void {
+  function on(e: 'custom-message', cb: (message: string) => void): void;
+  function on(...[e, cb]: ['status', (s: { status: ProviderStatus }) => void] | ['synced', (on: boolean) => void] | ['connection-close', (ev: { code: number; reason: string }) => void] | ['custom-message', (message: string) => void]): void {
     if (e === 'status') {
       status.push(cb);
     } else if (e === 'synced') {
       synced.push(cb);
-    } else {
+    } else if (e === 'connection-close') {
       closed.push(cb);
     }
   }

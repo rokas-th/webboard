@@ -71,6 +71,10 @@ class LiveSocket extends EventTarget {
     this.dispatchEvent(new MessageEvent("message", { data: bytes.slice().buffer }));
   }
 
+  receiveText(data: string): void {
+    this.dispatchEvent(new MessageEvent("message", { data }));
+  }
+
   shut(code: number): void {
     this.readyState = 3;
     this.dispatchEvent(new CloseEvent("close", { code }));
@@ -235,6 +239,14 @@ describe("the provider's questions", () => {
     next.receive(step2(new Y.Doc()));
     expect(answered).toHaveBeenCalledTimes(1);
     expect(lost).not.toHaveBeenCalled();
+  });
+
+  it("passes on what the server tells beside the plan", async () => {
+    const { provider, socket } = await live();
+    const told: string[] = [];
+    provider.on("custom-message", (message) => told.push(message));
+    socket.receiveText('__YPS:{"kind":"size","near":true,"used":1,"most":2}');
+    expect(told).toEqual(['{"kind":"size","near":true,"used":1,"most":2}']);
   });
 
   it("a question before the first sync is a programming error", async () => {

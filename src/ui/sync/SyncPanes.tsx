@@ -12,6 +12,7 @@ import { exportFlow } from "../shell/fileFlows";
 import { ReloadConfirm } from "../shell/ReloadConfirm";
 import type { SyncPane } from "../state";
 import { DevicesPane } from "./DevicesPane";
+import { EraseLine } from "./EraseLine";
 import { JoinPane } from "./JoinPane";
 import { PairPane } from "./PairPane";
 import { SetupPane } from "./SetupPane";
@@ -173,6 +174,7 @@ export function SyncPanes(p: { pane: SyncPane | null; frame: "dialog" | "sheet";
                 <SaidText of={why} />
               </p>
             )}
+            {shown.code === "lapsed" && <EraseLine className="sync-message" />}
             {indexDoc ? <IndexActions offer={offer} asking={native && confirm !== null} reloadRef={reloadRef} onReload={setConfirm} /> : <SyncActionButtons holds={holds} onReset={() => p.onPane("join")} />}
           </div>
         )}

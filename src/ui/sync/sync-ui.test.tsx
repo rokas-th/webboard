@@ -24,6 +24,7 @@ import { exportFlow } from "../shell/fileFlows";
 import { Shell } from "../shell/Shell";
 import { SyncChip } from "../shell/SyncChip";
 import { PLACE_KEY, UiContext, useUi, type UiState } from "../state";
+import { T } from "../../text";
 import { RemovedBanner } from "./RemovedBanner";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
@@ -45,8 +46,8 @@ const NEEDS = "Needs a connection to the server.";
 const INCOMPLETE = "This plan has not arrived yet; it opens once it syncs.";
 const NO_KEY = "This device has no sync key. Join the space again with a pairing code.";
 const NOT_CONFIGURED = "Sync is not set up on the server: its owner runs wrangler secret put SETUP_SECRET.";
-const TOO_LARGE_HELD = "This plan is too large to sync. It keeps working on this device; export it to keep a copy.";
-const TOO_LARGE_MISSING = "This plan is too large to send to this device. Export it on a device that has it.";
+const TOO_LARGE_HELD = "This plan is too large to sync. It keeps working on this device, but its changes are no longer sent. “Duplicate plan…” makes a smaller copy without the history, and the copy syncs.";
+const TOO_LARGE_MISSING = "This plan is too large to send to this device. On a device that has it, “Duplicate plan…” makes a smaller copy without the history, and the copy syncs.";
 const REJECTED = "The server refused a change from this device. Update WebBoard, then try again.";
 const STORE = "The server could not store a change from this device. Try again.";
 const REMOVED = "This device was removed from the space. Its plans are read-only. Export saves changes the server never received.";
@@ -1509,6 +1510,15 @@ describe("removal and the space", () => {
 });
 
 describe("plan errors in the dialog", () => {
+  it("a lapsed subscription is said with the day the server copy is erased", async () => {
+    const eraseAt = new Date(2027, 1, 3, 9).getTime();
+    const w = await spaceWorld({ answers: { sync_ticket: fail({ code: "sync.lapsed", message: "x" }), sync_entitlement: () => ({ products: {}, sources: [], devices: 1, deviceLimit: 10, eraseAt }) } });
+    w.status = () => ({ space: { ...SPACE, account: SPACE.spaceId }, revoked: false });
+    await mounted(w);
+    await openChip();
+    expect([...dialog().querySelectorAll(".sync-message")].map((e) => e.textContent)).toEqual([T.sync.fault.lapsed, T.sync.store.erased("3 Feb 2027")]);
+  });
+
   it("too large offers export and retry", async () => {
     const w = await spaceWorld();
     place("P");
@@ -1525,6 +1535,50 @@ describe("plan errors in the dialog", () => {
     const before = calls("sync_status");
     await click(inDialog().getByRole("button", { name: "Try again" }));
     expect(calls("sync_status")).toBe(before + 1);
+  });
+
+  it("the open plan says that it is too large or nearly so, and duplicates from there", async () => {
+    const w = await spaceWorld({ trashedP2: true });
+    const { f } = await mounted(w);
+    syncAll(f);
+    await click(within(entry("Launch")).getByRole("button", { name: "Launch" }));
+    await settle();
+    const notice = (): HTMLElement | null => document.querySelector<HTMLElement>(".size-banner");
+    const size = (near: boolean) => ({ kind: "size", near, used: 13_000_000, most: 15_728_640 });
+    expect(notice()).toBeNull();
+    act(() => prov(f, "P2").tell(size(true)));
+    act(() => prov(f, "P").tell({ kind: "another" }));
+    await settle();
+    expect(notice()).toBeNull();
+    act(() => prov(f, "P").tell(size(true)));
+    await settle();
+    expect(notice()?.textContent).toBe("This plan is close to the largest size that can sync. “Duplicate plan…” makes a smaller copy without the history.Duplicate plan…");
+    expect(notice()?.classList.contains("bad")).toBe(false);
+    act(() => prov(f, "P").tell(size(false)));
+    await settle();
+    expect(notice()).toBeNull();
+    act(() => prov(f, "P").closeWith(4413, "Plan full"));
+    await settle();
+    expect(notice()?.querySelector(".banner-text")?.textContent).toBe(TOO_LARGE_HELD);
+    expect(notice()?.classList.contains("bad")).toBe(true);
+    await click(within(notice() as HTMLElement).getByRole("button", { name: "Duplicate plan…" }));
+    expect(screen.getByRole("dialog", { name: "Duplicate plan" })).toBeTruthy();
+  });
+
+  it("a new connection starts without the size notice of the last one", async () => {
+    const w = await spaceWorld();
+    const { f } = await mounted(w);
+    syncAll(f);
+    await click(within(entry("Launch")).getByRole("button", { name: "Launch" }));
+    act(() => prov(f, "P").tell({ kind: "size", near: true, used: 13_000_000, most: 15_728_640 }));
+    await settle();
+    expect(document.querySelector(".size-banner")).not.toBeNull();
+    act(() => prov(f, "P").emitStatus("disconnected"));
+    await settle();
+    expect(document.querySelector(".size-banner")).not.toBeNull();
+    act(() => prov(f, "P").emitStatus("connected"));
+    await settle();
+    expect(document.querySelector(".size-banner")).toBeNull();
   });
 
   it("a too-large plan list offers retry only", async () => {

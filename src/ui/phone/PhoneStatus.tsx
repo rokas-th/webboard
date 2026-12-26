@@ -20,6 +20,7 @@ import { NOTICE_LABELS, reviewOf } from "../shell/HolidayState";
 import { FILES_STAY, ReloadButton } from "../shell/PlanFailed";
 import { ReloadConfirm } from "../shell/ReloadConfirm";
 import { useUiValue } from "../state";
+import { EraseLine } from "../sync/EraseLine";
 import { SyncActionButtons } from "../sync/SyncPanes";
 import { CalendarSheet } from "./PlanSheet";
 import { errorWhole } from "../../services/errorSaid";
@@ -36,6 +37,7 @@ interface Line {
   tone: Tone;
   detail: string | null;
   message: string | null;
+  note: ReactNode;
   onText: (() => void) | null;
   actions: ReactNode;
 }
@@ -53,6 +55,7 @@ const line = (key: string, text: string, tone: Tone, actions: ReactNode = null, 
   tone,
   detail,
   message: null,
+  note: null,
   onText,
   actions,
 });
@@ -99,7 +102,7 @@ export function PhoneStatus(p: { session: PlanSession | null; registry: Registry
         <Act label={T.sync.open} onPress={() => leave(sync.open)} />
       </SyncActionButtons>
     );
-    return [{ ...line("sync", chipText(s, docName(registry)), "magenta", actions), message: faultWhole(s) }];
+    return [{ ...line("sync", chipText(s, docName(registry)), "magenta", actions), message: faultWhole(s), note: s.code === "lapsed" ? <EraseLine className="sync-message" /> : null }];
   };
 
   const syncTail = (sync: PhoneSync): Line[] => {
@@ -233,6 +236,7 @@ export function PhoneStatus(p: { session: PlanSession | null; registry: Registry
                 )}
                 {l.detail !== null && <span className="status-detail">{l.detail}</span>}
                 {l.message !== null && <p className="sync-message bad">{l.message}</p>}
+                {l.note}
                 {l.actions !== null && <div className="status-actions">{l.actions}</div>}
               </li>
             ))}

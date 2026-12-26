@@ -10,6 +10,7 @@ import { planRules } from "../plan/rules";
 import { fixedClock } from "../services/clock";
 import { AppError } from "../services/ipc";
 import { faultWhole } from "./faultSaid";
+import { T } from "../text";
 import { decodeAction, encodeAction, PlanDoc } from "../store/doc";
 import { readActions } from "../store/read-actions";
 import { Registry } from "../store/registry";
@@ -556,13 +557,23 @@ describe("SyncManager: closes", () => {
     return s;
   };
 
+  it("a 4413 close of a full account names the account and stops that doc only", async () => {
+    const { r, f, m } = await syncedStart();
+    prov(f, "P").closeWith(4413, "Account full");
+    expect(errorOf(m.state())).toMatchObject({ code: "account-full", doc: "P", message: T.sync.fault.accountFull });
+    expect(chipText(m.state(), NAME(r))).toBe("No space left in the sync account");
+    expect(m.size("P")).toBe("fine");
+    await stopped(f, "P");
+    expect(prov(f, "P2").calls).not.toContain("disconnect");
+  });
+
   it("a 4413 close stops that doc only", async () => {
     const { r, f, m } = await syncedStart();
     prov(f, "P").closeWith(4413, "Too large to sync");
     expect(errorOf(m.state())).toMatchObject({
       code: "too-large",
       doc: "P",
-      message: "This plan is too large to sync. It keeps working on this device; export it to keep a copy.",
+      message: "This plan is too large to sync. It keeps working on this device, but its changes are no longer sent. “Duplicate plan…” makes a smaller copy without the history, and the copy syncs.",
     });
     expect(chipText(m.state(), NAME(r))).toBe("Too large to sync: Launch");
     await stopped(f, "P");
@@ -677,7 +688,7 @@ describe("SyncManager: closes", () => {
         code: 4413,
         reason: "Too large to sync",
         check: (r, m) => {
-          expect(errorOf(m.state())).toMatchObject({ code: "too-large", doc: "S", message: "This plan is too large to send to this device. Export it on a device that has it." });
+          expect(errorOf(m.state())).toMatchObject({ code: "too-large", doc: "S", message: "This plan is too large to send to this device. On a device that has it, “Duplicate plan…” makes a smaller copy without the history, and the copy syncs." });
           expect(chipText(m.state(), NAME(r))).toBe("Too large to sync: a plan");
         },
       },
@@ -2163,6 +2174,15 @@ describe("SyncManager: accounts", () => {
     expect(tauri.calls.filter((c) => c.cmd === "store_delete")).toHaveLength(0);
     expect(r.plans().map((p) => p.id)).toContain("P");
     expect((await r.session("P")).readOnly).toBe(false);
+  });
+
+  it("a version the server no longer takes stops sync and says what to do", async () => {
+    const message = "This WebBoard is too old for the sync server. Update WebBoard on this device.";
+    const { f, m } = await startedAccount({ before: (w) => (w.ticket = fail({ code: "sync.update_required", message })) });
+    expect(errorOf(m.state())).toMatchObject({ code: "failed", doc: null, cause: "sync.update_required" });
+    expect(faultWhole(errorOf(m.state()))).toBe("This WebBoard is too old for the sync server. Your plans stay on this device. Open Settings, choose General and check for updates there.");
+    for (const doc of f.providers.keys()) await stopped(f, doc);
+    expect(marks(0)).toBe(0);
   });
 
   it("a 401 for an unknown account is its own state and stops sync", async () => {

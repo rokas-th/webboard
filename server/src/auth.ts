@@ -1,6 +1,7 @@
-import { entitlementView, holdsSync, type EntitlementView } from './purchases';
+import { entitlementView, eraseDate, holdsSync, type EntitlementView } from './purchases';
 import { queueRemovals, sharesOf, type SharedPlan } from './share-list';
 import { int, metaValue, text } from './sql';
+import { dropBytes } from './usage';
 
 export type ErrorCode =
   | 'unauthorized'
@@ -8,6 +9,7 @@ export type ErrorCode =
   | 'rate_limited'
   | 'bad_code'
   | 'bad_request'
+  | 'update_required'
   | 'not_found'
   | 'too_large'
   | 'too_many_plans'
@@ -31,6 +33,7 @@ export type ErrorCode =
   | 'access_ended'
   | 'share_ended'
   | 'share_limit'
+  | 'account_full'
   | 'already_shared'
   | 'share_pending'
   | 'owner_device'
@@ -802,6 +805,7 @@ export async function purgePlan(
     sql.exec('INSERT INTO purged (doc, device, at, erased_at) VALUES (?, ?, ?, NULL) ON CONFLICT (doc) DO NOTHING', doc, who.id, now);
     ['joins', 'tickets', 'untold'].forEach((table) => sql.exec(`DELETE FROM ${table} WHERE doc = ?`, doc));
     dropSettledRetries(sql);
+    dropBytes(sql, doc);
     return ok({ device: who.id });
   });
 }
@@ -944,7 +948,7 @@ export async function beginErase(
 function markErasing(sql: SqlStorage, now: number, account: string): { account: string; rooms: string[] } {
   sql.exec("INSERT INTO meta (key, value) VALUES ('erasing', ?) ON CONFLICT (key) DO NOTHING", String(now));
   const rooms = sql
-    .exec('SELECT doc FROM joins UNION SELECT doc FROM purged WHERE erased_at IS NULL ORDER BY doc')
+    .exec('SELECT doc FROM joins UNION SELECT doc FROM purged ORDER BY doc')
     .toArray()
     .map((row) => text(row, 'doc'));
   return { account, rooms };
@@ -960,9 +964,9 @@ export function beginLapseErase(storage: DurableObjectStorage, now: number): { a
   });
 }
 
-export type EntitlementAnswer = EntitlementView & { devices: number; deviceLimit: number; linkId: string | null };
+export type EntitlementAnswer = EntitlementView & { devices: number; deviceLimit: number; linkId: string | null; eraseAt?: number };
 
-export async function entitlementFor(storage: DurableObjectStorage, now: number, token: string): Promise<Result<EntitlementAnswer>> {
+export async function entitlementFor(storage: DurableObjectStorage, now: number, token: string, dated: boolean): Promise<Result<EntitlementAnswer>> {
   const tokenHash = await sha256Hex(token);
   return inTransaction(storage, (sql): Result<EntitlementAnswer> => {
     const who = caller(sql, tokenHash, now);
@@ -973,6 +977,7 @@ export async function entitlementFor(storage: DurableObjectStorage, now: number,
       return ERASING;
     }
     const count = int(sql.exec('SELECT COUNT(*) AS n FROM devices WHERE revoked_at IS NULL').one(), 'n');
-    return ok({ ...entitlementView(sql, now), devices: count, deviceLimit: MAX_DEVICES, linkId: metaOf(sql, 'link_id') });
+    const eraseAt = dated ? eraseDate(sql, now) : null;
+    return ok({ ...entitlementView(sql, now), devices: count, deviceLimit: MAX_DEVICES, linkId: metaOf(sql, 'link_id'), ...(eraseAt === null ? {} : { eraseAt }) });
   });
 }

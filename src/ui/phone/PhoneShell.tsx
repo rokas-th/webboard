@@ -40,7 +40,9 @@ import { ExampleButton, NewPlanButton } from "../shell/Sidebar";
 import { SyncStart } from "../shell/SyncStart";
 import { askSave, askTemplate, type AskState, type SaveAsk } from "../shell/templateFlows";
 import { UpdatePreview } from "../shell/UpdatePreview";
+import { liveItems } from "../../store/copyPlan";
 import { RemovedBanner } from "../sync/RemovedBanner";
+import { SizeBanner } from "../sync/SizeBanner";
 import { SyncActionButtons, syncMessage } from "../sync/SyncPanes";
 import { meFor } from "../device";
 import { useDevice, useMe } from "../DeviceProvider";
@@ -480,6 +482,9 @@ export function PhoneShell(p: { registry: Registry; clock: Clock; selection: Pla
     <OpenChoice.Provider value={openChoice}>
       <div className="app phone">
         <RemovedBanner session={session} />
+        {session !== null && (
+          <SizeBanner listing={p.registry.plans().find((l) => l.id === session.view().plan.id)} onDuplicate={liveItems(session.view().plan).length === 0 ? null : copyPlan} />
+        )}
         <PhoneTopBar
           name={name}
           session={session}

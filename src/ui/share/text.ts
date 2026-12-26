@@ -56,6 +56,8 @@ function errorChip(s: Extract<ShareSyncState, { kind: "error" }>): string {
       return chip.unauthorized;
     case "too-large":
       return chip.tooLarge;
+    case "account-full":
+      return chip.accountFull;
     case "rejected":
       return chip.rejected;
     case "store-failed":
@@ -97,7 +99,7 @@ const ENDS: Readonly<Record<"removed" | "device-removed" | "ended", string>> = {
   ended: SHARE_TEXT.ended,
 };
 
-const LOUD: readonly string[] = ["keychain", "unauthorized", "too-large", "rejected", "store-failed", "local-failed", "failed"];
+const LOUD: readonly string[] = ["keychain", "unauthorized", "too-large", "account-full", "rejected", "store-failed", "local-failed", "failed"];
 
 export interface ShareNotice {
   lines: readonly string[];

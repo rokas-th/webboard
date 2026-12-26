@@ -100,6 +100,7 @@ export interface Entitlement {
   sources: PurchaseSource[];
   devices: number;
   deviceLimit: number;
+  eraseAt?: number;
 }
 
 export interface SyncStatus {

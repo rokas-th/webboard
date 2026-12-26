@@ -112,8 +112,13 @@ function provePurchase(sql: SqlStorage, key: string, account: string): void {
   );
 }
 
+function linkedScope(account: string): string {
+  return 'linked:' + account;
+}
+
 function forgetAccount(sql: SqlStorage, account: string): void {
   ['purchases', 'links', 'codes', 'recovery'].forEach((table) => sql.exec(`DELETE FROM ${table} WHERE account = ?`, account));
+  sql.exec('DELETE FROM attempts WHERE scope = ?', linkedScope(account));
 }
 
 export class Directory extends DurableObject<Env> {
@@ -168,7 +173,7 @@ export class Directory extends DurableObject<Env> {
         .toArray();
       if (found.length > 0) {
         const account = text(found[0], 'account');
-        const linked = 'linked:' + account;
+        const linked = linkedScope(account);
         const full = retryAfter(sql, linked, MAX_LINKED_PER_ACCOUNT, ACCOUNT_WINDOW_MS, now);
         if (full !== null) {
           return limited('Too many devices joined this account by a link code.', full);
@@ -297,6 +302,13 @@ export class Directory extends DurableObject<Env> {
 
   async knowsShare(shareId: string): Promise<boolean> {
     return this.ctx.storage.sql.exec('SELECT 1 FROM shares WHERE id = ?', shareId).toArray().length > 0;
+  }
+
+  async forgetShare(shareId: string): Promise<void> {
+    this.ctx.storage.transactionSync(() => {
+      this.ctx.storage.sql.exec('DELETE FROM share_codes WHERE share = ?', shareId);
+      this.ctx.storage.sql.exec('DELETE FROM shares WHERE id = ?', shareId);
+    });
   }
 
   async addShareCode(hash: string, shareId: string, expiresAt: number): Promise<void> {

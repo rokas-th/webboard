@@ -31,8 +31,8 @@ import { shareOffered } from "./offered";
 import { SHARE_TEXT } from "../ui/share/text";
 import { AuthorBook, parseAuthors } from "./authors";
 import { raisedBy } from "./faultSaid";
-import { backOffMs, Links, ticketOf, type Asked, type Link } from "./link";
-import { graver, outranksOffline, type ErrorCode, type Fault, type OwnRooms, type SyncState } from "./manager";
+import { backOffMs, Links, ticketOf, type Asked, type Link, type PlanSize } from "./link";
+import { ACCOUNT_FULL, graver, outranksOffline, type ErrorCode, type Fault, type OwnRooms, type SyncState } from "./manager";
 import { LIST, OwnShares, type OwnStart, type OwnWork, type ShareFault, type StopRisk, type StopRiskKind } from "./owned";
 import type { ProviderFactory, ProviderStatus } from "./provider";
 import { LATER_MS, rateWait } from "./rateWait";
@@ -286,7 +286,7 @@ export class ShareManager {
       changed: () => this.emit(),
       onStatus: (link, status) => this.onStatus(link, status),
       onSynced: (link, on) => this.onSynced(link, on),
-      onClose: (link, ev) => this.onClose(link, ev.code),
+      onClose: (link, ev) => this.onClose(link, ev),
     });
   }
 
@@ -563,6 +563,12 @@ export class ShareManager {
 
   stopped(shareId: string): boolean {
     return this.links.get(shareId)?.stopped === true;
+  }
+
+  size(shareId: string): PlanSize {
+    const link = this.links.get(shareId);
+    if (link?.fault?.code === "too-large") return "full";
+    return link?.near === true ? "near" : "fine";
   }
 
   private learnOwner(shareId: string, seen: GuestView): boolean {
@@ -915,8 +921,8 @@ export class ShareManager {
     this.emit();
   }
 
-  private onClose(link: ShareLink, code: number): void {
-    switch (code) {
+  private onClose(link: ShareLink, ev: { code: number; reason: string }): void {
+    switch (ev.code) {
       case 4402:
       case 4403:
       case 4410:
@@ -927,7 +933,7 @@ export class ShareManager {
         this.publish();
         return;
       case 4413:
-        this.stopLink(link, this.fault(link, "too-large", SHARE_TEXT.tooLarge));
+        this.stopLink(link, ev.reason === ACCOUNT_FULL ? this.fault(link, "account-full", SHARE_TEXT.accountFull) : this.fault(link, "too-large", SHARE_TEXT.tooLarge));
         return;
       case 1007:
         this.stopLink(link, this.fault(link, "rejected", SHARE_TEXT.rejected));

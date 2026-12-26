@@ -23,10 +23,11 @@ import {
 import type { ProofReason } from './x509';
 import { BAD_DOC as BAD_PLAN, configuredSecret, DEVICE_ID, ERASING, LINK_NEEDED, PLAN_DOC, PURCHASE_BUSY, randomBase64url, type DeviceInfo, type ErrorCode, type Failure, type Linked, type Result } from './auth';
 import { OPENING_MS } from './directory';
+import { ERASE_DATE_PROTOCOL, LOWEST_PROTOCOL, protocolOf } from './protocol';
 import { directory, isShareId, ORIGINAL_SPACE, roomJurisdiction, shareIdFrom, shareOfRoom, spaceOf } from './places';
 import { WRONG_SHARE, type InviteAsk, type MemberEdit, type ShareAdmission } from './shares';
 import type { Space } from './space';
-import { DEVICE_HEADER, MEMBER_HEADER, ROLE_CHANGE_HEADER, ROLE_HEADER } from './limits';
+import { DEVICE_HEADER, FULL_HEADER, MEMBER_HEADER, ROLE_CHANGE_HEADER, ROLE_HEADER } from './limits';
 
 export { Directory } from './directory';
 export { Room } from './room';
@@ -40,11 +41,13 @@ interface Call {
   match: RegExpExecArray;
   body: Uint8Array;
   apple: AppleDeps;
+  dated: boolean;
 }
 
 interface Route {
   path: RegExp;
   method: string;
+  anyClient?: true;
   maxBody?: number;
   run(call: Call): Promise<Response>;
 }
@@ -67,6 +70,8 @@ const APPS = ['webboard', 'webhub', 'websync'];
 const PLATFORMS = ['ios', 'macos', 'linux', 'windows'];
 const CHANNELS = ['store', 'direct'];
 
+const BAD_CLIENT = 'The request does not name its version the way this server expects. Update WebBoard on this device.';
+const UPDATE_REQUIRED = 'This WebBoard is too old for the sync server. Update WebBoard on this device.';
 const NOT_FOUND = 'There is nothing at this address on the WebBoard server.';
 const WRONG_METHOD = 'This address does not take that method.';
 const NOT_AN_ACCOUNT = 'The original sync space holds every product and takes no purchase.';
@@ -697,7 +702,7 @@ const ROUTES: readonly Route[] = [
   {
     path: /^\/v1\/entitlement$/,
     method: 'GET',
-    run: async ({ env, req }) => {
+    run: async ({ env, req, dated }) => {
       const token = bearer(req);
       if (token === null) {
         return refuse(401, 'unauthorized', UNKNOWN_DEVICE);
@@ -706,7 +711,7 @@ const ROUTES: readonly Route[] = [
       if (!located.ok) {
         return answer(located);
       }
-      return answer(await located.stub.entitlement(located.secret));
+      return answer(await located.stub.entitlement(located.secret, dated));
     },
   },
   {
@@ -799,7 +804,7 @@ const ROUTES: readonly Route[] = [
     path: /^\/v1\/apple\/transactions$/,
     method: 'POST',
     maxBody: SIGNED_BODY_BYTES,
-    run: async ({ env, req, body, apple }) => {
+    run: async ({ env, req, body, apple, dated }) => {
       const ip = address(req);
       if (ip === null) {
         return refuse(400, 'bad_request', NO_ADDRESS);
@@ -845,12 +850,13 @@ const ROUTES: readonly Route[] = [
       if ((await located.stub.applyApple(write, now, 'holder')) === 'erasing') {
         return answer(ERASING);
       }
-      return answer(await located.stub.entitlement(located.secret));
+      return answer(await located.stub.entitlement(located.secret, dated));
     },
   },
   {
     path: /^\/v1\/apple\/notifications$/,
     method: 'POST',
+    anyClient: true,
     maxBody: CALLBACK_BODY_BYTES,
     run: async ({ env, body, apple }) => {
       const fields = parse(body);
@@ -1082,7 +1088,7 @@ const ROUTES: readonly Route[] = [
   },
 ];
 
-async function api(req: Request, env: Env, pathname: string, apple: AppleDeps): Promise<Response> {
+async function api(req: Request, env: Env, pathname: string, apple: AppleDeps, lowest: number): Promise<Response> {
   const matching = ROUTES.flatMap((route) => {
     const match = route.path.exec(pathname);
     return match === null ? [] : [{ route, match }];
@@ -1094,29 +1100,36 @@ async function api(req: Request, env: Env, pathname: string, apple: AppleDeps): 
   if (chosen === undefined) {
     return refuse(405, 'not_found', WRONG_METHOD);
   }
+  const protocol = protocolOf(req);
+  if (protocol === null) {
+    return refuse(400, 'bad_request', BAD_CLIENT);
+  }
+  if (protocol < lowest && chosen.route.anyClient !== true) {
+    return refuse(403, 'update_required', UPDATE_REQUIRED);
+  }
   const limit = chosen.route.maxBody ?? MAX_BODY_BYTES;
   const body = await readBody(req, limit);
   if (body === null) {
     return refuse(413, 'too_large', tooLarge(limit));
   }
-  return chosen.route.run({ env, req, match: chosen.match, body, apple });
+  return chosen.route.run({ env, req, match: chosen.match, body, apple, dated: protocol >= ERASE_DATE_PROTOCOL });
 }
 
-async function admitted(env: Env, ticket: string, name: string): Promise<{ deviceId: string; share: ShareAdmission | null } | Response> {
+async function admitted(env: Env, ticket: string, name: string): Promise<{ deviceId: string; full: boolean; share: ShareAdmission | null } | Response> {
   const shareId = shareOfRoom(name);
   if (shareId !== null) {
     if (!(await directory(env).knowsShare(shareId))) {
       return refuse(401, 'unauthorized', BAD_TICKET);
     }
     const consumed = await spaceOf(env, shareId).consumeShareTicket(ticket, name);
-    return consumed.ok ? { deviceId: consumed.value.deviceId, share: consumed.value } : answer(consumed);
+    return consumed.ok ? { deviceId: consumed.value.deviceId, full: consumed.value.full === true, share: consumed.value } : answer(consumed);
   }
   const owner = await roomOwner(env, name);
   if (owner instanceof Response) {
     return owner;
   }
   const consumed = await owner.consumeTicket(ticket, name);
-  return consumed.ok ? { deviceId: consumed.value.deviceId, share: null } : answer(consumed);
+  return consumed.ok ? { deviceId: consumed.value.deviceId, full: consumed.value.full === true, share: null } : answer(consumed);
 }
 
 async function admit(req: Request, lobby: Lobby<Env>, env: Env): Promise<Request | Response> {
@@ -1136,7 +1149,10 @@ async function admit(req: Request, lobby: Lobby<Env>, env: Env): Promise<Request
   url.searchParams.delete(CONNECTION_PARAM);
   const forwarded = new Request(url.toString(), req);
   forwarded.headers.set(DEVICE_HEADER, socket.deviceId);
-  [MEMBER_HEADER, ROLE_HEADER, ROLE_CHANGE_HEADER].forEach((header) => forwarded.headers.delete(header));
+  [MEMBER_HEADER, ROLE_HEADER, ROLE_CHANGE_HEADER, FULL_HEADER].forEach((header) => forwarded.headers.delete(header));
+  if (socket.full) {
+    forwarded.headers.set(FULL_HEADER, '1');
+  }
   if (socket.share !== null) {
     forwarded.headers.set(MEMBER_HEADER, socket.share.member);
     forwarded.headers.set(ROLE_HEADER, socket.share.role);
@@ -1158,7 +1174,7 @@ async function room(req: Request, env: Env, pathname: string, name: string): Pro
   return routed;
 }
 
-async function dispatch(req: Request, env: Config, pathname: string, apple: AppleDeps): Promise<Response> {
+async function dispatch(req: Request, env: Config, pathname: string, apple: AppleDeps, lowest: number): Promise<Response> {
   const secret = configuredSecret(env.SETUP_SECRET);
   if (!secret.ok) {
     return answer(secret);
@@ -1167,13 +1183,13 @@ async function dispatch(req: Request, env: Config, pathname: string, apple: Appl
     throw new Error('The setup secret passed its check but is missing from the environment.');
   }
   const roomPath = ROOM_PATH.exec(pathname);
-  return roomPath === null ? api(req, env, pathname, apple) : room(req, env, pathname, roomPath[1]);
+  return roomPath === null ? api(req, env, pathname, apple, lowest) : room(req, env, pathname, roomPath[1]);
 }
 
-export async function handle(req: Request, env: Config, apple: AppleDeps = PRODUCTION_APPLE): Promise<Response> {
+export async function handle(req: Request, env: Config, apple: AppleDeps = PRODUCTION_APPLE, lowest: number = LOWEST_PROTOCOL): Promise<Response> {
   const { pathname } = new URL(req.url);
   try {
-    return await dispatch(req, env, pathname, apple);
+    return await dispatch(req, env, pathname, apple, lowest);
   } catch (error) {
     console.error(`Worker: ${req.method} ${pathname} failed`, error);
     return refuse(500, 'internal', FAILED);

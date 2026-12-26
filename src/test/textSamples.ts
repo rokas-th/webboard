@@ -1127,6 +1127,7 @@ export const SAMPLES: Samples<typeof en> = {
     code: { expires: TIME },
     device: { seen: [["3 Nov 2026 09:05"]], joinedAs: [["Mac"]], removeAsk: [["Mac"]], removed: [["Mac"]] },
     period: { day: [[1], [3]], week: [[1], [2]], month: [[1], [3]], year: [[1], [2]] },
+    store: { erased: DAY },
     access: { renews: DAY, ends: DAY, grace: [[null], ["3 Nov 2026"]] },
   },
   share: {
@@ -1135,6 +1136,7 @@ export const SAMPLES: Samples<typeof en> = {
     checking: [[null], ["Disk full."]],
     joinedUnread: WHY,
     ownPlanLeft: WHY,
+    ownErased: DAY,
     peopleOf: PLAN,
     leaveUnsent: [[1], [3]],
     left: PLAN,

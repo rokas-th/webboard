@@ -2,7 +2,7 @@ import type { ProductAccess, StoreProduct } from "../../services/ipc";
 import { T } from "../../text";
 import type { CodeWords } from "./PairPane";
 import { WordedError, type AppError, type Said } from "../../services/appError";
-import { saidFor, saidWhole } from "../../services/errorSaid";
+import { saidBy, saidWhole } from "../../services/errorSaid";
 
 export const STORE_TEXT = T.sync.store;
 
@@ -10,7 +10,7 @@ export const LINK_WORDS: CodeWords = T.sync.code.link;
 
 export const errorSentence = T.errors.store;
 
-export const storeSaid = (e: AppError): Said => (e instanceof WordedError ? e.said : saidFor(errorSentence(e.code, e.message), e.message));
+export const storeSaid = (e: AppError): Said => (e instanceof WordedError ? e.said : saidBy(e.code, e.message, errorSentence));
 
 export const storeWhole = (e: AppError): string => saidWhole(storeSaid(e));
 

@@ -911,6 +911,7 @@ impl ShareClient {
             }
             (403, "revoked", Caller::Space) => SyncError::new("share.space_revoked", message),
             (410, "share_ended", _) => SyncError::new("share.ended", message),
+            (403, "update_required", _) => SyncError::new("share.update_required", message),
             (403, "wrong_share", _) => SyncError::new("share.wrong_share", message),
             (403, "not_owner", _) => SyncError::new("share.not_owner", message),
             (403, "owner_device", _) => SyncError::new("share.owner_device", message),
@@ -919,6 +920,7 @@ impl ShareClient {
             (409, "share_limit" | "member_limit" | "device_limit" | "invite_limit", _) => {
                 SyncError::new("share.limit", message)
             }
+            (409, "account_full", _) => SyncError::new("share.account_full", message),
             (410, "gone", _) => SyncError::new("share.plan_gone", message),
             (503, "share_pending", _) => SyncError::new(
                 "share.pending",
@@ -1852,6 +1854,7 @@ mod tests {
             (400, "bad_request", "share.refused"),
             (401, "unauthorized", "share.unauthorized"),
             (402, "lapsed", "share.lapsed"),
+            (403, "update_required", "share.update_required"),
             (403, "wrong_share", "share.wrong_share"),
             (403, "not_owner", "share.not_owner"),
             (403, "owner_device", "share.owner_device"),
@@ -1901,6 +1904,8 @@ mod tests {
             (402, "lapsed", "share.lapsed"),
             (403, "revoked", "share.space_revoked"),
             (409, "share_limit", "share.limit"),
+            (409, "account_full", "share.account_full"),
+            (403, "update_required", "share.update_required"),
             (409, "already_shared", "share.already_shared"),
             (410, "gone", "share.plan_gone"),
             (410, "share_ended", "share.ended"),

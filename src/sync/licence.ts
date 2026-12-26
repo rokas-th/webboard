@@ -49,6 +49,7 @@ async function attempt<T>(work: () => Promise<T>, problems: AppError[]): Promise
 
 export class Licence {
   private readonly manager: SyncManager;
+  private readonly sells: boolean;
   private readonly subscribers = new Set<() => void>();
   private now: LicenceView = UNREAD;
   private gen = 0;
@@ -56,8 +57,9 @@ export class Licence {
   private session = 0;
   private lapseRead = false;
 
-  constructor(manager: SyncManager) {
+  constructor(manager: SyncManager, sells: boolean) {
     this.manager = manager;
+    this.sells = sells;
   }
 
   view(): LicenceView {
@@ -100,6 +102,12 @@ export class Licence {
     this.session += 1;
     const session = this.session;
     const leave = this.manager.subscribe(() => this.followLapse());
+    if (!this.sells) {
+      return () => {
+        this.gen += 1;
+        leave();
+      };
+    }
     void Promise.all([started, this.listen()]).then(async () => {
       if (session === this.session && this.sellsHere()) await this.read();
     });
@@ -143,7 +151,7 @@ export class Licence {
     this.gen += 1;
     const gen = this.gen;
     const problems: AppError[] = [];
-    const status = await attempt(licenceStatus, problems);
+    const status = this.sells ? await attempt(licenceStatus, problems) : null;
     if (gen !== this.gen) return;
     problems.push(...(status === null ? [] : status.failed).map(({ code, message }) => new AppError(code, message)));
     const joined = this.manager.joined();
@@ -158,6 +166,7 @@ export class Licence {
       }, problems);
       if (gen !== this.gen) return;
     }
+    if (!this.sells) problems.forEach((e) => console.error(e));
     this.put({
       ...this.now,
       read: true,

@@ -418,6 +418,10 @@ describe('accounts', () => {
     expect(await Promise.all(['links', 'codes', 'purchases', 'recovery'].map((table) => directoryRows(table, first.account)))).toEqual([
       0, 0, 0, 0,
     ]);
+    const attempts = await runInDurableObject(env.Directory.getByName(DIRECTORY_NAME), (_directory, state) =>
+      state.storage.sql.exec('SELECT scope FROM attempts WHERE instr(scope, ?) > 0', first.account).toArray(),
+    );
+    expect(attempts).toEqual([]);
   });
 
   it('DELETE /v1/account keeps the account when a room cannot be erased, and a retry finishes it', async () => {

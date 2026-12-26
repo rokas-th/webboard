@@ -445,7 +445,7 @@ describe("SyncProvider", () => {
     expect([closes, stop.mock.calls.length, toasts()]).toEqual([["before start"], 0, []]);
   });
 
-  it("the view and the share manager subscribe to the manager once each across renders", async () => {
+  it("the view, the share manager and the licence subscribe to the manager once each across renders", async () => {
     const w = syncWorld();
     w.status = () => ({ space: null, revoked: false });
     const r = await Registry.open({ clock: fixedClock("2026-11-08", NOW) });
@@ -465,7 +465,7 @@ describe("SyncProvider", () => {
     rerender(tree(1));
     rerender(tree(2));
     await settle();
-    expect([screen.getByText(/^render /).textContent, subscribe.mock.calls.length]).toEqual(["render 2 off", 2]);
+    expect([screen.getByText(/^render /).textContent, subscribe.mock.calls.length]).toEqual(["render 2 off", 3]);
   });
 
   it.each([

@@ -8,12 +8,16 @@ import {
   CHUNK_BYTES,
   COMPACT_DELAY_MS,
   DEVICE_HEADER,
+  FULL_HEADER,
   MAX_MESSAGE_BYTES,
+  MAX_PLAN_BYTES,
   MEMBER_HEADER,
   ROLE_CHANGE_HEADER,
   ROLE_HEADER,
+  WARN_SHARE,
 } from './limits';
-import { shareOfRoom } from './places';
+import { isListRoom, shareOfRoom, spaceOf } from './places';
+import { deletesIn, growthOf, insertsIn, waitingGrowth, type Sent } from './size';
 import { foldSpans, spansIn, spansWithout, type Span } from './spans';
 import { blob, int, text } from './sql';
 
@@ -85,8 +89,6 @@ interface Authored {
   deletes: Span[];
 }
 
-type Sent = ReturnType<typeof Y.decodeUpdate>;
-
 interface Applied {
   authored: Authored;
   known: boolean;
@@ -123,6 +125,8 @@ function shareSocket(request: Request, room: string): ShareSocket | null {
   return { member, role, change: Number(change) };
 }
 
+export const TOMBSTONE_KEEP_MS = 86_400_000;
+
 interface Presence {
   client: number;
   clock: number;
@@ -158,14 +162,6 @@ function stateOf(conn: Connection, key: string): unknown {
 
 function userTags(conn: Connection): string[] {
   return conn.tags.filter((tag) => tag !== conn.id);
-}
-
-function deletesIn(deleted: Sent['ds']): Span[] {
-  return [...deleted.clients].flatMap(([client, items]) => items.map((item): Span => [client, item.clock, item.len]));
-}
-
-function insertsIn(structs: Sent['structs']): Span[] {
-  return structs.filter((struct) => !(struct instanceof Y.Skip)).map((struct): Span => [struct.id.client, struct.id.clock, struct.length]);
 }
 
 function heldBy({ store }: Y.Doc): Span[] {
@@ -240,7 +236,22 @@ function readFrame(bytes: Uint8Array): Frame {
 export class Room extends YServer {
   static options = { hibernate: true };
 
+  readonly account = {
+    note: (bytes: number): Promise<boolean> => {
+      const share = shareOfRoom(this.name);
+      return share === null
+        ? spaceOf(this.env, this.name.slice(0, this.name.indexOf('.'))).noteBytes(this.name, bytes)
+        : spaceOf(this.env, share).noteShareBytes(this.name, bytes);
+    },
+  };
+
   stateBytes = 0;
+
+  private accountFull = false;
+
+  private measured = false;
+
+  private near = false;
 
   private loaded = false;
 
@@ -309,7 +320,12 @@ export class Room extends YServer {
       Y.applyUpdate(this.document, snapshot);
     }
     updates.forEach((update) => Y.applyUpdate(this.document, update));
-    this.stateBytes = updates.reduce((sum, update) => sum + update.length, snapshot.length);
+    this.stateBytes = updates.reduce(
+      (sum, update) => sum + growthOf(update, Y.decodeUpdate(update), null),
+      snapshot.length + waitingGrowth(this.document),
+    );
+    this.measured = updates.length === 0;
+    this.near = this.measured && this.isNear();
     this.loaded = true;
   }
 
@@ -518,7 +534,17 @@ export class Room extends YServer {
       conn.close(1007, 'Malformed update');
       return;
     }
-    if (frame.kind === 'step2' && Y.snapshotContainsUpdate(Y.snapshot(this.document), update)) {
+    const held = frame.kind === 'step2' ? Y.snapshot(this.document) : null;
+    if (held !== null && Y.snapshotContainsUpdate(held, update)) {
+      return;
+    }
+    if (this.accountFull && !isListRoom(this.name)) {
+      conn.close(4413, 'Account full');
+      return;
+    }
+    const growth = growthOf(update, sent, held === null ? null : deletesIn(held.ds));
+    if (!this.fits(growth)) {
+      conn.close(4413, 'Plan full');
       return;
     }
     const member = shareOfRoom(this.name) === null ? null : this.memberOf(conn);
@@ -549,13 +575,42 @@ export class Room extends YServer {
       conn.close(1007, 'Malformed update');
       return;
     }
-    this.stateBytes += update.length;
+    this.stateBytes += growth;
+    this.measured = false;
     if (author !== null && member !== null && applied !== null) {
       this.describe(author, member, applied);
     }
+    this.watchSize();
     if ((await this.ctx.storage.getAlarm()) === null) {
       await this.ctx.storage.setAlarm(Date.now() + COMPACT_DELAY_MS);
     }
+  }
+
+  private fits(growth: number): boolean {
+    if (this.stateBytes + growth > MAX_PLAN_BYTES && !this.measured) {
+      this.compact();
+    }
+    return this.stateBytes + growth <= MAX_PLAN_BYTES;
+  }
+
+  private isNear(): boolean {
+    return this.stateBytes >= MAX_PLAN_BYTES * WARN_SHARE;
+  }
+
+  private watchSize(): boolean {
+    if (this.isNear() && !this.near && !this.measured) {
+      this.compact();
+    }
+    if (this.isNear() === this.near) {
+      return false;
+    }
+    this.near = this.isNear();
+    this.broadcastCustomMessage(this.sizeMessage());
+    return true;
+  }
+
+  private sizeMessage(): string {
+    return JSON.stringify({ kind: 'size', near: this.near, used: this.stateBytes, most: MAX_PLAN_BYTES });
   }
 
   private append(update: Uint8Array, member: string | null): { id: number; author: number | null } {
@@ -608,14 +663,31 @@ export class Room extends YServer {
       conn.close(4413, 'Too large to sync');
       return;
     }
+    this.accountFull = ctx.request.headers.get(FULL_HEADER) !== null;
     super.onConnect(conn, ctx);
+    if (!this.watchSize() && this.near) {
+      this.sendCustomMessage(conn, this.sizeMessage());
+    }
   }
 
-  onAlarm(): void {
+  async onAlarm(): Promise<void> {
     if (this.isGone()) {
+      await this.ctx.storage.deleteAll();
       return;
     }
     this.compact();
+    this.watchSize();
+    if (this.name.includes('.')) {
+      this.accountFull = await this.account.note(this.heldBytes());
+    }
+  }
+
+  private heldBytes(): number {
+    if (shareOfRoom(this.name) === null) {
+      return this.stateBytes;
+    }
+    const authors = this.ctx.storage.sql.exec('SELECT COALESCE(SUM(length(inserts) + length(deletes)), 0) AS n FROM authors').one();
+    return this.stateBytes + int(authors, 'n');
   }
 
   private compact(): void {
@@ -631,7 +703,8 @@ export class Room extends YServer {
       }
       return encoded.length;
     });
-    this.stateBytes = compacted;
+    this.stateBytes = compacted + waitingGrowth(this.document);
+    this.measured = true;
   }
 
   private trimAuthors(): void {
@@ -734,6 +807,9 @@ export class Room extends YServer {
     const open = [...this.getConnections()];
     if (this.isGone() && this.tombstone === 'stored') {
       open.forEach((conn) => conn.close(4410, 'Plan deleted'));
+      if ((await this.ctx.storage.getAlarm()) === null) {
+        await this.ctx.storage.setAlarm(Date.now() + TOMBSTONE_KEEP_MS);
+      }
       return open.length;
     }
     this.tombstone = 'erasing';
@@ -741,6 +817,7 @@ export class Room extends YServer {
     await this.ctx.storage.deleteAll();
     this.ctx.storage.sql.exec('CREATE TABLE gone (at INTEGER NOT NULL)');
     this.ctx.storage.sql.exec('INSERT INTO gone (at) VALUES (?)', Date.now());
+    await this.ctx.storage.setAlarm(Date.now() + TOMBSTONE_KEEP_MS);
     this.tombstone = 'stored';
     return open.length;
   }

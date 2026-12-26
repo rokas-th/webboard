@@ -123,7 +123,7 @@ const SENTENCES: ReadonlyMap<string, string> = new Map([
   ["keychain.missing", SHARE_TEXT.ownKeyMissing],
 ]);
 
-const LOUD: ReadonlySet<string> = new Set(["keychain", "unauthorized", "too-large", "rejected", "store-failed", "local-failed", "failed"]);
+const LOUD: ReadonlySet<string> = new Set(["keychain", "unauthorized", "too-large", "account-full", "rejected", "store-failed", "local-failed", "failed"]);
 
 type Shown = AppError | Refused;
 

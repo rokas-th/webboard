@@ -10,6 +10,7 @@ import { argsOf, NOW, SPACE, TODAY } from "../../test/syncWorld";
 import { tauri, type Answer } from "../../test/tauriMock";
 import { withSync } from "../../test/withSync";
 import { clearToasts } from "../../design/ui/Toast";
+import { T } from "../../text";
 import { DEVICE_KEY, DEFAULT_DEVICE } from "../device";
 import { Shell } from "../shell/Shell";
 import { PEOPLE_REFRESH_MS } from "./People";
@@ -79,15 +80,17 @@ const head = (): HTMLElement => {
 const toasts = (): string[] => [...document.querySelectorAll(".toasts .toast")].map((t) => t.textContent ?? "");
 const sent = (cmd: string): Record<string, unknown>[] => tauri.calls.filter((c) => c.cmd === cmd).map(argsOf);
 
-async function opened(home: ShareHome = new ShareHome()): Promise<{ home: ShareHome; registry: Registry; d: HTMLElement }> {
-  const registry = await shown(home);
+const PAYING = { space: { ...SPACE, account: SPACE.spaceId }, revoked: false };
+
+async function opened(home: ShareHome = new ShareHome(), status?: unknown): Promise<{ home: ShareHome; registry: Registry; d: HTMLElement }> {
+  const registry = await shown(home, { status });
   await click(head());
   return { home, registry, d: dialog() };
 }
 
-async function shared(people: readonly ShareMember[] = []): Promise<{ home: ShareHome; registry: Registry; d: HTMLElement }> {
+async function shared(people: readonly ShareMember[] = [], status?: unknown): Promise<{ home: ShareHome; registry: Registry; d: HTMLElement }> {
   const home = new ShareHome();
-  const o = await opened(home);
+  const o = await opened(home, status);
   home.members = [...home.members, ...people];
   type(within(o.d).getByLabelText(SHARE_TEXT.yourName), "Mira");
   await click(button(SHARE_TEXT.start, o.d));
@@ -108,6 +111,8 @@ afterEach(async () => {
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
+
+const erased: Answer = () => ({ products: {}, sources: [], devices: 1, deviceLimit: 10, eraseAt: new Date(2027, 1, 3, 9).getTime() });
 
 describe("sharing from the plan", () => {
   it("asks for the owner's name, shares, and shows the people", async () => {
@@ -202,8 +207,10 @@ describe("sharing from the plan", () => {
         },
       },
     });
-    const { d } = await opened(home);
+    tauri.answers.sync_entitlement = erased;
+    const { d } = await opened(home, PAYING);
     expect(within(d).getByText(SHARE_TEXT.ownLapsed)).toBeTruthy();
+    expect(within(d).getByText(T.sync.store.erased("3 Feb 2027"))).toBeTruthy();
     expect(within(d).queryByLabelText(SHARE_TEXT.yourName)).toBeNull();
   });
 
@@ -408,6 +415,19 @@ describe("stopping when something is wrong", () => {
     return shown(home);
   }
 
+  it("a share near its largest size, or past it, is told in the plan with a way to duplicate it", async () => {
+    const { home } = await shared();
+    const notice = (): string | null => document.querySelector(".size-banner .banner-text")?.textContent ?? null;
+    expect(notice()).toBeNull();
+    act(() => home.made.filter((p) => p.doc === HOME_ROOM).forEach((p) => p.tell({ kind: "size", near: true, used: 13_000_000, most: 15_728_640 })));
+    await settle();
+    expect(notice()).toBe("This shared plan is close to the largest size that can sync. Duplicate it, share the smaller copy and stop sharing this plan.");
+    act(() => home.hangUp(HOME_ROOM, 4413));
+    await settle();
+    expect(notice()).toBe(SHARE_TEXT.tooLarge);
+    expect(document.querySelector(".size-banner button")?.textContent).toBe("Duplicate plan…");
+  });
+
   it("a halted share offers another try and a stop with its warning", async () => {
     const { home, d } = await shared();
     act(() => home.hangUp(HOME_ROOM, 4413));
@@ -423,6 +443,22 @@ describe("stopping when something is wrong", () => {
     await click(button(SHARE_TEXT.stop, d));
     expect(home.served).toBe("ended");
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("the owner of a shared plan is told the day the server copy is erased", async () => {
+    const { home, d } = await shared([], PAYING);
+    tauri.answers.sync_entitlement = erased;
+    home.world.ticket = () => {
+      throw { code: "sync.lapsed", message: "Lapsed." };
+    };
+    tauri.answers.share_ticket = () => {
+      throw { code: "share.lapsed", message: "Lapsed." };
+    };
+    act(() => home.hangUp(`${SPACE.spaceId}.${HOME_PLAN}`, 4402));
+    act(() => home.hangUp(HOME_ROOM, 4402));
+    await settle();
+    expect(within(d).getByText(SHARE_TEXT.ownLapsedShared)).toBeTruthy();
+    expect(within(d).getByText(SHARE_TEXT.ownErased("3 Feb 2027"))).toBeTruthy();
   });
 
   it("a lapsed subscription is said in the question and does not hold the stop back", async () => {

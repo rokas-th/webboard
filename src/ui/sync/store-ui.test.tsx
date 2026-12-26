@@ -204,6 +204,14 @@ describe("the offer in a store build", () => {
     expect(within(store()).getByText(STORE_TEXT.lapsedLine)).toBeTruthy();
   });
 
+  it("a lapsed account is told the day its server copy is erased, when the server names one", async () => {
+    await mount({ space: ON, answers: { licence_status: () => status({ ...LAPSED, eraseAt: new Date(2027, 1, 3, 9).getTime() }) } });
+    expect(within(store()).getByText(STORE_TEXT.erased("3 Feb 2027"))).toBeTruthy();
+    cleanup();
+    await mount({ space: ON, answers: { licence_status: () => status(LAPSED) } });
+    expect(store().textContent).not.toContain("deletes its copy");
+  });
+
   it("a ticket refused as lapsed shows the lapsed offer once, without the sync message", async () => {
     await mount({ space: ON, answers: { sync_ticket: fail({ code: "sync.lapsed", message: "x" }), licence_status: () => status(EMPTY) } });
     expect(within(store()).getByText(STORE_TEXT.lapsedTitle)).toBeTruthy();

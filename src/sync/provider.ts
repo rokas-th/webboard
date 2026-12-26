@@ -14,6 +14,7 @@ export interface ProviderLike {
   on(e: "status", cb: (s: { status: ProviderStatus }) => void): void;
   on(e: "synced", cb: (synced: boolean) => void): void;
   on(e: "connection-close", cb: (ev: { code: number; reason: string }) => void): void;
+  on(e: "custom-message", cb: (message: string) => void): void;
   readonly synced: boolean;
 }
 
