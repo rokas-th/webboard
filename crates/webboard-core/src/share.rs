@@ -903,6 +903,7 @@ impl ShareClient {
             (409, "share_limit" | "member_limit" | "device_limit" | "invite_limit", _) => {
                 SyncError::new("share.limit", message)
             }
+            (409, "account_full", _) => SyncError::new("share.account_full", message),
             (410, "gone", _) => SyncError::new("share.plan_gone", message),
             (503, "share_pending", _) => SyncError::new(
                 "share.pending",
@@ -1845,6 +1846,7 @@ mod tests {
             (402, "lapsed", "share.lapsed"),
             (403, "revoked", "share.space_revoked"),
             (409, "share_limit", "share.limit"),
+            (409, "account_full", "share.account_full"),
             (409, "already_shared", "share.already_shared"),
             (410, "gone", "share.plan_gone"),
             (410, "share_ended", "share.ended"),

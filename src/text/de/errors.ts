@@ -70,6 +70,7 @@ export const BY_CODE: Readonly<Record<string, German>> = {
   "settings.corrupt": "Die gespeicherten Einstellungen dieses Geräts sind beschädigt.",
   "settings.io": "Die Einstellungen konnten auf diesem Gerät nicht gelesen oder gespeichert werden.",
   "share.access_ended": "Ihr Zugriff auf den geteilten Plan ist beendet.",
+  "share.account_full": "Dieses Sync-Konto hat keinen Platz mehr für einen weiteren geteilten Plan. Löschen Sie Pläne, die Sie nicht mehr brauchen, endgültig und teilen Sie den Plan dann erneut.",
   "share.already_shared": "Dieser Plan ist schon geteilt.",
   "share.bad_code": "Der Einladungscode ist falsch, schon verwendet oder abgelaufen.",
   "share.claim_lost": "Der Einladungscode ist verbraucht. Bitten Sie die Besitzerin oder den Besitzer um einen neuen.",

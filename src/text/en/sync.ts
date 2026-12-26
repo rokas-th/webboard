@@ -36,11 +36,13 @@ export const sync = {
     rejectedPlan: "The server refused a change from this device — export this plan and check for an update",
     listTooLarge: "The plan list is too large to sync",
     tooLarge: (plan: string | null): string => `Too large to sync: ${plan ?? "a plan"}`,
+    accountFull: "No space left in the sync account",
   },
   fault: {
     tooLargeHeld: "This plan is too large to sync. It keeps working on this device, but its changes are no longer sent. “Duplicate plan…” makes a smaller copy without the history, and the copy syncs.",
     tooLargeMissing: "This plan is too large to send to this device. On a device that has it, “Duplicate plan…” makes a smaller copy without the history, and the copy syncs.",
     tooLargeIndex: "The plan list is too large to sync. Plans keep working on this device.",
+    accountFull: "This sync account has no space left on the server. This plan keeps working on this device, but its changes are no longer sent. Delete plans you no longer need forever from the Trash, then try again.",
     rejected: (plan: string | null): string => `The server refused a change${plan === null ? "" : ` to ${q(plan)}`} from this device. Update WebBoard, then try again.`,
     store: (plan: string | null): string =>
       plan === null ? "The server could not store a change from this device. Try again." : `The server could not store a change to ${q(plan)}. Try again; if it repeats, export it.`,

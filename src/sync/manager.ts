@@ -24,7 +24,8 @@ export type ErrorCode =
   | "unreachable"
   | "store-failed"
   | "rejected"
-  | "too-large";
+  | "too-large"
+  | "account-full";
 
 export type SyncState<W = number> =
   | { kind: "off" }
@@ -78,6 +79,7 @@ const PRECEDENCE: readonly ErrorCode[] = [
   "not-configured",
   "failed",
   "too-large",
+  "account-full",
   "rejected",
   "store-failed",
   "limited",
@@ -89,6 +91,8 @@ const LIMITED = rank("limited");
 export const outranksOffline = (c: ErrorCode): boolean => rank(c) <= LIMITED;
 
 export const graver = (held: Fault | null, next: Fault): Fault => (held === null || rank(next.code) <= rank(held.code) ? next : held);
+
+export const ACCOUNT_FULL = "Account full";
 
 const isIndex = (doc: string): boolean => doc.startsWith(SPACE_PREFIX);
 const { chip: CHIP, fault: FAULT } = T.sync;
@@ -143,6 +147,8 @@ function errorText(s: ErrorState, docName: (doc: string) => string | null): stri
       return name === null ? CHIP.rejected : CHIP.rejectedPlan;
     case "too-large":
       return s.doc !== null && isIndex(s.doc) ? CHIP.listTooLarge : CHIP.tooLarge(name);
+    case "account-full":
+      return CHIP.accountFull;
   }
 }
 
@@ -651,7 +657,7 @@ export class SyncManager implements OwnRooms {
         else this.erase(link);
         return;
       case 4413:
-        this.stopDoc(link, this.fault("too-large", link.doc, this.tooLargeText(link.doc)));
+        this.stopDoc(link, ev.reason === ACCOUNT_FULL ? this.fault("account-full", link.doc, FAULT.accountFull) : this.fault("too-large", link.doc, this.tooLargeText(link.doc)));
         return;
       case 1007:
         this.stopDoc(link, this.fault("rejected", link.doc, this.rejectedText(link.doc)));

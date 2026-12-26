@@ -11,7 +11,7 @@ import { PlanDoc } from "../store/doc";
 import { SHARE_TEXT } from "../ui/share/text";
 import { shareNotice } from "../ui/share/text";
 import { CONFIRM_AFTER_MS, SILENT_MS } from "./link";
-import { SyncManager, type OwnRooms } from "./manager";
+import { SyncManager, type ErrorCode, type OwnRooms } from "./manager";
 import { ShareManager, type ShareSyncState } from "./shares";
 
 vi.mock("@tauri-apps/api/core", () => import("../test/tauriMock"));
@@ -595,12 +595,13 @@ describe("ShareManager: a guest copy", () => {
     expect(p.connects()).toBe(4);
   });
 
-  it.each([
+  it.each<[number, ErrorCode, string?]>([
     [4413, "too-large"],
     [1007, "rejected"],
     [1011, "store-failed"],
     [4500, "store-failed"],
-  ] as const)("close %i stops only this link", async (code, fault) => {
+    [4413, "account-full", "Account full"],
+  ])("close %i stops only this link as %s", async (code, fault, reason = "") => {
     const other = "s-shareBBBBBB";
     const w = world([guest("editor"), guest("editor", { shareId: other, plan: "planBBBBBBB" })]);
     const { f, m } = await start(w);
@@ -608,7 +609,7 @@ describe("ShareManager: a guest copy", () => {
     const q = prov(f, `${other}.planBBBBBBB`);
     await up(p);
     await up(q);
-    p.closeWith(code, "");
+    p.closeWith(code, reason);
     expect(errorOf(m.state(S)).code).toBe(fault);
     expect(p.calls[p.calls.length - 1]).toBe("disconnect");
     expect(m.state(other)).toEqual({ kind: "synced" });

@@ -10,6 +10,7 @@ import { planRules } from "../plan/rules";
 import { fixedClock } from "../services/clock";
 import { AppError } from "../services/ipc";
 import { faultWhole } from "./faultSaid";
+import { T } from "../text";
 import { decodeAction, encodeAction, PlanDoc } from "../store/doc";
 import { readActions } from "../store/read-actions";
 import { Registry } from "../store/registry";
@@ -555,6 +556,16 @@ describe("SyncManager: closes", () => {
     await settle();
     return s;
   };
+
+  it("a 4413 close of a full account names the account and stops that doc only", async () => {
+    const { r, f, m } = await syncedStart();
+    prov(f, "P").closeWith(4413, "Account full");
+    expect(errorOf(m.state())).toMatchObject({ code: "account-full", doc: "P", message: T.sync.fault.accountFull });
+    expect(chipText(m.state(), NAME(r))).toBe("No space left in the sync account");
+    expect(m.size("P")).toBe("fine");
+    await stopped(f, "P");
+    expect(prov(f, "P2").calls).not.toContain("disconnect");
+  });
 
   it("a 4413 close stops that doc only", async () => {
     const { r, f, m } = await syncedStart();
