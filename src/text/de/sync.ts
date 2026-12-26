@@ -102,6 +102,8 @@ export const sync: SyncText = {
       "Änderungen kommen von selbst an, und was Sie offline ändern, folgt, sobald Sie wieder online sind.",
       "WebBoard bleibt ohne Abo kostenlos: Ihre Pläne sind immer auf Ihrem Gerät.",
     ],
+    benefitShare: "Teilen Sie einzelne Pläne mit Personen, die Sie einladen. Diese brauchen kein Abo.",
+    invited: "Hat Sie jemand zu einem geteilten Plan eingeladen? Dafür brauchen Sie kein Abo.",
     lapsedTitle: "Ihr Abo ist abgelaufen",
     lapsedLine:
       "Die Synchronisierung ist pausiert. Ihre Pläne sind weiterhin auf diesem Gerät und vorerst auch auf dem Server. Schliessen Sie wieder ein Abo ab, um dort weiterzumachen, wo Sie aufgehört haben.",
@@ -134,6 +136,7 @@ export const sync: SyncText = {
     deleteAccount: "Sync-Konto löschen…",
     deleteTitle: "Das Sync-Konto löschen?",
     deleteLine: "Die Kopie auf dem Server wird jetzt gelöscht, und Ihre anderen Geräte synchronisieren nicht mehr. Die Pläne bleiben auf jedem Gerät.",
+    deleteShares: "Das Teilen endet für alle Pläne, die Sie teilen. Die eingeladenen Personen behalten eine Kopie zum Lesen und Exportieren.",
     deleteSubscription: "Damit ist das Abo nicht gekündigt. Kündigen können Sie es in Ihrem App-Store-Konto.",
     deleteConfirm: "Konto löschen",
     subscribed: "Das Abo ist abgeschlossen. Die Synchronisierung ist eingeschaltet.",

@@ -61,7 +61,7 @@ npm run tauri ios dev        # iOS, see below
 npm run tauri android dev    # Android, on a device or an emulator
 ```
 
-The iOS build is set up for the author's Apple team. To run it on your own device, set your own team id in `src-tauri/tauri.ios.conf.json` and in `src-tauri/gen/apple/project.yml` (then regenerate the Xcode project), and your own bundle identifier in `identifier` of `src-tauri/tauri.conf.json` and in `project.yml`. The bundle identifier is also the keychain service name in `src-tauri/src/keychain.rs`, which its test pins.
+The iOS build is set up for the author's Apple team. To run it on your own device, set your own team id in `src-tauri/tauri.ios.conf.json` and in `src-tauri/gen/apple/project.yml` (then regenerate the Xcode project), and your own bundle identifier in `identifier` of `src-tauri/tauri.conf.json` and in `project.yml`. The bundle identifier is also the keychain service name in `src-tauri/src/keychain.rs`, which its test pins; the Mac App Store build adds `.store` to it, so that it and the direct app on one Mac keep separate keys.
 
 The server runs with `npm ci --prefix server`, then `cp server/.dev.vars.example server/.dev.vars`, set `SETUP_SECRET` (at least 32 bytes), and `cd server && npx wrangler dev`. A stock app build will not connect to a local server; see the sync host note above.
 

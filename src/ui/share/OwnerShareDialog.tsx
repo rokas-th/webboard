@@ -12,7 +12,7 @@ import type { SyncPane } from "../state";
 import { usePaneCommand } from "../sync/command";
 import { OwnerPeople } from "./OwnerPeople";
 import { Errors } from "./People";
-import { ShareStart } from "./ShareStart";
+import { Hint, ShareStart } from "./ShareStart";
 import { SHARE_TEXT } from "./text";
 
 function Unfinished(p: { work: OwnWork; onAgain(): void }) {
@@ -74,6 +74,8 @@ export function OwnerShareDialog(p: { listing: PlanListing; name: string; me: st
   const start = id === null ? shares.starting(plan) : null;
   const trouble = shares.trouble(plan);
   const risks = id === null || !asking ? [] : shares.stopRisks(id);
+  const sync = id === null ? null : shares.state(id);
+  const lapsed = sync?.kind === "error" && sync.code === "lapsed";
   const last = useRef(id);
   const { onClose } = p;
   useEffect(() => {
@@ -99,6 +101,7 @@ export function OwnerShareDialog(p: { listing: PlanListing; name: string; me: st
       {start !== null && <Starting start={start} onAgain={() => shares.tryAgain(plan)} onCancel={() => shares.cancelStart(plan)} />}
       {id === null && start === null && trouble.length === 0 && <ShareStart listing={p.listing} me={p.me} onSync={p.onSync} />}
       {id !== null && work !== null && <Unfinished work={work} onAgain={() => shares.shareAgain(id)} />}
+      {lapsed && work === null && <Hint bad lines={[SHARE_TEXT.ownLapsedShared]} action={SHARE_TEXT.openSync} onAction={() => p.onSync(null)} />}
       {id !== null && work === null && <OwnerPeople shareId={id} />}
       {stoppable && !asking && (
         <div className="sync-buttons share-stop">

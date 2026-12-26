@@ -10,7 +10,10 @@ use webboard_core::CommandError;
 pub struct SyncState {
     dir: PathBuf,
     pub(crate) client: SyncClient,
-    #[cfg(not(any(mobile, feature = "store")))]
+    #[cfg(any(
+        all(target_os = "macos", feature = "store-sync"),
+        not(any(mobile, feature = "store"))
+    ))]
     shares: webboard_core::share::ShareClient,
 }
 
@@ -18,12 +21,19 @@ impl SyncState {
     pub fn new(
         dir: PathBuf,
         client: SyncClient,
-        #[cfg(not(any(mobile, feature = "store")))] shares: webboard_core::share::ShareClient,
+        #[cfg(any(
+            all(target_os = "macos", feature = "store-sync"),
+            not(any(mobile, feature = "store"))
+        ))]
+        shares: webboard_core::share::ShareClient,
     ) -> Self {
         Self {
             dir,
             client,
-            #[cfg(not(any(mobile, feature = "store")))]
+            #[cfg(any(
+                all(target_os = "macos", feature = "store-sync"),
+                not(any(mobile, feature = "store"))
+            ))]
             shares,
         }
     }
@@ -47,7 +57,10 @@ impl SyncState {
         ))
     }
 
-    #[cfg(not(any(mobile, feature = "store")))]
+    #[cfg(any(
+        all(target_os = "macos", feature = "store-sync"),
+        not(any(mobile, feature = "store"))
+    ))]
     async fn drop_left_names(&self) -> Result<()> {
         let joined = self.client.status().await?.space.map(|s| s.space_id);
         self.shares
@@ -56,7 +69,10 @@ impl SyncState {
             .map_err(CommandError::from)
     }
 
-    #[cfg(any(mobile, feature = "store"))]
+    #[cfg(not(any(
+        all(target_os = "macos", feature = "store-sync"),
+        not(any(mobile, feature = "store"))
+    )))]
     async fn drop_left_names(&self) -> Result<()> {
         Ok(())
     }
@@ -236,10 +252,16 @@ pub async fn sync_purge_plan(
         .map_err(CommandError::from)
 }
 
-#[cfg(not(any(mobile, feature = "store")))]
+#[cfg(any(
+    all(target_os = "macos", feature = "store-sync"),
+    not(any(mobile, feature = "store"))
+))]
 pub use share::*;
 
-#[cfg(not(any(mobile, feature = "store")))]
+#[cfg(any(
+    all(target_os = "macos", feature = "store-sync"),
+    not(any(mobile, feature = "store"))
+))]
 mod share {
     use tauri::State;
     use webboard_core::error::Result;
@@ -483,7 +505,10 @@ mod tests {
             Arc::new(MemoryTokens::new()),
             webboard_core::sync::http_client().expect("http client"),
         );
-        #[cfg(not(any(mobile, feature = "store")))]
+        #[cfg(any(
+            all(target_os = "macos", feature = "store-sync"),
+            not(any(mobile, feature = "store"))
+        ))]
         let shares = webboard_core::share::ShareClient::new(
             tmp.path().to_path_buf(),
             Arc::new(MemoryTokens::new()),
@@ -493,7 +518,10 @@ mod tests {
             .manage(crate::commands::Started::new(Ok(SyncState::new(
                 tmp.path().to_path_buf(),
                 client,
-                #[cfg(not(any(mobile, feature = "store")))]
+                #[cfg(any(
+                    all(target_os = "macos", feature = "store-sync"),
+                    not(any(mobile, feature = "store"))
+                ))]
                 shares,
             ))))
             .invoke_handler(tauri::generate_handler![
@@ -513,39 +541,90 @@ mod tests {
                 sync_entitlement,
                 sync_delete_account,
                 sync_turn_on,
-                #[cfg(not(any(mobile, feature = "store")))]
+                #[cfg(any(
+                    all(target_os = "macos", feature = "store-sync"),
+                    not(any(mobile, feature = "store"))
+                ))]
                 share_list,
-                #[cfg(not(any(mobile, feature = "store")))]
+                #[cfg(any(
+                    all(target_os = "macos", feature = "store-sync"),
+                    not(any(mobile, feature = "store"))
+                ))]
                 share_clear_ended_tokens,
-                #[cfg(not(any(mobile, feature = "store")))]
+                #[cfg(any(
+                    all(target_os = "macos", feature = "store-sync"),
+                    not(any(mobile, feature = "store"))
+                ))]
                 share_start,
-                #[cfg(not(any(mobile, feature = "store")))]
+                #[cfg(any(
+                    all(target_os = "macos", feature = "store-sync"),
+                    not(any(mobile, feature = "store"))
+                ))]
                 share_adopt,
-                #[cfg(not(any(mobile, feature = "store")))]
+                #[cfg(any(
+                    all(target_os = "macos", feature = "store-sync"),
+                    not(any(mobile, feature = "store"))
+                ))]
                 share_claim,
-                #[cfg(not(any(mobile, feature = "store")))]
+                #[cfg(any(
+                    all(target_os = "macos", feature = "store-sync"),
+                    not(any(mobile, feature = "store"))
+                ))]
                 share_ticket,
-                #[cfg(not(any(mobile, feature = "store")))]
+                #[cfg(any(
+                    all(target_os = "macos", feature = "store-sync"),
+                    not(any(mobile, feature = "store"))
+                ))]
                 share_view,
-                #[cfg(not(any(mobile, feature = "store")))]
+                #[cfg(any(
+                    all(target_os = "macos", feature = "store-sync"),
+                    not(any(mobile, feature = "store"))
+                ))]
                 share_authors,
-                #[cfg(not(any(mobile, feature = "store")))]
+                #[cfg(any(
+                    all(target_os = "macos", feature = "store-sync"),
+                    not(any(mobile, feature = "store"))
+                ))]
                 share_authors_held,
-                #[cfg(not(any(mobile, feature = "store")))]
+                #[cfg(any(
+                    all(target_os = "macos", feature = "store-sync"),
+                    not(any(mobile, feature = "store"))
+                ))]
                 share_invite,
-                #[cfg(not(any(mobile, feature = "store")))]
+                #[cfg(any(
+                    all(target_os = "macos", feature = "store-sync"),
+                    not(any(mobile, feature = "store"))
+                ))]
                 share_cancel_invite,
-                #[cfg(not(any(mobile, feature = "store")))]
+                #[cfg(any(
+                    all(target_os = "macos", feature = "store-sync"),
+                    not(any(mobile, feature = "store"))
+                ))]
                 share_edit_member,
-                #[cfg(not(any(mobile, feature = "store")))]
+                #[cfg(any(
+                    all(target_os = "macos", feature = "store-sync"),
+                    not(any(mobile, feature = "store"))
+                ))]
                 share_remove_member,
-                #[cfg(not(any(mobile, feature = "store")))]
+                #[cfg(any(
+                    all(target_os = "macos", feature = "store-sync"),
+                    not(any(mobile, feature = "store"))
+                ))]
                 share_remove_device,
-                #[cfg(not(any(mobile, feature = "store")))]
+                #[cfg(any(
+                    all(target_os = "macos", feature = "store-sync"),
+                    not(any(mobile, feature = "store"))
+                ))]
                 share_stage,
-                #[cfg(not(any(mobile, feature = "store")))]
+                #[cfg(any(
+                    all(target_os = "macos", feature = "store-sync"),
+                    not(any(mobile, feature = "store"))
+                ))]
                 share_end,
-                #[cfg(not(any(mobile, feature = "store")))]
+                #[cfg(any(
+                    all(target_os = "macos", feature = "store-sync"),
+                    not(any(mobile, feature = "store"))
+                ))]
                 share_forget
             ])
             .build(mock_context(noop_assets()))
@@ -707,7 +786,10 @@ mod tests {
         );
     }
 
-    #[cfg(not(any(mobile, feature = "store")))]
+    #[cfg(any(
+        all(target_os = "macos", feature = "store-sync"),
+        not(any(mobile, feature = "store"))
+    ))]
     #[test]
     fn share_commands_answer_without_tokens_and_name_an_unknown_share() {
         let h = harness();
@@ -801,7 +883,10 @@ mod tests {
         );
     }
 
-    #[cfg(not(any(mobile, feature = "store")))]
+    #[cfg(any(
+        all(target_os = "macos", feature = "store-sync"),
+        not(any(mobile, feature = "store"))
+    ))]
     #[test]
     fn a_reset_deletes_the_names_of_the_plans_this_computer_shared() {
         let h = harness();
@@ -839,7 +924,10 @@ mod tests {
         );
     }
 
-    #[cfg(not(any(mobile, feature = "store")))]
+    #[cfg(any(
+        all(target_os = "macos", feature = "store-sync"),
+        not(any(mobile, feature = "store"))
+    ))]
     #[test]
     fn owner_share_commands_need_a_space_and_a_claim_refuses_another_host() {
         let h = harness();

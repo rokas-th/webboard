@@ -12,7 +12,7 @@ import { syncMessage } from "../sync/SyncPanes";
 import { Errors } from "./People";
 import { SHARE_TEXT } from "./text";
 
-function Hint(p: { lines: readonly string[]; bad?: boolean; action: string; onAction(): void }) {
+export function Hint(p: { lines: readonly string[]; bad?: boolean; action: string; onAction(): void }) {
   return (
     <>
       {p.lines.map((line) => (

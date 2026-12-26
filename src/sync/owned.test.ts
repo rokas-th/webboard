@@ -4,7 +4,7 @@ import { Refused, type Intent } from "../actions/intents";
 import { AppError } from "../services/ipc";
 import { actionsOf, argsOf, IX, own, ixAct, remotePlan, SP } from "../test/syncWorld";
 import { HOME_PLAN, HOME_ROOM, HOME_SHARE, ShareHome, type Run } from "../test/shareHome";
-import { IPAD, IPHONE, MAC_STORE, setPlatform, WINDOWS } from "../test/platform";
+import { IPAD, IPHONE, MAC_STORE, MAC_STORE_ABSENT, setPlatform, WINDOWS } from "../test/platform";
 import { tauri } from "../test/tauriMock";
 import { SHARE_TEXT } from "../ui/share/text";
 import { CONFIRM_AFTER_MS, LATE_MS } from "./link";
@@ -177,13 +177,19 @@ describe("sharing an own plan", () => {
 it.each([
   ["iPhone", IPHONE],
   ["iPad", IPAD],
-  ["the Mac App Store", MAC_STORE],
+  ["the Mac App Store without sync", MAC_STORE_ABSENT],
   ["Windows", WINDOWS],
 ])("without sharing in the build (%s) the Trash names the computers that can stop it", async (_, platform) => {
   const { run } = await shared();
   setPlatform(platform);
   expect(() => run.r.trashPlan(HOME_PLAN)).toThrow(new Refused(SHARE_TEXT.stopElsewhere));
   expect(plan(run)?.trashed).toBe(false);
+});
+
+it("the Mac App Store build with sync asks to stop sharing here before the Trash", async () => {
+  const { run } = await shared();
+  setPlatform(MAC_STORE);
+  expect(() => run.r.trashPlan(HOME_PLAN)).toThrow(new Refused(SHARE_TEXT.stopFirst));
 });
 
 describe("other own computers", () => {
@@ -409,6 +415,29 @@ describe("stopping is always possible", () => {
     expect(await run.m.stopSharing(HOME_SHARE, risks.map((r) => r.kind))).toBe("ended");
     await settle();
     expect([home.disk, plan(run)?.trashed, idsOf((await run.r.doc(HOME_PLAN)).ydoc)]).toEqual([[], false, before]);
+  });
+
+  it("a renewed subscription resumes the sharing as soon as the own sync is back, and asks once for it", async () => {
+    const { home, run } = await shared();
+    const own = home.world.ticket;
+    const share = tauri.answers.share_ticket;
+    tauri.answers.share_ticket = () => {
+      throw { code: "share.lapsed", message: "Lapsed." };
+    };
+    home.hangUp(HOME_ROOM, 4402);
+    await lapse(home);
+    expect(run.m.state(HOME_SHARE)).toMatchObject({ kind: "error", code: "lapsed" });
+    home.world.ticket = own;
+    const before = calls("share_ticket");
+    await run.own.restart();
+    await advance(1000);
+    expect([run.m.state(HOME_SHARE).kind, calls("share_ticket") - before]).toEqual(["error", 1]);
+    await lapse(home);
+    home.world.ticket = own;
+    tauri.answers.share_ticket = share;
+    await run.own.restart();
+    await advance(1000);
+    expect(run.m.state(HOME_SHARE)).toEqual({ kind: "synced" });
   });
 
   it("a computer that starts while the subscription is lapsed can stop, too", async () => {

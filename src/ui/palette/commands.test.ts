@@ -16,7 +16,7 @@ import { exportFlow, importFlow } from "../shell/fileFlows";
 import type { UiState } from "../state";
 import type { UpdateState, Updates } from "../../store/updates";
 import type { ThemeApi } from "../../design/theme/ThemeContext";
-import { ANDROID_PHONE, LINUX, MAC, MAC_STORE, MAC_STORE_ABSENT, setPlatform, WINDOWS } from "../../test/platform";
+import { ANDROID_PHONE, IPAD, LINUX, MAC, MAC_STORE, MAC_STORE_ABSENT, setPlatform, WINDOWS } from "../../test/platform";
 import { uiState } from "../../test/ui";
 import { commands as allCommands, createdItem, type Command, type CommandCtx } from "./commands";
 import { GROUP_TEXT } from "./text";
@@ -211,10 +211,12 @@ describe("commands()", () => {
   it.each([
     ["direct Mac", MAC, ["share-join"]],
     ["direct Linux", LINUX, ["share-join"]],
-    ["App Store Mac", MAC_STORE, []],
+    ["App Store Mac with sync", MAC_STORE, ["share-join"]],
+    ["App Store Mac without sync", MAC_STORE_ABSENT, []],
+    ["iPad", IPAD, []],
     ["Windows", WINDOWS, []],
     ["Android", ANDROID_PHONE, []],
-  ] as const)("has the shared plan command only in a direct build: %s", async (_name, platform, expected) => {
+  ] as const)("has the shared plan command only where plans can be shared: %s", async (_name, platform, expected) => {
     const t = await made(SMALL);
     const h = harness(t);
     setPlatform(platform);

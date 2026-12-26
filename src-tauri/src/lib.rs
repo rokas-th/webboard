@@ -125,7 +125,10 @@ fn services(
         std::sync::Arc::new(keychain::OsKeychain),
         webboard_core::sync::http_client()?,
     );
-    #[cfg(not(any(mobile, feature = "store")))]
+    #[cfg(any(
+        all(target_os = "macos", feature = "store-sync"),
+        not(any(mobile, feature = "store"))
+    ))]
     let shares = webboard_core::share::ShareClient::new(
         dir.clone(),
         std::sync::Arc::new(keychain::OsKeychain),
@@ -143,7 +146,10 @@ fn services(
         sync: commands::sync::SyncState::new(
             dir,
             client,
-            #[cfg(not(any(mobile, feature = "store")))]
+            #[cfg(any(
+                all(target_os = "macos", feature = "store-sync"),
+                not(any(mobile, feature = "store"))
+            ))]
             shares,
         ),
         #[cfg(target_os = "ios")]
@@ -332,39 +338,90 @@ pub fn run() {
             commands::sync::sync_delete_account,
             #[cfg(any(feature = "store-sync", not(any(mobile, feature = "store"))))]
             commands::sync::sync_turn_on,
-            #[cfg(not(any(mobile, feature = "store")))]
+            #[cfg(any(
+                all(target_os = "macos", feature = "store-sync"),
+                not(any(mobile, feature = "store"))
+            ))]
             commands::sync::share_list,
-            #[cfg(not(any(mobile, feature = "store")))]
+            #[cfg(any(
+                all(target_os = "macos", feature = "store-sync"),
+                not(any(mobile, feature = "store"))
+            ))]
             commands::sync::share_clear_ended_tokens,
-            #[cfg(not(any(mobile, feature = "store")))]
+            #[cfg(any(
+                all(target_os = "macos", feature = "store-sync"),
+                not(any(mobile, feature = "store"))
+            ))]
             commands::sync::share_start,
-            #[cfg(not(any(mobile, feature = "store")))]
+            #[cfg(any(
+                all(target_os = "macos", feature = "store-sync"),
+                not(any(mobile, feature = "store"))
+            ))]
             commands::sync::share_adopt,
-            #[cfg(not(any(mobile, feature = "store")))]
+            #[cfg(any(
+                all(target_os = "macos", feature = "store-sync"),
+                not(any(mobile, feature = "store"))
+            ))]
             commands::sync::share_claim,
-            #[cfg(not(any(mobile, feature = "store")))]
+            #[cfg(any(
+                all(target_os = "macos", feature = "store-sync"),
+                not(any(mobile, feature = "store"))
+            ))]
             commands::sync::share_ticket,
-            #[cfg(not(any(mobile, feature = "store")))]
+            #[cfg(any(
+                all(target_os = "macos", feature = "store-sync"),
+                not(any(mobile, feature = "store"))
+            ))]
             commands::sync::share_view,
-            #[cfg(not(any(mobile, feature = "store")))]
+            #[cfg(any(
+                all(target_os = "macos", feature = "store-sync"),
+                not(any(mobile, feature = "store"))
+            ))]
             commands::sync::share_authors,
-            #[cfg(not(any(mobile, feature = "store")))]
+            #[cfg(any(
+                all(target_os = "macos", feature = "store-sync"),
+                not(any(mobile, feature = "store"))
+            ))]
             commands::sync::share_authors_held,
-            #[cfg(not(any(mobile, feature = "store")))]
+            #[cfg(any(
+                all(target_os = "macos", feature = "store-sync"),
+                not(any(mobile, feature = "store"))
+            ))]
             commands::sync::share_invite,
-            #[cfg(not(any(mobile, feature = "store")))]
+            #[cfg(any(
+                all(target_os = "macos", feature = "store-sync"),
+                not(any(mobile, feature = "store"))
+            ))]
             commands::sync::share_cancel_invite,
-            #[cfg(not(any(mobile, feature = "store")))]
+            #[cfg(any(
+                all(target_os = "macos", feature = "store-sync"),
+                not(any(mobile, feature = "store"))
+            ))]
             commands::sync::share_edit_member,
-            #[cfg(not(any(mobile, feature = "store")))]
+            #[cfg(any(
+                all(target_os = "macos", feature = "store-sync"),
+                not(any(mobile, feature = "store"))
+            ))]
             commands::sync::share_remove_member,
-            #[cfg(not(any(mobile, feature = "store")))]
+            #[cfg(any(
+                all(target_os = "macos", feature = "store-sync"),
+                not(any(mobile, feature = "store"))
+            ))]
             commands::sync::share_remove_device,
-            #[cfg(not(any(mobile, feature = "store")))]
+            #[cfg(any(
+                all(target_os = "macos", feature = "store-sync"),
+                not(any(mobile, feature = "store"))
+            ))]
             commands::sync::share_stage,
-            #[cfg(not(any(mobile, feature = "store")))]
+            #[cfg(any(
+                all(target_os = "macos", feature = "store-sync"),
+                not(any(mobile, feature = "store"))
+            ))]
             commands::sync::share_end,
-            #[cfg(not(any(mobile, feature = "store")))]
+            #[cfg(any(
+                all(target_os = "macos", feature = "store-sync"),
+                not(any(mobile, feature = "store"))
+            ))]
             commands::sync::share_forget,
             #[cfg(feature = "store-sync")]
             commands::licence::licence_products,
@@ -525,7 +582,12 @@ mod tests {
                 super::commands::store::store_list,
                 super::commands::holidays::holidays_countries,
                 #[cfg(any(feature = "store-sync", not(any(mobile, feature = "store"))))]
-                super::commands::sync::sync_status
+                super::commands::sync::sync_status,
+                #[cfg(any(
+                    all(target_os = "macos", feature = "store-sync"),
+                    not(any(mobile, feature = "store"))
+                ))]
+                super::commands::sync::share_list
             ])
             .build(mock_context(noop_assets()))
             .expect("mock app");
@@ -1015,21 +1077,29 @@ mod tests {
         );
     }
 
+    const SHARING: &str = "#[cfg(any(all(target_os = \"macos\", feature = \"store-sync\"), not(any(mobile, feature = \"store\"))))]";
+
+    fn on_one_line(source: &str) -> String {
+        source
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .replace("( ", "(")
+            .replace(" )", ")")
+    }
+
     #[test]
-    fn run_offers_the_share_commands_only_in_direct_builds() {
-        const DIRECT: &str = "#[cfg(not(any(mobile, feature = \"store\")))]";
+    fn run_offers_the_share_commands_only_in_direct_builds_and_the_mac_store_build_with_sync() {
         let body = run_body();
         let lines: Vec<&str> = body.lines().map(str::trim).collect();
-        let named: Vec<&[&str]> = lines
-            .windows(2)
-            .filter(|w| w[1].starts_with("commands::sync::share_"))
-            .collect();
+        let named: Vec<(usize, &str)> = body.match_indices("commands::sync::share_").collect();
         assert_eq!(named.len(), 17);
-        named.into_iter().for_each(|w| {
+        named.into_iter().for_each(|(at, _)| {
+            let command = body[at..].lines().next().unwrap_or_default();
             assert_eq!(
-                w[0], DIRECT,
-                "{} is registered in a phone or store build",
-                w[1]
+                on_one_line(&attribute_above(body, at, command)),
+                SHARING,
+                "{command} is registered in a phone build or a store build without sync"
             )
         });
         assert_eq!(
@@ -1039,6 +1109,78 @@ mod tests {
                 .count(),
             33,
             "a command in commands/sync.rs is neither a sync nor a share command"
+        );
+    }
+
+    #[test]
+    fn the_share_client_and_its_commands_are_compiled_under_the_cfg_that_registers_them() {
+        let sync = on_one_line(
+            include_str!("commands/sync.rs")
+                .split_once("#[cfg(test)]")
+                .expect("commands/sync.rs has a test module")
+                .0,
+        );
+        [
+            "shares: webboard_core::share::ShareClient, }",
+            "shares: webboard_core::share::ShareClient,) -> Self",
+            "shares, }",
+            "async fn drop_left_names(&self) -> Result<()> { let joined",
+            "pub use share::*;",
+            "mod share {",
+        ]
+        .into_iter()
+        .for_each(|item| {
+            assert!(
+                sync.contains(&format!("{SHARING} {item}")),
+                "commands/sync.rs compiles `{item}` under another cfg than the share commands"
+            )
+        });
+        let without = SHARING
+            .replacen("any(", "not(any(", 1)
+            .replacen(")]", "))]", 1);
+        assert!(
+            sync.contains(&format!(
+                "{without} async fn drop_left_names(&self) -> Result<()> {{ Ok(()) }}"
+            )),
+            "a build that shares keeps the names of plans it left"
+        );
+        let services = on_one_line(source_above_these_tests());
+        [
+            "let shares = webboard_core::share::ShareClient::new(",
+            "shares,",
+        ]
+        .into_iter()
+        .for_each(|item| {
+            assert!(
+                services.contains(&format!("{SHARING} {item}")),
+                "services() builds `{item}` under another cfg than the share commands"
+            )
+        });
+    }
+
+    #[cfg(all(target_os = "macos", feature = "store-sync"))]
+    #[test]
+    fn the_mac_store_build_with_sync_keeps_a_service_that_shares() {
+        let tmp = tempfile::TempDir::new().expect("temp dir");
+        let (_app, webview) = app_with(super::services(Ok(tmp.path().to_path_buf())));
+        assert_eq!(invoke_on(&webview, "share_list"), Ok(serde_json::json!([])));
+    }
+
+    #[test]
+    fn only_the_mac_store_build_has_its_own_keychain_service() {
+        let services: Vec<String> = include_str!("keychain.rs")
+            .split("#[cfg(")
+            .filter(|part| part.contains("\nconst SERVICE: &str = "))
+            .map(|part| on_one_line(part.split_once(';').expect("a const ends").0))
+            .collect();
+        assert_eq!(
+            services,
+            [
+                "not(any(feature = \"dev-copy\", all(target_os = \"macos\", feature = \"store\"))))] const SERVICE: &str = \"org.rokass.webboard\"",
+                "feature = \"dev-copy\")] const SERVICE: &str = \"org.rokass.webboard.dev\"",
+                "all(target_os = \"macos\", feature = \"store\"))] const SERVICE: &str = \"org.rokass.webboard.store\"",
+            ],
+            "the direct, iPhone, iPad, Linux and Windows apps lose their sign-in under another service"
         );
     }
 

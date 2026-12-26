@@ -26,7 +26,7 @@ import {
   type SyncWorld,
 } from "../test/syncWorld";
 import { setScreen } from "../test/setup";
-import { IPHONE, LINUX, MAC, MAC_STORE, WINDOWS } from "../test/platform";
+import { IPHONE, LINUX, MAC, MAC_STORE, MAC_STORE_ABSENT, WINDOWS } from "../test/platform";
 import { requestWindowClose, tauri } from "../test/tauriMock";
 import { themed } from "../test/theme";
 import { clearToasts } from "../design/ui/Toast";
@@ -471,9 +471,10 @@ describe("SyncProvider", () => {
     ["macOS", MAC, 1],
     ["Linux", LINUX, 1],
     ["Windows", WINDOWS, 0],
-    ["the Mac App Store", MAC_STORE, 0],
+    ["the Mac App Store with sync", MAC_STORE, 1],
+    ["the Mac App Store without sync", MAC_STORE_ABSENT, 0],
     ["the iPhone", IPHONE, 0],
-  ] as const)("on %s it reads the list of shared plans only in a direct build", async (_, platform, reads) => {
+  ] as const)("on %s it reads the list of shared plans only where plans can be shared", async (_, platform, reads) => {
     const w = syncWorld({ platform });
     w.status = () => ({ space: null, revoked: false });
     const r = await Registry.open({ clock: fixedClock("2026-11-08", NOW) });

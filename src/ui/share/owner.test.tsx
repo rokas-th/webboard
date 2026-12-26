@@ -4,7 +4,7 @@ import type { ShareMember } from "../../services/ipc";
 import { fixedClock } from "../../services/clock";
 import { Registry } from "../../store/registry";
 import type { Platform } from "../../platform";
-import { IPAD, LINUX, MAC, MAC_STORE, setPlatform, WINDOWS } from "../../test/platform";
+import { IPAD, LINUX, MAC, MAC_STORE, MAC_STORE_ABSENT, setPlatform, WINDOWS } from "../../test/platform";
 import { HOME_PLAN, HOME_ROOM, HOME_SHARE, ShareHome } from "../../test/shareHome";
 import { argsOf, NOW, SPACE, TODAY } from "../../test/syncWorld";
 import { tauri, type Answer } from "../../test/tauriMock";
@@ -213,18 +213,36 @@ describe("sharing from the plan", () => {
   });
 
   it.each([
-    ["Windows", WINDOWS],
-    ["the Mac App Store", MAC_STORE],
-    ["the iPad", IPAD],
-  ])("%s shows nothing of it", async (_, platform) => {
-    await shown(new ShareHome(), { platform });
+    ["Windows", WINDOWS, false],
+    ["the Mac App Store without sync", MAC_STORE_ABSENT, true],
+    ["the iPad", IPAD, false],
+  ])("%s shows nothing of it", async (_, platform, local) => {
+    await shown(new ShareHome({ local }), { platform });
     expect(document.querySelector(".share-role-button")).toBeNull();
     expect(screen.queryByText(SHARE_TEXT.share)).toBeNull();
   });
 
-  it("Linux has it", async () => {
-    await shown(new ShareHome(), { platform: LINUX });
+  it.each([
+    ["Linux", LINUX],
+    ["the Mac App Store with sync", MAC_STORE],
+  ])("%s has it", async (_, platform) => {
+    await shown(new ShareHome(), { platform });
     expect(head().textContent).toBe("SHARE…");
+  });
+
+  it("says that a shared plan rests while the own subscription is over, leads to Sync, and is quiet before", async () => {
+    const { home, d } = await shared();
+    expect(within(d).queryByText(SHARE_TEXT.ownLapsedShared)).toBeNull();
+    tauri.answers.share_ticket = () => {
+      throw { code: "share.lapsed", message: "Lapsed." };
+    };
+    home.hangUp(HOME_ROOM, 4402);
+    await settle();
+    expect(within(d).getByText(SHARE_TEXT.ownLapsedShared)).toBeTruthy();
+    expect(within(d).queryByText(SHARE_TEXT.lapsed)).toBeNull();
+    await click(button(SHARE_TEXT.openSync, d));
+    expect(screen.queryByRole("dialog", { name: TITLE })).toBeNull();
+    expect(document.querySelector("[data-settings-modal]")).not.toBeNull();
   });
 });
 

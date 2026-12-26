@@ -5,7 +5,7 @@ import type { GuestMembership, GuestRole, ShareMember } from "../../services/ipc
 import type { Platform } from "../../platform";
 import { Registry } from "../../store/registry";
 import { fakeFactory, type FakeFactory, type FakeProvider } from "../../test/fakeProvider";
-import { IPAD, LINUX, MAC, MAC_STORE, WINDOWS } from "../../test/platform";
+import { IPAD, LINUX, MAC, MAC_STORE, MAC_STORE_ABSENT, WINDOWS } from "../../test/platform";
 import { argsOf, fail, NOW, seedPlan, syncWorld, TODAY, type Err, type SyncWorld } from "../../test/syncWorld";
 import { tauri } from "../../test/tauriMock";
 import { withSync } from "../../test/withSync";
@@ -161,7 +161,7 @@ describe("the Shared section", () => {
   });
 
   it.each([
-    ["App Store Mac", MAC_STORE],
+    ["App Store Mac without sync", MAC_STORE_ABSENT],
     ["Windows", WINDOWS],
     ["iPad", IPAD],
   ])("shows nothing about sharing on %s", async (_, platform) => {
@@ -171,8 +171,11 @@ describe("the Shared section", () => {
     expect(tauri.calls.filter((c) => c.cmd.startsWith("share_"))).toEqual([]);
   });
 
-  it("is on Linux too", async () => {
-    await shown({ list: () => [], plans: false, platform: LINUX });
+  it.each([
+    ["Linux", LINUX],
+    ["the App Store Mac with sync", MAC_STORE],
+  ])("is on %s too", async (_, platform) => {
+    await shown({ list: () => [], plans: false, platform });
     expect(within(section()).getByText(SHARE_TEXT.none)).toBeTruthy();
   });
 

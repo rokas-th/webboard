@@ -230,6 +230,7 @@ export class ShareManager {
   private readonly counts = new Map<string, number>();
   private readonly countFaults = new Map<string, string>();
   private readonly mine: OwnShares;
+  private readonly lapsed = new Set<string>();
   private loading = new Set<string>();
   private offs: (() => void)[] = [];
   private shares: readonly Membership[] = [];
@@ -316,7 +317,12 @@ export class ShareManager {
     this.running = true;
     this.offs.push(this.deps.onlineChange(() => this.emit()));
     this.offs.push(this.deps.awake(() => this.links.wake()));
-    this.offs.push(this.deps.own.subscribe(() => this.emit()));
+    this.offs.push(
+      this.deps.own.subscribe(() => {
+        this.resume();
+        this.emit();
+      }),
+    );
     this.offs.push(
       this.registry.subscribe(() => {
         if (gen !== this.gen) return;
@@ -330,6 +336,17 @@ export class ShareManager {
   stop(): void {
     this.teardown();
     this.emit();
+  }
+
+  private resume(): void {
+    this.shares.forEach((m) => {
+      if (m.kind !== "owner") return;
+      const own = this.deps.own.ownRoom(m.plan);
+      if (own?.fault === "lapsed") this.lapsed.add(m.shareId);
+      if (own?.synced !== true || !this.lapsed.delete(m.shareId)) return;
+      const link = this.links.get(m.shareId);
+      if (link?.fault?.code === "lapsed" && !link.stopped) this.links.schedule(link, 0);
+    });
   }
 
   async refresh(): Promise<void> {
@@ -925,6 +942,7 @@ export class ShareManager {
     this.mine.reset();
     this.offs.splice(0).forEach((off) => off());
     this.links.all().forEach((l) => this.drop(l));
+    this.lapsed.clear();
     this.loading = new Set();
     this.turns = new Map();
     this.unread = null;

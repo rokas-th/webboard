@@ -23,6 +23,7 @@ import { WordedError } from "../../services/appError";
 import { openLink } from "../../services/links";
 import { syncHeld, type LicenceView } from "../../sync/licence";
 import { chipText, type SyncState } from "../../sync/manager";
+import { shareOffered } from "../../sync/offered";
 import { useJoined, useLicence, useSyncRegistry, useSyncState } from "../../sync/SyncProvider";
 import { Dialog } from "../common/Dialog";
 import { inFlight } from "../../design/ui/inFlight";
@@ -32,6 +33,8 @@ import { OutLink } from "../common/OutLink";
 import { Sheet } from "../common/Sheet";
 import { toast } from "../../design/ui/Toast";
 import { useDateStyle } from "../DeviceProvider";
+import { SHARE_TEXT } from "../share/text";
+import { useUiValue } from "../state";
 import { enrolThenRestart, PaneFailures, usePaneCommand } from "./command";
 import { DevicesPane } from "./DevicesPane";
 import { CodePane } from "./PairPane";
@@ -211,7 +214,7 @@ const deleteAsk = (lines: readonly string[]): NativeAsk => ({
 });
 
 function DeleteConfirm(p: { frame: "dialog" | "sheet"; unsubscribed: boolean; busy: boolean; onDelete(): void; onClose(): void }) {
-  const lines = p.unsubscribed ? [STORE_TEXT.deleteLine] : [STORE_TEXT.deleteLine, STORE_TEXT.deleteSubscription];
+  const lines = [STORE_TEXT.deleteLine, ...(shareOffered() ? [STORE_TEXT.deleteShares] : []), ...(p.unsubscribed ? [] : [STORE_TEXT.deleteSubscription])];
   const [ask] = useState(() => deleteAsk(lines));
   if (usesNativeAlert()) return <NativeConfirm ask={ask} run={p.onDelete} onClose={p.onClose} />;
   const body: ReactNode = (
@@ -239,6 +242,20 @@ function DeleteConfirm(p: { frame: "dialog" | "sheet"; unsubscribed: boolean; bu
     <Dialog label={STORE_TEXT.deleteTitle} onClose={p.onClose}>
       {body}
     </Dialog>
+  );
+}
+
+function Invited() {
+  const { setUi } = useUiValue();
+  return (
+    <>
+      <p className="sync-store-line">{STORE_TEXT.invited}</p>
+      <div className="sync-buttons">
+        <button type="button" onClick={() => setUi({ settings: null, dialog: { t: "share-join" } })}>
+          {SHARE_TEXT.open}
+        </button>
+      </div>
+    </>
   );
 }
 
@@ -389,6 +406,7 @@ export function StorePane(p: { frame: "dialog" | "sheet"; claim: boolean }) {
       await licence.read();
     });
 
+  const sharing = shareOffered();
   const deletable = hasAccount(joined) && shown.k !== "waiting" && shown.k !== "signed-out";
   const problems = view.problems.map(storeWhole);
   const stopped = shown.k === "signed-out" && state.kind === "error" ? [faultWhole(state) ?? chipText(state, () => null)] : [];
@@ -445,7 +463,7 @@ export function StorePane(p: { frame: "dialog" | "sheet"; claim: boolean }) {
               </p>
             )}
             <ul className="sync-benefits">
-              {STORE_TEXT.benefits.map((line) => (
+              {[...STORE_TEXT.benefits, ...(sharing ? [STORE_TEXT.benefitShare] : [])].map((line) => (
                 <li key={line}>{line}</li>
               ))}
             </ul>
@@ -466,6 +484,7 @@ export function StorePane(p: { frame: "dialog" | "sheet"; claim: boolean }) {
                 {STORE_TEXT.nothingRestored}
               </p>
             )}
+            {sharing && <Invited />}
             {hasAccount(joined) ? <p className="sync-store-line dim">{STORE_TEXT.oneAccount}</p> : <LinkClaim asked={p.claim} busy={cmd.busy} onClaim={claim} />}
           </>
         )}

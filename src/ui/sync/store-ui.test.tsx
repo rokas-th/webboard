@@ -13,6 +13,7 @@ import { emitFromRust, hold, listenerCount, tauri, type Answer } from "../../tes
 import { themed } from "../../test/theme";
 import type { LegalUrls } from "../common/legal";
 import { clearToasts } from "../../design/ui/Toast";
+import { SHARE_TEXT } from "../share/text";
 import { Shell } from "../shell/Shell";
 import * as tauriEvent from "../../test/tauriMock";
 import { LegalLinks } from "./StorePane";
@@ -110,6 +111,8 @@ async function mount(o: Opts = {}): Promise<{ w: SyncWorld; f: FakeFactory }> {
     answers: {
       licence_status: () => status(null),
       licence_products: () => ({ products: [MONTH, YEAR], missing: [] }),
+      share_list: () => [],
+      share_clear_ended_tokens: () => null,
       sync_devices: () => [{ id: "dev-A", name: "Mac", createdAt: 0, lastSeenAt: NOW, current: true }],
       sync_turn_on: () => {
         w.status = () => ({ space: ACCOUNT, revoked: false });
@@ -190,6 +193,35 @@ describe("the offer in a store build", () => {
     await mount({ space: ON, answers: { sync_ticket: fail({ code: "sync.lapsed", message: "x" }), licence_status: () => status(EMPTY) } });
     expect(within(store()).getByText(STORE_TEXT.lapsedTitle)).toBeTruthy();
     expect(settings().querySelector(".sync-message")).toBeNull();
+  });
+
+  it.each([
+    ["without an account", NONE],
+    ["with a lapsed account", OFF],
+  ])("a person invited to a shared plan finds the way in %s, and it asks for no account, purchase or link code", async (_, space) => {
+    await mount({ space });
+    expect(kind()).toBe("offer");
+    expect(within(store()).getByText(STORE_TEXT.invited)).toBeTruthy();
+    await press(SHARE_TEXT.open);
+    const join = screen.getByRole("dialog", { name: SHARE_TEXT.joinTitle });
+    expect(document.querySelector(".sync-store")).toBeNull();
+    expect(within(join).getByText(SHARE_TEXT.joinText)).toBeTruthy();
+    tauri.answers.share_claim = fail({ code: "share.bad_code", message: "The code is wrong, used or expired." });
+    act(() => {
+      fireEvent.change(within(join).getByLabelText(SHARE_TEXT.joinCode), { target: { value: "ABCD-EFGH-JKLM" } });
+    });
+    await click(within(join).getByRole("button", { name: SHARE_TEXT.joinConfirm }));
+    expect(calls("share_claim")).toHaveLength(1);
+    expect(tauri.calls.filter((c) => ["sync_create_account", "sync_link_claim", "licence_purchase", "licence_restore"].includes(c.cmd))).toEqual([]);
+  });
+
+  it("names sharing on the Mac, and never on the iPhone or iPad", async () => {
+    await mount();
+    expect(within(store()).getByText(STORE_TEXT.benefitShare)).toBeTruthy();
+    cleanup();
+    await mount({ platform: IPAD });
+    expect(kind()).toBe("offer");
+    expect([STORE_TEXT.benefitShare, STORE_TEXT.invited, SHARE_TEXT.open].filter((t) => within(store()).queryByText(t) !== null)).toEqual([]);
   });
 
   it("an account that never bought sees the first offer", async () => {
@@ -695,6 +727,17 @@ describe("a subscribed account", () => {
     expect(within(confirm()).getAllByRole("button", { name: "Close" })).toHaveLength(1);
     await click(within(confirm()).getByRole("button", { name: "Cancel" }));
     expect([screen.queryByRole("dialog", { name: STORE_TEXT.deleteTitle }), calls("sync_delete_account"), kind()]).toEqual([null, [], "subscribed"]);
+  });
+
+  it.each([
+    ["the Mac", MAC_STORE, 1],
+    ["the iPad", IPAD, 0],
+  ])("on %s the question names what happens to shared plans only where plans can be shared", async (_, platform, lines) => {
+    await paid({}, platform);
+    await press(STORE_TEXT.deleteAccount);
+    const asked = platform === IPAD ? JSON.stringify(calls("alert_ask")) : String(confirm().textContent);
+    expect(asked).toContain(STORE_TEXT.deleteLine);
+    expect(asked.includes(STORE_TEXT.deleteShares) ? 1 : 0).toBe(lines);
   });
 
   it("Delete account erases it and returns to the offer", async () => {

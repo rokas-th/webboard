@@ -71,6 +71,7 @@ export const share = {
   pending: "Another of your computers is setting up the sharing. This one will join in a minute.",
   cancelStart: "Do not share from here",
   ownLapsed: "Your subscription has ended. Renew it to share.",
+  ownLapsedShared: "Your subscription has ended, so this plan is not syncing with the people you invited. Sharing goes on when you renew it.",
   ownDeviceRemoved: "This computer was removed from the sharing of this plan. Changes from others do not arrive here directly.",
   connectToShare: "Connect to the internet to share this plan.",
   connectToStop: "Connect to the internet to stop sharing.",
