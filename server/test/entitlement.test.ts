@@ -53,11 +53,14 @@ function purchase(partial: Partial<SourceInput> = {}): SourceInput {
   };
 }
 
-function request(path: string, init: { method?: string; token?: string; body?: unknown } = {}): Request {
+function request(path: string, init: { method?: string; token?: string; body?: unknown; client?: string } = {}): Request {
   addresses += 1;
   const headers = new Headers({ 'CF-Connecting-IP': 'client-' + addresses });
   if (init.token !== undefined) {
     headers.set('Authorization', 'Bearer ' + init.token);
+  }
+  if (init.client !== undefined) {
+    headers.set('x-webboard-client', init.client);
   }
   const body = init.body === undefined ? undefined : JSON.stringify(init.body);
   if (body !== undefined) {
@@ -66,7 +69,7 @@ function request(path: string, init: { method?: string; token?: string; body?: u
   return new Request(ORIGIN + path, { method: init.method ?? 'GET', headers, body });
 }
 
-function send(path: string, init: { method?: string; token?: string; body?: unknown } = {}): Promise<Response> {
+function send(path: string, init: { method?: string; token?: string; body?: unknown; client?: string } = {}): Promise<Response> {
   return exports.default.fetch(request(path, init));
 }
 
@@ -443,6 +446,26 @@ describe('retention', () => {
     expect(await links(first.account)).toBe(0);
     expect((await roomState(plan)).tables).toEqual(['gone']);
     await refused(await send('/v1/entitlement', { token: first.token }), 401, UNKNOWN_DEVICE);
+  });
+
+  it('tells a client of protocol 1 when the server copy is erased, only while the account holds nothing, and older clients nothing new', async () => {
+    const first = await newAccount();
+    const answered = async (client?: string): Promise<Record<string, unknown>> => json(await send('/v1/entitlement', { token: first.token, client }));
+    const PROTOCOL_1 = '1.2.0; protocol=1';
+    expect(await answered(PROTOCOL_1)).not.toHaveProperty('eraseAt');
+    await record(first.account, purchase());
+    expect(await answered(PROTOCOL_1)).not.toHaveProperty('eraseAt');
+    const lapsedAt = Date.now();
+    await record(first.account, purchase({ state: 'lapsed', until: lapsedAt - DAY, eventAt: lapsedAt + 1 }), lapsedAt);
+    expect((await answered(PROTOCOL_1)).eraseAt).toBe(lapsedAt + RETENTION_MS);
+    expect(Object.keys(await answered()).sort()).toEqual(['deviceLimit', 'devices', 'linkId', 'products', 'sources']);
+    await runInDurableObject(stubOf(first.account), (_space, state) => {
+      state.storage.sql.exec("DELETE FROM meta WHERE key = 'lapsed_at'");
+    });
+    expect((await answered(PROTOCOL_1)).eraseAt).toBeGreaterThanOrEqual(lapsedAt + RETENTION_MS);
+    await record(first.account, purchase({ id: 'manual:back', eventAt: Date.now() + 1 }));
+    expect(await answered(PROTOCOL_1)).not.toHaveProperty('eraseAt');
+    expect(await json(await send('/v1/entitlement', { token: await enrol(), client: PROTOCOL_1 }))).not.toHaveProperty('eraseAt');
   });
 
   it('a purchase that comes back before 90 days clears the lapse', async () => {

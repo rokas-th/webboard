@@ -232,8 +232,8 @@ export class Space extends DurableObject<Env> {
     });
   }
 
-  async entitlement(token: string): Promise<Result<EntitlementAnswer>> {
-    return auth.entitlementFor(this.ctx.storage, Date.now(), token);
+  async entitlement(token: string, dated: boolean): Promise<Result<EntitlementAnswer>> {
+    return auth.entitlementFor(this.ctx.storage, Date.now(), token, dated);
   }
 
   async recordSource(input: SourceInput, now: number): Promise<'stored' | 'stale'> {

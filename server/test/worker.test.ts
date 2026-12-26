@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { randomBase64url } from '../src/auth';
 import { handle } from '../src/index';
 import { DEVICE_HEADER } from '../src/limits';
+import { CLIENT_HEADER, LOWEST_PROTOCOL } from '../src/protocol';
 import type { Room } from '../src/room';
 import type { Space } from '../src/space';
 import { connectDoc, type TestClient } from './client';
@@ -121,6 +122,64 @@ async function claimed(code: string): Promise<void> {
 }
 
 const FAILED = { error: 'internal', message: 'The sync server could not finish this request. Try again later.' };
+
+const TOO_OLD = { error: 'update_required', message: 'This WebBoard is too old for the sync server. Update WebBoard on this device.' };
+
+describe('the client version', () => {
+  const asked = (path: string, client: string | null, lowest: number, call: Call = {}): Promise<Response> =>
+    handle(request(path, { ip: '198.51.100.7', ...call, headers: client === null ? {} : { [CLIENT_HEADER]: client } }), env, undefined, lowest);
+
+  it('refuses nobody today, with or without the header', async () => {
+    expect(LOWEST_PROTOCOL).toBe(0);
+    for (const client of [null, '1.1.1; protocol=0', '1.2.0; protocol=1', '1.2.0-beta.1; protocol=7']) {
+      const response = await send('/devices', { ip: '198.51.100.7', headers: client === null ? {} : { [CLIENT_HEADER]: client } });
+      await refused(response, 401, UNKNOWN_DEVICE);
+    }
+  });
+
+  it('refuses every route of a client below the lowest protocol, also the tickets that open a socket', async () => {
+    const doc = newDoc();
+    const calls: [string, Call][] = [
+      ['/ticket', { method: 'POST', token: 'x', body: { doc } }],
+      ['/v1/shares/s-AAAAAAAAAAA/ticket', { method: 'POST', token: 'x' }],
+      ['/v1/entitlement', { token: 'x' }],
+      ['/space', { method: 'POST', token: SECRET, body: {} }],
+    ];
+    for (const [path, call] of calls) {
+      await refused(await asked(path, null, 1, call), 403, TOO_OLD);
+      await refused(await asked(path, '9.9.9; protocol=1', 2, call), 403, TOO_OLD);
+      expect(await json(await asked(path, '0.0.1; protocol=2', 2, call))).not.toMatchObject({ error: 'update_required' });
+    }
+  });
+
+  it('still takes what the App Store sends, which names no client', async () => {
+    const response = await asked('/v1/apple/notifications', null, 5, { method: 'POST', body: {} });
+    expect(response.status).toBe(400);
+    expect(await json(response)).toMatchObject({ error: 'bad_request' });
+  });
+
+  it('refuses a header it cannot read, and neither logs nor stores what it reads', async () => {
+    for (const client of ['1.2.0', 'protocol=1', '1.2.0; protocol=-1', '1.2.0; protocol=1; os=ios', '']) {
+      const response = await asked('/devices', client, 0);
+      expect([client, response.status, await json(response)]).toMatchObject([client, 400, { error: 'bad_request' }]);
+    }
+    const logs = (['log', 'info', 'warn', 'error', 'debug'] as const).map((level) => vi.spyOn(console, level));
+    const device = newDevice();
+    const client = '7.65.4321; protocol=1';
+    const enrolled = await send('/space', { method: 'POST', token: SECRET, body: { deviceId: device, deviceName: 'Mac' }, ip: '198.51.100.8', headers: { [CLIENT_HEADER]: client } });
+    expect(enrolled.status).toBe(200);
+    expect(logs.flatMap((log) => log.mock.calls)).toEqual([]);
+    const cells = await runInDurableObject(env.Space.getByName('space'), (_space, state) =>
+      state.storage.sql
+        .exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_%' ESCAPE '\\' AND name NOT LIKE 'sqlite%'")
+        .toArray()
+        .flatMap(({ name }) => state.storage.sql.exec(`SELECT * FROM ${String(name)}`).toArray())
+        .flatMap((row) => Object.values(row).map(String)),
+    );
+    expect(cells.filter((cell) => cell.includes('7.65'))).toEqual([]);
+    vi.restoreAllMocks();
+  });
+});
 
 describe('the worker', () => {
   const clients: TestClient[] = [];
