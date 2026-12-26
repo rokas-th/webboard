@@ -40,9 +40,9 @@
   "sync.chip.listTooLarge": "The plan list is too large to sync",
   "sync.chip.tooLarge(null)": "Too large to sync: a plan",
   "sync.chip.tooLarge(\"Survey\")": "Too large to sync: Survey",
-  "sync.fault.tooLargeHeld": "This plan is too large to sync. It keeps working on this device, but its changes are no longer sent. “Duplicate plan…” makes a smaller copy without the history, and the copy syncs.",
+  "sync.fault.tooLargeHeld": "This plan is too large to sync. It keeps working on this device, but its changes are no longer sent, and changes from your other devices no longer arrive here. “Duplicate plan…” makes a smaller copy without the history, and the copy syncs.",
   "sync.fault.tooLargeMissing": "This plan is too large to send to this device. On a device that has it, “Duplicate plan…” makes a smaller copy without the history, and the copy syncs.",
-  "sync.fault.tooLargeIndex": "The plan list is too large to sync. Plans keep working on this device.",
+  "sync.fault.tooLargeIndex": "The plan list is too large to sync. Plans keep working on this device, but changes to the list are no longer sent, and changes from your other devices no longer arrive here.",
   "sync.fault.rejected(null)": "The server refused a change from this device. Update WebBoard, then try again.",
   "sync.fault.rejected(\"Survey\")": "The server refused a change to “Survey” from this device. Update WebBoard, then try again.",
   "sync.fault.store(null)": "The server could not store a change from this device. Try again.",
@@ -149,6 +149,6 @@
   "sync.access.grace(null)": "The last payment failed; the App Store tries again.",
   "sync.access.grace(\"3 Nov 2026\")": "The last payment failed; the App Store tries again. Paid until 3 Nov 2026.",
   "sync.chip.accountFull": "No space left in the sync account",
-  "sync.fault.accountFull": "This sync account has no space left on the server. This plan keeps working on this device, but its changes are no longer sent. Delete plans you no longer need forever from the Trash, then try again.",
+  "sync.fault.accountFull": "This sync account has no space left on the server. This plan keeps working on this device, but its changes are no longer sent, and changes from your other devices no longer arrive here. Delete plans you no longer need forever from the Trash, then try again.",
   "sync.store.erased(\"3 Nov 2026\")": "The server deletes its copy on 3 Nov 2026. The plans on your devices stay."
 }

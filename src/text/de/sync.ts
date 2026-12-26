@@ -53,10 +53,10 @@ export const sync: SyncText = {
     accountFull: "Kein Platz mehr im Sync-Konto",
   },
   fault: {
-    tooLargeHeld: `Dieser Plan ist zu gross zum Synchronisieren. Auf diesem Gerät funktioniert er weiter, aber Änderungen daran werden nicht mehr gesendet. ${q("Plan duplizieren…")} erstellt eine kleinere Kopie ohne den Verlauf, und die Kopie wird synchronisiert.`,
+    tooLargeHeld: `Dieser Plan ist zu gross zum Synchronisieren. Auf diesem Gerät funktioniert er weiter, aber Änderungen daran werden nicht mehr gesendet, und Änderungen von Ihren anderen Geräten kommen hier nicht mehr an. ${q("Plan duplizieren…")} erstellt eine kleinere Kopie ohne den Verlauf, und die Kopie wird synchronisiert.`,
     tooLargeMissing: `Dieser Plan ist zu gross, um ihn an dieses Gerät zu senden. Auf einem Gerät, das ihn hat, erstellt ${q("Plan duplizieren…")} eine kleinere Kopie ohne den Verlauf, und die Kopie wird synchronisiert.`,
-    tooLargeIndex: "Die Planliste ist zu gross zum Synchronisieren. Auf diesem Gerät funktionieren die Pläne weiter.",
-    accountFull: "Dieses Sync-Konto hat auf dem Server keinen Platz mehr. Dieser Plan funktioniert auf diesem Gerät weiter, aber Änderungen daran werden nicht mehr gesendet. Löschen Sie Pläne, die Sie nicht mehr brauchen, endgültig aus dem Papierkorb und versuchen Sie es dann erneut.",
+    tooLargeIndex: "Die Planliste ist zu gross zum Synchronisieren. Auf diesem Gerät funktionieren die Pläne weiter, aber Änderungen an der Liste werden nicht mehr gesendet, und Änderungen von Ihren anderen Geräten kommen hier nicht mehr an.",
+    accountFull: "Dieses Sync-Konto hat auf dem Server keinen Platz mehr. Dieser Plan funktioniert auf diesem Gerät weiter, aber Änderungen daran werden nicht mehr gesendet, und Änderungen von Ihren anderen Geräten kommen hier nicht mehr an. Löschen Sie Pläne, die Sie nicht mehr brauchen, endgültig aus dem Papierkorb und versuchen Sie es dann erneut.",
     rejected: (plan) => `Der Server hat eine Änderung${plan === null ? "" : ` an ${q(plan)}`} von diesem Gerät abgelehnt. Aktualisieren Sie WebBoard und versuchen Sie es erneut.`,
     store: (plan) =>
       plan === null

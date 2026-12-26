@@ -2319,7 +2319,7 @@ describe("PhoneShell sync (Task 6.7 Step 2)", () => {
   const NAMES = { P: "Launch", L: "Alpha", P2: "Pod" };
   const REMOVED = "This device was removed from the space. Its plans are read-only. Export saves changes the server never received.";
   const NO_KEY = "This device has no sync key. Join the space again with a pairing code.";
-  const TOO_LARGE_HELD = "This plan is too large to sync. It keeps working on this device, but its changes are no longer sent. “Duplicate plan…” makes a smaller copy without the history, and the copy syncs.";
+  const TOO_LARGE_HELD = "This plan is too large to sync. It keeps working on this device, but its changes are no longer sent, and changes from your other devices no longer arrive here. “Duplicate plan…” makes a smaller copy without the history, and the copy syncs.";
   const TOO_LARGE_MISSING = "This plan is too large to send to this device. On a device that has it, “Duplicate plan…” makes a smaller copy without the history, and the copy syncs.";
   const REJECTED = "The server refused a change from this device. Update WebBoard, then try again.";
   const NOT_IN_SPACE = "Not in the space — set up sync again";
@@ -2666,7 +2666,7 @@ describe("PhoneShell sync (Task 6.7 Step 2)", () => {
       await deep();
       expect(stripText().startsWith("The plan list is too large to sync")).toBe(true);
       const row = await syncRow("The plan list is too large to sync");
-      expect(messages(row)).toEqual(["The plan list is too large to sync. Plans keep working on this device."]);
+      expect(messages(row)).toEqual(["The plan list is too large to sync. Plans keep working on this device, but changes to the list are no longer sent, and changes from your other devices no longer arrive here."]);
       expect(names(row)).toEqual(["Try again", "Open sync"]);
     });
 

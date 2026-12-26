@@ -573,7 +573,7 @@ describe("SyncManager: closes", () => {
     expect(errorOf(m.state())).toMatchObject({
       code: "too-large",
       doc: "P",
-      message: "This plan is too large to sync. It keeps working on this device, but its changes are no longer sent. “Duplicate plan…” makes a smaller copy without the history, and the copy syncs.",
+      message: "This plan is too large to sync. It keeps working on this device, but its changes are no longer sent, and changes from your other devices no longer arrive here. “Duplicate plan…” makes a smaller copy without the history, and the copy syncs.",
     });
     expect(chipText(m.state(), NAME(r))).toBe("Too large to sync: Launch");
     await stopped(f, "P");
@@ -643,7 +643,7 @@ describe("SyncManager: closes", () => {
   it("a 4413 on the plan list shows too-large", async () => {
     const { r, f, m } = await syncedStart();
     prov(f, IX).closeWith(4413, "Too large to sync");
-    expect(errorOf(m.state())).toMatchObject({ code: "too-large", doc: IX, message: "The plan list is too large to sync. Plans keep working on this device." });
+    expect(errorOf(m.state())).toMatchObject({ code: "too-large", doc: IX, message: "The plan list is too large to sync. Plans keep working on this device, but changes to the list are no longer sent, and changes from your other devices no longer arrive here." });
     expect(chipText(m.state(), NAME(r))).toBe("The plan list is too large to sync");
     await stopped(f, IX);
   });

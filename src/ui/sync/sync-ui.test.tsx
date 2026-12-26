@@ -46,7 +46,7 @@ const NEEDS = "Needs a connection to the server.";
 const INCOMPLETE = "This plan has not arrived yet; it opens once it syncs.";
 const NO_KEY = "This device has no sync key. Join the space again with a pairing code.";
 const NOT_CONFIGURED = "Sync is not set up on the server: its owner runs wrangler secret put SETUP_SECRET.";
-const TOO_LARGE_HELD = "This plan is too large to sync. It keeps working on this device, but its changes are no longer sent. “Duplicate plan…” makes a smaller copy without the history, and the copy syncs.";
+const TOO_LARGE_HELD = "This plan is too large to sync. It keeps working on this device, but its changes are no longer sent, and changes from your other devices no longer arrive here. “Duplicate plan…” makes a smaller copy without the history, and the copy syncs.";
 const TOO_LARGE_MISSING = "This plan is too large to send to this device. On a device that has it, “Duplicate plan…” makes a smaller copy without the history, and the copy syncs.";
 const REJECTED = "The server refused a change from this device. Update WebBoard, then try again.";
 const STORE = "The server could not store a change from this device. Try again.";
@@ -1589,7 +1589,7 @@ describe("plan errors in the dialog", () => {
     await settle();
     expect(within(toolbar()).getByRole("button", { name: "The plan list is too large to sync" })).toBe(chip());
     await openChip();
-    expect(messageText()).toEqual(["The plan list is too large to sync. Plans keep working on this device."]);
+    expect(messageText()).toEqual(["The plan list is too large to sync. Plans keep working on this device, but changes to the list are no longer sent, and changes from your other devices no longer arrive here."]);
     expect(buttonNames(dialog(), ACTION_NAMES)).toEqual(["Try again"]);
   });
 
