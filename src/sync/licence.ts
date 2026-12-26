@@ -19,6 +19,7 @@ export interface RefusedCommand {
   lines: readonly string[];
   buying: boolean;
   unfinished: boolean;
+  newAccount: boolean;
 }
 
 const UNREAD: LicenceView = { read: false, entitlement: null, claimable: false, problems: [], unverified: null, pending: false, deaf: null, unsettled: null, refused: null };

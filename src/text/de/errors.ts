@@ -49,6 +49,8 @@ export const BY_CODE: Readonly<Record<string, German>> = {
   "licence.first_space": "Dieses Gerät synchronisiert in einem Space, der kein Abo braucht. Hier gibt es nichts zu kaufen oder wiederherzustellen.",
   "licence.held_elsewhere":
     "Dieser Kauf gehört zu einem anderen Sync-Konto. Wählen Sie auf einem Gerät mit diesem Konto «Gerät hinzufügen» und geben Sie den Kopplungscode hier ein.",
+  "licence.link_choice":
+    "Dieser Kauf wurde für ein Sync-Konto gemacht, das ein anderes Gerät verwendet. Wählen Sie dort «Gerät hinzufügen» und geben Sie den Kopplungscode hier ein.",
   "licence.link_needed":
     "Dieser Kauf wurde für ein Sync-Konto gemacht, das ein anderes Gerät verwendet. Wählen Sie dort «Gerät hinzufügen» und geben Sie den Kopplungscode hier ein.",
   "licence.network": "Der App Store ist nicht erreichbar. Prüfen Sie die Verbindung und versuchen Sie es erneut.",
@@ -114,6 +116,7 @@ export const BY_CODE: Readonly<Record<string, German>> = {
   "sync.http": UNREACHABLE,
   "sync.io": "Der Stand der Synchronisierung konnte auf diesem Gerät nicht gelesen oder gespeichert werden.",
   "sync.lapsed": "Dieses Konto hat kein WebBoard Sync. Schliessen Sie ein Abo ab oder stellen Sie Ihre Käufe wieder her.",
+  "sync.link_choice": "Dieser Kauf wurde für ein Sync-Konto gemacht, das ein anderes Gerät verwendet.",
   "sync.link_needed": "Dieser Kauf wurde für ein Sync-Konto gemacht, das ein anderes Gerät verwendet.",
   "sync.not_configured": "Auf dem Server ist die Synchronisierung nicht eingerichtet.",
   "sync.not_joined": "Dieses Gerät ist noch in keinem Space. Richten Sie die Synchronisierung ein oder verbinden Sie es mit einem Code.",

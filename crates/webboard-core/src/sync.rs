@@ -949,6 +949,9 @@ impl SyncClient {
             (409, _) if body.error == "link_needed" => {
                 SyncError::new("sync.link_needed", body.message)
             }
+            (409, _) if body.error == "link_choice" => {
+                SyncError::new("sync.link_choice", body.message)
+            }
             (400, _) if body.error == "bad_proof" => SyncError::new("sync.bad_proof", body.message),
             (500, _) if body.error == "apple_not_configured" => {
                 SyncError::new("sync.apple_not_configured", body.message)
@@ -1209,13 +1212,14 @@ impl SyncClient {
         server: &str,
         jws: &str,
         device: &Device,
+        new_account: bool,
     ) -> Result<SpaceInfo, SyncError> {
         let server = self.ready(server).await?;
         let url = endpoint(&server, &["v1", "apple", "claim"])?;
         let request = self
             .http
             .post(url.clone())
-            .json(&serde_json::json!({ "jws": jws, "device": device }));
+            .json(&serde_json::json!({ "jws": jws, "device": device, "newAccount": new_account }));
         let joined: Joined = self.exchange_purchase(&url, request, Caller::Setup).await?;
         if joined.account == ORIGINAL_SPACE {
             return Err(answered_fault(http(
@@ -4031,29 +4035,31 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_claim_joins_the_account_with_sync_on_and_sends_no_token() {
-        let mut f = Fixture::new().await;
-        let claim = f
-            .server
-            .mock("POST", "/v1/apple/claim")
-            .match_header("authorization", Matcher::Missing)
-            .match_body(Matcher::Json(
-                json!({ "jws": JWS, "device": device_json() }),
-            ))
-            .with_status(200)
-            .with_body(account_joined().to_string())
-            .expect(1)
-            .create_async()
-            .await;
-        let space = f
-            .client()
-            .apple_claim(&f.url(), JWS, &device())
-            .await
-            .expect("claimed");
-        claim.assert_async().await;
-        assert_eq!(space, f.account_space(false));
-        assert_eq!(f.account_token().as_deref(), Some(ACCT_TOKEN));
-        assert_eq!(f.stored().get("syncOff"), None);
+    async fn a_claim_joins_the_account_with_sync_on_and_sends_the_choice_but_no_token() {
+        for new_account in [false, true] {
+            let mut f = Fixture::new().await;
+            let claim = f
+                .server
+                .mock("POST", "/v1/apple/claim")
+                .match_header("authorization", Matcher::Missing)
+                .match_body(Matcher::Json(
+                    json!({ "jws": JWS, "device": device_json(), "newAccount": new_account }),
+                ))
+                .with_status(200)
+                .with_body(account_joined().to_string())
+                .expect(1)
+                .create_async()
+                .await;
+            let space = f
+                .client()
+                .apple_claim(&f.url(), JWS, &device(), new_account)
+                .await
+                .expect("claimed");
+            claim.assert_async().await;
+            assert_eq!(space, f.account_space(false));
+            assert_eq!(f.account_token().as_deref(), Some(ACCT_TOKEN));
+            assert_eq!(f.stored().get("syncOff"), None);
+        }
     }
 
     #[tokio::test]
@@ -4068,7 +4074,7 @@ mod tests {
                 .await;
             let e = f
                 .client()
-                .apple_claim(&f.url(), JWS, &device())
+                .apple_claim(&f.url(), JWS, &device(), false)
                 .await
                 .expect_err("a refused answer");
             assert_eq!(e.code, "sync.server_error", "{answer}: {e:?}");
@@ -4189,6 +4195,11 @@ mod tests {
                 err("sync.link_needed", "In use on another device."),
             ),
             (
+                409,
+                json!({ "error": "link_choice", "message": "Named, in use." }),
+                err("sync.link_choice", "Named, in use."),
+            ),
+            (
                 403,
                 json!({ "error": "device_removed", "message": "This device was removed." }),
                 err("sync.device_removed", "This device was removed."),
@@ -4206,7 +4217,9 @@ mod tests {
             let mut f = Fixture::new().await;
             f.answer("POST", "/v1/apple/claim", status, body).await;
             assert_eq!(
-                f.client().apple_claim(&f.url(), JWS, &device()).await,
+                f.client()
+                    .apple_claim(&f.url(), JWS, &device(), false)
+                    .await,
                 Err(expected)
             );
             assert_eq!(f.sync_json(), None);
@@ -4219,7 +4232,7 @@ mod tests {
         let none = f.nothing().await;
         assert_eq!(
             f.client()
-                .apple_claim("https://example.org", JWS, &device())
+                .apple_claim("https://example.org", JWS, &device(), false)
                 .await,
             Err(err(
                 "sync.host",

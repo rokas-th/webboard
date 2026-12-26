@@ -336,9 +336,9 @@ export async function licencePurchase(productId: string, server: string, deviceN
   return call<LicencePurchase>("licence_purchase", { productId, server, deviceName });
 }
 
-export async function licenceRestore(server: string, deviceName: string): Promise<LicenceRestore> {
+export async function licenceRestore(server: string, deviceName: string, newAccount: boolean): Promise<LicenceRestore> {
   storeOnly("licence_restore");
-  return call<LicenceRestore>("licence_restore", { server, deviceName });
+  return call<LicenceRestore>("licence_restore", { server, deviceName, newAccount });
 }
 
 export async function licenceStatus(): Promise<LicenceStatus> {

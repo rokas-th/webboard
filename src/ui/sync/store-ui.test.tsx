@@ -663,6 +663,33 @@ describe("restoring and linking", () => {
     expect([kind(), errors(), buttons().includes(STORE_TEXT.haveCode)]).toEqual(["offer", [said(code)], true]);
   });
 
+  it("a purchase that only names an account in use offers a new account beside the code, and opens it only when chosen", async () => {
+    const { w } = await mount({ answers: { licence_restore: () => answered("failed", [failure("link_choice")]) } });
+    expect(buttons()).not.toContain(STORE_TEXT.newAccount);
+    await press("Restore purchases");
+    expect([kind(), errors(), within(store()).queryByLabelText(STORE_TEXT.linkCode) !== null, buttons().includes(STORE_TEXT.newAccount)]).toEqual(["offer", [said("link_choice")], true, true]);
+    expect(within(store()).getByText(STORE_TEXT.newAccountLine)).toBeTruthy();
+    expect(calls("licence_restore").map((c) => c.newAccount)).toEqual([false]);
+    const tries = [
+      () => answered("failed", [failure("stale_proof")]),
+      () => {
+        w.status = () => ON;
+        tauri.answers.licence_status = () => status(PAID);
+        return { ...answered("restored", []), entitlement: PAID, joined: ACCOUNT };
+      },
+    ];
+    tauri.answers.licence_restore = () => tries.shift()?.();
+    await press(STORE_TEXT.newAccount);
+    expect(calls("licence_restore").map((c) => c.newAccount)).toEqual([false, true, true]);
+    expect([kind(), errors(), toasts(), buttons().includes(STORE_TEXT.newAccount)]).toEqual(["subscribed", [], [STORE_TEXT.restored], false]);
+  });
+
+  it.each(["link_needed", "device_removed", "held_elsewhere"])("a restore refused as %s offers no new account", async (code) => {
+    await mount({ answers: { licence_restore: () => answered("failed", [failure(code)]) } });
+    await press("Restore purchases");
+    expect([errors(), buttons().includes(STORE_TEXT.newAccount)]).toEqual([[said(code)], false]);
+  });
+
   it("the status says a purchase that failed and still shows the one that holds", async () => {
     await mount({ space: ON, answers: { licence_status: () => ({ ...status(PAID), failed: [failure("held_elsewhere")] }) } });
     expect([kind(), errors()]).toEqual(["subscribed", [said("held_elsewhere")]]);

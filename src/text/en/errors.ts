@@ -8,6 +8,7 @@ const LICENCE: ReadonlyMap<string, string> = new Map([
   ["licence.stale_proof", "The App Store gave this device an old copy of the purchase. Check that this device is online, then restore purchases again."],
   ["licence.device_removed", "This device was removed from the sync account that holds the purchase. On a device that uses that account choose Add a device, then enter its link code here."],
   ["licence.link_needed", "This purchase was made for a sync account that another device uses. On that device choose Add a device, then enter its link code here."],
+  ["licence.link_choice", "This purchase was made for a sync account that another device uses. On that device choose Add a device, then enter its link code here."],
   ["licence.unavailable", "The App Store does not offer this at the moment."],
   ["licence.not_allowed", "Purchases are not allowed on this device. Check the restrictions in Screen Time."],
   ["licence.network", "The App Store could not be reached. Check the connection, then try again."],
