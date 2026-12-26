@@ -210,11 +210,11 @@ describe('store accounts are addressed in the EU', () => {
       return asked;
     };
     const restored = await signed('700000000000001');
-    expect(await apple('/v1/apple/claim', { body: { jws: restored, device: device() } })).toEqual([IN_EU.directory, IN_EU.space, IN_EU.space]);
-    expect(await apple('/v1/apple/claim', { body: { jws: restored, device: device() } })).toEqual([IN_EU.directory, IN_EU.space]);
+    expect(await apple('/v1/apple/claim', { body: { jws: restored, device: device() } })).toEqual([IN_EU.directory, IN_EU.directory, IN_EU.space, IN_EU.space]);
+    expect(await apple('/v1/apple/claim', { body: { jws: restored, device: device() } })).toEqual([IN_EU.directory, IN_EU.directory, IN_EU.space]);
     const owner = await member('/v1/accounts', { device: device() });
     const attached = await apple('/v1/apple/transactions', { token: owner.token, body: { jws: await signed('700000000000002') } });
-    expect(attached).toEqual([IN_EU.directory, IN_EU.space, IN_EU.directory]);
+    expect(attached).toEqual([IN_EU.directory, IN_EU.space, IN_EU.directory, IN_EU.directory]);
     const signedPayload = await signJws(chain, {
       notificationType: 'DID_RENEW',
       notificationUUID: crypto.randomUUID(),

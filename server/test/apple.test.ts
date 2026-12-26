@@ -546,6 +546,55 @@ describe('POST /v1/apple/transactions', () => {
   });
 });
 
+describe('limits on purchases sent by a device', () => {
+  const from = (ip: string, path: string, body: unknown, token?: string): Request => {
+    const sent = request(path, { method: 'POST', body, token });
+    sent.headers.set('CF-Connecting-IP', ip);
+    return sent;
+  };
+  const asked = (otid: string): { deps: AppleDeps; calls: Request[] } =>
+    apple(() => statusAnswer(otid, transaction({ originalTransactionId: otid }), renewal({ originalTransactionId: otid })));
+
+  async function repeated(count: number, call: () => Promise<Response>): Promise<Response[]> {
+    return Array.from({ length: count }).reduce<Promise<Response[]>>(async (done) => [...(await done), await call()], Promise.resolve([]));
+  }
+
+  it('stops asking the App Store about one purchase after 30 tries in ten minutes, from any address, while its notifications still arrive', async () => {
+    const owner = await newAccount();
+    const otid = newTransactionId();
+    const jws = await signJws(chain, transaction({ originalTransactionId: otid, appAccountToken: owner.linkId }));
+    const api = asked(otid);
+    const answers = await repeated(31, () => attach(owner.token, jws, api.deps));
+    expect(answers.map(({ status }) => status)).toEqual([...Array<number>(30).fill(200), 429]);
+    expect(Number(answers[30].headers.get('Retry-After'))).toBeGreaterThan(0);
+    expect(await json(answers[30])).toEqual({ error: 'rate_limited', message: 'This purchase was sent too often.' });
+    expect((await claim(jws, api.deps)).status).toBe(429);
+    expect(api.calls).toHaveLength(30);
+    const refunded = transaction({ originalTransactionId: otid, revocationDate: Date.now() });
+    const refund = apple(() => statusAnswer(otid, refunded, renewal({ originalTransactionId: otid })));
+    expect((await notify(await notification('REFUND', null, refunded, renewal({ originalTransactionId: otid })), refund.deps)).status).toBe(200);
+    expect(refund.calls).toHaveLength(1);
+    expect(await sourceRows(owner.account)).toEqual([expect.objectContaining({ state: 'revoked' })]);
+  });
+
+  it('stops asking after 60 purchases from one address, and never counts notifications against it', async () => {
+    const owner = await newAccount();
+    const ip = '2001:db8:c:1::1';
+    const api = apple(() => new Response('', { status: 404 }));
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const send = async (): Promise<Response> =>
+      handle(from(ip, '/v1/apple/transactions', { jws: await signJws(chain, transaction({ originalTransactionId: newTransactionId() })) }, owner.token), configured(), api.deps);
+    const answers = await repeated(61, send);
+    logged.mockRestore();
+    expect(answers.map(({ status }) => status)).toEqual([...Array<number>(60).fill(400), 429]);
+    expect(api.calls).toHaveLength(60);
+    const otid = newTransactionId();
+    const signedPayload = await notification('SUBSCRIBED', null, transaction({ originalTransactionId: otid, appAccountToken: owner.linkId }), renewal({ originalTransactionId: otid }));
+    expect((await handle(from(ip, '/v1/apple/notifications', { signedPayload }), configured(), apple().deps)).status).toBe(200);
+    expect(await sourceRows(owner.account)).toHaveLength(1);
+  });
+});
+
 describe('POST /v1/apple/notifications', () => {
   async function subscribed(): Promise<{ owner: Account; otid: string }> {
     const owner = await newAccount();

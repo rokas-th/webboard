@@ -23,7 +23,10 @@ const ACCOUNT_WINDOW_MS = 3_600_000;
 const MAX_ACCOUNTS_PER_IP = 5;
 const CLAIM_WINDOW_MS = 600_000;
 const MAX_CLAIM_FAILURES_PER_IP = 5;
-const LONGEST_WINDOW_MS = Math.max(ACCOUNT_WINDOW_MS, CLAIM_WINDOW_MS);
+const PROOF_WINDOW_MS = 600_000;
+const MAX_PROOFS_PER_IP = 60;
+const MAX_PROOFS_PER_PURCHASE = 30;
+const LONGEST_WINDOW_MS = Math.max(ACCOUNT_WINDOW_MS, CLAIM_WINDOW_MS, PROOF_WINDOW_MS);
 
 const BAD_LINK_CODE: Failure = {
   ok: false,
@@ -134,6 +137,23 @@ export class Directory extends DurableObject<Env> {
       }
       record(sql, scope, now);
       return BAD_LINK_CODE;
+    });
+  }
+
+  async admitProof(key: string, ip: string): Promise<Result<null>> {
+    const now = Date.now();
+    const scopes: [string, number][] = [
+      ['proof:' + ip, MAX_PROOFS_PER_IP],
+      ['proof:' + key, MAX_PROOFS_PER_PURCHASE],
+    ];
+    return this.ctx.storage.transactionSync((): Result<null> => {
+      const sql = this.ctx.storage.sql;
+      const waits = scopes.map(([scope, limit]) => retryAfter(sql, scope, limit, PROOF_WINDOW_MS, now)).filter((wait) => wait !== null);
+      if (waits.length > 0) {
+        return limited('This purchase was sent too often.', Math.max(...waits));
+      }
+      scopes.forEach(([scope]) => record(sql, scope, now));
+      return { ok: true, value: null };
     });
   }
 

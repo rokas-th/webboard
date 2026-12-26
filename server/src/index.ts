@@ -356,7 +356,7 @@ interface ProvenPurchase {
   transaction: AppleTransaction;
 }
 
-async function provenPurchase(env: Env, apple: AppleDeps, jws: string): Promise<ProvenPurchase | Response> {
+async function provenPurchase(env: Env, apple: AppleDeps, jws: string, ip: string): Promise<ProvenPurchase | Response> {
   const secrets = appleSecrets(env);
   if (!secrets.ok) {
     return answer(secrets);
@@ -364,6 +364,10 @@ async function provenPurchase(env: Env, apple: AppleDeps, jws: string): Promise<
   const proof = await verifyTransaction(jws, apple.rootSha256);
   if (!proof.ok) {
     return proofRefused(proof.reason);
+  }
+  const admitted = await directory(env).admitProof(purchaseKey(proof.value.originalTransactionId), ip);
+  if (!admitted.ok) {
+    return answer(admitted);
   }
   return { secrets: secrets.value, transaction: proof.value };
 }
@@ -657,7 +661,7 @@ const ROUTES: readonly Route[] = [
       if (device instanceof Response) {
         return device;
       }
-      const purchase = await provenPurchase(env, apple, fields.jws);
+      const purchase = await provenPurchase(env, apple, fields.jws, ip);
       if (purchase instanceof Response) {
         return purchase;
       }
@@ -690,6 +694,10 @@ const ROUTES: readonly Route[] = [
     method: 'POST',
     maxBody: SIGNED_BODY_BYTES,
     run: async ({ env, req, body, apple }) => {
+      const ip = address(req);
+      if (ip === null) {
+        return refuse(400, 'bad_request', NO_ADDRESS);
+      }
       const token = bearer(req);
       if (token === null) {
         return refuse(401, 'unauthorized', UNKNOWN_DEVICE);
@@ -709,7 +717,7 @@ const ROUTES: readonly Route[] = [
       if (fields === null || typeof fields.jws !== 'string') {
         return refuse(400, 'bad_request', MALFORMED);
       }
-      const purchase = await provenPurchase(env, apple, fields.jws);
+      const purchase = await provenPurchase(env, apple, fields.jws, ip);
       if (purchase instanceof Response) {
         return purchase;
       }
