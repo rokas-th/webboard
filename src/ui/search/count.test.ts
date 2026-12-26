@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { projectBoard } from "../../domain/steps";
+import type { PlanView } from "../../store/doc";
 import type { PlanSession } from "../../store/session";
 import { testSession, type SeedItem, type TestSession } from "../../test/session";
 import { ALL_SHOWN, BLANK_FILTER, filterMatcher } from "../filter/filter";
 import { rowContext, type NoteText } from "../list/columns";
+import type { ViewKind } from "../state";
 import { searchCount } from "./count";
 import { planMatcher } from "./match";
 
@@ -55,6 +57,30 @@ describe("searchCount", () => {
     expect(counted()).toEqual({ shown: 4, total: 5 });
     t.session.apply({ t: "trash", items: ["m"] });
     expect(counted()).toEqual({ shown: 3, total: 4 });
+  });
+
+  it("counts a group without tasks on the Timeline, where it is lit and Return goes to it", async () => {
+    const t = await testSession([
+      { id: "e", name: "Crane yard", kind: "group" },
+      { id: "n", name: "Crane store", kind: "group", parent: "e" },
+      { id: "g", name: "Dome", kind: "group" },
+      { id: "a", name: "Pour", parent: "g", start: "2026-11-10" },
+    ]);
+    sessions.push(t.session);
+    const v = t.session.view();
+    const counted = (tab: ViewKind, query: string) => searchCount(v, tab, { ...ALL_SHOWN, search: planMatcher(v, (id) => t.session.note(id).toString(), query) });
+    expect(counted("timeline", "crane")).toEqual({ shown: 2, total: 3 });
+    expect(counted("timeline", "dome")).toEqual({ shown: 1, total: 3 });
+    expect(counted("list", "crane")).toEqual({ shown: 0, total: 1 });
+  });
+
+  it("counts a deleted row that waits for a choice on the Timeline, where it is still drawn", async () => {
+    const { t, notes } = await made();
+    t.session.apply({ t: "trash", items: ["a"] });
+    const v = t.session.view();
+    const waiting: PlanView = { ...v, choices: [{ kind: "delete", items: ["a"] } as unknown as PlanView["choices"][number]] };
+    expect(searchCount(waiting, "timeline", { ...ALL_SHOWN, search: planMatcher(waiting, notes, "pour") })).toEqual({ shown: 1, total: 6 });
+    expect(searchCount(v, "timeline", { ...ALL_SHOWN, search: planMatcher(v, notes, "pour") })).toEqual({ shown: 0, total: 5 });
   });
 
   it("counts the Board's cards among its column keys", async () => {
