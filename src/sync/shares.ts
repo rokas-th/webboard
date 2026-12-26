@@ -30,7 +30,7 @@ import { PlanGone, RegistryClosed, type Registry } from "../store/registry";
 import { SHARE_TEXT } from "../ui/share/text";
 import { AuthorBook, parseAuthors } from "./authors";
 import { raisedBy } from "./faultSaid";
-import { backOffMs, Links, ticketOf, type Asked, type Link } from "./link";
+import { backOffMs, Links, ticketOf, type Asked, type Link, type PlanSize } from "./link";
 import { graver, outranksOffline, type ErrorCode, type Fault, type OwnRooms, type SyncState } from "./manager";
 import { LIST, OwnShares, type OwnStart, type OwnWork, type ShareFault, type StopRisk, type StopRiskKind } from "./owned";
 import type { ProviderFactory, ProviderStatus } from "./provider";
@@ -551,6 +551,12 @@ export class ShareManager {
 
   stopped(shareId: string): boolean {
     return this.links.get(shareId)?.stopped === true;
+  }
+
+  size(shareId: string): PlanSize {
+    const link = this.links.get(shareId);
+    if (link?.fault?.code === "too-large") return "full";
+    return link?.near === true ? "near" : "fine";
   }
 
   private learnOwner(shareId: string, seen: GuestView): boolean {

@@ -45,8 +45,8 @@ const NEEDS = "Needs a connection to the server.";
 const INCOMPLETE = "This plan has not arrived yet; it opens once it syncs.";
 const NO_KEY = "This device has no sync key. Join the space again with a pairing code.";
 const NOT_CONFIGURED = "Sync is not set up on the server: its owner runs wrangler secret put SETUP_SECRET.";
-const TOO_LARGE_HELD = "This plan is too large to sync. It keeps working on this device; export it to keep a copy.";
-const TOO_LARGE_MISSING = "This plan is too large to send to this device. Export it on a device that has it.";
+const TOO_LARGE_HELD = "This plan is too large to sync. It keeps working on this device, but its changes are no longer sent. “Duplicate plan…” makes a smaller copy without the history, and the copy syncs.";
+const TOO_LARGE_MISSING = "This plan is too large to send to this device. On a device that has it, “Duplicate plan…” makes a smaller copy without the history, and the copy syncs.";
 const REJECTED = "The server refused a change from this device. Update WebBoard, then try again.";
 const STORE = "The server could not store a change from this device. Try again.";
 const REMOVED = "This device was removed from the space. Its plans are read-only. Export saves changes the server never received.";
@@ -1525,6 +1525,50 @@ describe("plan errors in the dialog", () => {
     const before = calls("sync_status");
     await click(inDialog().getByRole("button", { name: "Try again" }));
     expect(calls("sync_status")).toBe(before + 1);
+  });
+
+  it("the open plan says that it is too large or nearly so, and duplicates from there", async () => {
+    const w = await spaceWorld();
+    place("P");
+    const { f } = await mounted(w);
+    syncAll(f);
+    await settle();
+    const notice = (): HTMLElement | null => document.querySelector<HTMLElement>(".size-banner");
+    const size = (near: boolean) => ({ kind: "size", near, used: 13_000_000, most: 15_728_640 });
+    expect(notice()).toBeNull();
+    act(() => prov(f, "P2").tell(size(true)));
+    act(() => prov(f, "P").tell({ kind: "another" }));
+    await settle();
+    expect(notice()).toBeNull();
+    act(() => prov(f, "P").tell(size(true)));
+    await settle();
+    expect(notice()?.textContent).toBe("This plan is close to the largest size that can sync. “Duplicate plan…” makes a smaller copy without the history.Duplicate plan…");
+    expect(notice()?.classList.contains("bad")).toBe(false);
+    act(() => prov(f, "P").tell(size(false)));
+    await settle();
+    expect(notice()).toBeNull();
+    act(() => prov(f, "P").closeWith(4413, "Plan full"));
+    await settle();
+    expect(notice()?.querySelector(".banner-text")?.textContent).toBe(TOO_LARGE_HELD);
+    expect(notice()?.classList.contains("bad")).toBe(true);
+    await click(within(notice() as HTMLElement).getByRole("button", { name: "Duplicate plan…" }));
+    expect(screen.getByRole("dialog", { name: "Duplicate plan" })).toBeTruthy();
+  });
+
+  it("a new connection starts without the size notice of the last one", async () => {
+    const w = await spaceWorld();
+    place("P");
+    const { f } = await mounted(w);
+    syncAll(f);
+    act(() => prov(f, "P").tell({ kind: "size", near: true, used: 13_000_000, most: 15_728_640 }));
+    await settle();
+    expect(document.querySelector(".size-banner")).not.toBeNull();
+    act(() => prov(f, "P").emitStatus("disconnected"));
+    await settle();
+    expect(document.querySelector(".size-banner")).not.toBeNull();
+    act(() => prov(f, "P").emitStatus("connected"));
+    await settle();
+    expect(document.querySelector(".size-banner")).toBeNull();
   });
 
   it("a too-large plan list offers retry only", async () => {

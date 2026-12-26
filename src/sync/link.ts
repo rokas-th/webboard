@@ -75,6 +75,16 @@ class Waiting {
 
 type Timer = ReturnType<typeof setTimeout>;
 
+export type PlanSize = "fine" | "near" | "full";
+
+function nearIn(message: string): boolean | null {
+  const told: unknown = JSON.parse(message);
+  if (typeof told !== "object" || told === null || !("kind" in told)) throw new Error("The server sent a message without a kind");
+  if (told.kind !== "size") return null;
+  if (!("near" in told) || typeof told.near !== "boolean") throw new Error("The server sent a size message of an unexpected shape");
+  return told.near;
+}
+
 interface Waits {
   pause: Timer | null;
   latest: Timer | null;
@@ -111,6 +121,7 @@ export interface Link<F> {
   asked: Asked | null;
   again: boolean;
   late: boolean;
+  near: boolean;
   answeredAt: number;
   silences: number;
   readonly waits: Waits;
@@ -196,6 +207,7 @@ export class Links<F> {
       asked: null,
       again: false,
       late: false,
+      near: false,
       answeredAt: 0,
       silences: 0,
       waits: { pause: null, latest: null, late: null, silent: null },
@@ -235,6 +247,12 @@ export class Links<F> {
     });
     provider.on("connection-close", (ev) => {
       if (link.provider === provider && !link.dead && !link.stopped) this.owner.onClose(link, ev);
+    });
+    provider.on("custom-message", (message) => {
+      const near = nearIn(message);
+      if (near === null || link.provider !== provider || link.dead || link.near === near) return;
+      link.near = near;
+      this.owner.changed();
     });
   }
 
@@ -387,7 +405,10 @@ export class Links<F> {
   private onStatus(link: Link<F>, status: ProviderStatus): void {
     if (link.dead) return;
     link.status = status;
-    if (status === "connected") link.attempt = 0;
+    if (status === "connected") {
+      link.attempt = 0;
+      link.near = false;
+    }
     if (status === "disconnected") {
       link.synced = false;
       this.forget(link);

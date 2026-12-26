@@ -7,7 +7,7 @@ import { PlanGone, RegistryClosed, type Registry } from "../store/registry";
 import type { PlanSession } from "../store/session";
 import { T } from "../text";
 import { faultWhole, raisedBy, type FaultWords } from "./faultSaid";
-import { Links, type Asked, type Link } from "./link";
+import { Links, type Asked, type Link, type PlanSize } from "./link";
 import type { ProviderFactory, ProviderStatus } from "./provider";
 import { rateWait } from "./rateWait";
 
@@ -714,6 +714,12 @@ export class SyncManager implements OwnRooms {
     const synced = link !== undefined && this.links.settled(link) && !link.stopped && this.global === null && this.deps.online();
     const fault = this.global ?? link?.fault ?? null;
     return { host: this.host, room: this.room(doc), synced, message: fault === null ? null : faultWhole(fault), fault: fault?.code ?? null, halted: this.global === null && link?.stopped === true };
+  }
+
+  size(doc: string): PlanSize {
+    const link = this.links.get(doc);
+    if (link?.fault?.code === "too-large") return "full";
+    return link?.near === true ? "near" : "fine";
   }
 
   capRefused(doc: string): boolean {

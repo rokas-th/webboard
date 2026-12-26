@@ -73,6 +73,7 @@ import { shareOffered, syncOffered } from "../../sync/offered";
 import { canReload, stopsArrival } from "../../sync/reload";
 import { docName, useSyncState } from "../../sync/SyncProvider";
 import { RemovedBanner } from "../sync/RemovedBanner";
+import { SizeBanner } from "../sync/SizeBanner";
 import { SyncActionButtons, syncMessage } from "../sync/SyncPanes";
 import { GuestPeopleDialog } from "../share/GuestPeopleDialog";
 import { JoinShareDialog } from "../share/JoinShareDialog";
@@ -1161,6 +1162,7 @@ function WideShell(p: WideProps) {
           )}
           <main className="main" inert={drawerOpen}>
             <RemovedBanner session={session} />
+            {session !== null && <SizeBanner listing={listing} onDuplicate={liveItems(session.view().plan).length === 0 ? null : copyPlan} />}
             <ShareBanner registry={registry} listing={listing} session={session} removeBelow={failure?.code === "store.corrupt"} />
             {indexError !== null && <IndexBanner registry={registry} error={indexError} />}
             {registry.indexUnreadable().map((line) => (

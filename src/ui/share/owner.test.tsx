@@ -408,6 +408,19 @@ describe("stopping when something is wrong", () => {
     return shown(home);
   }
 
+  it("a share near its largest size, or past it, is told in the plan with a way to duplicate it", async () => {
+    const { home } = await shared();
+    const notice = (): string | null => document.querySelector(".size-banner .banner-text")?.textContent ?? null;
+    expect(notice()).toBeNull();
+    act(() => home.made.filter((p) => p.doc === HOME_ROOM).forEach((p) => p.tell({ kind: "size", near: true, used: 13_000_000, most: 15_728_640 })));
+    await settle();
+    expect(notice()).toBe("This shared plan is close to the largest size that can sync. Duplicate it, share the smaller copy and stop sharing this plan.");
+    act(() => home.hangUp(HOME_ROOM, 4413));
+    await settle();
+    expect(notice()).toBe(SHARE_TEXT.tooLarge);
+    expect(document.querySelector(".size-banner button")?.textContent).toBe("Duplicate plan…");
+  });
+
   it("a halted share offers another try and a stop with its warning", async () => {
     const { home, d } = await shared();
     act(() => home.hangUp(HOME_ROOM, 4413));

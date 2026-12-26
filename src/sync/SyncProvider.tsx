@@ -1,8 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { readPlatform } from "../platform";
 import type { SyncStatus } from "../services/ipc";
-import type { Registry } from "../store/registry";
+import type { PlanListing, Registry } from "../store/registry";
 import { Licence, type LicenceView } from "./licence";
+import type { PlanSize } from "./link";
 import { SyncManager, type SyncState } from "./manager";
 import { shareOffered, syncOffered } from "./offered";
 import { PaneCommands } from "./paneCommands";
@@ -138,6 +139,21 @@ export function useShareState(shareId: string): ShareSyncState {
   const { shares } = useSyncValue();
   const subscribe = useCallback((cb: () => void) => shares.subscribe(cb), [shares]);
   return useSyncExternalStore(subscribe, () => shares.state(shareId));
+}
+
+export interface PlanSizes {
+  own: PlanSize;
+  shared: PlanSize;
+}
+
+export function usePlanSizes(listing: PlanListing | undefined): PlanSizes {
+  const { manager, shares } = useSyncValue();
+  const ofManager = useCallback((cb: () => void) => manager.subscribe(cb), [manager]);
+  const ofShares = useCallback((cb: () => void) => shares.subscribe(cb), [shares]);
+  const share = listing?.share;
+  const own = useSyncExternalStore(ofManager, () => (listing === undefined ? "fine" : manager.size(listing.id)));
+  const shared = useSyncExternalStore(ofShares, () => (share === undefined ? "fine" : shares.size(share.id)));
+  return { own, shared };
 }
 
 export function useSyncRegistry(): Registry {

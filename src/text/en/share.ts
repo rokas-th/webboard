@@ -27,7 +27,7 @@ export const share = {
       : `WebBoard is checking your role in this shared plan and tries again. It is read-only until the server answers. The last try failed: ${error}`,
   unknown: "WebBoard cannot tell whether you may edit this shared plan, so it is read-only.",
   notYours: "This plan is shared with you, so it cannot be moved to the Trash or to your sync space.",
-  tooLarge: "This shared plan is too large to sync. It keeps working on this device; export it to keep a copy.",
+  tooLarge: "This shared plan is too large to sync. It keeps working on this device, but its changes are no longer sent. The owner can duplicate it, share the smaller copy and stop sharing this plan.",
   rejected: "The server refused a change to this shared plan from this device. Update WebBoard, then try again.",
   store: "The server could not store a change to this shared plan. Try again; if it repeats, export it.",
   strayInSpace: "A shared copy was added to your sync space by an older WebBoard. It is ignored here.",

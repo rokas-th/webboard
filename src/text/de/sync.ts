@@ -52,8 +52,8 @@ export const sync: SyncText = {
     tooLarge: (plan) => `Zu gross zum Synchronisieren: ${plan === null ? "ein Plan" : q(plan)}`,
   },
   fault: {
-    tooLargeHeld: "Dieser Plan ist zu gross zum Synchronisieren. Auf diesem Gerät funktioniert er weiter; exportieren Sie ihn, um eine Kopie zu behalten.",
-    tooLargeMissing: "Dieser Plan ist zu gross, um ihn an dieses Gerät zu senden. Exportieren Sie ihn auf einem Gerät, das ihn hat.",
+    tooLargeHeld: `Dieser Plan ist zu gross zum Synchronisieren. Auf diesem Gerät funktioniert er weiter, aber Änderungen daran werden nicht mehr gesendet. ${q("Plan duplizieren…")} erstellt eine kleinere Kopie ohne den Verlauf, und die Kopie wird synchronisiert.`,
+    tooLargeMissing: `Dieser Plan ist zu gross, um ihn an dieses Gerät zu senden. Auf einem Gerät, das ihn hat, erstellt ${q("Plan duplizieren…")} eine kleinere Kopie ohne den Verlauf, und die Kopie wird synchronisiert.`,
     tooLargeIndex: "Die Planliste ist zu gross zum Synchronisieren. Auf diesem Gerät funktionieren die Pläne weiter.",
     rejected: (plan) => `Der Server hat eine Änderung${plan === null ? "" : ` an ${q(plan)}`} von diesem Gerät abgelehnt. Aktualisieren Sie WebBoard und versuchen Sie es erneut.`,
     store: (plan) =>
@@ -66,6 +66,11 @@ export const sync: SyncText = {
     resetThenJoin: (why) => `${ended(why)} Setzen Sie die Synchronisierung zurück und verbinden Sie das Gerät dann erneut mit einem Code.`,
     manySpaces: (ids) =>
       `Auf diesem Gerät liegen die Planlisten von ${amount(ids.length)} Spaces (${ids.join(", ")}), aber es ist mit keinem verbunden. Deshalb fehlen deren Pläne in der Liste. Verbinden Sie das Gerät mit einem Code.`,
+  },
+  size: {
+    near: `Dieser Plan ist fast zu gross zum Synchronisieren. ${q("Plan duplizieren…")} erstellt eine kleinere Kopie ohne den Verlauf.`,
+    nearShared: "Dieser geteilte Plan ist fast zu gross zum Synchronisieren. Duplizieren Sie ihn, teilen Sie die kleinere Kopie und beenden Sie die Freigabe dieses Plans.",
+    nearGuest: "Dieser geteilte Plan ist fast zu gross zum Synchronisieren. Bitten Sie die Besitzerin oder den Besitzer, eine kleinere Kopie zu teilen.",
   },
   removed: "Dieses Gerät wurde aus dem Space entfernt. Seine Pläne sind schreibgeschützt. Ein Export sichert Änderungen, die der Server nie erhalten hat.",
   form: {

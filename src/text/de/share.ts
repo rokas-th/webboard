@@ -46,7 +46,7 @@ export const share: ShareText = {
       : `WebBoard prüft Ihre Rolle in diesem geteilten Plan und versucht es weiter. Er ist schreibgeschützt, bis der Server antwortet. Der letzte Versuch ist fehlgeschlagen: ${ended(error)}`,
   unknown: "WebBoard kann nicht feststellen, ob Sie diesen geteilten Plan bearbeiten dürfen. Er ist deshalb schreibgeschützt.",
   notYours: "Dieser Plan wird mit Ihnen geteilt. Sie können ihn deshalb weder in den Papierkorb noch in Ihren Space verschieben.",
-  tooLarge: "Dieser geteilte Plan ist zu gross zum Synchronisieren. Auf diesem Gerät funktioniert er weiter; exportieren Sie ihn, um eine Kopie zu behalten.",
+  tooLarge: "Dieser geteilte Plan ist zu gross zum Synchronisieren. Auf diesem Gerät funktioniert er weiter, aber Änderungen daran werden nicht mehr gesendet. Die Besitzerin oder der Besitzer kann ihn duplizieren, die kleinere Kopie teilen und die Freigabe dieses Plans beenden.",
   rejected: "Der Server hat eine Änderung an diesem geteilten Plan von diesem Gerät abgelehnt. Aktualisieren Sie WebBoard und versuchen Sie es erneut.",
   store: "Der Server konnte eine Änderung an diesem geteilten Plan nicht speichern. Versuchen Sie es erneut; wenn es wieder geschieht, exportieren Sie den Plan.",
   strayInSpace: "Ein älteres WebBoard hat eine geteilte Kopie in Ihren Space gelegt. Sie wird hier nicht beachtet.",

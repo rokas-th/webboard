@@ -38,8 +38,8 @@ export const sync = {
     tooLarge: (plan: string | null): string => `Too large to sync: ${plan ?? "a plan"}`,
   },
   fault: {
-    tooLargeHeld: "This plan is too large to sync. It keeps working on this device; export it to keep a copy.",
-    tooLargeMissing: "This plan is too large to send to this device. Export it on a device that has it.",
+    tooLargeHeld: "This plan is too large to sync. It keeps working on this device, but its changes are no longer sent. “Duplicate plan…” makes a smaller copy without the history, and the copy syncs.",
+    tooLargeMissing: "This plan is too large to send to this device. On a device that has it, “Duplicate plan…” makes a smaller copy without the history, and the copy syncs.",
     tooLargeIndex: "The plan list is too large to sync. Plans keep working on this device.",
     rejected: (plan: string | null): string => `The server refused a change${plan === null ? "" : ` to ${q(plan)}`} from this device. Update WebBoard, then try again.`,
     store: (plan: string | null): string =>
@@ -50,6 +50,11 @@ export const sync = {
     resetThenJoin: (why: string): string => `${why} Reset sync, then join with a code again.`,
     manySpaces: (ids: readonly string[]): string =>
       `This device holds the plan lists of ${ids.length} spaces (${ids.join(", ")}) and has joined none, so their plans are not listed. Join one of them with a code.`,
+  },
+  size: {
+    near: "This plan is close to the largest size that can sync. “Duplicate plan…” makes a smaller copy without the history.",
+    nearShared: "This shared plan is close to the largest size that can sync. Duplicate it, share the smaller copy and stop sharing this plan.",
+    nearGuest: "This shared plan is close to the largest size that can sync. Ask the owner to share a smaller copy.",
   },
   removed: "This device was removed from the space. Its plans are read-only. Export saves changes the server never received.",
   form: {
