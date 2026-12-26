@@ -26,7 +26,7 @@ import type { Restored } from './directory';
 import { directory, isShareId, ORIGINAL_SPACE, roomJurisdiction, shareIdFrom, shareOfRoom, spaceOf } from './places';
 import { WRONG_SHARE, type InviteAsk, type MemberEdit, type ShareAdmission } from './shares';
 import type { Space } from './space';
-import { DEVICE_HEADER, MEMBER_HEADER, ROLE_CHANGE_HEADER, ROLE_HEADER } from './limits';
+import { DEVICE_HEADER, FULL_HEADER, MEMBER_HEADER, ROLE_CHANGE_HEADER, ROLE_HEADER } from './limits';
 
 export { Directory } from './directory';
 export { Room } from './room';
@@ -1023,21 +1023,21 @@ async function api(req: Request, env: Env, pathname: string, apple: AppleDeps): 
   return chosen.route.run({ env, req, match: chosen.match, body, apple });
 }
 
-async function admitted(env: Env, ticket: string, name: string): Promise<{ deviceId: string; share: ShareAdmission | null } | Response> {
+async function admitted(env: Env, ticket: string, name: string): Promise<{ deviceId: string; full: boolean; share: ShareAdmission | null } | Response> {
   const shareId = shareOfRoom(name);
   if (shareId !== null) {
     if (!(await directory(env).knowsShare(shareId))) {
       return refuse(401, 'unauthorized', BAD_TICKET);
     }
     const consumed = await spaceOf(env, shareId).consumeShareTicket(ticket, name);
-    return consumed.ok ? { deviceId: consumed.value.deviceId, share: consumed.value } : answer(consumed);
+    return consumed.ok ? { deviceId: consumed.value.deviceId, full: consumed.value.full === true, share: consumed.value } : answer(consumed);
   }
   const owner = await roomOwner(env, name);
   if (owner instanceof Response) {
     return owner;
   }
   const consumed = await owner.consumeTicket(ticket, name);
-  return consumed.ok ? { deviceId: consumed.value.deviceId, share: null } : answer(consumed);
+  return consumed.ok ? { deviceId: consumed.value.deviceId, full: consumed.value.full === true, share: null } : answer(consumed);
 }
 
 async function admit(req: Request, lobby: Lobby<Env>, env: Env): Promise<Request | Response> {
@@ -1057,7 +1057,10 @@ async function admit(req: Request, lobby: Lobby<Env>, env: Env): Promise<Request
   url.searchParams.delete(CONNECTION_PARAM);
   const forwarded = new Request(url.toString(), req);
   forwarded.headers.set(DEVICE_HEADER, socket.deviceId);
-  [MEMBER_HEADER, ROLE_HEADER, ROLE_CHANGE_HEADER].forEach((header) => forwarded.headers.delete(header));
+  [MEMBER_HEADER, ROLE_HEADER, ROLE_CHANGE_HEADER, FULL_HEADER].forEach((header) => forwarded.headers.delete(header));
+  if (socket.full) {
+    forwarded.headers.set(FULL_HEADER, '1');
+  }
   if (socket.share !== null) {
     forwarded.headers.set(MEMBER_HEADER, socket.share.member);
     forwarded.headers.set(ROLE_HEADER, socket.share.role);

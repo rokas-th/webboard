@@ -1,5 +1,6 @@
 import { shareRoom } from './places';
 import { hasTable, text } from './sql';
+import { dropBytes } from './usage';
 
 export const MAX_SHARES = 20;
 
@@ -67,6 +68,9 @@ export function pendingShares(sql: SqlStorage): PendingShare[] {
 }
 
 export function unlistShare(sql: SqlStorage, id: string): void {
+  sharesOf(sql)
+    .filter((shared) => shared.id === id)
+    .forEach(({ plan }) => dropBytes(sql, shareRoom(id, plan)));
   if (hasTable(sql, 'shares')) {
     sql.exec('DELETE FROM shares WHERE id = ?', id);
   }

@@ -8,6 +8,7 @@ import {
   isErasing,
   isPurged,
   LAPSED,
+  limited,
   newCode,
   ok,
   PLAN_DOC,
@@ -26,6 +27,7 @@ import { holdsSync } from './purchases';
 import type { AuthorsPage } from './room';
 import { listShare, markPending, MAX_SHARES, pendingShares, sharesOf } from './share-list';
 import { hasTable, int, metaValue, text } from './sql';
+import { countShareStart, isFull, shareStartWait } from './usage';
 
 const PERSON_INVITE_MS = 7 * 86_400_000;
 const DEVICE_INVITE_MS = 600_000;
@@ -113,6 +115,7 @@ export interface ShareAdmission {
   member: string;
   role: ShareRole;
   change: number;
+  full?: true;
 }
 
 export interface MemberEdit {
@@ -126,7 +129,7 @@ export interface MemberState {
   role: ShareRole;
 }
 
-export type Standing = 'held' | 'lapsed' | 'ended';
+export type Standing = 'held' | 'full' | 'lapsed' | 'ended';
 
 export interface RoleChange {
   member: string;
@@ -191,6 +194,12 @@ const LAST_OWNER_DEVICE: Failure = {
 const NO_SUCH_MEMBER: Failure = { ok: false, status: 404, error: 'not_found', message: 'This person is not in the shared plan.' };
 const NO_SUCH_DEVICE: Failure = { ok: false, status: 404, error: 'not_found', message: 'This device is not in the shared plan.' };
 const NO_SUCH_INVITE: Failure = { ok: false, status: 404, error: 'not_found', message: 'There is no open invitation with this id.' };
+const ACCOUNT_FULL: Failure = {
+  ok: false,
+  status: 409,
+  error: 'account_full',
+  message: 'This sync account has no space left for another shared plan. Delete plans you no longer need forever, then share again.',
+};
 const SHARE_LIMIT: Failure = {
   ok: false,
   status: 409,
@@ -450,6 +459,14 @@ export async function openShare(
     if (sharesOf(sql).length >= MAX_SHARES) {
       return SHARE_LIMIT;
     }
+    if (isFull(sql)) {
+      return ACCOUNT_FULL;
+    }
+    const wait = shareStartWait(sql, now);
+    if (wait !== null) {
+      return limited('You started to share plans too often in the last 24 hours.', wait);
+    }
+    countShareStart(sql, now);
     listShare(sql, now, { id: shareId, plan });
     markPending(sql, shareId, 'opening', who.id);
     return ok({ ownerDevice: who.id });
@@ -463,7 +480,10 @@ export function standingOf(storage: DurableObjectStorage, now: number, shareId: 
   }
   const named = ({ id }: { id: string }): boolean => id === shareId;
   const ending = pendingShares(sql).some((pending) => named(pending) && pending.kind === 'ending');
-  return !sharesOf(sql).some(named) || ending || purgedShares(sql).some(named) ? 'ended' : 'held';
+  if (!sharesOf(sql).some(named) || ending || purgedShares(sql).some(named)) {
+    return 'ended';
+  }
+  return isFull(sql) ? 'full' : 'held';
 }
 
 export async function createShare(storage: DurableObjectStorage, now: number, asked: NewShare): Promise<Result<ShareOpened>> {
@@ -545,6 +565,11 @@ export function removeOwnerDevice(
     const joined = owned.filter((id) => sql.exec('SELECT 1 FROM joins WHERE device = ? LIMIT 1', id).toArray().length > 0);
     return { room: shareRoom(shareIdOf(sql), share.plan), devices: joined };
   });
+}
+
+export function liveOwner(storage: DurableObjectStorage): string | null {
+  const share = shareRow(storage.sql);
+  return share === null || share.endedAt !== null ? null : share.owner;
 }
 
 export function isEndedFor(storage: DurableObjectStorage, owner: string): boolean {

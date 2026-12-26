@@ -75,7 +75,7 @@ const workerFactory: ProviderFactory = (host, room, ydoc, params) => {
       status.push(cb);
     } else if (e === 'synced') {
       synced.push(cb);
-    } else {
+    } else if (e === 'connection-close') {
       closed.push(cb);
     }
   }

@@ -1,6 +1,7 @@
 import { entitlementView, holdsSync, type EntitlementView } from './purchases';
 import { queueRemovals, sharesOf, type SharedPlan } from './share-list';
 import { int, metaValue, text } from './sql';
+import { dropBytes } from './usage';
 
 export type ErrorCode =
   | 'unauthorized'
@@ -29,6 +30,7 @@ export type ErrorCode =
   | 'access_ended'
   | 'share_ended'
   | 'share_limit'
+  | 'account_full'
   | 'already_shared'
   | 'share_pending'
   | 'owner_device'
@@ -779,6 +781,7 @@ export async function purgePlan(
     sql.exec('INSERT INTO purged (doc, device, at, erased_at) VALUES (?, ?, ?, NULL) ON CONFLICT (doc) DO NOTHING', doc, who.id, now);
     ['joins', 'tickets', 'untold'].forEach((table) => sql.exec(`DELETE FROM ${table} WHERE doc = ?`, doc));
     dropSettledRetries(sql);
+    dropBytes(sql, doc);
     return ok({ device: who.id });
   });
 }

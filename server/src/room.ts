@@ -8,6 +8,7 @@ import {
   CHUNK_BYTES,
   COMPACT_DELAY_MS,
   DEVICE_HEADER,
+  FULL_HEADER,
   MAX_MESSAGE_BYTES,
   MAX_PLAN_BYTES,
   MEMBER_HEADER,
@@ -15,7 +16,7 @@ import {
   ROLE_HEADER,
   WARN_SHARE,
 } from './limits';
-import { shareOfRoom } from './places';
+import { isListRoom, shareOfRoom, spaceOf } from './places';
 import { deletesIn, growthOf, insertsIn, waitingGrowth, type Sent } from './size';
 import { foldSpans, spansIn, spansWithout, type Span } from './spans';
 import { blob, int, text } from './sql';
@@ -233,7 +234,18 @@ function readFrame(bytes: Uint8Array): Frame {
 export class Room extends YServer {
   static options = { hibernate: true };
 
+  readonly account = {
+    note: (bytes: number): Promise<boolean> => {
+      const share = shareOfRoom(this.name);
+      return share === null
+        ? spaceOf(this.env, this.name.slice(0, this.name.indexOf('.'))).noteBytes(this.name, bytes)
+        : spaceOf(this.env, share).noteShareBytes(this.name, bytes);
+    },
+  };
+
   stateBytes = 0;
+
+  private accountFull = false;
 
   private measured = false;
 
@@ -524,6 +536,10 @@ export class Room extends YServer {
     if (held !== null && Y.snapshotContainsUpdate(held, update)) {
       return;
     }
+    if (this.accountFull && !isListRoom(this.name)) {
+      conn.close(4413, 'Account full');
+      return;
+    }
     const growth = growthOf(update, sent, held === null ? null : deletesIn(held.ds));
     if (!this.fits(growth)) {
       conn.close(4413, 'Plan full');
@@ -645,18 +661,30 @@ export class Room extends YServer {
       conn.close(4413, 'Too large to sync');
       return;
     }
+    this.accountFull = ctx.request.headers.get(FULL_HEADER) !== null;
     super.onConnect(conn, ctx);
     if (!this.watchSize() && this.near) {
       this.sendCustomMessage(conn, this.sizeMessage());
     }
   }
 
-  onAlarm(): void {
+  async onAlarm(): Promise<void> {
     if (this.isGone()) {
       return;
     }
     this.compact();
     this.watchSize();
+    if (this.name.includes('.')) {
+      this.accountFull = await this.account.note(this.heldBytes());
+    }
+  }
+
+  private heldBytes(): number {
+    if (shareOfRoom(this.name) === null) {
+      return this.stateBytes;
+    }
+    const authors = this.ctx.storage.sql.exec('SELECT COALESCE(SUM(length(inserts) + length(deletes)), 0) AS n FROM authors').one();
+    return this.stateBytes + int(authors, 'n');
   }
 
   private compact(): void {
