@@ -169,7 +169,7 @@ describe('store accounts are addressed in the EU', () => {
     const second = await joinOther();
     await open(doc, await ticket(second.token, doc));
     const removed = await recordedBy(() => send('/devices/' + second.deviceId, { method: 'DELETE', token: owner.token }));
-    expect(removed.asked).toEqual([IN_EU.directory, IN_EU.space, IN_EU.room]);
+    expect(removed.asked).toEqual([IN_EU.directory, IN_EU.space, IN_EU.room, IN_EU.directory]);
     const back = await recordedBy(joinOther);
     expect(back.asked).toEqual([IN_EU.directory, IN_EU.space, IN_EU.directory, IN_EU.directory, IN_EU.space, IN_EU.room]);
     const purged = await recordedBy(() => send('/plans/' + doc, { method: 'DELETE', token: owner.token }));

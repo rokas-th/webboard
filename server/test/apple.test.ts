@@ -16,7 +16,7 @@ import {
 } from '../src/apple';
 import { randomBase64url } from '../src/auth';
 import { applePlanOf } from '../src/catalogue';
-import { DIRECTORY_NAME, directorySchema } from '../src/directory';
+import { Directory, DIRECTORY_NAME, directorySchema } from '../src/directory';
 import { handle } from '../src/index';
 import { Space } from '../src/space';
 import { base64url, makeChain, sequence, signJws, type Chain } from './apple-chain';
@@ -652,6 +652,47 @@ describe('POST /v1/apple/transactions', () => {
     expect(refused.status).toBe(409);
     expect(await holderOf('apple:' + otid)).toBe(holder.account);
     expect((await json(await claim(jws, apple().deps))).account).toBe(holder.account);
+  });
+
+  it('gives the account a new link id when a device is removed, tells the others, and keeps purchases under the old one working', async () => {
+    const owner = await newAccount();
+    const phone = device();
+    const { code } = await json(await handle(request('/v1/link/code', { method: 'POST', token: owner.token }), env));
+    expect((await handle(request('/v1/link/claim', { method: 'POST', body: { code, device: phone } }), env)).status).toBe(200);
+    const linkId = async (): Promise<unknown> => (await json(await handle(request('/v1/entitlement', { token: owner.token }), env))).linkId;
+    const remove = (): Promise<Response> => handle(request('/devices/' + phone.id, { method: 'DELETE', token: owner.token }), env);
+    expect(await linkId()).toBe(owner.linkId);
+    expect((await remove()).status).toBe(200);
+    const renewed = String(await linkId());
+    expect(renewed).toMatch(/^[0-9a-f]{8}-[0-9a-f-]{27}$/);
+    expect(renewed).not.toBe(owner.linkId);
+    expect((await remove()).status).toBe(200);
+    expect(await linkId()).toBe(renewed);
+    for (const named of [owner.linkId, renewed]) {
+      const jws = await signJws(chain, transaction({ originalTransactionId: newTransactionId(), appAccountToken: named }));
+      const attached = await attach(owner.token, jws, apple().deps);
+      expect([attached.status, (await json(attached)).linkId]).toEqual([200, renewed]);
+    }
+  });
+
+  it('keeps the old link id while the directory does not take the new one, and the alarm finishes the change', async () => {
+    const owner = await newAccount();
+    const phone = device();
+    const { code } = await json(await handle(request('/v1/link/code', { method: 'POST', token: owner.token }), env));
+    expect((await handle(request('/v1/link/claim', { method: 'POST', body: { code, device: phone } }), env)).status).toBe(200);
+    const linkId = async (): Promise<unknown> => (await json(await handle(request('/v1/entitlement', { token: owner.token }), env))).linkId;
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const down = vi.spyOn(Directory.prototype, 'addLink').mockRejectedValue(new Error('directory down'));
+    expect((await handle(request('/devices/' + phone.id, { method: 'DELETE', token: owner.token }), env)).status).toBe(200);
+    expect(logged).toHaveBeenCalledWith(`Space: the new link id of ${owner.account} is not in the directory yet`, expect.objectContaining({ message: 'directory down' }));
+    down.mockRestore();
+    logged.mockRestore();
+    expect(await linkId()).toBe(owner.linkId);
+    await runInDurableObject(env.Space.getByName(owner.account), async (space: Space, state) => {
+      expect(await state.storage.getAlarm()).toBeLessThanOrEqual(Date.now() + 60_000);
+      await space.alarm();
+    });
+    expect(await linkId()).not.toBe(owner.linkId);
   });
 
   it('refuses the original space, which takes no purchase', async () => {

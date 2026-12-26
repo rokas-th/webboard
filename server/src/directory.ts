@@ -240,6 +240,15 @@ export class Directory extends DurableObject<Env> {
     });
   }
 
+  async addLink(linkId: string, account: string): Promise<void> {
+    this.ctx.storage.sql.exec(
+      'INSERT INTO links (link_id, account) SELECT ?, ? WHERE EXISTS (SELECT 1 FROM links WHERE account = ?) ON CONFLICT (link_id) DO NOTHING',
+      linkId,
+      account,
+      account,
+    );
+  }
+
   async knows(account: string): Promise<boolean> {
     return this.ctx.storage.sql.exec('SELECT 1 FROM links WHERE account = ? LIMIT 1', account).toArray().length > 0;
   }

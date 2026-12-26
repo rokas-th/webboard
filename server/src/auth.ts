@@ -693,6 +693,13 @@ export async function removeDevice(
     if (sql.exec('SELECT 1 FROM devices WHERE id = ?', id).toArray().length === 0) {
       return NO_SUCH_DEVICE;
     }
+    const newly = sql.exec('SELECT 1 FROM devices WHERE id = ? AND revoked_at IS NULL', id).toArray().length > 0;
+    if (newly && metaOf(sql, 'account') !== null) {
+      sql.exec(
+        "INSERT INTO meta (key, value) VALUES ('link_next', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+        crypto.randomUUID(),
+      );
+    }
     sql.exec('UPDATE devices SET revoked_at = COALESCE(revoked_at, ?) WHERE id = ?', now, id);
     sql.exec('DELETE FROM codes WHERE issuer = ? AND used_at IS NULL', id);
     queueRemovals(sql, id);
@@ -819,6 +826,19 @@ export async function createAccount(
   });
 }
 
+export function nextLink(sql: SqlStorage): string | null {
+  return isErasing(sql) ? null : metaOf(sql, 'link_next');
+}
+
+export function useLink(storage: DurableObjectStorage, linkId: string): void {
+  inTransaction(storage, (sql) => {
+    if (nextLink(sql) === linkId) {
+      sql.exec("UPDATE meta SET value = ? WHERE key = 'link_id'", linkId);
+      sql.exec("DELETE FROM meta WHERE key = 'link_next'");
+    }
+  });
+}
+
 export function releasable(sql: SqlStorage, deviceId: string, used: boolean): Failure | null {
   if (isErasing(sql)) {
     return ERASING;
@@ -903,7 +923,7 @@ export function beginLapseErase(storage: DurableObjectStorage, now: number): { a
   });
 }
 
-export type EntitlementAnswer = EntitlementView & { devices: number; deviceLimit: number };
+export type EntitlementAnswer = EntitlementView & { devices: number; deviceLimit: number; linkId: string | null };
 
 export async function entitlementFor(storage: DurableObjectStorage, now: number, token: string): Promise<Result<EntitlementAnswer>> {
   const tokenHash = await sha256Hex(token);
@@ -916,6 +936,6 @@ export async function entitlementFor(storage: DurableObjectStorage, now: number,
       return ERASING;
     }
     const count = int(sql.exec('SELECT COUNT(*) AS n FROM devices WHERE revoked_at IS NULL').one(), 'n');
-    return ok({ ...entitlementView(sql, now), devices: count, deviceLimit: MAX_DEVICES });
+    return ok({ ...entitlementView(sql, now), devices: count, deviceLimit: MAX_DEVICES, linkId: metaOf(sql, 'link_id') });
   });
 }

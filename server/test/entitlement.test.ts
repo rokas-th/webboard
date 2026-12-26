@@ -359,14 +359,14 @@ describe('GET /v1/entitlement', () => {
   it('answers what the account holds, its sources and its devices, with no token field', async () => {
     const first = await newAccount();
     const fresh = await json(await send('/v1/entitlement', { token: first.token }));
-    expect(fresh).toEqual({ products: {}, sources: [], devices: 1, deviceLimit: 10 });
+    expect(fresh).toEqual({ products: {}, sources: [], devices: 1, deviceLimit: 10, linkId: expect.any(String) });
     const until = Date.now() + 30 * DAY;
     await record(first.account, purchase({ id: 'apple:1000000001', provider: 'apple', plan: 'suite.year', until }));
     await record(first.account, purchase({ id: 'manual:old', plan: 'webhub.month', state: 'lapsed', until: until - 60 * DAY, renews: false }));
     const response = await send('/v1/entitlement', { token: first.token });
     expect(response.status).toBe(200);
     const body = await json(response);
-    expect(Object.keys(body).sort()).toEqual(['deviceLimit', 'devices', 'products', 'sources']);
+    expect(Object.keys(body).sort()).toEqual(['deviceLimit', 'devices', 'linkId', 'products', 'sources']);
     expect(body).not.toHaveProperty('token');
     const held = { state: 'active', until, renews: true, via: 'apple' };
     expect(body).toEqual({
@@ -377,6 +377,7 @@ describe('GET /v1/entitlement', () => {
       ],
       devices: 1,
       deviceLimit: 10,
+      linkId: fresh.linkId,
     });
   });
 

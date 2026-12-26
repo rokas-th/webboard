@@ -171,6 +171,7 @@ export class Space extends DurableObject<Env> {
       }
       const own = await this.tell(id, removed.value.joins, true);
       const shared = await this.tellShares(id);
+      await this.renewLink();
       await this.arm();
       const untold = own.untold + shared.untold;
       return untold > 0 ? roomCloseFailed(untold) : { ok: true, value: { closed: own.closed + shared.closed } };
@@ -325,6 +326,20 @@ export class Space extends DurableObject<Env> {
       return eraseFailed(unerased);
     }
     return { ok: true, value: { account } };
+  }
+
+  private async renewLink(): Promise<void> {
+    const next = auth.nextLink(this.ctx.storage.sql);
+    if (next === null) {
+      return;
+    }
+    const account = this.account();
+    const settled = await Promise.allSettled([directory(this.env).addLink(next, account)]);
+    if (settled[0].status === 'rejected') {
+      console.error(`Space: the new link id of ${account} is not in the directory yet`, settled[0].reason);
+      return;
+    }
+    auth.useLink(this.ctx.storage, next);
   }
 
   private account(): string {
@@ -668,6 +683,7 @@ export class Space extends DurableObject<Env> {
       await this.tellRole(room, change);
     }, Promise.resolve());
     await this.finishEnd();
+    await this.renewLink();
     await [...new Set(removalsOf(this.ctx.storage.sql).map(({ device }) => device))].reduce<Promise<void>>(async (done, device) => {
       await done;
       await this.serialised(device, () => this.tellShares(device));
@@ -712,7 +728,7 @@ export class Space extends DurableObject<Env> {
       ...(retry === null ? [] : [retry]),
       ...(auth.unerased(this.ctx.storage).length > 0 ? [now + PURGE_RETRY_MS] : []),
       ...(review === null ? [] : [review]),
-      ...(sharePending ? [now + PURGE_RETRY_MS] : []),
+      ...(sharePending || auth.nextLink(this.ctx.storage.sql) !== null ? [now + PURGE_RETRY_MS] : []),
     ];
     if (wanted.length === 0) {
       return;
