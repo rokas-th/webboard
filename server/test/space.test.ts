@@ -139,11 +139,11 @@ async function storedText(stub: DurableObjectStub<Space> | DurableObjectStub<Roo
 async function failPurgeIn(space: DurableObjectStub<Space>, failing: () => boolean): Promise<void> {
   await runInDurableObject(space, (instance: Space) => {
     const real = instance.rooms.purge;
-    vi.spyOn(instance.rooms, 'purge').mockImplementation(async (doc) => {
+    vi.spyOn(instance.rooms, 'purge').mockImplementation(async (doc, erased) => {
       if (failing()) {
         throw new Error('room down');
       }
-      return real(doc);
+      return real(doc, erased);
     });
   });
 }

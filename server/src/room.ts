@@ -19,7 +19,7 @@ import {
 import { isListRoom, shareOfRoom, spaceOf } from './places';
 import { deletesIn, growthOf, insertsIn, waitingGrowth, type Sent } from './size';
 import { foldSpans, spansIn, spansWithout, type Span } from './spans';
-import { blob, int, text } from './sql';
+import { blob, hasColumn, int, text } from './sql';
 
 const MESSAGE_SYNC = 0;
 const MESSAGE_AWARENESS = 1;
@@ -126,6 +126,16 @@ function shareSocket(request: Request, room: string): ShareSocket | null {
 }
 
 export const TOMBSTONE_KEEP_MS = 86_400_000;
+
+export type Erased = 'plan' | 'account';
+
+interface Closing {
+  code: number;
+  reason: string;
+}
+
+const PLAN_DELETED: Closing = { code: 4410, reason: 'Plan deleted' };
+const SYNC_LAPSED: Closing = { code: 4402, reason: 'Sync lapsed' };
 
 interface Presence {
   client: number;
@@ -257,12 +267,19 @@ export class Room extends YServer {
 
   private tombstone: 'unread' | 'none' | 'erasing' | 'stored' = 'unread';
 
+  private farewell: Closing = PLAN_DELETED;
+
   private hasTombstone(): boolean {
     const sql = this.ctx.storage.sql;
     if (sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'gone'").toArray().length === 0) {
       return false;
     }
-    return sql.exec('SELECT 1 FROM gone LIMIT 1').toArray().length > 0;
+    const [row] = sql.exec('SELECT * FROM gone LIMIT 1').toArray();
+    if (row === undefined) {
+      return false;
+    }
+    this.farewell = 'code' in row && int(row, 'code') === SYNC_LAPSED.code ? SYNC_LAPSED : PLAN_DELETED;
+    return true;
   }
 
   private isGone(): boolean {
@@ -293,7 +310,7 @@ export class Room extends YServer {
     }
     try {
       if (this.isGone()) {
-        return closedSocket(4410, 'Plan deleted');
+        return closedSocket(this.farewell.code, this.farewell.reason);
       }
       deviceOf(request);
       shareSocket(request, this.name);
@@ -352,7 +369,7 @@ export class Room extends YServer {
       return;
     }
     if (this.isGone()) {
-      conn.close(4410, 'Plan deleted');
+      conn.close(this.farewell.code, this.farewell.reason);
       return;
     }
     if (typeof message === 'string') {
@@ -642,7 +659,7 @@ export class Room extends YServer {
 
   private admit(conn: Connection, ctx: ConnectionContext): void {
     if (this.isGone()) {
-      conn.close(4410, 'Plan deleted');
+      conn.close(this.farewell.code, this.farewell.reason);
       return;
     }
     const device = ctx.request.headers.get(DEVICE_HEADER);
@@ -791,7 +808,7 @@ export class Room extends YServer {
 
   async lapse(): Promise<number> {
     const open = [...this.getConnections()];
-    open.forEach((conn) => conn.close(4402, 'Sync lapsed'));
+    open.forEach((conn) => conn.close(SYNC_LAPSED.code, SYNC_LAPSED.reason));
     return open.length;
   }
 
@@ -803,20 +820,34 @@ export class Room extends YServer {
     this.ctx.storage.sql.exec('DELETE FROM revoked WHERE device = ?', deviceId);
   }
 
-  async purge(): Promise<number> {
+  private rename(farewell: Closing): void {
+    const sql = this.ctx.storage.sql;
+    if (!hasColumn(sql, 'gone', 'code')) {
+      sql.exec(`ALTER TABLE gone ADD COLUMN code INTEGER NOT NULL DEFAULT ${PLAN_DELETED.code}`);
+    }
+    sql.exec('UPDATE gone SET code = ?', farewell.code);
+    this.farewell = farewell;
+  }
+
+  async purge(erased: Erased = 'plan'): Promise<number> {
+    const farewell = erased === 'account' ? SYNC_LAPSED : PLAN_DELETED;
     const open = [...this.getConnections()];
     if (this.isGone() && this.tombstone === 'stored') {
-      open.forEach((conn) => conn.close(4410, 'Plan deleted'));
+      if (this.farewell !== farewell) {
+        this.rename(farewell);
+      }
+      open.forEach((conn) => conn.close(farewell.code, farewell.reason));
       if ((await this.ctx.storage.getAlarm()) === null) {
         await this.ctx.storage.setAlarm(Date.now() + TOMBSTONE_KEEP_MS);
       }
       return open.length;
     }
     this.tombstone = 'erasing';
-    open.forEach((conn) => conn.close(4410, 'Plan deleted'));
+    this.farewell = farewell;
+    open.forEach((conn) => conn.close(farewell.code, farewell.reason));
     await this.ctx.storage.deleteAll();
-    this.ctx.storage.sql.exec('CREATE TABLE gone (at INTEGER NOT NULL)');
-    this.ctx.storage.sql.exec('INSERT INTO gone (at) VALUES (?)', Date.now());
+    this.ctx.storage.sql.exec('CREATE TABLE gone (at INTEGER NOT NULL, code INTEGER NOT NULL)');
+    this.ctx.storage.sql.exec('INSERT INTO gone (at, code) VALUES (?, ?)', Date.now(), farewell.code);
     await this.ctx.storage.setAlarm(Date.now() + TOMBSTONE_KEEP_MS);
     this.tombstone = 'stored';
     return open.length;

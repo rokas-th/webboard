@@ -440,7 +440,14 @@ describe('retention', () => {
     expect(await alarmOf(first.account)).toBe(lapsedAt + RETENTION_MS);
     expect(await links(first.account)).toBe(1);
     expect((await roomState(plan)).updates).toBe(1);
+    const held = await connectDoc(() =>
+      env.Room.getByName(plan).fetch(
+        new Request(ORIGIN + '/parties/room/' + plan, { headers: { Upgrade: 'websocket', 'x-partykit-namespace': 'room', 'x-webboard-device': first.deviceId } }),
+      ),
+    );
+    await held.synced;
     await fire(first.account, lapsedAt + RETENTION_MS);
+    expect(await held.closed).toEqual(SYNC_LAPSED);
     expect(await storedRows(first.account)).toBe(0);
     expect(await alarmOf(first.account)).toBeNull();
     expect(await links(first.account)).toBe(0);
@@ -526,11 +533,11 @@ describe('retention', () => {
     let failing = true;
     await runInDurableObject(stubOf(first.account), (space: Space) => {
       const real = space.rooms.purge;
-      vi.spyOn(space.rooms, 'purge').mockImplementation(async (doc) => {
+      vi.spyOn(space.rooms, 'purge').mockImplementation(async (doc, erased) => {
         if (failing) {
           throw new Error('room down');
         }
-        return real(doc);
+        return real(doc, erased);
       });
     });
     const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -540,8 +547,8 @@ describe('retention', () => {
     expect(await links(first.account)).toBe(1);
     expect((await metaOf(first.account)).erasing).toBe(String(due));
     expect(await alarmOf(first.account)).toBe(due + 60_000);
-    await refused(await send('/ticket', { method: 'POST', token: first.token, body: { doc: plan } }), 410, {
-      error: 'gone',
+    await refused(await send('/ticket', { method: 'POST', token: first.token, body: { doc: plan } }), 402, {
+      error: 'lapsed',
       message: 'This account is being deleted.',
     });
     failing = false;

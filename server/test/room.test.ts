@@ -216,6 +216,7 @@ function toldOf(client: TestClient): unknown[] {
 }
 
 const PLAN_DELETED = { code: 4410, reason: 'Plan deleted' };
+const SYNC_LAPSED = { code: 4402, reason: 'Sync lapsed' };
 
 async function tablesOf(doc: string): Promise<string[]> {
   return runInDurableObject(stubOf(doc), (_room, state) =>
@@ -802,6 +803,49 @@ describe('Room purge', () => {
     expect(await tablesOf(doc)).toEqual(['gone']);
     expect(logged.mock.calls.filter((call) => String(call[0]).startsWith(`Room ${doc}`))).toEqual([]);
     logged.mockRestore();
+  });
+
+  it('a room erased with its account says 4402 to open, late and cold sockets, and 4410 once its plan is deleted forever', async () => {
+    const doc = 'purge-account';
+    const a = await join(doc, DEV_A);
+    actions(a).set('a1', { lbl: 'one' });
+    await until(async () => (await count(doc, 'updates')) === 1, 'a1 to be stored');
+    expect(await stubOf(doc).purge('account')).toBe(1);
+    expect(await a.closed).toEqual(SYNC_LAPSED);
+    expect(await tablesOf(doc)).toEqual(['gone']);
+    expect(await (await connectDoc(opener(doc, DEV_B))).closed).toEqual(SYNC_LAPSED);
+    await evictDurableObject(stubOf(doc));
+    expect(await (await connectDoc(routed(doc, DEV_C))).closed).toEqual(SYNC_LAPSED);
+    expect(await stubOf(doc).purge('account')).toBe(0);
+    expect(await goneRows(doc)).toBe(1);
+    expect(await stubOf(doc).purge('plan')).toBe(0);
+    await evictDurableObject(stubOf(doc));
+    expect(await (await connectDoc(routed(doc, DEV_C))).closed).toEqual(PLAN_DELETED);
+  });
+
+  it('closes a socket it missed with 4402 on its next message once the account is erased', async () => {
+    const doc = 'purge-account-receive';
+    const a = await join(doc, DEV_A);
+    await runInDurableObject(stubOf(doc), async (room: Room) => {
+      vi.spyOn(room, 'getConnections').mockReturnValueOnce([]);
+      return room.purge('account');
+    });
+    actions(a).set('a1', { lbl: 'late' });
+    expect(await a.closed).toEqual(SYNC_LAPSED);
+  });
+
+  it('a room an earlier version erased says 4410, and 4402 after the repeated erase of its account', async () => {
+    const doc = 'purge-earlier';
+    await runInDurableObject(stubOf(doc), (_room, state) => {
+      state.storage.sql.exec('CREATE TABLE gone (at INTEGER NOT NULL)');
+      state.storage.sql.exec('INSERT INTO gone (at) VALUES (1)');
+    });
+    await evictDurableObject(stubOf(doc));
+    expect(await (await connectDoc(routed(doc, DEV_A))).closed).toEqual(PLAN_DELETED);
+    expect(await stubOf(doc).purge('account')).toBe(0);
+    await evictDurableObject(stubOf(doc));
+    expect(await (await connectDoc(routed(doc, DEV_A))).closed).toEqual(SYNC_LAPSED);
+    expect(await goneRows(doc)).toBe(1);
   });
 
   it('a room that was never purged opens and has no gone table', async () => {

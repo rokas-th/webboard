@@ -289,7 +289,7 @@ function PlanLine(p: { entitlement: Entitlement; access: ProductAccess }) {
 }
 
 export function StorePane(p: { frame: "dialog" | "sheet"; claim: boolean; onSpace(): void }) {
-  const { state, restart } = useSyncState();
+  const { state, manager, restart } = useSyncState();
   const registry = useSyncRegistry();
   const joined = useJoined();
   const { licence, view } = useLicence();
@@ -434,12 +434,14 @@ export function StorePane(p: { frame: "dialog" | "sheet"; claim: boolean; onSpac
     });
   const remove = (): void =>
     run(async () => {
-      try {
-        await syncDeleteAccount();
-      } finally {
-        setDeleting(false);
-      }
-      await restart();
+      manager.stop();
+      await enrolThenRestart(async () => {
+        try {
+          await syncDeleteAccount();
+        } finally {
+          setDeleting(false);
+        }
+      }, restart);
       toast(STORE_TEXT.deleted);
       await licence.read();
     });

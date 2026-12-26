@@ -32,6 +32,9 @@ const MOVE_NOT_BUILT = {
   message: 'This device is already in a sync account. Moving it to another account is not available yet.',
 };
 const PLAN_DELETED = { code: 4410, reason: 'Plan deleted' };
+const SYNC_LAPSED = { code: 4402, reason: 'Sync lapsed' };
+const ERASING_SYNC = { error: 'lapsed', message: 'This account is being deleted.' };
+const PLAN_GONE = { error: 'gone', message: 'This plan was deleted forever on another device.' };
 
 let addresses = 0;
 let address = '';
@@ -409,7 +412,7 @@ describe('accounts', () => {
     const erased = await send('/v1/account', { method: 'DELETE', token: second.token });
     expect(erased.status).toBe(204);
     expect(await erased.text()).toBe('');
-    expect(await client.closed).toEqual(PLAN_DELETED);
+    expect(await client.closed).toEqual(SYNC_LAPSED);
     await refused(await send('/devices', { token: first.token }), 401, UNKNOWN_DEVICE);
     await refused(await send('/ticket', { method: 'POST', token: second.token, body: { doc: plan } }), 401, UNKNOWN_DEVICE);
     await refused(await send('/v1/account', { method: 'DELETE', token: first.token }), 401, UNKNOWN_DEVICE);
@@ -432,11 +435,11 @@ describe('accounts', () => {
     let failing = true;
     await runInDurableObject(env.Space.getByName(first.account), (instance: Space) => {
       const real = instance.rooms.purge;
-      vi.spyOn(instance.rooms, 'purge').mockImplementation(async (doc) => {
+      vi.spyOn(instance.rooms, 'purge').mockImplementation(async (doc, erased) => {
         if (failing) {
           throw new Error('room down');
         }
-        return real(doc);
+        return real(doc, erased);
       });
     });
     const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -447,10 +450,7 @@ describe('accounts', () => {
     expect(logged.mock.calls).toEqual([
       [`Space: purge(${first.account}) failed in room ${plan}`, expect.objectContaining({ message: 'room down' })],
     ]);
-    await refused(await send('/ticket', { method: 'POST', token: first.token, body: { doc: plan } }), 410, {
-      error: 'gone',
-      message: 'This account is being deleted.',
-    });
+    await refused(await send('/ticket', { method: 'POST', token: first.token, body: { doc: plan } }), 402, ERASING_SYNC);
     await refused(await send('/v1/link/code', { method: 'POST', token: first.token }), 410, {
       error: 'gone',
       message: 'This account is being deleted.',
@@ -459,6 +459,44 @@ describe('accounts', () => {
     failing = false;
     expect((await send('/v1/account', { method: 'DELETE', token: first.token })).status).toBe(204);
     expect(await directoryRows('links', first.account)).toBe(0);
+  });
+
+  it('an account erase tells no device that a plan was deleted, also when it stops half way and is repeated', async () => {
+    const first = await newAccount();
+    const second = await linked(await linkCode(first.token));
+    const [plan, stuck, deleted] = [newDoc(), newDoc(), newDoc()].map((doc) => first.account + '.' + doc);
+    const index = `${first.account}.ix-${first.account}`;
+    await entitled(first.account);
+    const open = await Promise.all([plan, stuck, deleted, index].map(async (doc) => connectDoc(async () => upgrade(doc, await ticketFor(second.token, doc)))));
+    await Promise.all(open.map((client) => client.synced));
+    expect((await send('/plans/' + deleted, { method: 'DELETE', token: first.token })).status).toBe(200);
+    expect(await open[2].closed).toEqual(PLAN_DELETED);
+    const early = await ticketFor(second.token, plan);
+    await runInDurableObject(env.Space.getByName(first.account), (instance: Space) => {
+      const real = instance.rooms.purge;
+      let failing = true;
+      vi.spyOn(instance.rooms, 'purge').mockImplementation(async (doc, erased) => {
+        if (failing && doc === stuck) {
+          failing = false;
+          throw new Error('room down');
+        }
+        return real(doc, erased);
+      });
+    });
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect((await send('/v1/account', { method: 'DELETE', token: first.token })).status).toBe(500);
+    expect(await open[0].closed).toEqual(SYNC_LAPSED);
+    expect(await open[3].closed).toEqual(SYNC_LAPSED);
+    for (const doc of [plan, stuck, index]) {
+      await refused(await send('/ticket', { method: 'POST', token: second.token, body: { doc } }), 402, ERASING_SYNC);
+    }
+    await refused(await send('/ticket', { method: 'POST', token: second.token, body: { doc: deleted } }), 410, PLAN_GONE);
+    await refused(await upgrade(plan, early), 402, ERASING_SYNC);
+    expect((await send('/v1/account', { method: 'DELETE', token: first.token })).status).toBe(204);
+    expect(await open[1].closed).toEqual(SYNC_LAPSED);
+    for (const doc of [plan, stuck, deleted, index]) {
+      await refused(await send('/ticket', { method: 'POST', token: second.token, body: { doc } }), 401, UNKNOWN_DEVICE);
+    }
   });
 
   it('DELETE /v1/account refuses the old space', async () => {

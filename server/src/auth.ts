@@ -1,4 +1,5 @@
 import { entitlementView, eraseDate, holdsSync, type EntitlementView } from './purchases';
+import type { Erased } from './room';
 import { queueRemovals, sharesOf, type SharedPlan } from './share-list';
 import { int, metaValue, text } from './sql';
 import { dropBytes } from './usage';
@@ -215,6 +216,7 @@ export const LAPSED: Failure = {
   message: 'This account does not hold WebBoard Sync. Subscribe or restore a purchase to sync again.',
 };
 export const ERASING: Failure = { ok: false, status: 410, error: 'gone', message: 'This account is being deleted.' };
+const ERASING_SYNC: Failure = { ...ERASING, status: 402, error: 'lapsed' };
 export const OPENED_LATE: Failure = {
   ok: false,
   status: 503,
@@ -613,7 +615,7 @@ export async function ticket(
       return who;
     }
     if (isErasing(sql)) {
-      return ERASING;
+      return isPurged(sql, doc) ? GONE : ERASING_SYNC;
     }
     const prefix = prefixOf(sql);
     const index = prefix + 'ix-' + requireSpaceId(sql);
@@ -653,6 +655,9 @@ export async function consumeTicket(
   return inTransaction(storage, (sql): Result<{ deviceId: string }> => {
     if (isPurged(sql, doc)) {
       return GONE;
+    }
+    if (isErasing(sql)) {
+      return ERASING_SYNC;
     }
     const rows = sql
       .exec(
@@ -930,9 +935,9 @@ export async function beginErase(
   storage: DurableObjectStorage,
   now: number,
   token: string,
-): Promise<Result<{ account: string; rooms: string[] }>> {
+): Promise<Result<AccountErase>> {
   const tokenHash = await sha256Hex(token);
-  return inTransaction(storage, (sql): Result<{ account: string; rooms: string[] }> => {
+  return inTransaction(storage, (sql): Result<AccountErase> => {
     const who = caller(sql, tokenHash, now);
     if (!who.ok) {
       return who;
@@ -945,16 +950,21 @@ export async function beginErase(
   });
 }
 
-function markErasing(sql: SqlStorage, now: number, account: string): { account: string; rooms: string[] } {
+export interface AccountErase {
+  account: string;
+  rooms: { doc: string; erased: Erased }[];
+}
+
+function markErasing(sql: SqlStorage, now: number, account: string): AccountErase {
   sql.exec("INSERT INTO meta (key, value) VALUES ('erasing', ?) ON CONFLICT (key) DO NOTHING", String(now));
   const rooms = sql
-    .exec('SELECT doc FROM joins UNION SELECT doc FROM purged ORDER BY doc')
+    .exec('SELECT doc, 0 AS purged FROM joins WHERE doc NOT IN (SELECT doc FROM purged) UNION SELECT doc, 1 AS purged FROM purged ORDER BY doc')
     .toArray()
-    .map((row) => text(row, 'doc'));
+    .map((row): AccountErase['rooms'][number] => ({ doc: text(row, 'doc'), erased: int(row, 'purged') === 1 ? 'plan' : 'account' }));
   return { account, rooms };
 }
 
-export function beginLapseErase(storage: DurableObjectStorage, now: number): { account: string; rooms: string[] } {
+export function beginLapseErase(storage: DurableObjectStorage, now: number): AccountErase {
   return inTransaction(storage, (sql) => {
     const account = metaOf(sql, 'account');
     if (account === null) {

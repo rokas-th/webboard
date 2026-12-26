@@ -968,6 +968,42 @@ describe("a subscribed account", () => {
     expect(within(store()).getByText(STORE_TEXT.offerTitle)).toBeTruthy();
   });
 
+  it("this device stops its own sync before it deletes the account and keeps every plan, whatever the rooms say", async () => {
+    const seen: { destroyed: boolean[]; kind: string | undefined }[] = [];
+    const rooms: FakeFactory[] = [];
+    const { w, f } = await paid({
+      sync_delete_account: () => {
+        const mine = rooms.flatMap((r) => r.all);
+        seen.push({ destroyed: mine.map((p) => p.calls.includes("destroy")), kind: kind() });
+        mine.forEach((p) => p.closeWith(4410, "Plan deleted"));
+        w.status = () => NONE;
+        tauri.answers.licence_status = () => status(null);
+        return null;
+      },
+    });
+    rooms.push(f);
+    const [registry] = registries;
+    const before = registry.plans().map((p) => p.id);
+    expect(f.all.length).toBeGreaterThan(1);
+    await press(STORE_TEXT.deleteAccount);
+    await click(within(confirm()).getByRole("button", { name: "Delete account" }));
+    expect(seen).toEqual([{ destroyed: f.all.map(() => true), kind: "subscribed" }]);
+    expect(calls("store_delete")).toEqual([]);
+    expect(registry.plans().map((p) => p.id)).toEqual(before);
+    expect(before).toContain("P");
+  });
+
+  it("a refused deletion starts the sync of this device again", async () => {
+    const { f } = await paid({ sync_delete_account: fail({ code: "sync.http", message: "The server did not answer." }) });
+    const before = f.all.length;
+    await press(STORE_TEXT.deleteAccount);
+    await click(within(confirm()).getByRole("button", { name: "Delete account" }));
+    expect(f.all.slice(0, before).every((p) => p.calls.includes("destroy"))).toBe(true);
+    expect(f.all.slice(before).map((p) => p.doc).sort()).toEqual(f.all.slice(0, before).map((p) => p.doc).sort());
+    expect(f.all.slice(before).some((p) => p.calls.includes("destroy"))).toBe(false);
+    expect([kind(), errors()]).toEqual(["subscribed", ["The server did not answer."]]);
+  });
+
   it("a refused deletion stays subscribed and says why", async () => {
     await paid({ sync_delete_account: fail({ code: "sync.http", message: "The server did not answer." }) });
     await press(STORE_TEXT.deleteAccount);

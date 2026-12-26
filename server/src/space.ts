@@ -18,7 +18,7 @@ import { directory, ORIGINAL_SPACE, roomOf, shareOfRoom, shareRoom, spaceOf } fr
 import * as purchases from './purchases';
 import type { AppleCheck, SourceInput } from './purchases';
 import { dropRemoval, hasEnded, markOpened, markPending, pendingShares, removalsOf, sharesOf, unlistShare, type SharedPlan, type ShareRemoval } from './share-list';
-import type { AuthorsPage } from './room';
+import type { AuthorsPage, Erased } from './room';
 import * as shares from './shares';
 import type {
   InviteAsk,
@@ -82,7 +82,7 @@ function eraseFailed(unerased: number): Failure {
 export interface RoomCalls {
   close(doc: string, deviceId: string): Promise<number>;
   restore(doc: string, deviceId: string): Promise<void>;
-  purge(doc: string): Promise<number>;
+  purge(doc: string, erased: Erased): Promise<number>;
   lapse(doc: string): Promise<number>;
   role(doc: string, change: RoleChange): Promise<number>;
   authors(doc: string, after: number): Promise<AuthorsPage>;
@@ -104,7 +104,7 @@ export class Space extends DurableObject<Env> {
   readonly rooms: RoomCalls = {
     close: (doc, deviceId) => roomOf(this.env, doc).closeDevice(deviceId),
     restore: (doc, deviceId) => roomOf(this.env, doc).restoreDevice(deviceId),
-    purge: (doc) => roomOf(this.env, doc).purge(),
+    purge: (doc, erased) => roomOf(this.env, doc).purge(erased),
     lapse: (doc) => roomOf(this.env, doc).lapse(),
     role: (doc, { member, change }) => roomOf(this.env, doc).changeRole(member, change),
     authors: async (doc, after) => {
@@ -330,8 +330,7 @@ export class Space extends DurableObject<Env> {
     await this.reconcile(now);
     const step = this.ctx.storage.transactionSync(() => purchases.reviewStep(this.ctx.storage.sql, now));
     if (step.kind === 'erase') {
-      const { account, rooms } = auth.beginLapseErase(this.ctx.storage, now);
-      if ((await this.finishErase(account, rooms)) === 0) {
+      if ((await this.finishErase(auth.beginLapseErase(this.ctx.storage, now))) === 0) {
         return;
       }
     }
@@ -357,13 +356,12 @@ export class Space extends DurableObject<Env> {
     if (!begun.ok) {
       return begun;
     }
-    const { account, rooms } = begun.value;
-    const unerased = await this.finishErase(account, rooms);
+    const unerased = await this.finishErase(begun.value);
     if (unerased > 0) {
       await this.arm();
       return eraseFailed(unerased);
     }
-    return { ok: true, value: { account } };
+    return { ok: true, value: { account: begun.value.account } };
   }
 
   private async renewLink(): Promise<void> {
@@ -641,7 +639,7 @@ export class Space extends DurableObject<Env> {
     }
     const room = shareRoom(end.shareId, end.plan);
     const wipe = async (): Promise<void> => {
-      await this.rooms.purge(room);
+      await this.rooms.purge(room, 'plan');
       await this.shares.unlist(end);
     };
     if (this.logFailures('endShare', end.shareId, [room], await Promise.allSettled([wipe()])) > 0) {
@@ -708,10 +706,10 @@ export class Space extends DurableObject<Env> {
     return listed.length - ended.length;
   }
 
-  private async finishErase(account: string, rooms: readonly string[]): Promise<number> {
-    const settled = await this.inChunks(rooms, (doc) => this.rooms.purge(doc));
+  private async finishErase({ account, rooms }: auth.AccountErase): Promise<number> {
+    const settled = await this.inChunks(rooms, ({ doc, erased }) => this.rooms.purge(doc, erased));
     const unended = await this.endShares(account, sharesOf(this.ctx.storage.sql));
-    const unerased = this.logFailures('purge', account, rooms, settled) + unended;
+    const unerased = this.logFailures('purge', account, rooms.map(({ doc }) => doc), settled) + unended;
     if (unerased > 0) {
       return unerased;
     }
@@ -772,7 +770,7 @@ export class Space extends DurableObject<Env> {
   }
 
   private async erase(device: string, doc: string): Promise<number | null> {
-    const settled = await Promise.allSettled([this.rooms.purge(doc)]);
+    const settled = await Promise.allSettled([this.rooms.purge(doc, 'plan')]);
     this.logFailures('purge', device, [doc], settled);
     const [outcome] = settled;
     if (outcome.status === 'rejected') {
@@ -809,7 +807,7 @@ export class Space extends DurableObject<Env> {
     }
   }
 
-  private async inChunks<T>(docs: readonly string[], call: (doc: string) => Promise<T>): Promise<PromiseSettledResult<T>[]> {
+  private async inChunks<D, T>(docs: readonly D[], call: (doc: D) => Promise<T>): Promise<PromiseSettledResult<T>[]> {
     return chunked(docs, CLOSE_CHUNK).reduce<Promise<PromiseSettledResult<T>[]>>(
       async (done, chunk) => [...(await done), ...(await Promise.allSettled(chunk.map(call)))],
       Promise.resolve([]),
