@@ -322,6 +322,7 @@ function states() {
       place: o.place ?? { view: "timeline", zoom: "W" },
       actions: o.actions ?? [],
       sizes: o.sizes ?? "desktop",
+      opens: o.opens ?? true,
       dialog: o.dialog ?? false,
       across: o.across ?? [],
       floats: o.floats ?? [],
@@ -3175,25 +3176,29 @@ function states() {
   ].forEach(([suffix, sizes]) => {
     add(`start/device-damaged${suffix}`, "start-device-damaged", {
       sizes,
+      opens: false,
       logs: [{ thrown: DEVICE_DAMAGED.message }],
-      actions: startScreen(DEVICE_DAMAGED.message, "Try again", "Give this device a new identity", "This device gets a new identity"),
+      actions: startScreen(DEVICE_DAMAGED.message, "Try again", "Give this device a new identity", "This device gets a new identity: its earlier changes count as those of another device, and a space it joins later lists it as a new device. Plans, the device's name and running sync stay; the damaged file is kept."),
     });
     add(`start/shares-damaged${suffix}`, "start-shares-damaged", {
       sizes,
+      opens: false,
       logs: [{ thrown: SHARES_DAMAGED.message }],
-      actions: startScreen(SHARES_DAMAGED.message, "Try again", "Start a new list of shared plans", "Access to plans that others share with you is lost"),
+      actions: startScreen(SHARES_DAMAGED.message, "Try again", "Start a new list of shared plans", "Access to plans that others share with you is lost: their copies stay here, read-only, until you enter a new invitation. Plans you share stay shared. The damaged file is kept."),
     });
     add(`de/start/device-damaged${suffix}`, "start-device-damaged", {
       language: "de",
       sizes,
+      opens: false,
       logs: [{ thrown: DEVICE_DAMAGED.message }],
-      actions: startScreen("Die Datei device.json", "Erneut versuchen", "Neue Gerätekennung anlegen", "Dieses Gerät erhält eine neue Kennung"),
+      actions: startScreen(`Die Datei device.json mit der Kennung dieses Geräts ist beschädigt.${DEVICE_DAMAGED.message}`, "Erneut versuchen", "Neue Gerätekennung anlegen", "Dieses Gerät erhält eine neue Kennung: Seine früheren Änderungen gelten als die eines anderen Geräts, und ein Space, mit dem Sie es später verbinden, führt es als neues Gerät. Die Pläne, der Gerätename und eine laufende Synchronisierung bleiben; die beschädigte Datei bleibt erhalten."),
     });
     add(`de/start/shares-damaged${suffix}`, "start-shares-damaged", {
       language: "de",
       sizes,
+      opens: false,
       logs: [{ thrown: SHARES_DAMAGED.message }],
-      actions: startScreen("Die Datei shares.json", "Erneut versuchen", "Neue Liste der geteilten Pläne anlegen", "Der Zugriff auf Pläne, die andere mit Ihnen teilen, geht verloren"),
+      actions: startScreen(`Die Datei shares.json mit der Liste der geteilten Pläne ist beschädigt.${SHARES_DAMAGED.message}`, "Erneut versuchen", "Neue Liste der geteilten Pläne anlegen", "Der Zugriff auf Pläne, die andere mit Ihnen teilen, geht verloren: Die Kopien bleiben schreibgeschützt auf diesem Gerät, bis Sie eine neue Einladung eingeben. Pläne, die Sie selbst teilen, bleiben geteilt. Die beschädigte Datei bleibt erhalten."),
     });
   });
   add("update/current", "mesa", { panes: OUTLINE_CLOSED, actions: [viewExpect("timeline"), expect(".sidebar .update-line .update-status", "Up to date · checked 09:00")] });
@@ -9199,7 +9204,7 @@ function judge(state, viewport, r, errors, notFound, form) {
   });
   r.idleFloats.forEach((s) => problems.push(`no ${s} lies over its neighbour, though the state declares it`));
   r.covered.forEach((c) => problems.push(`${c.path} is not the topmost thing at its own centre (${c.at}): ${c.on} is, over ${c.stack.join(" / ")}${c.sizes === null ? "" : ` (${c.sizes})`}`));
-  if (TOOLBAR.includes(viewport)) {
+  if (state.opens && TOOLBAR.includes(viewport)) {
     if (!r.toolbar.found) problems.push("this viewport renders no .toolbar, so nothing was checked for overlap");
     if (r.toolbar.found && r.toolbar.controls.length < 2) problems.push(`the toolbar shows ${r.toolbar.controls.length} control, so nothing was checked for overlap`);
     r.toolbar.overlaps.forEach((o) => problems.push(`toolbar controls overlap by ${o.x}x${o.y}px: ${o.a} and ${o.b}`));
@@ -9213,7 +9218,7 @@ function judge(state, viewport, r, errors, notFound, form) {
   if (state.dialog !== false) {
     r.dialogs.faults.forEach((f) => problems.push(f));
   }
-  const unloaded = r.fonts.filter((f) => !f.loaded).map((f) => `${f.family} (${f.faces} faces)`);
+  const unloaded = r.fonts.filter((f) => !f.loaded && (state.opens || f.family !== "IBM Plex Mono")).map((f) => `${f.family} (${f.faces} faces)`);
   if (unloaded.length > 0) problems.push(`fonts not loaded: ${unloaded.join(", ")}`);
   notFound.forEach((p) => problems.push(`dist has no ${p}: the page asked for it and got 404`));
   const { missing, unexpected } = logFaults(state.logs, errors);
@@ -9388,7 +9393,7 @@ async function measureAll(cdp, origin, picked, oneSize, verbose, shotDir, traffi
         reportUnreached(state.name, viewport, why, run.errors);
         continue;
       }
-      const verdict = judge(state, size, r, run.errors, run.notFound, formAt(size, state.zoom));
+      const verdict = judge(state, size, r, run.errors, run.notFound, state.opens ? formAt(size, state.zoom) : null);
       rows.push({ state: state.name, viewport, ...verdict, reading: r });
       if (verbose || !verdict.ok) report(state.name, viewport, verdict, r);
       if (shotDir !== null) {
