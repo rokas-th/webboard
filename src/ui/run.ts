@@ -12,7 +12,9 @@ export type OpenChoiceFn = (choice: string, side?: string) => void;
 
 export const OpenChoice = createContext<OpenChoiceFn | null>(null);
 
-export type Say = string | ((built: Built) => string);
+export const WITH_UNDO = Symbol("with undo");
+
+export type Say = string | typeof WITH_UNDO | ((built: Built) => string);
 
 type Done = { k: "done"; built: Built };
 
@@ -89,13 +91,18 @@ const offerUndo = (session: PlanSession, built: Built, text: string, undo: () =>
   });
 };
 
+const saidText = (say: Say, built: Built): string => {
+  if (say === WITH_UNDO) return built.toast;
+  return toastOf(typeof say === "string" ? say : say(built), built.sentences);
+};
+
 export function runWith(session: PlanSession, open: OpenChoiceFn): Run {
   const exec = execWith(session, open);
   const attempt = attemptWith(session, open);
   const askUndo = (): Built | null => requestUndo(session, (o) => open(o.choice, o.side));
   const undo = (): Built | null => exec(askUndo);
   return {
-    run: (i, say) => exec(() => session.apply(i), say === undefined ? undefined : (built) => offerUndo(session, built, toastOf(typeof say === "string" ? say : say(built), built.sentences), undo)),
+    run: (i, say) => exec(() => session.apply(i), say === undefined ? undefined : (built) => offerUndo(session, built, saidText(say, built), undo)),
     attempt: (i) => attempt(() => done(session.apply(i))),
     undo,
     attemptUndo: () => attempt(() => doneOrNothing(askUndo())),

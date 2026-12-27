@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { refusal } from "../../actions/copy";
 import type { StepColour } from "../../domain/model";
@@ -999,6 +999,8 @@ describe("Board card menu", () => {
     choose("Delete");
     expect(apply.mock.calls[1]).toEqual([{ t: "trash", items: ["w"] }]);
     expect(document.querySelector('[data-card="w"]')).toBeNull();
+    fireEvent.click(within(one(".toasts")).getByRole("button", { name: "Undo" }));
+    expect([t.session.view().plan.items.get("w")?.trashed, t.session.view().plan.items.has(copy.dataset.card ?? "")]).toEqual([false, true]);
   });
 });
 

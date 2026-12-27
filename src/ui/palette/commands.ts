@@ -29,7 +29,7 @@ import { readFilter } from "../filter/store";
 import { hasGroup, heldByAll, runBulk } from "../pick/bulkRun";
 import type { Picked } from "../pick/text";
 import type { Picking } from "../pick/usePicks";
-import type { Run } from "../run";
+import { WITH_UNDO, type Run } from "../run";
 import { STALE_CONFIRM } from "../common/NativeConfirm";
 import { toast } from "../../design/ui/Toast";
 import { heldOf } from "../people/assign";
@@ -245,7 +245,7 @@ function editCommands(ctx: CommandCtx, session: PlanSession, run: Run["run"]): C
     ...named((text) => text.palette.trash(it.name)),
     keys: deleteKey(ctx.command),
     run: () => {
-      run({ t: "trash", items: [sel] });
+      run({ t: "trash", items: [sel] }, WITH_UNDO);
     },
   };
   const duplicate: Command = {
@@ -262,7 +262,7 @@ function editCommands(ctx: CommandCtx, session: PlanSession, run: Run["run"]): C
       ...named((text) => text.palette.move(n)),
       keys: arrowKeys(ctx.command, n, false),
       run: () => {
-        run({ t: "move", items: [sel], days: n });
+        run({ t: "move", items: [sel], days: n }, WITH_UNDO);
       },
     }),
   );
@@ -281,7 +281,7 @@ function editCommands(ctx: CommandCtx, session: PlanSession, run: Run["run"]): C
     if (inList) return [{ id: `move-${id}`, group: "edit", ...named((text) => text.panel.item[name]), keys, run: () => ctx.setUi({ rowAsk: { item: sel, by } }) }];
     const step = placeStep(session.view().plan, it, by);
     if (step === null) return [];
-    return [{ id: `move-${id}`, group: "edit", ...named((text) => text.panel.item[name]), keys, run: () => void run(step) }];
+    return [{ id: `move-${id}`, group: "edit", ...named((text) => text.panel.item[name]), keys, run: () => void run(step, WITH_UNDO) }];
   });
   const copy = ctx.readOnly ? [] : [duplicate];
   if (it.kind === "group") return [...opening, ...nudges, ...order, ...copy, trash];

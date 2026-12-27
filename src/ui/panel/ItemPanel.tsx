@@ -13,7 +13,7 @@ import { pressStep } from "../../design/ui/stepFocus";
 import { toast } from "../../design/ui/Toast";
 import { planGroupPath } from "../list/groups";
 import { NO_STEP } from "../list/text";
-import { OpenChoice, useRun, type Run } from "../run";
+import { OpenChoice, useRun, WITH_UNDO, type Run } from "../run";
 import { useDateStyle } from "../DeviceProvider";
 import { duplicateRow } from "../duplicate";
 import { useViewer } from "../filter/useFiltered";
@@ -463,7 +463,7 @@ export function ItemPanel(p: { session: PlanSession; item: ItemId; local: string
       <Note session={p.session} item={it.id} readOnly={readOnly} command={p.command} />
       {!readOnly && (
         <div className="actions">
-          <button type="button" className="button-small button-danger" onClick={() => run.run({ t: "trash", items: [it.id] })}>
+          <button type="button" className="button-small button-danger" onClick={() => run.run({ t: "trash", items: [it.id] }, WITH_UNDO)}>
             {TEXT.delete}
           </button>
         </div>

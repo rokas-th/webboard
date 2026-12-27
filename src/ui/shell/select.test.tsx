@@ -82,6 +82,8 @@ const picked = (): ItemId[] => [...uiNow().picked].sort();
 
 const toastTexts = (): (string | null)[] => Array.from(document.querySelectorAll<HTMLElement>(".toasts .toast")).map((e) => e.textContent);
 
+const offeredUndo = (): HTMLElement[] => within(document.querySelector<HTMLElement>(".toasts") ?? document.body).queryAllByRole("button", { name: "Undo" });
+
 const panelTitle = (): string | null | undefined => document.querySelector("#inspector .panel h2")?.textContent;
 
 const otherDevice = async (t: TestSession, items: readonly ItemId[]): Promise<void> => {
@@ -476,6 +478,41 @@ describe("keys with several tasks selected", () => {
       t.session.undo();
     });
     expect(["a", "c"].map((id) => t.session.view().plan.items.get(id)?.trashed)).toEqual([false, false]);
+  });
+
+  it.each([
+    ["an arrow", "timeline", () => key("ArrowRight"), "Moved “Order glass” later by 1 working day."],
+    ["Alt and an arrow", "timeline", () => key("ArrowUp", { altKey: true }), "Reordered “Order glass”."],
+    ["Delete", "timeline", () => key("Delete"), "Moved “Order glass” to the Trash. Undo brings it back."],
+    ["the inspector", "list", () => fireEvent.click(within(document.querySelector<HTMLElement>("#inspector .panel") ?? document.body).getByRole("button", { name: "Delete" })), "Moved “Order glass” to the Trash. Undo brings it back."],
+  ])("offers Undo for one task changed by %s, which takes back just that", async (_by, view, change, text) => {
+    const t = await shown({ view });
+    act(() => {
+      t.session.apply({ t: "rename", item: "a", name: "Dig footings" });
+    });
+    const before = JSON.stringify(t.session.view().plan.items.get("c"));
+    setUiNow({ selected: "c" });
+    change();
+    expect(JSON.stringify(t.session.view().plan.items.get("c"))).not.toBe(before);
+    expect(toastTexts()).toEqual([text]);
+    fireEvent.click(offeredUndo()[0]);
+    expect([JSON.stringify(t.session.view().plan.items.get("c")), t.session.view().plan.items.get("a")?.name]).toEqual([before, "Dig footings"]);
+  });
+
+  it("takes the offer back once another change came after it", async () => {
+    const t = await shown({ view: "timeline" });
+    setUiNow({ selected: "c" });
+    key("ArrowRight");
+    expect(offeredUndo()).toHaveLength(1);
+    act(() => {
+      t.session.apply({ t: "rename", item: "a", name: "Dig footings" });
+    });
+    expect([offeredUndo(), startOf(t, "c")]).toEqual([[], "2026-11-17"]);
+    key("ArrowRight");
+    key("ArrowRight");
+    expect(offeredUndo()).toHaveLength(1);
+    fireEvent.click(offeredUndo()[0]);
+    expect(startOf(t, "c")).toBe("2026-11-18");
   });
 
   it("says why an arrow moved nothing when no picked task has dates", async () => {

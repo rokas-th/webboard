@@ -10,7 +10,7 @@ import { toast } from "../../design/ui/Toast";
 import { duplicateRow } from "../duplicate";
 import { useViewer } from "../filter/useFiltered";
 import { assignSection, heldOf, personOfRow } from "../people/assign";
-import { useRun } from "../run";
+import { useRun, WITH_UNDO } from "../run";
 import { useUiValue } from "../state";
 import { CARD_MENU, DELETE, DUPLICATE_ROW, MOVE_DOWN, MOVE_TO, MOVE_UP, OPEN_ROW } from "./text";
 import { stepLabel } from "../../text/step";
@@ -127,7 +127,7 @@ export function useCardMenu(session: PlanSession, readOnly: boolean, onOpen: (it
       return;
     }
     if (row === "delete") {
-      run({ t: "trash", items: [item] });
+      run({ t: "trash", items: [item] }, WITH_UNDO);
       return;
     }
     const person = personOfRow(row);
