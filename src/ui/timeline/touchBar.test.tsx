@@ -212,6 +212,21 @@ describe("touch on the timeline bars", () => {
     expect(apply).not.toHaveBeenCalled();
   });
 
+  it("a tap on a group's bar selects the group, and a hold on it lifts nothing", async () => {
+    const t = await shown([{ id: "g", name: "Site works", kind: "group" }, { id: "Review", name: "Review", parent: "g", start: "2026-11-09", dur: 3 }]);
+    const apply = vi.spyOn(t.session, "apply");
+    const bar = one('[data-gbar="g"]');
+    const x = parseFloat(bar.style.left) + 20;
+    touch(bar, "down", x, 17);
+    touch(bar, "up", x, 17);
+    expect(uiNow()[0].selected).toBe("g");
+    holdAndDrag(bar, x, x + 80, 17);
+    expect([uiNow()[0].selected, apply.mock.calls, document.querySelector(".drop-ghost")]).toEqual(["g", [], null]);
+    touch(chart(), "down", x + 400, 17);
+    touch(chart(), "up", x + 400, 17);
+    expect(uiNow()[0].selected).toBeNull();
+  });
+
   it("a row a peer trashes during the hold cancels the whole gesture", async () => {
     const t = await shown();
     const peer = await t.peer("iphone");

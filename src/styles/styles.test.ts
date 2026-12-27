@@ -360,6 +360,12 @@ describe("the Cyberdeck look", () => {
     expect(both?.decls["border-left-color"]).toBe("var(--amber)");
   });
 
+  it("lets a pointer reach a group's bar over the height of a task's bar, and draws it as thin as before", () => {
+    const decls = (sel: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 0).map((r) => r.decls));
+    const bar = decls(".gbar");
+    expect([bar["pointer-events"], bar["height"], bar["border-width"], bar["margin-top"], bar["box-sizing"], bar["background-clip"]]).toEqual([undefined, decls(".bar")["height"], "6px 0", "-6px", "border-box", "padding-box"]);
+  });
+
   it("anchors every absolute box to a positioned box in its pane", () => {
     const anchors: Record<string, string> = {
       ".choice-popover": ".plan-head",

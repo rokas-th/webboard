@@ -151,6 +151,14 @@ function onAside(mounted: readonly Placed[], geo: Geometry, target: EventTarget,
   return m !== null && m.row.aside && zoneOf(geo, m.row.kind === "milestone" ? "milestone" : "task", m.row.id, at.x) !== null;
 }
 
+function groupAt(mounted: readonly Placed[], geo: Geometry, at: Point): ItemId | null {
+  const index = Math.floor(at.y / ROW);
+  const m = mounted.find((r) => r.index === index);
+  if (m === undefined || m.row.kind !== "group") return null;
+  const span = geo.span(m.row.id);
+  return span !== null && at.x >= geo.x(span.start) && at.x < geo.x(span.end) + geo.ppd ? m.row.id : null;
+}
+
 const timer = (ms: number, fn: () => void): (() => void) => {
   const id = setTimeout(fn, ms);
   return () => clearTimeout(id);
@@ -181,6 +189,7 @@ function useTouch(p: ChartProps): {
   const { setUi, touch, zoomAt } = p;
   const { press } = useDetail();
   const swallowed = useRef(false);
+  const group = useRef<ItemId | null>(null);
   const lifted = useRef<{ x: number; y: number; keys: PressKeys } | null>(null);
   const ppd = p.geo.ppd;
   const ppdNow = useRef(ppd);
@@ -215,11 +224,12 @@ function useTouch(p: ChartProps): {
           touch.clear();
         } else if (ev.k === "tap") {
           const up = lifted.current;
-          if (ev.item === null) {
+          const item = ev.item ?? group.current;
+          if (item === null) {
             if (!swallowed.current && !p.ui.selecting) setUi({ selected: null });
-          } else if (!touch.has(ev.item)) reset.current(live());
-          else if (up === null) throw new Error(`Timeline: a tap on ${ev.item} with no pointer-up point`);
-          else press({ item: ev.item, x: up.x, y: up.y, at: performance.now() }, up.keys);
+          } else if (!touch.has(item)) reset.current(live());
+          else if (up === null) throw new Error(`Timeline: a tap on ${item} with no pointer-up point`);
+          else press({ item, x: up.x, y: up.y, at: performance.now() }, up.keys);
         } else if (!touch.has(ev.item)) {
           reset.current(live());
         } else if (ev.k === "pickup") {
@@ -299,6 +309,7 @@ function useTouch(p: ChartProps): {
         const at = pointOf(e);
         downs.current.set(e.pointerId, at);
         swallowed.current = onAside(p.mounted, p.geo, e.target, at);
+        group.current = groupAt(p.mounted, p.geo, at);
         handle.current(g.down(sample(e, at), touchHit(p.mounted, p.geo, e.target, at)));
       },
       onPointerMove: (e) => {

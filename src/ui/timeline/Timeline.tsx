@@ -432,6 +432,13 @@ export function Timeline(p: { session: PlanSession; filtered: Filtered; outline:
       drag.current = null;
       return;
     }
+    const group = e.target.closest("[data-gbar]");
+    if (group instanceof HTMLElement && group.dataset.gbar !== undefined) {
+      e.preventDefault();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      drag.current = { mode: "select", item: group.dataset.gbar, down, from: down };
+      return;
+    }
     if (nub === null && bar === null) {
       drag.current = e.target.closest(".tl-chart") === null ? null : { mode: "blank", item: null, down, from: down };
       return;

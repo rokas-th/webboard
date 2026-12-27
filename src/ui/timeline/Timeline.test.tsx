@@ -929,6 +929,40 @@ describe("gestures", () => {
   });
 });
 
+describe("a group's bar", () => {
+  const SEED: SeedItem[] = [
+    { id: "g", name: "Site works", kind: "group" },
+    { id: "a", name: "Pour", parent: "g", start: "2026-11-10", dur: 3 },
+    { id: "b", name: "Glass", start: "2026-11-16", dur: 1 },
+  ];
+  const groupBar = (): HTMLElement => one('[data-gbar="g"]');
+
+  it.each([false, true])("selects the group on a click, read-only %s", async (readOnly) => {
+    const t = await made(SEED);
+    if (readOnly) act(() => t.session.setReadOnly(READ_ONLY));
+    render(withSync(shellFor(t).ui));
+    await settle();
+    const apply = vi.spyOn(t.session, "apply");
+    act(() => uiNow()[1]({ selected: "b" }));
+    pointer(groupBar(), "down", 30);
+    pointer(groupBar(), "up", 31);
+    expect(uiNow()[0].selected).toBe("g");
+    expect(one('[data-row="g"]').getAttribute("aria-selected")).toBe("true");
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  it("does not move with the pointer, and a drag on it keeps the selection", async () => {
+    const t = await shown(SEED);
+    const apply = vi.spyOn(t.session, "apply");
+    act(() => uiNow()[1]({ selected: "b" }));
+    pointer(groupBar(), "down", 0);
+    pointer(groupBar(), "move", 80);
+    expect(all(".drop-ghost")).toHaveLength(0);
+    pointer(groupBar(), "up", 80);
+    expect([uiNow()[0].selected, apply.mock.calls]).toEqual(["b", []]);
+  });
+});
+
 describe("tray", () => {
   const SEED: SeedItem[] = [
     { id: "a", name: "A", start: "2026-11-09", dur: 2 },

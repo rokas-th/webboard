@@ -724,10 +724,19 @@ html:is([data-os="ios"], [data-os="android"]) .tl-frame {
 
 .gbar {
   position: absolute;
-  height: 6px;
+  box-sizing: border-box;
+  height: 18px;
+  margin-top: -6px;
+  border: solid transparent;
+  border-width: 6px 0;
   background: rgba(var(--text-rgb), 0.28);
+  background-clip: padding-box;
   z-index: 2;
-  pointer-events: none;
+  cursor: pointer;
+  touch-action: pan-x pan-y;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .gbar::before,
