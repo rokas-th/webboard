@@ -59,7 +59,11 @@ parts:
       git rev-parse --short=12 HEAD
       git status --short
       npm ci
-      curl --proto '=https' --tlsv1.2 --fail --silent --show-error https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+      rustup_init="$(mktemp -d)/rustup-init"
+      curl --proto '=https' --tlsv1.2 --fail --silent --show-error --output "$rustup_init" https://static.rust-lang.org/rustup/archive/1.29.4/x86_64-unknown-linux-gnu/rustup-init
+      echo "dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13  $rustup_init" | sha256sum --check --strict
+      chmod +x "$rustup_init"
+      "$rustup_init" -y --profile minimal --default-toolchain none
       export PATH="$HOME/.cargo/bin:$PATH"
       rustup toolchain install
       cargo --version
