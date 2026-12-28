@@ -36,7 +36,7 @@ const MIN_SDK = 29;
 const RELEASES = join("server", "public", "releases");
 const CONF = join("src-tauri", "tauri.conf.json");
 const VERSION_TOOL = fileURLToPath(new URL("./version.mjs", import.meta.url));
-const USAGE = 'usage: node scripts/release.mjs tarball | manifest <major.minor.patch> --notes "<text>" | android <major.minor.patch> | withdraw <major.minor.patch> | check [<major.minor.patch>] | verify-live';
+const USAGE = 'usage: node scripts/release.mjs tarball | manifest <major.minor.patch> --notes "<text>" [--accept-depends] | android <major.minor.patch> | withdraw <major.minor.patch> | check [<major.minor.patch>] | verify-live';
 const CHECK_USAGE = "usage: node scripts/release.mjs check [<major.minor.patch>]: the desktop version this deploy publishes, or none for a deploy that publishes no desktop release";
 const WITHDRAW_USAGE = "usage: node scripts/release.mjs withdraw <major.minor.patch>: the lists offer the version before it again";
 const VERIFY_USAGE = "usage: node scripts/release.mjs verify-live: after a deploy, compares every published file with this checkout's";
@@ -63,7 +63,7 @@ function compareVersions(a, b) {
 
 /** @param {string[]} argv */
 function parse(argv) {
-  const opts = { command: null, version: null, notes: null, root: null, live: null };
+  const opts = { command: null, version: null, notes: null, root: null, live: null, acceptDepends: false };
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (a === "--notes" || a === "--root" || a === "--live") {
@@ -73,12 +73,14 @@ function parse(argv) {
       if (a === "--notes") opts.notes = value;
       else if (a === "--root") opts.root = value;
       else opts.live = value;
-    } else if (a.startsWith("-")) fail(`unknown option ${a}`);
+    } else if (a === "--accept-depends") opts.acceptDepends = true;
+    else if (a.startsWith("-")) fail(`unknown option ${a}`);
     else if (opts.command === null) opts.command = a;
     else if (["manifest", "android", "withdraw", "check"].includes(opts.command) && opts.version === null) opts.version = a;
     else fail(`unexpected argument ${a}`);
   }
   if (opts.live !== null && opts.command !== "check" && opts.command !== "verify-live") fail("only check and verify-live take --live");
+  if (opts.acceptDepends && opts.command !== "manifest") fail("only manifest takes --accept-depends");
   if (opts.command === "manifest") {
     if (opts.version === null || !SEMVER.test(opts.version)) fail('usage: node scripts/release.mjs manifest <major.minor.patch> --notes "<text>"');
     if (opts.notes === null || opts.notes.trim() === "") fail('manifest needs --notes "<text>": the release notes the update line and latest.json carry');
@@ -484,7 +486,7 @@ async function underLimit(file) {
 }
 
 /** @param {{ name: string, body: Buffer }[]} files @param {string} wanted */
-function programIn(files, wanted) {
+function fileIn(files, wanted) {
   const file = files.find((f) => f.name.replace(/^\.\//, "") === wanted);
   if (file === undefined) throw new Error(`it holds no ${wanted}`);
   return file.body;
@@ -492,8 +494,8 @@ function programIn(files, wanted) {
 
 /** @type {ReadonlyMap<string, (bytes: Buffer) => Buffer[]>} */
 const PROGRAMS = new Map([
-  [".app.tar.gz", (bytes) => [programIn(tarFiles(bytes), `${APP}/Contents/MacOS/webboard`)]],
-  [".deb", (bytes) => [programIn(tarFiles(arMember(bytes, "data.tar.gz")), "usr/bin/webboard")]],
+  [".app.tar.gz", (bytes) => [fileIn(tarFiles(bytes), `${APP}/Contents/MacOS/webboard`)]],
+  [".deb", (bytes) => [fileIn(tarFiles(arMember(bytes, "data.tar.gz")), "usr/bin/webboard")]],
   [".exe", (bytes) => [unpackInstaller(bytes)]],
   [".apk", (bytes) => {
     const libraries = [...zipEntries(bytes)].filter(([name]) => name.startsWith("lib/") && name.endsWith(`/${LIBRARY}`));
@@ -569,8 +571,38 @@ async function keepLatest(releases, version) {
   return held;
 }
 
-/** @param {string} root @param {string} version @param {string} notes */
-async function manifest(root, version, notes) {
+/** @param {string} deb @returns {Promise<string[]>} */
+async function dependsOf(deb) {
+  const bytes = await readFile(deb);
+  const control = (() => {
+    try {
+      return fileIn(tarFiles(arMember(bytes, "control.tar.gz")), "control").toString("utf8");
+    } catch (e) {
+      fail(`the Depends of ${deb} cannot be read: ${reason(e)}`);
+    }
+  })();
+  const line = /^Depends:(.*(?:\n[ \t].*)*)/m.exec(control);
+  return line === null ? [] : line[1].split(",").map((d) => d.replace(/\s+/g, " ").trim()).filter((d) => d !== "").sort();
+}
+
+/** @param {string} deb @param {string} before @param {boolean} accepted @returns {Promise<string>} */
+async function checkDepends(deb, before, accepted) {
+  const accept = "add --accept-depends to publish it all the same";
+  if (!(await exists(before))) {
+    if (accepted) return `not compared, ${before} is missing (accepted)`;
+    fail(`${before} is missing, so nothing can say whether ${deb} needs packages the version before did not: put it back, or ${accept}`);
+  }
+  const [now, then] = [await dependsOf(deb), await dependsOf(before)];
+  const difference = [...now.filter((d) => !then.includes(d)).map((d) => `+ ${d}`), ...then.filter((d) => !now.includes(d)).map((d) => `- ${d}`)];
+  if (difference.length === 0) return `the same as in ${before}`;
+  if (!accepted) {
+    fail(`Depends of ${deb} is not that of ${before}:\n${difference.map((d) => `  ${d}`).join("\n")}\nAn update on Linux runs dpkg -i, which installs no new package: with one missing, the update leaves WebBoard not configured. Build without the new one, or ${accept}.`);
+  }
+  return `changed and accepted: ${difference.join(", ")}`;
+}
+
+/** @param {string} root @param {string} version @param {string} notes @param {boolean} acceptDepends */
+async function manifest(root, version, notes, acceptDepends) {
   checkRepoVersion(root, version);
   const pubkey = await pubkeyOf(root);
   const tarball = await onlyFile(join(root, MAC_DIR), (n) => n.endsWith("_aarch64.app.tar.gz"), "macOS update tarball (*_aarch64.app.tar.gz)", "run node scripts/release.mjs tarball after the Mac build");
@@ -603,6 +635,7 @@ async function manifest(root, version, notes) {
   const previous = older.filter((v) => !withdrawn.includes(v)).at(-1);
   const dropped = older.filter((v) => v !== previous);
 
+  const depends = previous === undefined ? "not compared, no version before it is kept" : await checkDepends(deb, join(releases, previous, `WebBoard_${previous}_amd64.deb`), acceptDepends);
   await keepLatest(releases, version);
   const wayBack = previous !== undefined && (await exists(join(releases, previous, "latest.json")));
 
@@ -633,6 +666,7 @@ async function manifest(root, version, notes) {
   process.stdout.write(`  ${WINDOWS}    ${windows === null ? `not in this release: no installer in ${join(root, WINDOWS_DIR)}` : latest.platforms[WINDOWS].url}\n`);
   process.stdout.write(`  first install     ${BASE_URL}/${FIRST_INSTALL}\n`);
   process.stdout.write(`  kept ${[version, ...(previous === undefined ? [] : [previous])].join(", ")}${dropped.length === 0 ? "" : `; removed ${dropped.join(", ")}`}\n`);
+  process.stdout.write(`  Depends of the .deb: ${depends}\n`);
   process.stdout.write(`  built from ${commit}${together.length === 0 ? "" : ", as is the Android app of this version"}\n`);
   process.stdout.write(wayBack ? `  withdraw ${version} would offer ${previous} again\n` : `  no way back: ${previous === undefined ? "no version before it is kept" : `no list of ${previous} is kept`}, so withdraw ${version} would refuse\n`);
   process.stdout.write(`  next: git tag v${version} ${commit}\n`);
@@ -1000,7 +1034,7 @@ async function main() {
   try {
     const opts = parse(process.argv.slice(2));
     const root = opts.root ?? fileURLToPath(new URL("..", import.meta.url));
-    if (opts.command === "manifest") await manifest(root, opts.version ?? "", opts.notes ?? "");
+    if (opts.command === "manifest") await manifest(root, opts.version ?? "", opts.notes ?? "", opts.acceptDepends);
     else if (opts.command === "android") await android(root, opts.version ?? "");
     else if (opts.command === "withdraw") await withdraw(root, opts.version ?? "");
     else if (opts.command === "check") await check(root, opts.version, opts.live ?? LIVE);

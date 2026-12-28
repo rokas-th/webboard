@@ -348,6 +348,7 @@ test("manifest keeps the new version and the one before it, and deletes older on
     ["0.0.1", "0.0.2", "0.0.10"].map(async (v) => {
       await mkdir(join(p.releases, v), { recursive: true });
       await writeFile(join(p.releases, v, "old.bin"), v);
+      await writeFile(join(p.releases, v, `WebBoard_${v}_amd64.deb`), debOf({ version: v }));
     }),
   );
   assert.ok(MAJOR > 0 || MINOR > 0, "the repo version must be above 0.0.x for this fixture");
@@ -1146,6 +1147,7 @@ test("manifest leaves WebBoard.apk and android.json as they are", async () => {
   const info = await readFile(p.info);
   await mkdir(join(p.releases, "0.0.1"), { recursive: true });
   await mkdir(join(p.releases, "0.0.2"), { recursive: true });
+  await writeFile(join(p.releases, "0.0.2", "WebBoard_0.0.2_amd64.deb"), debOf({ version: "0.0.2" }));
   const r = release(p.root, "manifest", CURRENT, "--notes", "n");
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual((await readdir(p.releases)).sort(), ["0.0.2", CURRENT, "WebBoard.apk", "WebBoard_amd64.deb", "android.json", "latest.json"].sort());
@@ -1642,6 +1644,37 @@ test("deploy fails when wrangler fails, is stopped or is missing", async () => {
 test("npm run deploy in server/ is that command", async () => {
   const { scripts } = JSON.parse(await readFile(join(REPO, "server", "package.json"), "utf8"));
   assert.equal(scripts.deploy, "node ../scripts/deploy.mjs");
+});
+
+test("manifest stops with the difference when the .deb needs other packages than the one before, unless that is accepted", async () => {
+  const p = await project();
+  publish(p, CURRENT);
+  const same = publish(await nextBuild(p, NEXT, { depends: "libgtk-3-0,  libwebkit2gtk-4.1-0" }), NEXT);
+  assert.ok(same.includes(`  Depends of the .deb: the same as in ${join(p.releases, CURRENT, DEB_NAME)}\n`), same);
+  await nextBuild(p, LATER, { depends: "libgtk-3-0, libwebkit2gtk-4.1-0 (>= 2.50), libdbus-1-3" });
+  const before = await contents(p, "latest.json", "WebBoard_amd64.deb");
+  failsWith(release(p.root, "manifest", LATER, "--notes", "n"), "\n  + libdbus-1-3\n  + libwebkit2gtk-4.1-0 (>= 2.50)\n  - libwebkit2gtk-4.1-0\n", "--accept-depends");
+  assert.deepEqual(await contents(p, "latest.json", "WebBoard_amd64.deb"), before);
+  assert.equal(existsSync(join(p.releases, LATER)), false);
+  const said = succeeds(release(p.root, "manifest", LATER, "--notes", "n", "--accept-depends"));
+  assert.ok(said.includes("changed and accepted: + libdbus-1-3, "), said);
+});
+
+test("manifest compares Depends with the version before a withdrawn one, and refuses when that package is missing", async () => {
+  const p = await project();
+  publish(p, CURRENT);
+  await nextBuild(p, NEXT, { depends: null });
+  failsWith(release(p.root, "manifest", NEXT, "--notes", "n"), "\n  - libgtk-3-0\n  - libwebkit2gtk-4.1-0\n");
+  succeeds(release(p.root, "manifest", NEXT, "--notes", "n", "--accept-depends"));
+  succeeds(release(p.root, "withdraw", NEXT));
+  await nextBuild(p, LATER);
+  publish(p, LATER);
+  const old = join(p.releases, CURRENT, DEB_NAME);
+  await rm(old);
+  failsWith(release(p.root, "manifest", LATER, "--notes", "n"), `${old} is missing`, "--accept-depends");
+  await writeFile(old, arOf([["control.tar.xz", Buffer.from("x")]]));
+  failsWith(release(p.root, "manifest", LATER, "--notes", "n"), `the Depends of ${old} cannot be read: it holds no control.tar.gz, only control.tar.xz`);
+  failsWith(release(p.root, "check", LATER, "--accept-depends"), "only manifest takes --accept-depends");
 });
 
 test("runs through a symlinked path", async () => {
