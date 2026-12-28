@@ -66,6 +66,25 @@ export interface Geometry {
   dayAt(px: number): Day;
 }
 
+export const SCROLL_STEP = 480;
+export const DAY_MARGIN = 960;
+
+export interface DaySpan {
+  from: Day;
+  to: Day;
+}
+
+export const scrollStep = (left: number): number => Math.floor(Math.max(0, left) / SCROLL_STEP);
+
+export function drawnDays(geo: Geometry, step: number, visible: number): DaySpan {
+  const shown = Math.max(0, visible);
+  const margin = Math.max(DAY_MARGIN, shown);
+  const end = geo.origin + geo.days;
+  const from = Math.max(geo.origin, geo.dayAt(step * SCROLL_STEP - margin));
+  const to = Math.min(end, geo.dayAt((step + 1) * SCROLL_STEP + shown + margin) + 1);
+  return { from: Math.min(from, end - 1), to };
+}
+
 function ppdOf(view: PlanView, zoom: Zoom, visible: number | undefined): number {
   if (zoom !== "F") return PPD[zoom];
   if (visible === undefined) throw new Error("Fit zoom needs the visible chart width");

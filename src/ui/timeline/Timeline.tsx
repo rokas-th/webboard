@@ -21,7 +21,7 @@ import { PaneDivider } from "../../design/ui/PaneDivider";
 import { PHONE_OUTLINE } from "../../design/ui/paneLayout";
 import type { PaneState } from "../../design/ui/panes";
 import { Chart, itemOf, rowAt, type DropGhost, type Point, type TempLink, type TouchHost } from "./Chart";
-import { fitSpan, geometry, leadFor, pinched, PPD, ROW, type Geometry } from "./geometry";
+import { drawnDays, fitSpan, geometry, leadFor, pinched, PPD, ROW, scrollStep, type Geometry } from "./geometry";
 import { clearBelow } from "../common/scrollClear";
 import { gestureIntent, isClick, startIntent } from "./gesture";
 import { useDetail } from "../detail/DetailContext";
@@ -204,6 +204,7 @@ export function Timeline(p: { session: PlanSession; filtered: Filtered; outline:
   const previewed = useRef<{ key: string; view: PlanView; label: string } | null>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [height, setHeight] = useState(0);
+  const [step, setStep] = useState(0);
   const [ghost, setGhost] = useState<DropGhost | null>(null);
   const [temp, setTemp] = useState<TempLink | null>(null);
   const [dragging, setDragging] = useState<ItemId | null>(null);
@@ -374,6 +375,12 @@ export function Timeline(p: { session: PlanSession; filtered: Filtered; outline:
     setUi({ reveal: null });
   }, [reveal, index, geo, today, empty, setUi]);
 
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (el === null) throw new Error("Timeline: no scroller");
+    setStep(scrollStep(el.scrollLeft));
+  });
+
   useEffect(() => {
     if (follow === null) return;
     const el = scroller.current;
@@ -413,6 +420,7 @@ export function Timeline(p: { session: PlanSession; filtered: Filtered; outline:
   }, []);
 
   const [first, last] = visibleRange(Math.min(scrollTop, Math.max(0, rows.length * ROW - height)), height, rows.length);
+  const days = drawnDays(geo, step, width);
   const mounted: Placed[] = rows.slice(first, last).map((row, i) => ({ row, index: first + i }));
   const indexOf = (id: ItemId): number => (aside.has(id) ? -1 : (index.get(id) ?? -1));
 
@@ -584,6 +592,7 @@ export function Timeline(p: { session: PlanSession; filtered: Filtered; outline:
         onScroll={(e) => {
           const el = e.currentTarget;
           setScrollTop(el.scrollTop);
+          setStep(scrollStep(el.scrollLeft));
           const at = place.current;
           if (at !== null && !empty) place.current = { ...at, left: el.scrollLeft };
         }}
@@ -602,12 +611,13 @@ export function Timeline(p: { session: PlanSession; filtered: Filtered; outline:
           <NoneFits text={ONLY_UNDATED_FIT} />
         ) : (
           <div className="tl-canvas" style={{ width: shut ? `${geo.width}px` : `calc(var(--grid-w) + ${geo.width}px)` }}>
-            <Scale geo={geo} today={today} missing={view.derived.missingYears} onHide={hideOutline} />
+            <Scale geo={geo} from={days.from} to={days.to} today={today} missing={view.derived.missingYears} onHide={hideOutline} />
             <div className="tl-body">
               <Grid id={OUTLINE_ID} mounted={mounted} count={rows.length} view={view} geo={geo} marks={marks} ui={ui} setUi={setUi} match={match} phone={outline.phone} />
               <Chart
                 view={view}
                 geo={geo}
+                days={days}
                 zoom={ui.zoom}
                 outlineOpen={outline.open}
                 ui={ui}

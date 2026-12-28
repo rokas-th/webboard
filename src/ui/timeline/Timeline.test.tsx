@@ -404,6 +404,7 @@ describe("shading on CH-ZH", () => {
   const plain = (): HTMLElement[] => all(".tl-off").filter((e) => !e.classList.contains("hol") && !e.classList.contains("closure"));
 
   it("shades holidays, closures, and weekends except at Q", async () => {
+    widths.scroll = 4000;
     const t = await shown(SEED, { calendar, answers: { holidays_year: emptyYear } });
     const g = geometry(t.session.view(), "W", 1);
     const weekends = Array.from({ length: g.days }, (_, i) => g.origin + i).filter((d) => weekday(d) >= 6).length;
@@ -437,6 +438,59 @@ describe("shading on CH-ZH", () => {
       ["Jan 2031", true, "No holiday data for 2031 — dates use weekdays and closures"],
       ["Feb 2031", true, "No holiday data for 2031 — dates use weekdays and closures"],
     ]);
+  });
+});
+
+describe("a long plan", () => {
+  const seedTo = (end: string): SeedItem[] => [
+    { id: "a", name: "First light", start: "2026-11-10", dur: 3 },
+    { id: "z", name: "Decommission", kind: "milestone", start: end },
+  ];
+  const perDay = (): number => all(".tl-off, .tl-tick, .tl-month").length;
+
+  it.each<Zoom>(["D", "W", "Q", "Y"])("draws no more days for ten or 160 years than for one, at %s", async (zoom) => {
+    const counts: number[] = [];
+    for (const end of ["2027-11-10", "2036-11-10", "2186-11-10"]) {
+      await shown(seedTo(end));
+      act(() => uiNow()[1]({ zoom }));
+      counts.push(perDay());
+      cleanup();
+    }
+    expect(counts[2]).toBeLessThanOrEqual(counts[1] + 2);
+    expect(Math.max(...counts)).toBeLessThan(420);
+  });
+
+  it("covers the visible days and a margin wherever it is scrolled, and draws a day the same as before", async () => {
+    const t = await shown(seedTo("2186-11-10"));
+    act(() => uiNow()[1]({ zoom: "D" }));
+    const g = geometry(t.session.view(), "D", 1);
+    const scroll = one(".tl-scroll");
+    const width = scroll.style.width;
+    [0, 479, 480, 700_000, g.width - 1140].forEach((left) => {
+      act(() => {
+        scroll.scrollLeft = left;
+        fireEvent.scroll(scroll);
+      });
+      const days = all(".tl-tick").map((e) => parseFloat(e.style.left));
+      expect(Math.min(...days)).toBeLessThanOrEqual(Math.max(0, left - 900));
+      expect(Math.max(...days) + 64).toBeGreaterThanOrEqual(Math.min(g.width, left + 1140 + 900));
+      expect(days.every((x, i) => i === 0 || x === days[i - 1] + 64)).toBe(true);
+      const [first] = all(".tl-month");
+      expect(parseFloat(first.style.left)).toBeLessThanOrEqual(Math.min(...days));
+      const weekends = all(".tl-off").map((e) => weekday(g.dayAt(parseFloat(e.style.left))));
+      expect([weekends.length > 5, weekends.every((d) => d >= 6)]).toEqual([true, true]);
+    });
+    expect(scroll.style.width).toBe(width);
+  });
+
+  it("draws the days it jumps to at once, before any scroll event", async () => {
+    const t = await shown(seedTo("2186-11-10"));
+    act(() => uiNow()[1]({ reveal: "z" }));
+    const x = geometry(t.session.view(), "W", 1).x(toDay("2186-11-10"));
+    expect(all(".tl-tick").some((e) => parseFloat(e.style.left) === x)).toBe(true);
+    act(() => uiNow()[1]({ reveal: "today" }));
+    expect(one(".tl-today-label")).not.toBeNull();
+    expect(all(".tl-tick").some((e) => e.style.left === "0px")).toBe(true);
   });
 });
 

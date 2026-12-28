@@ -11,7 +11,7 @@ import type { SetUi, UiState, Zoom } from "../state";
 import { useDetail } from "../detail/DetailContext";
 import { keysOf } from "../pick/PickBox";
 import { NO_PICKS, type PressKeys } from "../pick/picks";
-import { pinched, PPD, ROW, WEEK_TICKS_PPD, type Geometry } from "./geometry";
+import { pinched, PPD, ROW, WEEK_TICKS_PPD, type DaySpan, type Geometry } from "./geometry";
 import type { Marks, Placed } from "./Grid";
 import { linkPath, type End } from "./linkPath";
 import { dayLabel } from "./dayText";
@@ -81,6 +81,7 @@ function endOf(geo: Geometry, item: Item, y: number): End {
 interface ChartProps {
   view: PlanView;
   geo: Geometry;
+  days: DaySpan;
   zoom: Zoom;
   outlineOpen: boolean;
   ui: UiState;
@@ -333,11 +334,11 @@ function useTouch(p: ChartProps): {
   };
 }
 
-const Shading = memo(function Shading(p: { geo: Geometry }) {
-  const { geo } = p;
+const Shading = memo(function Shading(p: { geo: Geometry; from: Day; to: Day }) {
+  const { geo, from, to } = p;
   return (
     <>
-      {Array.from({ length: geo.days }, (_, i) => geo.origin + i).flatMap((d) => {
+      {Array.from({ length: to - from }, (_, i) => from + i).flatMap((d) => {
         const off = geo.cal.off(d);
         if (off !== null) {
           return [<div key={d} className={off.origin === "closure" ? "tl-off closure" : "tl-off hol"} style={{ left: geo.x(d), width: geo.ppd }} title={off.name} />];
@@ -544,7 +545,7 @@ export function Chart(p: ChartProps) {
   const picks = useDetail().pick?.picks ?? NO_PICKS;
   return (
     <div className="tl-chart" ref={root} style={{ width: geo.width, height }} {...handlers}>
-      <Shading geo={geo} />
+      <Shading geo={geo} from={p.days.from} to={p.days.to} />
       {p.mounted.map((m) => (
         <div key={m.row.id} className={p.ui.selected === m.row.id || picks.has(m.row.id) ? "tl-rowline selected" : "tl-rowline"} style={{ top: m.index * ROW }} />
       ))}

@@ -1,5 +1,5 @@
 import { memo } from "react";
-import { toDay, toIso, weekday, yearOf, type Day, type WeekStart } from "../../domain/dates";
+import { toDay, toIso, weekday, weekStartOf, yearOf, type Day, type WeekStart } from "../../domain/dates";
 import { T } from "../../text";
 import { BADGE_WIDTH, DAY_TICKS_PPD, underBadge, WEEK_NUMBER_PPD, WEEK_TICKS_PPD, type Geometry } from "./geometry";
 
@@ -24,18 +24,26 @@ interface Month {
   m: number;
 }
 
-export const Scale = memo(function Scale(p: { geo: Geometry; today: Day; missing: readonly number[]; onHide: (() => void) | null }) {
-  const { geo } = p;
+const monthOf = (d: Day): number => Number(toIso(d).slice(5, 7));
+
+const every = (from: Day, to: Day, step: number): Day[] => Array.from({ length: Math.max(0, Math.ceil((to - from) / step)) }, (_, i) => from + i * step);
+
+function monthsIn(geo: Geometry, from: Day, to: Day): Month[] {
   const last = geo.origin + geo.days;
-  const days = Array.from({ length: geo.days }, (_, i) => geo.origin + i);
-  const months = days
-    .filter((d) => d === geo.origin || dateOf(d) === 1)
-    .map((d): Month => {
-      const iso = toIso(d);
-      const y = Number(iso.slice(0, 4));
-      const m = Number(iso.slice(5, 7));
-      return { day: d, next: Math.min(nextMonth(y, m), last), y, m };
-    });
+  const y0 = yearOf(from);
+  const m0 = monthOf(from);
+  const count = (yearOf(to - 1) - y0) * 12 + monthOf(to - 1) - m0 + 1;
+  return Array.from({ length: count }, (_, i): Month => {
+    const at = m0 - 1 + i;
+    const y = y0 + Math.floor(at / 12);
+    const m = (at % 12) + 1;
+    return { day: Math.max(geo.origin, toDay(`${y}-${String(m).padStart(2, "0")}-01`)), next: Math.min(nextMonth(y, m), last), y, m };
+  });
+}
+
+export const Scale = memo(function Scale(p: { geo: Geometry; from: Day; to: Day; today: Day; missing: readonly number[]; onHide: (() => void) | null }) {
+  const { geo, from, to } = p;
+  const months = monthsIn(geo, from, to);
   const tx = geo.x(p.today) + geo.ppd / 2;
   const compact = geo.ppd < WEEK_NUMBER_PPD;
   const monthText = (mo: Month): string => (compact && mo.m !== 1 && mo.day !== geo.origin ? MONTHS[mo.m - 1] : `${MONTHS[mo.m - 1]} ${mo.y}`);
@@ -67,7 +75,7 @@ export const Scale = memo(function Scale(p: { geo: Geometry; today: Day; missing
           );
         })}
         {geo.ppd >= DAY_TICKS_PPD
-          ? days.map((d) => {
+          ? every(from, to, 1).map((d) => {
               const off = geo.cal.off(d);
               const cls = off !== null ? "tl-tick hol" : geo.cal.isWork(d) ? "tl-tick" : "tl-tick off";
               const text = `${WEEKDAYS[weekday(d) - 1].charAt(0)} ${dateOf(d)}`;
@@ -77,16 +85,14 @@ export const Scale = memo(function Scale(p: { geo: Geometry; today: Day; missing
                 </div>
               );
             })
-          : days
-              .filter((d) => weekday(d) === geo.week)
-              .map((d) => {
-                const text = weekText(isoWeek(mondayOf(d, geo.week)), d);
-                return (
-                  <div key={d} className={tickClass("tl-tick", text, d, 7 * geo.ppd)} data-day={toIso(d)} style={{ left: geo.x(d), width: 7 * geo.ppd }}>
-                    {text}
-                  </div>
-                );
-              })}
+          : every(weekStartOf(from, geo.week), to, 7).map((d) => {
+              const text = weekText(isoWeek(mondayOf(d, geo.week)), d);
+              return (
+                <div key={d} className={tickClass("tl-tick", text, d, 7 * geo.ppd)} data-day={toIso(d)} style={{ left: geo.x(d), width: 7 * geo.ppd }}>
+                  {text}
+                </div>
+              );
+            })}
         <div className="tl-today-label" style={{ left: tx, width: BADGE_WIDTH }}>
           {TEXT.today}
         </div>
