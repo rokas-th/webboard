@@ -8,8 +8,9 @@ import { execFile, spawnSync } from "node:child_process";
 import { createServer } from "node:http";
 import { createHash, generateKeyPairSync, sign as signWith, X509Certificate } from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";
-import { crc32, gzipSync } from "node:zlib";
+import { crc32, deflateRawSync, gzipSync } from "node:zlib";
 
+import { commitIn, unpackInstaller } from "./built-from.mjs";
 import { apkSigners, tarEntries, tarNames } from "./release.mjs";
 
 const REPO = fileURLToPath(new URL("..", import.meta.url));
@@ -31,6 +32,9 @@ const VERSION_CODE = (MAJOR * 1_000_000 + MINOR * 1000 + PATCH) * 100 + 1;
 const TARBALL = `WebBoard_${CURRENT}_aarch64.app.tar.gz`;
 const DEB_NAME = `WebBoard_${CURRENT}_amd64.deb`;
 const SETUP_NAME = `WebBoard_${CURRENT}_x64-setup.exe`;
+const COMMIT = "0123456789ab";
+const OTHER_COMMIT = "ba9876543210";
+const program = (commit = COMMIT) => (commit === null ? "program" : `program webboard-commit=${commit}; end`);
 const RFC3339_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 
 const VERSION_FILES = [
@@ -81,13 +85,96 @@ function release(root, ...args) {
   return run(process.execPath, [TOOL, ...args, "--root", root]);
 }
 
-async function appTree(dir, version) {
+async function appTree(dir, version, commit) {
   await mkdir(join(dir, "WebBoard.app", "Contents", "MacOS"), { recursive: true });
   await writeFile(
     join(dir, "WebBoard.app", "Contents", "Info.plist"),
     `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0">\n<dict>\n\t<key>CFBundleShortVersionString</key>\n\t<string>${version}</string>\n</dict>\n</plist>\n`,
   );
-  await writeFile(join(dir, "WebBoard.app", "Contents", "MacOS", "webboard"), "binary");
+  await writeFile(join(dir, "WebBoard.app", "Contents", "MacOS", "webboard"), program(commit));
+}
+
+function arOf(members) {
+  const parts = members.map(([name, data]) => {
+    const head = `${name.padEnd(16)}${"0".padEnd(12)}${"0".padEnd(6)}${"0".padEnd(6)}${"100644".padEnd(8)}${`${data.length}`.padEnd(10)}\`\n`;
+    return Buffer.concat([Buffer.from(head), data, Buffer.alloc(data.length % 2, "\n")]);
+  });
+  return Buffer.concat([Buffer.from("!<arch>\n"), ...parts]);
+}
+
+const tarFile = (name, text) => archive(header({ name, size: text.length, magic: USTAR_MAGIC }), body(text));
+
+function debOf(o = {}) {
+  const control = `Package: web-board\nVersion: ${o.version ?? CURRENT}\n${o.depends === null ? "" : `Depends: ${o.depends ?? "libwebkit2gtk-4.1-0, libgtk-3-0"}\n`}Description: Project timeline planner\n`;
+  return arOf([
+    ["debian-binary", Buffer.from("2.0\n")],
+    ["control.tar.gz", tarFile("control", control)],
+    ["data.tar.gz", tarFile("usr/bin/webboard", program(o.commit))],
+  ]);
+}
+
+function lzmaOf(data) {
+  let range = 0xffffffff;
+  let total = 0n;
+  let scale = 0;
+  const normalize = () => {
+    while (range < 0x1000000) {
+      range = (range << 8) >>> 0;
+      total <<= 8n;
+      scale += 1;
+    }
+  };
+  const tables = new Map();
+  const bit = (name, i, value) => {
+    const key = `${name}${i}`;
+    const p = tables.get(key) ?? 1024;
+    const bound = (range >>> 11) * p;
+    if (value === 0) {
+      range = bound;
+      tables.set(key, p + ((2048 - p) >>> 5));
+    } else {
+      total += BigInt(bound);
+      range -= bound;
+      tables.set(key, p - (p >>> 5));
+    }
+    normalize();
+  };
+  const tree = (name, value, bits) => {
+    let m = 1;
+    for (let i = bits - 1; i >= 0; i -= 1) {
+      const b = (value >> i) & 1;
+      bit(name, m, b);
+      m = (m << 1) | b;
+    }
+  };
+  let previous = 0;
+  data.forEach((byte, i) => {
+    bit("match", i & 3, 0);
+    tree(`literal${previous >> 5}-`, byte, 8);
+    previous = byte;
+  });
+  const posState = data.length & 3;
+  bit("match", posState, 1);
+  bit("rep", 0, 0);
+  bit("choice", 0, 0);
+  tree(`low${posState}-`, 0, 3);
+  tree("slot0-", 63, 6);
+  for (let i = 0; i < 26; i += 1) {
+    range >>>= 1;
+    total += BigInt(range);
+    normalize();
+  }
+  for (let i = 0, m = 1; i < 4; i += 1) {
+    bit("align", m, 1);
+    m = (m << 1) | 1;
+  }
+  const hex = total.toString(16).padStart((scale + 4) * 2, "0");
+  return Buffer.concat([Buffer.from([0x5d, 0, 0, 0x80, 0, 0]), Buffer.from(hex, "hex"), Buffer.alloc(8)]);
+}
+
+function installerOf(files) {
+  const head = Buffer.from("efbeadde4e756c6c736f6674496e73740000000000000000", "hex");
+  return Buffer.concat([Buffer.from("MZ windows installer fixture".padEnd(512)), Buffer.alloc(4), head, lzmaOf(Buffer.from(files))]);
 }
 
 async function tarOf(out, dir, entries) {
@@ -123,11 +210,11 @@ async function project(o = {}) {
   await mkdir(mac, { recursive: true });
   await mkdir(deb, { recursive: true });
   const stage = join(root, "stage");
-  await appTree(stage, CURRENT);
+  await appTree(stage, CURRENT, o.macCommit);
   const tarball = join(mac, o.tarballName ?? TARBALL);
   await tarOf(tarball, stage, ["WebBoard.app"]);
   const debFile = join(deb, o.debName ?? DEB_NAME);
-  await writeFile(debFile, "!<arch>\ndebian-binary   fixture\n");
+  await writeFile(debFile, debOf({ commit: o.debCommit, depends: o.depends }));
   sign(KEY, tarball);
   sign(o.debKey ?? KEY, debFile);
   return { root, tarball, deb: debFile, releases };
@@ -171,7 +258,7 @@ async function withInstaller(p, o = {}) {
   const dir = join(p.root, NSIS);
   await mkdir(dir, { recursive: true });
   const setup = join(dir, o.name ?? SETUP_NAME);
-  await writeFile(setup, "MZ windows installer fixture");
+  await writeFile(setup, installerOf(program(o.commit)));
   if (o.key !== null) sign(o.key ?? KEY, setup);
   return { ...p, setup };
 }
@@ -802,15 +889,17 @@ const libraryOf = (abi) => `lib/${abi}/libwebboard_lib.so`;
 function zip(data, libraries) {
   let entries = Buffer.alloc(0);
   let directory = Buffer.alloc(0);
-  const files = [["classes.dex", data], ...libraries.map((name) => [name, Buffer.from(name)])];
-  for (const [path, content] of files) {
+  const files = [["classes.dex", data], ...libraries.map((l) => (typeof l === "string" ? [l, Buffer.from(program())] : [l.name, Buffer.from(program(l.commit)), true]))];
+  for (const [path, plain, packed = false] of files) {
+    const content = packed ? deflateRawSync(plain) : plain;
     const name = Buffer.from(path);
     const facts = Buffer.alloc(26);
     facts.writeUInt16LE(20, 0);
+    facts.writeUInt16LE(packed ? 8 : 0, 4);
     facts.writeUInt16LE(0x21, 8);
-    facts.writeUInt32LE(crc32(content), 10);
+    facts.writeUInt32LE(crc32(plain), 10);
     facts.writeUInt32LE(content.length, 14);
-    facts.writeUInt32LE(content.length, 18);
+    facts.writeUInt32LE(plain.length, 18);
     facts.writeUInt16LE(name.length, 22);
     directory = Buffer.concat([directory, u32(0x02014b50), Buffer.from([20, 0]), facts, Buffer.alloc(10), u32(entries.length), name]);
     entries = Buffer.concat([entries, u32(0x04034b50), facts, name, content]);
@@ -1152,11 +1241,11 @@ async function nextBuild(p, version, o = {}) {
   await mkdir(join(p.root, MAC), { recursive: true });
   await mkdir(join(p.root, DEB), { recursive: true });
   const stage = join(p.root, `stage-${version}`);
-  await appTree(stage, version);
+  await appTree(stage, version, o.commit);
   const tarball = join(p.root, MAC, `WebBoard_${version}_aarch64.app.tar.gz`);
   await tarOf(tarball, stage, ["WebBoard.app"]);
   const deb = join(p.root, DEB, `WebBoard_${version}_amd64.deb`);
-  await writeFile(deb, o.deb ?? `!<arch>\nfixture ${version}\n`);
+  await writeFile(deb, debOf({ ...o, version }));
   sign(KEY, tarball);
   sign(KEY, deb);
   return { ...p, tarball, deb };
@@ -1327,6 +1416,160 @@ test("withdraw leaves an Android app of another version alone, and check refuses
   failsWith(release(p.root, "check", CURRENT, "--live", NOWHERE), "withdrawn.json names no list of versions");
   await writeFile(join(p.releases, "withdrawn.json"), JSON.stringify({ versions: [CURRENT] }));
   failsWith(release(p.root, "check", CURRENT, "--live", NOWHERE), `offers ${CURRENT}, which was withdrawn`);
+});
+
+function mixed() {
+  let seed = 7;
+  const random = (n) => {
+    seed = (seed * 48271) % 2147483647;
+    return seed % n;
+  };
+  const bytes = [];
+  while (bytes.length < 60_000) {
+    const kind = random(4);
+    const length = 2 + random(300);
+    if (kind === 0) for (let i = 0; i < length % 6; i += 1) bytes.push(random(256));
+    else if (kind === 1) bytes.push(...Array(length).fill(random(256)));
+    else {
+      const from = bytes.length < 400 ? 0 : random(bytes.length - 301);
+      bytes.push(...bytes.slice(from, from + length));
+      if (kind === 3) bytes.push(random(256), ...bytes.slice(from + length, from + length + 9));
+    }
+  }
+  return Buffer.from(bytes);
+}
+
+const PACKED_BY_XZ =
+  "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";
+
+test("unpackInstaller reads what xz packs, and refuses a cut, foreign or differently packed file", () => {
+  const head = installerOf("").subarray(0, 540);
+  const stream = Buffer.from(PACKED_BY_XZ, "base64");
+  assert.ok(unpackInstaller(Buffer.concat([head, stream])).equals(mixed()));
+  assert.equal(unpackInstaller(installerOf("plain text")).toString(), "plain text");
+  assert.throws(() => unpackInstaller(Buffer.concat([head, stream.subarray(0, 900)])), { message: "its LZMA data ends too early" });
+  assert.throws(() => unpackInstaller(Buffer.from("MZ something else")), { message: "it is no NSIS installer" });
+  assert.throws(() => unpackInstaller(Buffer.concat([head, Buffer.from("BZh91AY")])), { message: "it is not packed with solid LZMA" });
+});
+
+test("commitIn takes one commit from a clean tree and nothing else", () => {
+  const of = (text) => () => commitIn(Buffer.from(text));
+  const long = "0123456789abcdef0123456789abcdef01234567";
+  assert.equal(of(`a webboard-commit=${COMMIT}; b webboard-commit=${COMMIT}; c`)(), COMMIT);
+  assert.equal(of(`webboard-commit=${long};`)(), long);
+  assert.throws(of("nothing"), { message: "it carries no commit: it was built before builds carried one" });
+  assert.throws(of(`webboard-commit=${COMMIT}; webboard-commit=${OTHER_COMMIT};`), { message: `it carries more than one commit: ${COMMIT}, ${OTHER_COMMIT}` });
+  assert.throws(of(`webboard-commit=${COMMIT}-changed;`), { message: `it was built from ${COMMIT} with changes that were not committed` });
+  assert.throws(of("webboard-commit=development;"), { message: "it is a development build" });
+  for (const odd of ["webboard-commit=", "webboard-commit=0123;", `webboard-commit=${COMMIT}`, `webboard-commit=${COMMIT}-other;`]) assert.throws(of(odd), { message: "its commit cannot be read" });
+});
+
+test("manifest names the commit of all files and prints the git tag command without running it", async () => {
+  const p = await withInstaller(await project());
+  const said = publish(p, CURRENT);
+  assert.ok(said.includes(`  built from ${COMMIT}\n`), said);
+  assert.ok(said.endsWith(`  next: git tag v${CURRENT} ${COMMIT}\n`), said);
+});
+
+test("manifest refuses files of different commits, of a changed tree or without a commit, and writes nothing", async () => {
+  const kinds = [
+    [TARBALL, (commit) => project({ macCommit: commit })],
+    [DEB_NAME, (commit) => project({ debCommit: commit })],
+    [SETUP_NAME, async (commit) => withInstaller(await project(), { commit })],
+  ];
+  const cases = [
+    [OTHER_COMMIT, "the files were not built from one commit", `  ${OTHER_COMMIT}  `, `  ${COMMIT}  `],
+    [`${COMMIT}-changed`, `it was built from ${COMMIT} with changes that were not committed`, "commit everything and build it again"],
+    [null, "it carries no commit"],
+    ["development", "it is a development build"],
+  ];
+  for (const [name, make] of kinds) {
+    for (const [commit, ...parts] of cases) {
+      const p = await make(commit);
+      failsWith(release(p.root, "manifest", CURRENT, "--notes", "n"), name, ...parts);
+      assert.equal(existsSync(p.releases), false);
+    }
+  }
+});
+
+test("manifest refuses a package whose program is elsewhere, and one that is no package", async () => {
+  const p = await project();
+  for (const [bytes, said] of [
+    [arOf([["debian-binary", Buffer.from("2.0\n")], ["data.tar.gz", tarFile("usr/bin/other", program())]]), "it holds no usr/bin/webboard"],
+    [arOf([["data.tar.zst", Buffer.from("x")]]), "it holds no data.tar.gz, only data.tar.zst"],
+    [Buffer.from("no package"), "it is no Debian package"],
+  ]) {
+    await writeFile(p.deb, bytes);
+    sign(KEY, p.deb);
+    failsWith(release(p.root, "manifest", CURRENT, "--notes", "n"), `the commit of ${p.deb} cannot be taken: ${said}`);
+  }
+});
+
+const signedApk = (commit, name = (abi) => libraryOf(abi)) => apkOf([{ id: V3, key: EC }], ABIS.map((abi) => ({ name: name(abi), commit })));
+
+test("android reads the commit of every library, packed or not, and refuses what manifest refuses", async () => {
+  const p = await withApk(await checkout(), { apk: signedApk(OTHER_COMMIT) });
+  const said = succeeds(release(p.root, "android", CURRENT));
+  assert.ok(said.includes(`offers Android ${CURRENT} (version code ${VERSION_CODE}), built from ${OTHER_COMMIT}\n`), said);
+  const mixedApk = apkOf([{ id: V3, key: EC }], [...ABIS.map(libraryOf), { name: libraryOf("other"), commit: OTHER_COMMIT }]);
+  for (const [apk, ...parts] of [
+    [signedApk(null), "it carries no commit"],
+    [signedApk(`${COMMIT}-changed`), "with changes that were not committed"],
+    [mixedApk, "holds programs of different commits"],
+  ]) {
+    await androidRefuses({ apk }, ...parts);
+  }
+});
+
+test("the Android app and the desktop files of one version come from one commit, whichever is made first", async () => {
+  const p = await withApk(await project(), { apk: signedApk(OTHER_COMMIT) });
+  succeeds(release(p.root, "android", CURRENT));
+  failsWith(release(p.root, "manifest", CURRENT, "--notes", "n"), "the files were not built from one commit", `${OTHER_COMMIT}  ${p.copy}`);
+  const q = await withApk(await project(), { apk: signedApk(OTHER_COMMIT) });
+  publish(q, CURRENT);
+  failsWith(release(q.root, "android", CURRENT), `was built from ${OTHER_COMMIT}, but the desktop files of ${CURRENT}`, `from ${COMMIT}`);
+  await withApk(q);
+  succeeds(release(q.root, "android", CURRENT));
+  const said = publish(q, CURRENT);
+  assert.ok(said.includes(`built from ${COMMIT}, as is the Android app of this version`), said);
+});
+
+test("check and verify-live accept a release whose files carry no commit", async () => {
+  const p = await published();
+  const deb = debOf({ commit: null });
+  const file = join(p.releases, CURRENT, DEB_NAME);
+  await writeFile(file, deb);
+  await writeFile(join(p.releases, "WebBoard_amd64.deb"), deb);
+  sign(KEY, file);
+  const list = join(p.releases, "latest.json");
+  const latest = JSON.parse(await readFile(list, "utf8"));
+  latest.platforms["linux-x86_64-deb"].signature = (await readFile(`${file}.sig`, "utf8")).trim();
+  await writeFile(list, JSON.stringify(latest));
+  await rm(`${file}.sig`);
+  const server = await live(404, "");
+  try {
+    succeeds(await releaseAsync(p.root, "check", CURRENT, "--live", server.url));
+  } finally {
+    await server.close();
+  }
+  succeeds((await deployed(p)).r);
 });
 
 test("runs through a symlinked path", async () => {

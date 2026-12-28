@@ -225,12 +225,15 @@ pub fn probe_secret_store() -> i32 {
     }
 }
 
+static BUILT_FROM: &str = concat!("webboard-commit=", env!("WEBBOARD_COMMIT"), ";");
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg(any(target_os = "linux", target_os = "windows", target_os = "android"))]
     webboard_core::tls::install_default_provider()
         .expect("WebBoard could not set its TLS provider");
 
+    std::hint::black_box(BUILT_FROM);
     let builder = tauri::Builder::default();
 
     #[cfg(all(
@@ -2537,6 +2540,96 @@ mod tests {
 
     mod store_build {
         include!("../store_build.rs");
+    }
+
+    mod commit {
+        include!("../commit.rs");
+    }
+
+    fn git(dir: &std::path::Path, args: &[&str]) {
+        let out = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.org"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .expect("git runs");
+        assert!(out.status.success(), "git {args:?}: {out:?}");
+    }
+
+    #[test]
+    fn a_release_build_names_its_commit_and_says_when_the_tree_was_changed() {
+        let checkout = tempfile::tempdir().expect("a temporary folder");
+        let src = checkout.path().join("src-tauri");
+        std::fs::create_dir(&src).expect("src-tauri is made");
+        let file = checkout.path().join("a.txt");
+        std::fs::write(&file, "a").expect("a file is written");
+        std::fs::write(checkout.path().join(".gitignore"), "dist/\n").expect("written");
+        git(checkout.path(), &["init", "-q"]);
+        let no_commit = commit::built_from(true, &src).expect_err("a repository without a commit");
+        assert!(
+            no_commit.contains("rev-parse --short=12 HEAD"),
+            "{no_commit}"
+        );
+        std::fs::write(src.join("b.txt"), "b").expect("a file is written");
+        git(checkout.path(), &["add", "."]);
+        git(checkout.path(), &["commit", "-q", "-m", "one"]);
+        let first = commit::built_from(true, &src).expect("a clean checkout");
+        assert!(
+            first.len() >= 12 && first.chars().all(|c| c.is_ascii_hexdigit()),
+            "{first}"
+        );
+        std::fs::create_dir(checkout.path().join("dist")).expect("dist is made");
+        std::fs::write(checkout.path().join("dist/x"), "x").expect("an ignored file is written");
+        assert_eq!(commit::built_from(true, &src), Ok(first.clone()));
+        std::fs::write(&file, "changed").expect("the file is changed");
+        assert_eq!(
+            commit::built_from(true, &src),
+            Ok(format!("{first}-changed"))
+        );
+        std::fs::write(&file, "a").expect("the file is put back");
+        std::fs::write(checkout.path().join("new.txt"), "n").expect("a new file is written");
+        assert_eq!(
+            commit::built_from(true, &src),
+            Ok(format!("{first}-changed"))
+        );
+        git(checkout.path(), &["add", "."]);
+        git(checkout.path(), &["commit", "-q", "-m", "two"]);
+        let second = commit::built_from(true, &src).expect("a clean checkout");
+        assert_ne!(second, first);
+    }
+
+    #[test]
+    fn a_release_build_outside_its_own_checkout_is_refused_and_a_development_build_asks_no_git() {
+        let outer = tempfile::tempdir().expect("a temporary folder");
+        let copy = outer.path().join("copy").join("src-tauri");
+        std::fs::create_dir_all(&copy).expect("the copy is made");
+        assert!(commit::built_from(true, &copy).is_err());
+        git(outer.path(), &["init", "-q"]);
+        let inside_another = commit::built_from(true, &copy).expect_err("another repository");
+        assert!(
+            inside_another.contains("is not the src-tauri folder of a git checkout"),
+            "{inside_another}"
+        );
+        assert_eq!(
+            commit::built_from(false, &copy),
+            Ok("development".to_string())
+        );
+    }
+
+    #[test]
+    fn the_program_carries_its_commit_in_the_form_the_release_script_reads() {
+        let value = super::BUILT_FROM
+            .strip_prefix("webboard-commit=")
+            .and_then(|rest| rest.strip_suffix(';'))
+            .expect("the mark has its two ends");
+        assert_eq!(value == "development", cfg!(debug_assertions), "{value}");
+        assert!(run_body().contains("std::hint::black_box(BUILT_FROM);"));
+        const READER: &str = include_str!("../../scripts/built-from.mjs");
+        assert!(READER.contains("const MARK = \"webboard-commit=\";"));
+        const BUILD: &str = include_str!("../build.rs");
+        assert!(BUILD.contains("cargo:rustc-env=WEBBOARD_COMMIT={built_from}"));
+        assert!(BUILD.contains("if release {\n        println!(\"cargo:rerun-if-changed=a-release-build-always-reads-the-commit-again\");"));
     }
 
     const OVERLAY_WITHOUT_FEATURE: &str = "tauri.store.conf.json is merged into this build, but the store feature is off: the sandboxed app would register the updater, the process and the single-instance plugins. Build with --features store.";

@@ -3,8 +3,10 @@ import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 
 import { spawnSync } from "node:child_process";
 import { createHash, createPublicKey, verify, X509Certificate } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { gunzipSync } from "node:zlib";
+import { gunzipSync, inflateRawSync } from "node:zlib";
 import { basename, join } from "node:path";
+
+import { arMember, commitIn, unpackInstaller } from "./built-from.mjs";
 
 const SEMVER = /^\d+\.\d+\.\d+$/;
 const LIMIT = 25 * 1024 * 1024;
@@ -173,14 +175,17 @@ function paxPath(body) {
 }
 
 /** @param {Buffer} gz @returns {string[]} */
-export function tarNames(gz) {
+export const tarNames = (gz) => tarFiles(gz).map((f) => f.name);
+
+/** @param {Buffer} gz @returns {{ name: string, body: Buffer }[]} */
+function tarFiles(gz) {
   const buf = gunzipSync(gz);
-  const names = [];
+  const files = [];
   let next = null;
   let off = 0;
   while (off + 512 <= buf.length) {
     const block = buf.subarray(off, off + 512);
-    if (block.every((b) => b === 0)) return names;
+    if (block.every((b) => b === 0)) return files;
     if ((block[124] & 0x80) !== 0) throw new Error(`tar entry at byte ${off} has a base-256 size, over any file a release holds`);
     const sizeText = block.subarray(124, 136).toString("latin1").replace(/^[\0 ]+|[\0 ]+$/g, "");
     if (!/^[0-7]*$/.test(sizeText)) throw new Error(`tar entry at byte ${off} has the size field ${JSON.stringify(sizeText)}, which is not octal digits`);
@@ -193,7 +198,7 @@ export function tarNames(gz) {
     else if (type !== "g") {
       const prefix = block.subarray(257, 263).toString("latin1") === "ustar\0" ? field(block, 345, 155) : "";
       const name = field(block, 0, 100);
-      names.push(next ?? (prefix === "" ? name : `${prefix}/${name}`));
+      files.push({ name: next ?? (prefix === "" ? name : `${prefix}/${name}`), body });
       next = null;
     }
   }
@@ -330,19 +335,29 @@ function zipEnd(apk) {
   return end;
 }
 
-/** @param {Buffer} apk */
-function zipNames(apk) {
+/** @param {Buffer} apk @returns {Map<string, { method: number, size: number, at: number }>} */
+function zipEntries(apk) {
   const end = zipEnd(apk);
-  const names = [];
+  const entries = new Map();
   let at = apk.readUInt32LE(end + 16);
   while (at < end) {
     if (apk.readUInt32LE(at) !== 0x02014b50) throw new Error(`its zip directory has no entry at byte ${at}`);
     const name = at + 46;
     const after = name + apk.readUInt16LE(at + 28);
-    names.push(apk.subarray(name, after).toString("utf8"));
+    entries.set(apk.subarray(name, after).toString("utf8"), { method: apk.readUInt16LE(at + 10), size: apk.readUInt32LE(at + 20), at: apk.readUInt32LE(at + 42) });
     at = after + apk.readUInt16LE(at + 30) + apk.readUInt16LE(at + 32);
   }
-  return names;
+  return entries;
+}
+
+/** @param {Buffer} apk @param {{ method: number, size: number, at: number }} entry */
+function zipContent(apk, entry) {
+  if (apk.readUInt32LE(entry.at) !== 0x04034b50) throw new Error(`its zip holds no file at byte ${entry.at}`);
+  const start = entry.at + 30 + apk.readUInt16LE(entry.at + 26) + apk.readUInt16LE(entry.at + 28);
+  const packed = apk.subarray(start, start + entry.size);
+  if (entry.method === 0) return packed;
+  if (entry.method === 8) return inflateRawSync(packed);
+  throw new Error(`its zip uses the packing method ${entry.method}`);
 }
 
 /** @param {Buffer} apk */
@@ -436,7 +451,7 @@ function checkApkSignature(file, apk, pin) {
 async function checkProcessorTypes(root, file, apk) {
   const list = await gradleProperty(root, "abiList");
   if (list === "") fail(`abiList in ${join(root, GRADLE)} is empty: name the processor types the APK is built for`);
-  const names = new Set(zipNames(apk));
+  const names = zipEntries(apk);
   const missing = list.split(",").map((abi) => abi.trim()).filter((abi) => !names.has(`lib/${abi}/${LIBRARY}`));
   if (missing.length > 0) fail(`${file} has no ${LIBRARY} for ${missing.join(", ")}, which abiList in ${GRADLE} names: ${BUILD_APK} without --target`);
 }
@@ -466,6 +481,51 @@ async function releaseApk(root, version) {
 async function underLimit(file) {
   const size = (await stat(file)).size;
   if (size > LIMIT) fail(`${file} is ${size} bytes, over the 25 MiB (${LIMIT} bytes) a Workers static asset may be`);
+}
+
+/** @param {{ name: string, body: Buffer }[]} files @param {string} wanted */
+function programIn(files, wanted) {
+  const file = files.find((f) => f.name.replace(/^\.\//, "") === wanted);
+  if (file === undefined) throw new Error(`it holds no ${wanted}`);
+  return file.body;
+}
+
+/** @type {ReadonlyMap<string, (bytes: Buffer) => Buffer[]>} */
+const PROGRAMS = new Map([
+  [".app.tar.gz", (bytes) => [programIn(tarFiles(bytes), `${APP}/Contents/MacOS/webboard`)]],
+  [".deb", (bytes) => [programIn(tarFiles(arMember(bytes, "data.tar.gz")), "usr/bin/webboard")]],
+  [".exe", (bytes) => [unpackInstaller(bytes)]],
+  [".apk", (bytes) => {
+    const libraries = [...zipEntries(bytes)].filter(([name]) => name.startsWith("lib/") && name.endsWith(`/${LIBRARY}`));
+    if (libraries.length === 0) throw new Error(`it holds no ${LIBRARY}`);
+    return libraries.map(([, entry]) => zipContent(bytes, entry));
+  }],
+]);
+
+/** @param {string} file @param {string} fix */
+async function commitOf(file, fix = "commit everything and build it again") {
+  const programs = [...PROGRAMS].find(([end]) => file.endsWith(end))?.[1];
+  if (programs === undefined) throw new Error(`${file} is of no kind a commit is read from`);
+  const bytes = await readFile(file);
+  const commits = (() => {
+    try {
+      return [...new Set(programs(bytes).map(commitIn))];
+    } catch (e) {
+      fail(`the commit of ${file} cannot be taken: ${reason(e)}; ${fix}`);
+    }
+  })();
+  if (commits.length > 1) fail(`${file} holds programs of different commits: ${commits.join(", ")}; ${fix}`);
+  return commits[0];
+}
+
+/** @param {string[]} files */
+async function oneCommit(files) {
+  const commits = [];
+  for (const file of files) commits.push({ file, commit: await commitOf(file) });
+  if (new Set(commits.map((c) => c.commit)).size > 1) {
+    fail(`the files were not built from one commit:\n${commits.map((c) => `  ${c.commit}  ${c.file}`).join("\n")}\nBuild all of them from the same one.`);
+  }
+  return commits[0].commit;
 }
 
 const now = () => new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
@@ -530,6 +590,9 @@ async function manifest(root, version, notes) {
   const windowsSig = windows === null ? null : await signatureOf(windows, pubkey);
 
   const releases = join(root, RELEASES);
+  const phone = (await exists(join(releases, APK_INFO))) ? await heldAndroid(releases) : null;
+  const together = phone?.version === version ? [join(releases, APK)] : [];
+  const commit = await oneCommit([tarball, deb, ...(windows === null ? [] : [windows]), ...together]);
   await mkdir(releases, { recursive: true });
   const withdrawn = await withdrawnVersions(releases);
   aboveWithdrawn(withdrawn, version);
@@ -570,7 +633,9 @@ async function manifest(root, version, notes) {
   process.stdout.write(`  ${WINDOWS}    ${windows === null ? `not in this release: no installer in ${join(root, WINDOWS_DIR)}` : latest.platforms[WINDOWS].url}\n`);
   process.stdout.write(`  first install     ${BASE_URL}/${FIRST_INSTALL}\n`);
   process.stdout.write(`  kept ${[version, ...(previous === undefined ? [] : [previous])].join(", ")}${dropped.length === 0 ? "" : `; removed ${dropped.join(", ")}`}\n`);
+  process.stdout.write(`  built from ${commit}${together.length === 0 ? "" : ", as is the Android app of this version"}\n`);
   process.stdout.write(wayBack ? `  withdraw ${version} would offer ${previous} again\n` : `  no way back: ${previous === undefined ? "no version before it is kept" : `no list of ${previous} is kept`}, so withdraw ${version} would refuse\n`);
+  process.stdout.write(`  next: git tag v${version} ${commit}\n`);
 }
 
 /** @param {string} root @param {string} version */
@@ -582,8 +647,16 @@ async function android(root, version) {
   const apk = await readFile(file);
   checkApkSignature(file, apk, pin);
   await checkProcessorTypes(root, file, apk);
+  const commit = await commitOf(file);
 
   const releases = join(root, RELEASES);
+  const list = join(releases, "latest.json");
+  const desktop = (await exists(list)) ? offered(await readFile(list, "utf8"), list).version : null;
+  if (desktop === version) {
+    const deb = join(releases, version, `WebBoard_${version}_amd64.deb`);
+    const other = await commitOf(deb, `${file} cannot be published beside it: raise the version`);
+    if (other !== commit) fail(`${file} was built from ${commit}, but the desktop files of ${version} in ${releases} from ${other}: build it from ${other}, or raise the version`);
+  }
   const info = join(releases, APK_INFO);
   aboveWithdrawn(await withdrawnVersions(releases), version);
   let replaced = null;
@@ -612,7 +685,7 @@ async function android(root, version) {
   await put(join(releases, APK), apk);
   await put(info, `${JSON.stringify(offer, null, 2)}\n`);
 
-  process.stdout.write(`release: ${info} offers ${androidName(offer)}\n`);
+  process.stdout.write(`release: ${info} offers ${androidName(offer)}, built from ${commit}\n`);
   process.stdout.write("for the website:\n");
   process.stdout.write(`  address  ${BASE_URL}/${APK}\n`);
   process.stdout.write(`  version  ${version}\n`);

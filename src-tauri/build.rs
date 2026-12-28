@@ -1,5 +1,7 @@
 mod store_build;
 
+mod commit;
+
 fn main() {
     let overlay = match std::env::var("TAURI_CONFIG") {
         Ok(text) => Some(text),
@@ -19,6 +21,14 @@ fn main() {
     let dev_copy = std::env::var_os("CARGO_FEATURE_DEV_COPY").is_some();
     if let Err(e) = store_build::check_dev_copy(dev_copy, release, overlay.as_deref()) {
         panic!("{e}");
+    }
+    let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR");
+    match commit::built_from(release, std::path::Path::new(&manifest_dir)) {
+        Ok(built_from) => println!("cargo:rustc-env=WEBBOARD_COMMIT={built_from}"),
+        Err(e) => panic!("{e}"),
+    }
+    if release {
+        println!("cargo:rerun-if-changed=a-release-build-always-reads-the-commit-again");
     }
     let os = std::env::var("CARGO_CFG_TARGET_OS").expect("cargo sets CARGO_CFG_TARGET_OS");
     if std::env::var_os("CARGO_FEATURE_STORE_SYNC").is_some() && os == "macos" {
