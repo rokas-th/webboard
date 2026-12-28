@@ -26,14 +26,17 @@ const APK_DIR = join("src-tauri", "gen", "android", "app", "build", "outputs", "
 const GRADLE = join("src-tauri", "gen", "android", "gradle.properties");
 const APK = "WebBoard.apk";
 const APK_INFO = "android.json";
+const WITHDRAWN = "withdrawn.json";
+const LAST_ANDROID = "android";
 const APPLICATION_ID = "org.rokass.webboard";
 const LIBRARY = "libwebboard_lib.so";
 const MIN_SDK = 29;
 const RELEASES = join("server", "public", "releases");
 const CONF = join("src-tauri", "tauri.conf.json");
 const VERSION_TOOL = fileURLToPath(new URL("./version.mjs", import.meta.url));
-const USAGE = 'usage: node scripts/release.mjs tarball | manifest <major.minor.patch> --notes "<text>" | android <major.minor.patch> | check [<major.minor.patch>] | verify-live';
+const USAGE = 'usage: node scripts/release.mjs tarball | manifest <major.minor.patch> --notes "<text>" | android <major.minor.patch> | withdraw <major.minor.patch> | check [<major.minor.patch>] | verify-live';
 const CHECK_USAGE = "usage: node scripts/release.mjs check [<major.minor.patch>]: the desktop version this deploy publishes, or none for a deploy that publishes no desktop release";
+const WITHDRAW_USAGE = "usage: node scripts/release.mjs withdraw <major.minor.patch>: the lists offer the version before it again";
 const VERIFY_USAGE = "usage: node scripts/release.mjs verify-live: after a deploy, compares every published file with this checkout's";
 const PUBLISH_HINT = "a deploy that publishes a release passes its version instead: node scripts/release.mjs check <major.minor.patch>";
 const VERIFY_HINT = "until it answers, nobody can tell whether the deploy put this checkout's files online";
@@ -70,7 +73,7 @@ function parse(argv) {
       else opts.live = value;
     } else if (a.startsWith("-")) fail(`unknown option ${a}`);
     else if (opts.command === null) opts.command = a;
-    else if (["manifest", "android", "check"].includes(opts.command) && opts.version === null) opts.version = a;
+    else if (["manifest", "android", "withdraw", "check"].includes(opts.command) && opts.version === null) opts.version = a;
     else fail(`unexpected argument ${a}`);
   }
   if (opts.live !== null && opts.command !== "check" && opts.command !== "verify-live") fail("only check and verify-live take --live");
@@ -82,6 +85,8 @@ function parse(argv) {
   } else if (opts.command === "android") {
     if (opts.version === null || !SEMVER.test(opts.version)) fail("usage: node scripts/release.mjs android <major.minor.patch>");
     if (opts.notes !== null) fail("android takes no --notes");
+  } else if (opts.command === "withdraw") {
+    if (opts.version === null || !SEMVER.test(opts.version) || opts.notes !== null) fail(WITHDRAW_USAGE);
   } else if (opts.command === "check") {
     if (opts.version !== null && !SEMVER.test(opts.version)) fail(CHECK_USAGE);
     if (opts.notes !== null) fail("check takes no --notes");
@@ -468,6 +473,42 @@ const now = () => new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
 /** @param {Buffer} bytes */
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
+/** @param {string} path @param {Buffer | string} content */
+async function put(path, content) {
+  await writeFile(`${path}.tmp`, content);
+  await rename(`${path}.tmp`, path);
+}
+
+/** @param {string} releases @returns {Promise<string[]>} */
+async function withdrawnVersions(releases) {
+  const file = join(releases, WITHDRAWN);
+  if (!(await exists(file))) return [];
+  const list = parseJson(await readFile(file, "utf8"), file)?.versions;
+  if (!Array.isArray(list) || !list.every((v) => typeof v === "string" && SEMVER.test(v))) fail(`${file} names no list of versions: restore it, or a withdrawn version could be published again`);
+  return list;
+}
+
+/** @param {string[]} withdrawn @param {string} version */
+function aboveWithdrawn(withdrawn, version) {
+  const over = withdrawn.filter((v) => compareVersions(v, version) >= 0);
+  if (over.includes(version)) fail(`${version} was withdrawn and cannot be published again: publish a version above it`);
+  if (over.length > 0) fail(`${over.join(", ")} was withdrawn, and ${version} is below it: publish a version above it`);
+}
+
+/** @param {string} releases */
+const heldVersions = async (releases) => (await readdir(releases, { withFileTypes: true })).filter((d) => d.isDirectory() && SEMVER.test(d.name)).map((d) => d.name);
+
+/** @param {string} releases @param {string} version @returns {Promise<string | null>} the version whose list is kept for withdraw */
+async function keepLatest(releases, version) {
+  const file = join(releases, "latest.json");
+  if (!(await exists(file))) return null;
+  const text = await readFile(file, "utf8");
+  const held = offered(text, file).version;
+  if (held === version || !(await exists(join(releases, held)))) return null;
+  await put(join(releases, held, "latest.json"), text);
+  return held;
+}
+
 /** @param {string} root @param {string} version @param {string} notes */
 async function manifest(root, version, notes) {
   checkRepoVersion(root, version);
@@ -490,12 +531,17 @@ async function manifest(root, version, notes) {
 
   const releases = join(root, RELEASES);
   await mkdir(releases, { recursive: true });
-  const versions = (await readdir(releases, { withFileTypes: true })).filter((d) => d.isDirectory() && SEMVER.test(d.name)).map((d) => d.name);
+  const withdrawn = await withdrawnVersions(releases);
+  aboveWithdrawn(withdrawn, version);
+  const versions = await heldVersions(releases);
   const newer = versions.filter((v) => compareVersions(v, version) > 0);
   if (newer.length > 0) fail(`${releases} already holds ${newer.join(", ")}, newer than ${version}: publish a version above it`);
   const older = versions.filter((v) => compareVersions(v, version) < 0).sort(compareVersions);
-  const previous = older.at(-1);
+  const previous = older.filter((v) => !withdrawn.includes(v)).at(-1);
   const dropped = older.filter((v) => v !== previous);
+
+  await keepLatest(releases, version);
+  const wayBack = previous !== undefined && (await exists(join(releases, previous, "latest.json")));
 
   const dir = join(releases, version);
   await rm(dir, { recursive: true, force: true });
@@ -515,8 +561,7 @@ async function manifest(root, version, notes) {
       ...(windows === null ? {} : { [WINDOWS]: { signature: windowsSig, url: `${BASE_URL}/${version}/${basename(windows)}` } }),
     },
   };
-  await writeFile(join(releases, "latest.json.tmp"), `${JSON.stringify(latest, null, 2)}\n`);
-  await rename(join(releases, "latest.json.tmp"), join(releases, "latest.json"));
+  await put(join(releases, "latest.json"), `${JSON.stringify(latest, null, 2)}\n`);
   await Promise.all(dropped.map((v) => rm(join(releases, v), { recursive: true })));
 
   process.stdout.write(`release: ${join(releases, "latest.json")} offers ${version}\n`);
@@ -525,6 +570,7 @@ async function manifest(root, version, notes) {
   process.stdout.write(`  ${WINDOWS}    ${windows === null ? `not in this release: no installer in ${join(root, WINDOWS_DIR)}` : latest.platforms[WINDOWS].url}\n`);
   process.stdout.write(`  first install     ${BASE_URL}/${FIRST_INSTALL}\n`);
   process.stdout.write(`  kept ${[version, ...(previous === undefined ? [] : [previous])].join(", ")}${dropped.length === 0 ? "" : `; removed ${dropped.join(", ")}`}\n`);
+  process.stdout.write(wayBack ? `  withdraw ${version} would offer ${previous} again\n` : `  no way back: ${previous === undefined ? "no version before it is kept" : `no list of ${previous} is kept`}, so withdraw ${version} would refuse\n`);
 }
 
 /** @param {string} root @param {string} version */
@@ -539,8 +585,11 @@ async function android(root, version) {
 
   const releases = join(root, RELEASES);
   const info = join(releases, APK_INFO);
+  aboveWithdrawn(await withdrawnVersions(releases), version);
+  let replaced = null;
   if (await exists(info)) {
     const held = offeredAndroid(await readFile(info, "utf8"), info);
+    replaced = held.version;
     if (held.versionCode > versionCode) fail(`${info} already offers ${androidName(held)}, newer than ${versionCode}: publish a version above it, or the same one with a higher webboard.build in ${GRADLE}`);
   }
   const offer = {
@@ -552,10 +601,16 @@ async function android(root, version) {
     pub_date: now(),
   };
   await mkdir(releases, { recursive: true });
-  await writeFile(join(releases, `${APK}.tmp`), apk);
-  await writeFile(`${info}.tmp`, `${JSON.stringify(offer, null, 2)}\n`);
-  await rename(join(releases, `${APK}.tmp`), join(releases, APK));
-  await rename(`${info}.tmp`, info);
+  if (replaced !== null && replaced !== version) {
+    await heldAndroid(releases);
+    const last = join(releases, LAST_ANDROID);
+    await rm(last, { recursive: true, force: true });
+    await mkdir(last);
+    await copyFile(join(releases, APK), join(last, APK));
+    await copyFile(info, join(last, APK_INFO));
+  }
+  await put(join(releases, APK), apk);
+  await put(info, `${JSON.stringify(offer, null, 2)}\n`);
 
   process.stdout.write(`release: ${info} offers ${androidName(offer)}\n`);
   process.stdout.write("for the website:\n");
@@ -619,7 +674,7 @@ async function liveAndroid(url) {
 }
 
 /** @param {string} releases */
-async function heldAndroid(releases) {
+async function heldAndroid(releases, fix = null) {
   const info = join(releases, APK_INFO);
   const file = join(releases, APK);
   if (!(await exists(info))) {
@@ -627,7 +682,7 @@ async function heldAndroid(releases) {
     return null;
   }
   const held = offeredAndroid(await readFile(info, "utf8"), info);
-  const again = `run node scripts/release.mjs android ${held.version} again in this checkout`;
+  const again = fix ?? `run node scripts/release.mjs android ${held.version} again in this checkout`;
   if (!(await exists(file))) fail(`${file} is missing, but ${info} offers it: ${again}`);
   const apk = await readFile(file);
   if (apk.length !== held.size || sha256(apk) !== held.sha256) {
@@ -636,8 +691,73 @@ async function heldAndroid(releases) {
   return held;
 }
 
-/** @param {string} releases @param {{ version: string, versionCode: number, sha256: string } | null} held @param {string} url */
-async function checkLiveAndroid(releases, held, url) {
+/** @param {string} root @param {string} releases @param {string} version @returns {Promise<{ version: string, text: string }>} */
+async function desktopBefore(root, releases, version) {
+  const withdrawn = await withdrawnVersions(releases);
+  const before = (await heldVersions(releases)).filter((v) => compareVersions(v, version) < 0 && !withdrawn.includes(v)).sort(compareVersions).at(-1);
+  if (before === undefined) fail(`${releases} keeps no version before ${version}: there is nothing to go back to; publish a version above it`);
+  const file = join(releases, before, "latest.json");
+  if (!(await exists(file))) fail(`${file} is missing, and with it the signatures of ${before}: there is no way back to it; publish a version above ${version}`);
+  const text = await readFile(file, "utf8");
+  const latest = offered(text, file);
+  if (latest.version !== before) fail(`${file} offers ${latest.version}, not ${before}`);
+  const files = releaseFiles(file, latest.platforms).filter((rel) => rel.startsWith(`${before}/`));
+  const present = await Promise.all(files.map((rel) => exists(join(releases, rel))));
+  const absent = files.find((_, i) => !present[i]);
+  if (absent !== undefined) fail(`${join(releases, absent)} is missing: there is no way back to ${before}; publish a version above ${version}`);
+  const pubkey = await pubkeyOf(root);
+  const names = Object.keys(latest.platforms);
+  const lacking = ["darwin-aarch64", "linux-x86_64-deb"].filter((name) => !names.includes(name));
+  if (lacking.length > 0) fail(`${file} lacks ${lacking.join(", ")}`);
+  for (const [name, entry] of Object.entries(latest.platforms)) await checkPlatform(releases, file, before, name, entry, pubkey, `publish a version above ${version}`);
+  return { version: before, text };
+}
+
+/** @param {string} root @param {string} releases @param {string} version */
+async function androidBefore(root, releases, version) {
+  const last = join(releases, LAST_ANDROID);
+  const above = `publish a version above ${version}`;
+  if (!(await exists(join(last, APK_INFO)))) fail(`${join(last, APK_INFO)} is missing: no Android version before ${version} is kept, so there is nothing to go back to; ${above}`);
+  const held = await heldAndroid(last, above);
+  if (held === null || compareVersions(held.version, version) >= 0) fail(`${join(last, APK_INFO)} offers no version below ${version}; ${above}`);
+  if ((await withdrawnVersions(releases)).includes(held.version)) fail(`${join(last, APK_INFO)} offers ${held.version}, which was withdrawn; ${above}`);
+  checkApkSignature(join(last, APK), await readFile(join(last, APK)), await pinnedCertificate(root));
+  return held;
+}
+
+/** @param {string} root @param {string} version */
+async function withdraw(root, version) {
+  const releases = join(root, RELEASES);
+  const list = join(releases, "latest.json");
+  const info = join(releases, APK_INFO);
+  const desktopOffer = (await exists(list)) ? offered(await readFile(list, "utf8"), list).version : null;
+  const androidOffer = (await exists(info)) ? offeredAndroid(await readFile(info, "utf8"), info).version : null;
+  if (desktopOffer !== version && androidOffer !== version) {
+    fail(`no list in ${releases} offers ${version}: ${list} offers ${desktopOffer ?? "nothing"}, ${info} offers ${androidOffer ?? "nothing"}`);
+  }
+  const desktop = desktopOffer === version ? await desktopBefore(root, releases, version) : null;
+  const phone = androidOffer === version ? await androidBefore(root, releases, version) : null;
+
+  const withdrawn = await withdrawnVersions(releases);
+  await put(join(releases, WITHDRAWN), `${JSON.stringify({ versions: [...new Set([...withdrawn, version])].sort(compareVersions) }, null, 2)}\n`);
+  if (desktop !== null) {
+    await put(join(releases, FIRST_INSTALL), await readFile(join(releases, desktop.version, `WebBoard_${desktop.version}_amd64.deb`)));
+    await put(list, desktop.text);
+  }
+  if (phone !== null) {
+    const last = join(releases, LAST_ANDROID);
+    await put(join(releases, APK), await readFile(join(last, APK)));
+    await put(info, await readFile(join(last, APK_INFO)));
+  }
+
+  process.stdout.write(`release: ${version} is withdrawn in this checkout and cannot be published again\n`);
+  process.stdout.write(`  ${list} ${desktop === null ? `still offers ${desktopOffer ?? "nothing"}` : `offers ${desktop.version} again`}\n`);
+  process.stdout.write(`  ${info} ${phone === null ? `still offers ${androidOffer ?? "nothing"}` : `offers ${androidName(phone)} again`}\n`);
+  process.stdout.write(`  nobody sees this before a deploy, and an app that already has ${version} keeps it: only a version above it reaches that app\n`);
+}
+
+/** @param {string} releases @param {{ version: string, versionCode: number, sha256: string } | null} held @param {string} url @param {string[]} withdrawn */
+async function checkLiveAndroid(releases, held, url, withdrawn) {
   const live = await liveAndroid(url);
   const info = join(releases, APK_INFO);
   const take = `deploy from the checkout that holds it, or first put ${APK} and ${APK_INFO} from ${BASE_URL}/ into ${releases}`;
@@ -645,13 +765,14 @@ async function checkLiveAndroid(releases, held, url) {
     if (live !== null) fail(`${url} offers ${androidName(live)}, but ${info} is missing: a deploy from this checkout would take the Android download offline; ${take}`);
     return;
   }
-  if (live !== null && live.versionCode > held.versionCode) {
+  const gone = live !== null && withdrawn.includes(live.version);
+  if (live !== null && live.versionCode > held.versionCode && !gone) {
     fail(`${info} offers ${androidName(held)}, but ${url} offers ${androidName(live)}: a deploy from this checkout would put the older app in its place; ${take}`);
   }
   if (live !== null && live.versionCode === held.versionCode && live.sha256 !== held.sha256) {
     fail(`${info} and ${url} both offer ${androidName(held)}, but not the same file: raise webboard.build in ${GRADLE} to publish another build, or ${take}`);
   }
-  const beside = live === null ? `the first at ${url}` : live.versionCode === held.versionCode ? `the same as ${url}` : `in place of ${androidName(live)} at ${url}`;
+  const beside = live === null ? `the first at ${url}` : live.versionCode === held.versionCode ? `the same as ${url}` : `in place of ${androidName(live)}${gone ? ", withdrawn here," : ""} at ${url}`;
   process.stdout.write(`release: ${info} offers ${androidName(held)}, ${beside}\n`);
 }
 
@@ -667,8 +788,7 @@ function releaseFiles(file, platforms) {
 }
 
 /** @param {string} releases @param {string} file @param {string} version @param {string} name @param {{ url: string, signature?: unknown }} entry @param {Pubkey} pubkey */
-async function checkPlatform(releases, file, version, name, entry, pubkey) {
-  const again = `run node scripts/release.mjs manifest ${version} --notes "<text>" again in this checkout`;
+async function checkPlatform(releases, file, version, name, entry, pubkey, again = `run node scripts/release.mjs manifest ${version} --notes "<text>" again in this checkout`) {
   const artifact = ARTIFACTS.get(name);
   if (artifact === undefined) fail(`${file} names the platform ${name}, which is none of ${[...ARTIFACTS.keys()].join(", ")}: ${again}`);
   const wanted = `${BASE_URL}/${version}/${artifact(version)}`;
@@ -706,7 +826,10 @@ async function heldRelease(root, version) {
   for (const [name, entry] of Object.entries(latest.platforms)) await checkPlatform(releases, file, latest.version, name, entry, pubkey);
   await checkFirstInstall(releases, latest.version);
   const apk = await heldAndroid(releases);
-  return { releases, file, latest, files, apk };
+  const withdrawn = await withdrawnVersions(releases);
+  const offers = [latest.version, ...(apk === null ? [] : [apk.version])].find((v) => withdrawn.includes(v));
+  if (offers !== undefined) fail(`${releases} offers ${offers}, which was withdrawn: run node scripts/release.mjs withdraw ${offers} again, or publish a version above it`);
+  return { releases, file, latest, files, apk, withdrawn };
 }
 
 /** @param {string} url */
@@ -753,20 +876,22 @@ async function verifyLive(root, liveUrl) {
 
 /** @param {string} root @param {string | null} version @param {string} liveUrl */
 async function check(root, version, liveUrl) {
-  const { releases, file, latest, files, apk } = await heldRelease(root, version);
+  const { releases, file, latest, files, apk, withdrawn } = await heldRelease(root, version);
   if (version !== null) {
+    if (withdrawn.includes(version)) fail(`${version} was withdrawn: ${file} offers ${latest.version}; publish a version above ${version}`);
     if (latest.version !== version) {
       fail(`${file} offers ${latest.version}, not ${version}, the version being published: run node scripts/release.mjs manifest ${version} --notes "<text>" in this checkout first`);
     }
     process.stdout.write(`release: ${file} offers ${version}, the version being published\n`);
   } else {
     const live = await liveVersion(liveUrl);
-    if (live !== latest.version) {
+    const gone = withdrawn.includes(live);
+    if (live !== latest.version && !gone) {
       fail(`${file} offers ${latest.version}, but ${liveUrl} offers ${live}: a deploy from this checkout would put ${latest.version} in place of the live release. Deploy from the checkout that holds ${live}; to publish ${latest.version}, run node scripts/release.mjs check ${latest.version} instead.`);
     }
-    process.stdout.write(`release: ${file} offers ${live}, the same as ${liveUrl}\n`);
+    process.stdout.write(`release: ${file} offers ${latest.version}, ${gone ? `in place of ${live}, withdrawn here, at` : "the same as"} ${liveUrl}\n`);
   }
-  await checkLiveAndroid(releases, apk, new URL(APK_INFO, liveUrl).href);
+  await checkLiveAndroid(releases, apk, new URL(APK_INFO, liveUrl).href, withdrawn);
   [...files, ...(apk === null ? [] : [APK, APK_INFO])].forEach((rel) => process.stdout.write(`  /releases/${rel}\n`));
 }
 
@@ -804,6 +929,7 @@ async function main() {
     const root = opts.root ?? fileURLToPath(new URL("..", import.meta.url));
     if (opts.command === "manifest") await manifest(root, opts.version ?? "", opts.notes ?? "");
     else if (opts.command === "android") await android(root, opts.version ?? "");
+    else if (opts.command === "withdraw") await withdraw(root, opts.version ?? "");
     else if (opts.command === "check") await check(root, opts.version, opts.live ?? LIVE);
     else if (opts.command === "verify-live") await verifyLive(root, opts.live ?? LIVE);
     else await tarball(root);

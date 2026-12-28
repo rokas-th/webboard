@@ -1138,6 +1138,197 @@ test("check fails loudly when the live android.json cannot be read or names no v
   }
 });
 
+const LATER = `${MAJOR}.${MINOR}.${PATCH + 2}`;
+
+async function nextBuild(p, version, o = {}) {
+  const from = JSON.parse(await readFile(join(p.root, "package.json"), "utf8")).version;
+  await Promise.all(
+    VERSION_FILES.map(async (rel) => {
+      const file = join(p.root, rel);
+      await writeFile(file, (await readFile(file, "utf8")).replaceAll(from, version));
+    }),
+  );
+  await Promise.all([MAC, DEB, NSIS].map((dir) => rm(join(p.root, dir), { recursive: true, force: true })));
+  await mkdir(join(p.root, MAC), { recursive: true });
+  await mkdir(join(p.root, DEB), { recursive: true });
+  const stage = join(p.root, `stage-${version}`);
+  await appTree(stage, version);
+  const tarball = join(p.root, MAC, `WebBoard_${version}_aarch64.app.tar.gz`);
+  await tarOf(tarball, stage, ["WebBoard.app"]);
+  const deb = join(p.root, DEB, `WebBoard_${version}_amd64.deb`);
+  await writeFile(deb, o.deb ?? `!<arch>\nfixture ${version}\n`);
+  sign(KEY, tarball);
+  sign(KEY, deb);
+  return { ...p, tarball, deb };
+}
+
+const succeeds = (r) => {
+  assert.equal(r.status, 0, r.stderr);
+  return r.stdout;
+};
+
+const publish = (p, version) => succeeds(release(p.root, "manifest", version, "--notes", `notes of ${version}`));
+const codeOf = (version) => {
+  const [major, minor, patch] = version.split(".").map(Number);
+  return (major * 1_000_000 + minor * 1000 + patch) * 100 + 1;
+};
+
+async function twoVersions() {
+  const p = await withInstaller(await project());
+  publish(p, CURRENT);
+  const first = await readFile(join(p.releases, "latest.json"));
+  const q = await nextBuild(p, NEXT);
+  const said = publish(q, NEXT);
+  return { ...q, first, said };
+}
+
+const contents = async (p, ...rels) => Promise.all(rels.map((rel) => readFile(join(p.releases, rel))));
+
+test("withdraw puts the kept version back into latest.json and the first install, byte for byte, and check accepts it", async () => {
+  const p = await twoVersions();
+  assert.ok(p.said.includes(`  withdraw ${NEXT} would offer ${CURRENT} again\n`), p.said);
+  const said = succeeds(release(p.root, "withdraw", NEXT));
+  assert.ok(said.includes(`${NEXT} is withdrawn in this checkout and cannot be published again`), said);
+  assert.ok(said.includes(`an app that already has ${NEXT} keeps it`), said);
+  const [latest, first, versioned] = await contents(p, "latest.json", "WebBoard_amd64.deb", `${CURRENT}/${DEB_NAME}`);
+  assert.deepEqual(latest, p.first);
+  assert.deepEqual(first, versioned);
+  for (const args of [["check"], ["check", CURRENT]]) {
+    const server = await live(200, JSON.stringify({ version: NEXT }));
+    try {
+      const out = succeeds(await releaseAsync(p.root, ...args, "--live", server.url));
+      if (args.length === 1) assert.ok(out.includes(`offers ${CURRENT}, in place of ${NEXT}, withdrawn here, at ${server.url}`), out);
+    } finally {
+      await server.close();
+    }
+  }
+  const { r } = await deployed(p);
+  succeeds(r);
+});
+
+test("a withdrawn version is refused by check, manifest and android, until a higher one is made", async () => {
+  const p = await withApk(await twoVersions(), { versionName: NEXT, versionCode: codeOf(NEXT) });
+  succeeds(release(p.root, "withdraw", NEXT));
+  failsWith(release(p.root, "check", NEXT, "--live", NOWHERE), `${NEXT} was withdrawn`, "publish a version above");
+  failsWith(release(p.root, "manifest", NEXT, "--notes", "n"), `${NEXT} was withdrawn and cannot be published again`);
+  failsWith(release(p.root, "android", NEXT), `${NEXT} was withdrawn and cannot be published again`);
+  failsWith(release(p.root, "withdraw", NEXT), `no list in ${p.releases} offers ${NEXT}`);
+  const q = await nextBuild(p, LATER);
+  const said = publish(q, LATER);
+  assert.ok(said.includes(`  withdraw ${LATER} would offer ${CURRENT} again\n`), said);
+  assert.ok(said.includes(`kept ${LATER}, ${CURRENT}; removed ${NEXT}`), said);
+  failsWith(release(p.root, "check", NEXT, "--live", NOWHERE), `${NEXT} was withdrawn`);
+  const server = await live(404, "");
+  try {
+    succeeds(await releaseAsync(p.root, "check", LATER, "--live", server.url));
+  } finally {
+    await server.close();
+  }
+  succeeds(release(p.root, "withdraw", LATER));
+  assert.deepEqual((await contents(p, "latest.json"))[0], p.first);
+  assert.deepEqual(JSON.parse((await contents(p, "withdrawn.json"))[0]), { versions: [NEXT, LATER] });
+});
+
+test("withdraw refuses, and changes nothing, when the version before is gone, incomplete or does not verify", async () => {
+  const refused = async (spoil, ...parts) => {
+    const p = await twoVersions();
+    await spoil(p);
+    const before = await contents(p, "latest.json", "WebBoard_amd64.deb");
+    failsWith(release(p.root, "withdraw", NEXT), ...parts);
+    assert.deepEqual(await contents(p, "latest.json", "WebBoard_amd64.deb"), before);
+    assert.equal(existsSync(join(p.releases, "withdrawn.json")), false);
+  };
+  await refused((p) => rm(join(p.releases, CURRENT), { recursive: true }), `keeps no version before ${NEXT}`);
+  await refused((p) => rm(join(p.releases, CURRENT, "latest.json")), join(CURRENT, "latest.json"), "is missing");
+  await refused((p) => rm(join(p.releases, CURRENT, SETUP_NAME)), SETUP_NAME, "is missing");
+  for (const name of [TARBALL, DEB_NAME, SETUP_NAME]) {
+    await refused((p) => writeFile(join(p.releases, CURRENT, name), "damaged"), "is not a signature of", name, `publish a version above ${NEXT}`);
+  }
+  await refused(async (p) => {
+    const file = join(p.releases, CURRENT, "latest.json");
+    const latest = JSON.parse(await readFile(file, "utf8"));
+    await writeFile(file, JSON.stringify({ ...latest, version: "0.0.1" }));
+  }, `offers 0.0.1, not ${CURRENT}`);
+});
+
+test("manifest says when there is no way back, and withdraw then refuses", async () => {
+  const p = await project();
+  const said = publish(p, CURRENT);
+  assert.ok(said.includes(`  no way back: no version before it is kept, so withdraw ${CURRENT} would refuse\n`), said);
+  failsWith(release(p.root, "withdraw", CURRENT), `keeps no version before ${CURRENT}`);
+  failsWith(release(p.root, "withdraw", "0.0.1"), "offers 0.0.1", `offers ${CURRENT}`);
+  failsWith(release(p.root, "withdraw"), "usage: node scripts/release.mjs withdraw");
+  failsWith(release(p.root, "withdraw", CURRENT, "--notes", "n"), "usage: node scripts/release.mjs withdraw");
+});
+
+async function twoAndroids() {
+  const p = await withApk(await project());
+  publish(p, CURRENT);
+  succeeds(release(p.root, "android", CURRENT));
+  const firstInfo = await readFile(p.info);
+  const q = await withApk(await nextBuild(p, NEXT), { versionName: NEXT, versionCode: codeOf(NEXT), apk: apkOf([{ id: V3, key: EC }]) });
+  publish(q, NEXT);
+  succeeds(release(q.root, "android", NEXT));
+  return { ...q, firstInfo };
+}
+
+test("withdraw puts the Android app before back too, and check lets that deploy replace the withdrawn one", async () => {
+  const p = await twoAndroids();
+  const offer = await readFile(p.info, "utf8");
+  const said = succeeds(release(p.root, "withdraw", NEXT));
+  assert.ok(said.includes(`offers Android ${CURRENT} (version code ${VERSION_CODE}) again`), said);
+  assert.deepEqual(await readFile(p.info), p.firstInfo);
+  assert.deepEqual(await readFile(p.copy), GOOD_APK);
+  const server = await live(200, JSON.stringify({ version: NEXT }), { status: 200, body: offer });
+  try {
+    const out = succeeds(await releaseAsync(p.root, "check", "--live", server.url));
+    assert.ok(out.includes(`in place of Android ${NEXT} (version code ${codeOf(NEXT)}), withdrawn here, at`), out);
+  } finally {
+    await server.close();
+  }
+});
+
+test("withdraw changes neither list when the Android app before is missing, damaged or signed with another certificate", async () => {
+  const refused = async (spoil, ...parts) => {
+    const p = await twoAndroids();
+    await spoil(join(p.releases, "android"));
+    const before = await contents(p, "latest.json", "android.json", "WebBoard.apk");
+    failsWith(release(p.root, "withdraw", NEXT), ...parts);
+    assert.deepEqual(await contents(p, "latest.json", "android.json", "WebBoard.apk"), before);
+  };
+  await refused((dir) => rm(dir, { recursive: true }), `no Android version before ${NEXT} is kept`);
+  await refused((dir) => rm(join(dir, "WebBoard.apk")), "WebBoard.apk is missing");
+  await refused((dir) => writeFile(join(dir, "WebBoard.apk"), "damaged"), "7 bytes");
+  await refused(async (dir) => {
+    const other = apkOf([{ id: V2, key: RSA }]);
+    await writeFile(join(dir, "WebBoard.apk"), other);
+    const info = JSON.parse(await readFile(join(dir, "android.json"), "utf8"));
+    await writeFile(join(dir, "android.json"), JSON.stringify({ ...info, size: other.length, sha256: sha256(other) }));
+  }, "was signed with the certificate");
+});
+
+test("a second Android build of one version keeps the app of the version before", async () => {
+  const p = await twoAndroids();
+  const q = await withApk(p, { versionName: NEXT, versionCode: codeOf(NEXT) + 1, build: 2 });
+  succeeds(release(q.root, "android", NEXT));
+  succeeds(release(q.root, "withdraw", NEXT));
+  assert.deepEqual(await readFile(p.info), p.firstInfo);
+});
+
+test("withdraw leaves an Android app of another version alone, and check refuses an unreadable withdrawn.json", async () => {
+  const p = await withApk(await project());
+  publish(p, CURRENT);
+  succeeds(release(p.root, "android", CURRENT));
+  publish(await nextBuild(p, NEXT), NEXT);
+  const said = succeeds(release(p.root, "withdraw", NEXT));
+  assert.ok(said.includes(`${p.info} still offers ${CURRENT}`), said);
+  assert.deepEqual(await readFile(p.copy), GOOD_APK);
+  await writeFile(join(p.releases, "withdrawn.json"), "{}");
+  failsWith(release(p.root, "check", CURRENT, "--live", NOWHERE), "withdrawn.json names no list of versions");
+  await writeFile(join(p.releases, "withdrawn.json"), JSON.stringify({ versions: [CURRENT] }));
+  failsWith(release(p.root, "check", CURRENT, "--live", NOWHERE), `offers ${CURRENT}, which was withdrawn`);
+});
+
 test("runs through a symlinked path", async () => {
   const dir = await mkdtemp(join(tmpdir(), "webboard-release-link-"));
   ROOTS.push(dir);
