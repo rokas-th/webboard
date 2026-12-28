@@ -1036,8 +1036,10 @@ describe("what a screen reader is told", () => {
     const cards = [...document.querySelectorAll<HTMLElement>(".card")];
     expect(cards.length).toBeGreaterThan(1);
     cards.forEach((c) => {
-      const meta = document.getElementById(c.getAttribute("aria-describedby") ?? "");
-      expect([c.getAttribute("role"), c.getAttribute("aria-label"), meta]).toEqual(["group", c.querySelector(".card-name")?.textContent, c.querySelector(".card-meta")]);
+      const pointed = (attribute: string): HTMLElement | null => document.getElementById(c.getAttribute(attribute) ?? "");
+      const [name, meta] = [c.querySelector(".card-name"), c.querySelector(".card-meta")];
+      expect([name, meta]).not.toContain(null);
+      expect([c.getAttribute("role"), pointed("aria-labelledby"), pointed("aria-describedby")]).toEqual(["group", name, meta]);
     });
     expect(cards.filter((c) => c.getAttribute("aria-current") === "true").map((c) => c.dataset.card)).toEqual(["c"]);
   });

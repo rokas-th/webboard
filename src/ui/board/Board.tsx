@@ -726,8 +726,8 @@ export function Board(p: { session: PlanSession; readOnly: boolean; filtered: Fi
         data-card={item.id}
         data-insert={mark !== null && mark.card === item.id ? mark.side : undefined}
         role="group"
-        aria-label={item.name}
-        aria-describedby={`${ids}-${item.id}`}
+        aria-labelledby={`${ids}-${item.id}-name`}
+        aria-describedby={`${ids}-${item.id}-meta`}
         aria-current={ui.selected === item.id ? "true" : undefined}
         tabIndex={0}
         draggable={drags}
@@ -757,7 +757,7 @@ export function Board(p: { session: PlanSession; readOnly: boolean; filtered: Fi
         onDragEnd={drags ? onDragEnd : undefined}
       >
         {pick !== null && <PickBox id={item.id} name={item.name} pick={pick} />}
-        <CardBody view={view} layout={layout} item={item} metaId={`${ids}-${item.id}`} />
+        <CardBody view={view} layout={layout} item={item} id={`${ids}-${item.id}`} />
       </div>
     );
   };
