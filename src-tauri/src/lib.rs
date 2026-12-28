@@ -1818,6 +1818,18 @@ mod tests {
     }
 
     #[test]
+    fn the_android_app_fetches_no_emoji_font_from_another_app() {
+        let provider = ANDROID_MANIFEST
+            .split("<provider")
+            .find(|p| p.contains("androidx.startup.InitializationProvider"))
+            .expect("the manifest changes the startup provider");
+        assert!(provider.contains("tools:node=\"merge\""));
+        assert!(provider.contains(
+            "android:name=\"androidx.emoji2.text.EmojiCompatInitializer\"\n                tools:node=\"remove\""
+        ));
+    }
+
+    #[test]
     fn the_android_app_asks_for_the_internet_only_and_is_no_tv_app() {
         let permissions: Vec<&str> = ANDROID_MANIFEST
             .lines()
