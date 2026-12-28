@@ -5,8 +5,26 @@ import { peopleOf } from "../../domain/people";
 import { stepsOf } from "../../domain/steps";
 import type { PlanSession } from "../../store/session";
 import { fs, testSession, type SeedItem, type TestSession } from "../../test/session";
-import { columnById, COLUMNS, rowContext, type RowContext } from "./columns";
+import { columnById, COLUMNS, linksAt, rowContext, type RowContext } from "./columns";
 import type { ColumnId } from "./prefs";
+
+describe("linksAt", () => {
+  it("gives an item's links at either end in the plan's order, and none for an item without", async () => {
+    const t = await testSession([
+      { id: "a", name: "A", start: "2026-11-09", dur: 1 },
+      { id: "b", name: "B", start: "2026-11-09", dur: 1 },
+      { id: "c", name: "C", start: "2026-11-10", dur: 1, deps: [fs("b"), fs("a")] },
+      { id: "d", name: "D", start: "2026-11-10", dur: 1, deps: [fs("a")] },
+    ]);
+    const { links } = rowContext(t.session.view(), () => "", null, LOG_STYLE);
+    ["a", "b", "c", "d"].forEach((id) => {
+      expect(linksAt(links, "to", id)).toEqual(links.filter((l) => l.to === id));
+      expect(linksAt(links, "from", id)).toEqual(links.filter((l) => l.from === id));
+    });
+    expect([linksAt(links, "to", "c").length, linksAt(links, "from", "a").length]).toEqual([2, 2]);
+    await t.session.close();
+  });
+});
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
 

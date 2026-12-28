@@ -307,6 +307,17 @@ describe("projectPlan", () => {
     expect(childrenOf(plan, null).map((i) => i.id)).toEqual(["C", "A", "B", "G"]);
     expect(childrenOf(plan, "G").map((i) => i.id)).toEqual(["X", "Y"]);
     expect(childrenOf(plan, "A")).toEqual([]);
+    expect(childrenOf(plan, "nowhere")).toEqual([]);
+  });
+
+  it("sorts a plan's children once, and anew for the plan a write makes", () => {
+    const plan = projectPlan("P", groups());
+    const before = childrenOf(plan, "G");
+    expect(childrenOf(plan, "G")).toBe(before);
+    const moved = applyWrites(plan, [w("p:C", [null, "zz"])]);
+    expect(childrenOf(moved, "G").map((i) => i.id)).toEqual(before.map((i) => i.id).filter((id) => id !== "C"));
+    expect(childrenOf(moved, null).map((i) => i.id)).toContain("C");
+    expect(childrenOf(plan, "G")).toBe(before);
   });
 
   it("hides the children of a trashed group without rewriting them and restores them with it", () => {

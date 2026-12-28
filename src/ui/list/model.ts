@@ -96,28 +96,43 @@ interface Bucket {
   title: string;
   swatch: StepColour | null;
   group: ItemId | null;
-  test(id: ItemId): boolean;
+  pick(rows: readonly ItemId[]): ItemId[];
 }
+
+const picking = (test: (id: ItemId) => boolean): Bucket["pick"] => (rows) => rows.filter(test);
 
 export const outlineSectionKey = (group: ItemId | null): string => (group === null ? "outline:none" : `outline:${group}`);
 
 export const ALL_KEY = "all";
 
-const outlineBuckets = (ctx: RowContext): Bucket[] =>
-  listGroups(ctx.view).map((s) => {
-    const members = new Set(s.items);
-    return { key: outlineSectionKey(s.group), of: { k: "group", group: s.group }, title: s.name, swatch: null, group: s.group, test: (id: ItemId) => members.has(id) };
-  });
+const outlineBuckets = (ctx: RowContext, rows: readonly ItemId[]): Bucket[] => {
+  const rank = new Map(rows.map((id, i): [ItemId, number] => [id, i]));
+  return listGroups(ctx.view).map((s) => ({
+    key: outlineSectionKey(s.group),
+    of: { k: "group", group: s.group },
+    title: s.name,
+    swatch: null,
+    group: s.group,
+    pick: () =>
+      s.items
+        .flatMap((id) => {
+          const at = rank.get(id);
+          return at === undefined ? [] : [{ id, at }];
+        })
+        .sort((a, b) => a.at - b.at)
+        .map((r) => r.id),
+  }));
+};
 
 const stepBuckets = (ctx: RowContext): Bucket[] => [
-  { key: "step:none", of: { k: "step", step: null }, title: NO_STEP, swatch: null, group: null, test: (id: ItemId) => stepOf(ctx, id) === null },
+  { key: "step:none", of: { k: "step", step: null }, title: NO_STEP, swatch: null, group: null, pick: picking((id) => stepOf(ctx, id) === null) },
   ...ctx.board.steps.map((s) => ({
     key: `step:${s.id}`,
     of: { k: "step" as const, step: s.id },
     title: stepLabel(s),
     swatch: s.colour,
     group: null,
-    test: (id: ItemId) => stepOf(ctx, id)?.id === s.id,
+    pick: picking((id) => stepOf(ctx, id)?.id === s.id),
   })),
 ];
 
@@ -142,7 +157,7 @@ const personBuckets = (ctx: RowContext, rows: readonly ItemId[]): Bucket[] => {
       title: p.name,
       swatch: p.colour,
       group: null,
-      test: (id: ItemId) => firstLive(id) === p.id,
+      pick: picking((id) => firstLive(id) === p.id),
     })),
     ...formers.map(([fid, name]) => ({
       key: `former:${fid}`,
@@ -150,20 +165,20 @@ const personBuckets = (ctx: RowContext, rows: readonly ItemId[]): Bucket[] => {
       title: formerText(name),
       swatch: null,
       group: null,
-      test: (id: ItemId) => {
+      pick: picking((id) => {
         const f = formerOf(id);
         return f !== null && f.kind === "former" && f.id === fid;
-      },
+      }),
     })),
-    { key: "unassigned", of: { k: "unassigned" }, title: UNASSIGNED, swatch: null, group: null, test: (id: ItemId) => (ctx.view.people.assignees.get(id) ?? []).length === 0 },
+    { key: "unassigned", of: { k: "unassigned" }, title: UNASSIGNED, swatch: null, group: null, pick: picking((id) => (ctx.view.people.assignees.get(id) ?? []).length === 0) },
   ];
 };
 
 const bucketsOf = (ctx: RowContext, prefs: ListPrefs, rows: readonly ItemId[]): Bucket[] => {
-  if (prefs.group === "outline") return outlineBuckets(ctx);
+  if (prefs.group === "outline") return outlineBuckets(ctx, rows);
   if (prefs.group === "step") return stepBuckets(ctx);
   if (prefs.group === "assignee") return personBuckets(ctx, rows);
-  return [{ key: ALL_KEY, of: { k: "all" }, title: "", swatch: null, group: null, test: () => true }];
+  return [{ key: ALL_KEY, of: { k: "all" }, title: "", swatch: null, group: null, pick: (all) => [...all] }];
 };
 
 export function listModel(ctx: RowContext, prefs: ListPrefs, narrow: Narrow): ListModel {
@@ -172,7 +187,7 @@ export function listModel(ctx: RowContext, prefs: ListPrefs, narrow: Narrow): Li
   const rows = visible === null ? all : all.filter(visible);
   const sorted = prefs.group === "step" && prefs.sort.length === 0 ? boardOrder(ctx, rows) : sortRows(ctx, prefs.sort, rows);
   const sections = bucketsOf(ctx, prefs, sorted)
-    .map((b) => ({ key: b.key, of: b.of, title: b.title, swatch: b.swatch, group: b.group, rows: sorted.filter((id) => b.test(id)) }))
+    .map((b) => ({ key: b.key, of: b.of, title: b.title, swatch: b.swatch, group: b.group, rows: b.pick(sorted) }))
     .filter((s) => s.rows.length > 0);
   const placed = sections.flatMap((s) => s.rows);
   if (placed.length !== sorted.length) throw new Error(`listModel: ${sorted.length} rows but ${placed.length} placed by ${prefs.group}`);

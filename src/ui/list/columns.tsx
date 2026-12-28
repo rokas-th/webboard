@@ -101,15 +101,38 @@ const dayOf = (m: ReadonlyMap<ItemId, Day>, id: ItemId, what: string): Day => {
 
 const lagText = (lag: number): string => (lag === 0 ? "" : `${lag > 0 ? "+" : ""}${lag}d`);
 
+interface LinkEnds {
+  to: ReadonlyMap<ItemId, readonly Link[]>;
+  from: ReadonlyMap<ItemId, readonly Link[]>;
+}
+
+const NO_LINKS: readonly Link[] = Object.freeze([]);
+
+const linkEnds = new WeakMap<readonly Link[], LinkEnds>();
+
+const byEnd = (links: readonly Link[], end: keyof LinkEnds): ReadonlyMap<ItemId, readonly Link[]> => {
+  const out = new Map<ItemId, Link[]>();
+  links.forEach((l) => {
+    const list = out.get(l[end]);
+    if (list === undefined) out.set(l[end], [l]);
+    else list.push(l);
+  });
+  return out;
+};
+
+export const linksAt = (links: readonly Link[], end: keyof LinkEnds, id: ItemId): readonly Link[] => {
+  const ends = linkEnds.get(links) ?? { to: byEnd(links, "to"), from: byEnd(links, "from") };
+  linkEnds.set(links, ends);
+  return ends[end].get(id) ?? NO_LINKS;
+};
+
 export const depsOf = (view: PlanView, links: readonly Link[], id: ItemId): string =>
-  links
-    .filter((l) => l.to === id)
+  linksAt(links, "to", id)
     .map((l) => `${itemOf(view, l.from).name} ${l.type}${lagText(l.lag)}`)
     .join(", ");
 
 export const blocksOf = (view: PlanView, links: readonly Link[], id: ItemId): string =>
-  links
-    .filter((l) => l.from === id)
+  linksAt(links, "from", id)
     .map((l) => `${itemOf(view, l.to).name} ${l.type}${lagText(l.lag)}`)
     .join(", ");
 

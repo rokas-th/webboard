@@ -303,8 +303,26 @@ export function applySchedules(plan: PlanState, w: readonly Write[]): PlanState 
   return next;
 }
 
+const siblings = new WeakMap<PlanState["items"], ReadonlyMap<ItemId | null, readonly Item[]>>();
+
+const siblingsOf = (items: PlanState["items"]): ReadonlyMap<ItemId | null, readonly Item[]> => {
+  const known = siblings.get(items);
+  if (known !== undefined) return known;
+  const byParent = new Map<ItemId | null, Item[]>();
+  items.forEach((i) => {
+    const list = byParent.get(i.place.parent);
+    if (list === undefined) byParent.set(i.place.parent, [i]);
+    else list.push(i);
+  });
+  byParent.forEach((list) => list.sort(byOrder));
+  siblings.set(items, byParent);
+  return byParent;
+};
+
+const NO_ITEMS: readonly Item[] = Object.freeze([]);
+
 export function childrenOf(plan: PlanState, parent: ItemId | null): readonly Item[] {
-  return [...plan.items.values()].filter((i) => i.place.parent === parent).sort(byOrder);
+  return siblingsOf(plan.items).get(parent) ?? NO_ITEMS;
 }
 
 export interface Outlined {

@@ -1,7 +1,7 @@
 import { weekStartOf, type WeekStart } from "../../domain/dates";
 import { meId } from "../../domain/me";
 import type { Item, ItemId, Link } from "../../domain/model";
-import { stepOf, type RowContext } from "../list/columns";
+import { linksAt, stepOf, type RowContext } from "../list/columns";
 import { heldOf } from "../people/assign";
 import type { Matcher } from "../search/match";
 import { derivedStatus } from "../status";
@@ -110,7 +110,7 @@ const ONLY_TEST: Readonly<Record<Only, (ctx: RowContext, id: ItemId) => boolean>
     const end = ctx.view.derived.end.get(id);
     return !done(ctx, id) && end !== undefined && end >= ctx.today && end <= ctx.cal.addWork(ctx.today, SOON_WORKDAYS);
   },
-  blocked: (ctx, id) => !done(ctx, id) && ctx.links.some((l) => l.to === id && waitsOn(ctx, l)),
+  blocked: (ctx, id) => !done(ctx, id) && linksAt(ctx.links, "to", id).some((l) => waitsOn(ctx, l)),
   unscheduled: (ctx, id) => {
     const s = itemOf(ctx, id).schedule;
     return s === null || s.start === null;
