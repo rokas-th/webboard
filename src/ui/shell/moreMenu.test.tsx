@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Registry } from "../../store/registry";
 import type { PlanSession } from "../../store/session";
+import { focusByKeyboard } from "../../test/keyboard";
 import { ANDROID_TABLET, IPAD, MAC, setPlatform, stubVisualViewport } from "../../test/platform";
 import { MESA_SEED, testSession, type TestSession } from "../../test/session";
 import { setScreen } from "../../test/setup";
@@ -413,7 +414,7 @@ describe("the More menu on an Android tablet", () => {
       .getAllByRole("group")
       .map((g) => ({ title: g.getAttribute("aria-label"), rows: [...g.querySelectorAll('[role^="menuitem"]')].map((r): HtmlRow => [r.textContent, r.getAttribute("aria-checked")]) }));
   const open = (): void => {
-    more().focus();
+    focusByKeyboard(more());
     fireEvent.click(more());
   };
   const pick = (title: string): void => {

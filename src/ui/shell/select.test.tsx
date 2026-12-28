@@ -543,7 +543,7 @@ describe("the palette over the inspector drawer", () => {
 
   const command = (label: string): void => {
     key("k", { metaKey: true, code: "KeyK" });
-    fireEvent.mouseDown(within(screen.getByRole("dialog", { name: "Command palette" })).getByRole("option", { name: new RegExp(`^Edit ${label}`) }));
+    fireEvent.mouseDown(within(screen.getByRole("dialog", { name: "Command palette" })).getByRole("option", { name: new RegExp(`^Edit ?${label}`) }));
   };
 
   it.each([

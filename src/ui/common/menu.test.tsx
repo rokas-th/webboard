@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Platform } from "../../platform";
+import { focusByKeyboard } from "../../test/keyboard";
 import { ANDROID_PHONE, ANDROID_TABLET, LINUX, MAC, WINDOWS, setPlatform } from "../../test/platform";
 import { NewItemMenu } from "./NewItemMenu";
 
@@ -59,7 +60,7 @@ describe("what a menu focuses when it opens", () => {
     setPlatform(ANDROID_TABLET);
     render(<NewItemMenu label="+ New" className="button-primary" disabled={false} onPick={() => undefined} />);
     const toggle = screen.getByRole("button", { name: "+ New" });
-    toggle.focus();
+    focusByKeyboard(toggle);
     fireEvent.click(toggle);
     expect(focused()).toBe("New task");
   });

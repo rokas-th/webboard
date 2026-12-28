@@ -13,16 +13,9 @@ vi.mock("@tauri-apps/api/app", () => import("./tauriMock"));
 vi.mock("@tauri-apps/api/window", () => import("./tauriMock"));
 vi.mock("@tauri-apps/api/event", () => import("./tauriMock"));
 
-class TestPointerEvent extends MouseEvent {
-  readonly pointerId: number;
-  readonly pointerType: string;
-  readonly isPrimary: boolean;
-
+class TestPointerEvent extends window.PointerEvent {
   constructor(type: string, init: PointerEventInit = {}) {
-    super(type, init);
-    this.pointerId = init.pointerId ?? 1;
-    this.pointerType = init.pointerType ?? "mouse";
-    this.isPrimary = init.isPrimary ?? true;
+    super(type, { ...init, pointerId: init.pointerId ?? 1, pointerType: init.pointerType ?? "mouse", isPrimary: init.isPrimary ?? true });
   }
 }
 
@@ -32,7 +25,7 @@ class TestResizeObserver {
   disconnect(): void {}
 }
 
-if (window.PointerEvent === undefined) Object.defineProperty(window, "PointerEvent", { configurable: true, writable: true, value: TestPointerEvent });
+Object.defineProperty(window, "PointerEvent", { configurable: true, writable: true, value: TestPointerEvent });
 if (window.ResizeObserver === undefined) Object.defineProperty(window, "ResizeObserver", { configurable: true, writable: true, value: TestResizeObserver });
 const captured = new WeakMap<Element, Set<number>>();
 const capturedBy = (el: Element): Set<number> => {

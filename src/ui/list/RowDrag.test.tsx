@@ -484,8 +484,9 @@ describe("Alt and the arrows", () => {
 describe("Size to fit", () => {
   it("measures the names without their handles", async () => {
     await list();
-    const styles = window.getComputedStyle.bind(window);
-    vi.spyOn(window, "getComputedStyle").mockImplementation((el) => Object.assign(styles(el), { paddingLeft: "24px", paddingRight: "10px" }));
+    const padding = document.createElement("style");
+    padding.textContent = "table.list :is(th, td) { padding: 0 10px 0 24px; }";
+    document.head.append(padding);
     const measured = vi.fn(function (this: Range): DOMRect {
       const text = this.startContainer.nodeType === Node.TEXT_NODE ? (this.startContainer.textContent ?? "") : null;
       return text === null ? new DOMRect(0, 0, 22, 14) : new DOMRect(24, 0, text.length * 50, 14);
@@ -495,6 +496,7 @@ describe("Size to fit", () => {
       fireEvent.doubleClick(one('.th-edge[data-col="name"]'));
     });
     Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+    padding.remove();
     const saved = JSON.parse(window.localStorage.getItem(listKey(TEST_PLAN)) ?? "null");
     expect(measured).toHaveBeenCalled();
     expect(saved.cols[0]).toEqual({ id: "name", w: "Survey".length * 50 + 34 });

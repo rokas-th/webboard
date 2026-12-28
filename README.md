@@ -52,7 +52,7 @@ Stack: TypeScript, React 19, Vite, Yjs, Rust, Tauri 2, Cloudflare Workers and Du
 
 ## Running it locally
 
-Needs Node.js 22.13, or 24 and newer, with npm (the server's wrangler needs 22 or newer), the Rust toolchain pinned in `rust-toolchain.toml`, and the system packages Tauri lists for your platform (https://tauri.app/start/prerequisites/; on Linux that includes WebKitGTK 4.1, and the Secret Service keyring needs libdbus). iOS also needs Xcode. Android needs a JDK, the Android SDK and the NDK (`ANDROID_HOME` and `NDK_HOME`).
+Needs Node.js 22.22.2 or a later 22, 24.15 or a later 24, or 26 and newer, with npm (the server's wrangler needs 22 or newer), the Rust toolchain pinned in `rust-toolchain.toml`, and the system packages Tauri lists for your platform (https://tauri.app/start/prerequisites/; on Linux that includes WebKitGTK 4.1, and the Secret Service keyring needs libdbus). iOS also needs Xcode. Android needs a JDK, the Android SDK and the NDK (`ANDROID_HOME` and `NDK_HOME`).
 
 ```sh
 npm ci
