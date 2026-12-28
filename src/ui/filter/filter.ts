@@ -1,6 +1,6 @@
 import { weekStartOf, type WeekStart } from "../../domain/dates";
 import { meId } from "../../domain/me";
-import type { Item, ItemId, Link } from "../../domain/model";
+import type { Item, ItemId, Link, Status } from "../../domain/model";
 import { linksAt, stepOf, type RowContext } from "../list/columns";
 import { heldOf } from "../people/assign";
 import type { Matcher } from "../search/match";
@@ -68,10 +68,12 @@ const groupsAbove = (ctx: RowContext, id: ItemId): ItemId[] => {
   return parent === null ? [] : [parent, ...groupsAbove(ctx, parent)];
 };
 
-const done = (ctx: RowContext, id: ItemId): boolean => derivedStatus(ctx.view, id, "Filter") === "done";
+const statusOf = (ctx: RowContext, id: ItemId): Status => derivedStatus(ctx.view, id, "Filter");
+
+const done = (ctx: RowContext, id: ItemId): boolean => statusOf(ctx, id) === "done";
 
 const waitsOn = (ctx: RowContext, l: Link): boolean => {
-  const from = derivedStatus(ctx.view, l.from, "Filter");
+  const from = statusOf(ctx, l.from);
   return l.type === "SS" || l.type === "SF" ? from === "todo" : from !== "done";
 };
 
