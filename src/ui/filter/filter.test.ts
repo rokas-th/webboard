@@ -1,7 +1,7 @@
 import { act } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LOG_STYLE, type IsoDate, type WeekStart } from "../../domain/dates";
-import type { ItemId, PersonId } from "../../domain/model";
+import type { ItemId, LinkType, PersonId, Status } from "../../domain/model";
 import { peopleOf } from "../../domain/people";
 import { stepsOf } from "../../domain/steps";
 import type { PlanSession } from "../../store/session";
@@ -179,6 +179,22 @@ describe("only", () => {
       done: ["c"],
       mine: [],
     });
+  });
+
+  it.each<[LinkType, { todo: boolean; doing: boolean; done: boolean }]>([
+    ["FS", { todo: true, doing: true, done: false }],
+    ["FF", { todo: true, doing: true, done: false }],
+    ["SS", { todo: true, doing: false, done: false }],
+    ["SF", { todo: true, doing: false, done: false }],
+  ])("holds a task under Blocked by the rule of its %s link", async (type, waits) => {
+    const under = async (status: Status): Promise<boolean> => {
+      const ctx = await ctxOf([
+        { id: "p", name: "Pour", start: "2026-11-09", dur: 3, status, progress: status === "done" ? 100 : 0 },
+        { id: "s", name: "Cure", start: "2026-11-09", dur: 3, deps: [{ from: "p", type, lag: 0 }] },
+      ]);
+      return fitting(ctx, { only: "blocked" }).includes("s");
+    };
+    expect({ todo: await under("todo"), doing: await under("doing"), done: await under("done") }).toEqual(waits);
   });
 
   it("ends Due soon seven working days on, across a weekend and a closure", async () => {

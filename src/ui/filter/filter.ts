@@ -1,6 +1,6 @@
 import { weekStartOf, type WeekStart } from "../../domain/dates";
 import { meId } from "../../domain/me";
-import type { Item, ItemId } from "../../domain/model";
+import type { Item, ItemId, Link } from "../../domain/model";
 import { stepOf, type RowContext } from "../list/columns";
 import { heldOf } from "../people/assign";
 import type { Matcher } from "../search/match";
@@ -70,6 +70,11 @@ const groupsAbove = (ctx: RowContext, id: ItemId): ItemId[] => {
 
 const done = (ctx: RowContext, id: ItemId): boolean => derivedStatus(ctx.view, id, "Filter") === "done";
 
+const waitsOn = (ctx: RowContext, l: Link): boolean => {
+  const from = derivedStatus(ctx.view, l.from, "Filter");
+  return l.type === "SS" || l.type === "SF" ? from === "todo" : from !== "done";
+};
+
 const VALUE_TEST: Readonly<Record<FilterField, (ctx: RowContext, id: ItemId, v: string | null) => boolean>> = {
   step: (ctx, id, v) => (stepOf(ctx, id)?.id ?? null) === v,
   assignee: (ctx, id, v) => {
@@ -105,7 +110,7 @@ const ONLY_TEST: Readonly<Record<Only, (ctx: RowContext, id: ItemId) => boolean>
     const end = ctx.view.derived.end.get(id);
     return !done(ctx, id) && end !== undefined && end >= ctx.today && end <= ctx.cal.addWork(ctx.today, SOON_WORKDAYS);
   },
-  blocked: (ctx, id) => !done(ctx, id) && ctx.links.some((l) => l.to === id && !done(ctx, l.from)),
+  blocked: (ctx, id) => !done(ctx, id) && ctx.links.some((l) => l.to === id && waitsOn(ctx, l)),
   unscheduled: (ctx, id) => {
     const s = itemOf(ctx, id).schedule;
     return s === null || s.start === null;
