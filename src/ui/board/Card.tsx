@@ -56,7 +56,7 @@ function CardPeople(p: { view: PlanView; item: Item }) {
   );
 }
 
-export function CardBody(p: { view: PlanView; layout: BoardLayout; item: Item }) {
+export function CardBody(p: { view: PlanView; layout: BoardLayout; item: Item; metaId?: string }) {
   const group = groupName(p.view, p.item);
   return (
     <>
@@ -64,7 +64,7 @@ export function CardBody(p: { view: PlanView; layout: BoardLayout; item: Item })
         <span className={DOT[statusLabel(p.view, p.item.id)]} />
         <span className="card-name">{p.item.name}</span>
       </div>
-      <div className="card-meta">
+      <div className="card-meta" id={p.metaId}>
         <When view={p.view} item={p.item} />
         {group !== null && <span className="card-group">{group}</span>}
         <Near view={p.view} layout={p.layout} item={p.item} />

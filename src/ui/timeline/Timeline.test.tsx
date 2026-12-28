@@ -1077,11 +1077,12 @@ describe("keyboard rows", () => {
     });
   };
 
-  it("gives the rows listbox semantics with the selection and the caret's state", async () => {
+  it("gives the rows tree semantics with their level, the selection and the open state", async () => {
     await shown(SEED);
     const list = one(".tl-rows");
-    expect([list.getAttribute("role"), list.getAttribute("aria-label")]).toEqual(["listbox", "Plan rows"]);
-    expect(all(".tl-row").every((r) => r.getAttribute("role") === "option" && r.getAttribute("aria-selected") === "false")).toBe(true);
+    expect([list.getAttribute("role"), list.getAttribute("aria-label")]).toEqual(["tree", "Plan rows"]);
+    expect(all(".tl-row").every((r) => r.getAttribute("role") === "treeitem" && r.getAttribute("aria-selected") === "false")).toBe(true);
+    expect(all(".tl-row").map((r) => [r.getAttribute("aria-level"), r.getAttribute("aria-expanded")]).slice(0, 3)).toEqual([["1", "true"], ["2", null], ["2", null]]);
     expect(all(".tl-row").map((r) => r.tabIndex).slice(0, 3)).toEqual([0, -1, -1]);
     const caret = screen.getByRole("button", { name: "Collapse G" });
     expect(caret.getAttribute("aria-expanded")).toBe("true");
@@ -1094,6 +1095,7 @@ describe("keyboard rows", () => {
       fireEvent.click(caret);
     });
     expect(screen.getByRole("button", { name: "Expand G" }).getAttribute("aria-expanded")).toBe("false");
+    expect(one('.tl-row[data-row="g"]').getAttribute("aria-expanded")).toBe("false");
   });
 
   it("steps by ArrowUp and ArrowDown, scrolling only to keep the selected row in view", async () => {

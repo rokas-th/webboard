@@ -133,7 +133,7 @@ const click = (el: Element, x = 5): void => {
 
 const fromPalette = (text: string): void => {
   key("k", { metaKey: true });
-  const input = within(screen.getByRole("dialog", { name: "Command palette" })).getByRole("textbox", { name: "Command" });
+  const input = within(screen.getByRole("dialog", { name: "Command palette" })).getByRole("combobox", { name: "Command" });
   act(() => {
     fireEvent.change(input, { target: { value: text } });
   });

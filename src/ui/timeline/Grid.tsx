@@ -47,7 +47,8 @@ function GridRow(p: { placed: Placed; view: PlanView; geo: Geometry; marks: Mark
   const pad = p.pad + row.depth * 16;
   const place = {
     "data-index": index,
-    role: "option",
+    role: "treeitem",
+    "aria-level": row.depth + 1,
     "aria-selected": selected,
     style: { top: index * ROW, paddingLeft: row.kind === "group" ? pad - 4 : pad },
   };
@@ -82,7 +83,7 @@ function GridRow(p: { placed: Placed; view: PlanView; geo: Geometry; marks: Mark
       p.setUi({ collapsed: next });
     };
     return (
-      <div className={`${selected ? "tl-row group selected" : "tl-row group"}${dim}`} {...common}>
+      <div className={`${selected ? "tl-row group selected" : "tl-row group"}${dim}`} aria-expanded={open} {...common}>
         <button
           type="button"
           className="caret"
@@ -128,7 +129,7 @@ export function Grid(p: { id: string; mounted: readonly Placed[]; count: number;
   }, [selected, p.mounted]);
   return (
     <div id={p.id} className="tl-grid">
-      <div className="tl-rows" ref={list} role="listbox" aria-label={TEXT.rows} aria-multiselectable={pick === null ? undefined : true} style={{ height: p.count * ROW }}>
+      <div className="tl-rows" ref={list} role="tree" aria-label={TEXT.rows} aria-multiselectable={pick === null ? undefined : true} style={{ height: p.count * ROW }}>
         {p.mounted.map((placed) => (
           <GridRow key={placed.row.id} placed={placed} view={p.view} geo={p.geo} marks={p.marks} ui={p.ui} setUi={p.setUi} picks={pick} pad={pad} tabStop={placed.row.id === stop} dimmed={p.match !== null && !p.match(placed.row.id)} />
         ))}

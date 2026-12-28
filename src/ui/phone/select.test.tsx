@@ -330,7 +330,7 @@ describe("selecting cards on the phone's Board", () => {
 });
 
 describe("selecting rows and bars in the phone's Timeline", () => {
-  const box = (): HTMLElement => one('.tl-grid [role="listbox"]');
+  const box = (): HTMLElement => one('.tl-grid [role="tree"]');
 
   it("ticks with a tap on an outline row or a bar, and marks the rows", async () => {
     await opened("timeline");

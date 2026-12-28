@@ -77,7 +77,7 @@ const toastTexts = (): (string | null)[] => Array.from(document.querySelectorAll
 
 const palette = (): HTMLElement => screen.getByRole("dialog", { name: "Command palette" });
 const query = (): HTMLInputElement => {
-  const el = within(palette()).getByRole("textbox", { name: "Command" });
+  const el = within(palette()).getByRole("combobox", { name: "Command" });
   if (!(el instanceof HTMLInputElement)) throw new Error("no palette input");
   return el;
 };
@@ -135,6 +135,21 @@ const button = (root: HTMLElement, name: string): HTMLButtonElement => {
   if (!(el instanceof HTMLButtonElement)) throw new Error("no button " + name);
   return el;
 };
+
+describe("the palette's field", () => {
+  it("is a combobox that names the highlighted command as the arrows move, and none when nothing matches", async () => {
+    await shown(await made(MESA_SEED));
+    press("k", { metaKey: true });
+    const list = within(palette()).getByRole("listbox");
+    const active = (): string | null => document.getElementById(query().getAttribute("aria-activedescendant") ?? "")?.textContent ?? null;
+    expect([query().getAttribute("aria-controls"), query().getAttribute("aria-expanded"), query().getAttribute("aria-autocomplete")]).toEqual([list.id, "true", "list"]);
+    expect(active()).toBe(rows()[0]);
+    press("ArrowDown", {}, query());
+    expect([active(), highlighted()]).toEqual([rows()[1], rows()[1]]);
+    type("zzzz no such command");
+    expect([query().hasAttribute("aria-activedescendant"), query().getAttribute("aria-expanded")]).toEqual([false, "false"]);
+  });
+});
 
 describe("opening the palette", () => {
   it("opens one palette with its input focused on ⌘K, on the toolbar's ⌘K, and closes on Esc", async () => {

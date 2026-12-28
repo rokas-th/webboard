@@ -1599,7 +1599,7 @@ describe("Shell on Registry.open", () => {
     act(() => {
       fireEvent.keyDown(document.body, { key: "k", metaKey: true });
     });
-    const input = within(screen.getByRole("dialog", { name: "Command palette" })).getByRole("textbox", { name: "Command" });
+    const input = within(screen.getByRole("dialog", { name: "Command palette" })).getByRole("combobox", { name: "Command" });
     act(() => {
       fireEvent.change(input, { target: { value: query } });
     });
@@ -1665,7 +1665,7 @@ describe("Shell on Registry.open", () => {
       act(() => {
         fireEvent.keyDown(document.body, { key: "k", metaKey: true });
       });
-      const input = within(screen.getByRole("dialog", { name: "Command palette" })).getByRole("textbox", { name: "Command" });
+      const input = within(screen.getByRole("dialog", { name: "Command palette" })).getByRole("combobox", { name: "Command" });
       act(() => {
         fireEvent.change(input, { target: { value: "Import" } });
       });
@@ -2922,7 +2922,7 @@ describe("search in the shell", () => {
       fireEvent.keyDown(document.body, { key: "k", metaKey: true });
     });
     const palette = screen.getByRole("dialog", { name: "Command palette" });
-    const input = within(palette).getByRole("textbox", { name: "Command" });
+    const input = within(palette).getByRole("combobox", { name: "Command" });
     act(() => {
       fireEvent.change(input, { target: { value: "Search this plan" } });
     });

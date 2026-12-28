@@ -227,8 +227,8 @@ describe("Duplicate plan… in the plan menu", () => {
   it("opens the same dialog from the palette", async () => {
     await opened(["Alpha"]);
     fireEvent.keyDown(document.body, { key: "k", metaKey: true });
-    fireEvent.change(screen.getByRole("textbox", { name: "Command" }), { target: { value: "Duplicate plan" } });
-    fireEvent.keyDown(screen.getByRole("textbox", { name: "Command" }), { key: "Enter" });
+    fireEvent.change(screen.getByRole("combobox", { name: "Command" }), { target: { value: "Duplicate plan" } });
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Command" }), { key: "Enter" });
     await settle();
     expect(screen.getAllByRole("dialog").map((d) => d.getAttribute("aria-label"))).toEqual(["Duplicate plan"]);
   });

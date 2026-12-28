@@ -113,6 +113,8 @@ export function Tray(p: { session: PlanSession; filtered: Filtered; readOnly: bo
           ref={selected === i.id ? chosen : undefined}
           className={selected === i.id ? "tray-chip selected" : "tray-chip"}
           data-chip={i.id}
+          role="button"
+          aria-current={selected === i.id ? "true" : undefined}
           tabIndex={0}
           onPointerDown={(e) => onDown(e, i.id)}
           onPointerMove={(e) => onMove(e, i.name)}

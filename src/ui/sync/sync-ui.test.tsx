@@ -889,10 +889,10 @@ describe("the sync panes", () => {
     });
     const palette = screen.getByRole("dialog");
     act(() => {
-      fireEvent.change(within(palette).getByRole("textbox", { name: "Command" }), { target: { value: "Join with" } });
+      fireEvent.change(within(palette).getByRole("combobox", { name: "Command" }), { target: { value: "Join with" } });
     });
     act(() => {
-      fireEvent.keyDown(within(palette).getByRole("textbox", { name: "Command" }), { key: "Enter" });
+      fireEvent.keyDown(within(palette).getByRole("combobox", { name: "Command" }), { key: "Enter" });
     });
     await settle();
     expect(pane("Join with a code")).toBeTruthy();

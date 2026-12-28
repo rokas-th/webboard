@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useModalFocus } from "../common/Dialog";
 import { CloseButton, useOverlayEntry, useScrimPress } from "../common/dismiss";
 import type { Command } from "./commands";
@@ -20,10 +20,13 @@ export function shownCommands(all: readonly Command[], query: string): Command[]
 export function Palette(p: { commands: readonly Command[]; onClose(): void }) {
   const [query, setQuery] = useState("");
   const [on, setOn] = useState(0);
+  const ids = useId();
   const box = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const shown = shownCommands(p.commands, query);
   const at = Math.min(on, Math.max(0, shown.length - 1));
+
+  const rowId = (i: number): string => `${ids}-${i}`;
 
   useModalFocus(box, "Palette");
   useOverlayEntry(box, () => {
@@ -68,6 +71,11 @@ export function Palette(p: { commands: readonly Command[]; onClose(): void }) {
         <div className="palette-field">
           <input
             type="text"
+            role="combobox"
+            aria-expanded={shown.length > 0}
+            aria-controls={`${ids}-list`}
+            aria-autocomplete="list"
+            aria-activedescendant={shown.length === 0 ? undefined : rowId(at)}
             placeholder={PALETTE_TEXT.placeholder}
             autoComplete="off"
             aria-label={PALETTE_TEXT.field}
@@ -80,13 +88,14 @@ export function Palette(p: { commands: readonly Command[]; onClose(): void }) {
           />
           <CloseButton className="palette-close" onPress={() => p.onClose()} />
         </div>
-        <div className="palette-list" role="listbox" aria-label={PALETTE_TEXT.list} ref={list}>
+        <div id={`${ids}-list`} className="palette-list" role="listbox" aria-label={PALETTE_TEXT.list} ref={list}>
           {shown.length === 0 ? (
             <div className="palette-empty">{PALETTE_TEXT.empty}</div>
           ) : (
             shown.map((c, i) => (
               <div
                 key={c.id}
+                id={rowId(i)}
                 className={i === at ? "palette-item on" : "palette-item"}
                 role="option"
                 aria-selected={i === at}

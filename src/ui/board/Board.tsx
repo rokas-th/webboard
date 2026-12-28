@@ -1,5 +1,5 @@
 import { flushSync } from "react-dom";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { newItemIntent } from "../../actions/newItem";
 import { STEP_COLOURS, type Item, type ItemId, type StepColour, type StepId } from "../../domain/model";
 import { projectBoard, stepsOf, type Step } from "../../domain/steps";
@@ -200,6 +200,7 @@ export function Board(p: { session: PlanSession; readOnly: boolean; filtered: Fi
   const detail = useDetail();
   const picks = detail.pick;
   const { run } = useRun(p.session);
+  const ids = useId();
   const prefs = useBoardPrefs(view.plan.id);
   const menu = usePickMenu(STEP_MENU);
   const deleting = useDeleteStep(p.session);
@@ -724,6 +725,10 @@ export function Board(p: { session: PlanSession; readOnly: boolean; filtered: Fi
         className={["card", ...(chosen ? ["selected"] : []), ...(lifted.has(item.id) ? ["lifted"] : [])].join(" ")}
         data-card={item.id}
         data-insert={mark !== null && mark.card === item.id ? mark.side : undefined}
+        role="group"
+        aria-label={item.name}
+        aria-describedby={`${ids}-${item.id}`}
+        aria-current={ui.selected === item.id ? "true" : undefined}
         tabIndex={0}
         draggable={drags}
         onPointerDown={(e) => {
@@ -752,7 +757,7 @@ export function Board(p: { session: PlanSession; readOnly: boolean; filtered: Fi
         onDragEnd={drags ? onDragEnd : undefined}
       >
         {pick !== null && <PickBox id={item.id} name={item.name} pick={pick} />}
-        <CardBody view={view} layout={layout} item={item} />
+        <CardBody view={view} layout={layout} item={item} metaId={`${ids}-${item.id}`} />
       </div>
     );
   };

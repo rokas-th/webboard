@@ -99,7 +99,7 @@ const openImport = (): void => {
 };
 const openFromPalette = (): void => {
   fireEvent.keyDown(document.body, { key: "k", metaKey: true });
-  const input = within(screen.getByRole("dialog", { name: "Command palette" })).getByRole("textbox", { name: "Command" });
+  const input = within(screen.getByRole("dialog", { name: "Command palette" })).getByRole("combobox", { name: "Command" });
   fireEvent.change(input, { target: { value: "Import CSV" } });
   fireEvent.keyDown(input, { key: "Enter" });
 };

@@ -1029,13 +1029,45 @@ const dragBar = (el: Element, dx: number, mods: Mods = {}): void => {
 
 const timeline = (o: { seed?: readonly SeedItem[]; ipad?: boolean } = {}): Promise<TestSession> => shown({ seed: OUTLINED, view: "timeline", ...o });
 
+describe("what a screen reader is told", () => {
+  it("names a Board card, describes it by its details and marks the selected one", async () => {
+    await shown({ view: "board" });
+    setUiNow({ selected: "c" });
+    const cards = [...document.querySelectorAll<HTMLElement>(".card")];
+    expect(cards.length).toBeGreaterThan(1);
+    cards.forEach((c) => {
+      const meta = document.getElementById(c.getAttribute("aria-describedby") ?? "");
+      expect([c.getAttribute("role"), c.getAttribute("aria-label"), meta]).toEqual(["group", c.querySelector(".card-name")?.textContent, c.querySelector(".card-meta")]);
+    });
+    expect(cards.filter((c) => c.getAttribute("aria-current") === "true").map((c) => c.dataset.card)).toEqual(["c"]);
+  });
+
+  it("says which List rows are selected, one or several", async () => {
+    await shown();
+    const rowsSaid = (): (string | undefined)[] => [...document.querySelectorAll<HTMLElement>('tr[data-lrow][aria-selected="true"]')].map((r) => r.dataset.lrow);
+    expect([rowsSaid(), document.querySelectorAll('tr[data-lrow][aria-selected="false"]').length]).toEqual([[], document.querySelectorAll("tr[data-lrow]").length]);
+    setUiNow({ selected: "b" });
+    expect(rowsSaid()).toEqual(["b"]);
+    pick("a", "c");
+    expect(rowsSaid().sort()).toEqual(["a", "c"]);
+  });
+
+  it("makes a tray chip a button and marks the selected one", async () => {
+    await shown({ view: "timeline" });
+    const chip = (): HTMLElement => screen.getByRole("button", { name: "Plan opening" });
+    expect([chip().dataset.chip, chip().getAttribute("aria-current")]).toEqual(["u", null]);
+    fireEvent.keyDown(chip(), { key: "Enter" });
+    expect([uiNow().selected, chip().getAttribute("aria-current")]).toEqual(["u", "true"]);
+  });
+});
+
 describe("picking rows and bars in the Timeline", () => {
   it("draws a box on every task and milestone, none on a group, and says the state on the row itself", async () => {
     await timeline({ seed: [...OUTLINED, { id: "m", name: "Handover", kind: "milestone", start: "2026-11-23" }] });
     expect(lines("")).toEqual(["g", "a", "b", "c", "h", "e", "m"]);
     expect([...document.querySelectorAll<HTMLElement>(".pick-box")].map((b) => [b.parentElement?.dataset.row, b.getAttribute("aria-hidden"), b.tabIndex])).toEqual(["a", "b", "c", "e", "m"].map((id) => [id, "true", -1]));
     expect(boxes()).toEqual([]);
-    expect(found('[role="listbox"]').getAttribute("aria-multiselectable")).toBe("true");
+    expect(found('.tl-rows[role="tree"]').getAttribute("aria-multiselectable")).toBe("true");
     fireEvent.click(mark("a"));
     expect([uiNow().selected, bar(), lines('[aria-selected="true"]')]).toEqual(["a", null, ["a"]]);
     fireEvent.click(mark("e"));
@@ -1324,7 +1356,7 @@ describe("picking rows and bars in the Timeline", () => {
   it("offers nothing to pick in a read-only plan", async () => {
     const t = await timeline();
     act(() => t.session.setReadOnly(READ_ONLY));
-    expect([document.querySelector(".pick-box"), document.querySelector(".rows-pick"), screen.queryByRole("button", { name: "Select" }), found('[role="listbox"]').getAttribute("aria-multiselectable")]).toEqual([null, null, null, null]);
+    expect([document.querySelector(".pick-box"), document.querySelector(".rows-pick"), screen.queryByRole("button", { name: "Select" }), found('.tl-rows[role="tree"]').getAttribute("aria-multiselectable")]).toEqual([null, null, null, null]);
     fireEvent.click(line("a"));
     pressOn(barOf("c"), { metaKey: true });
     expect([picked(), uiNow().selected]).toEqual([[], "c"]);

@@ -923,6 +923,7 @@ function ListTable(p: ListTableProps) {
         key={id}
         className={classes === "" ? undefined : classes}
         data-lrow={id}
+        aria-selected={ui.selected === id || pick?.has(id) === true}
         data-flash={flash.of(id)}
         tabIndex={0}
         onPointerDown={(e) => onDown(e, id)}
