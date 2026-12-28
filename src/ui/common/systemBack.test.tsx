@@ -40,6 +40,7 @@ afterEach(() => {
   cleanup();
   clearToasts();
   vi.useRealTimers();
+  vi.resetAllMocks();
   vi.restoreAllMocks();
 });
 

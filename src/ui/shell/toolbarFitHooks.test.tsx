@@ -48,6 +48,7 @@ const transitionEnd = (target: Element, propertyName: string): void => {
 
 afterEach(() => {
   document.body.replaceChildren();
+  vi.resetAllMocks();
   vi.restoreAllMocks();
 });
 

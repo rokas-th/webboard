@@ -18,6 +18,7 @@ const stubBitmap = (width: number, height: number) => {
 };
 
 afterEach(() => {
+  vi.resetAllMocks();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });

@@ -13,6 +13,7 @@ vi.mock("@tauri-apps/api/core", () => import("./test/tauriMock"));
 afterEach(() => {
   cleanup();
   clearToasts();
+  vi.resetAllMocks();
   vi.restoreAllMocks();
 });
 

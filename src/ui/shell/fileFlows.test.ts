@@ -48,6 +48,7 @@ afterEach(async () => {
   vi.mocked(pickUpdateFile).mockClear();
   window.localStorage.clear();
   vi.mocked(toast).mockClear();
+  vi.resetAllMocks();
   vi.restoreAllMocks();
   await Promise.all(sessions.splice(0).map((s) => s.close()));
 });

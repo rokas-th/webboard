@@ -94,6 +94,7 @@ afterEach(async () => {
   restoreUnhandled?.();
   cleanup();
   clearToasts();
+  vi.resetAllMocks();
   vi.restoreAllMocks();
   vi.mocked(useUi).mockClear();
   vi.mocked(exportFlow).mockClear();
@@ -212,6 +213,7 @@ async function spaceWorld(o: Parameters<typeof seedSpace>[1] & { answers?: Recor
 
 const fresh = async (): Promise<void> => {
   cleanup();
+  vi.resetAllMocks();
   vi.restoreAllMocks();
   await Promise.all(registries.splice(0).map((r) => r.close()));
 };
@@ -279,6 +281,7 @@ describe("the sync chip", () => {
     expect([uiNow()[0].dialog, uiNow()[0].settings, uiNow()[0].syncPane]).toEqual([null, "sync", null]);
     expect(pane("Set up sync")).toBeTruthy();
     await fresh();
+    vi.resetAllMocks();
     vi.restoreAllMocks();
     stubState({ kind: "synced" });
     await stubShell();

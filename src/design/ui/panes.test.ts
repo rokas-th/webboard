@@ -9,6 +9,7 @@ beforeEach(() => window.localStorage.clear());
 
 afterEach(() => {
   cleanup();
+  vi.resetAllMocks();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   clearToasts();

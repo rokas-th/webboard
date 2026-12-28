@@ -43,6 +43,7 @@ afterEach(async () => {
   unstub();
   cleanup();
   clearToasts();
+  vi.resetAllMocks();
   vi.restoreAllMocks();
   vi.mocked(useUi).mockClear();
   await Promise.all(registries.splice(0).map((r) => r.close()));

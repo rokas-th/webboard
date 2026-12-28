@@ -64,6 +64,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.resetAllMocks();
   vi.restoreAllMocks();
   document.head.querySelectorAll('meta[name="viewport"]').forEach((m) => m.remove());
 });

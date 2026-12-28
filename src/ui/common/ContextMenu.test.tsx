@@ -7,6 +7,7 @@ import { pointAbove, pointBelowEnd } from "./pickMenu";
 
 afterEach(() => {
   cleanup();
+  vi.resetAllMocks();
   vi.restoreAllMocks();
   document.body.replaceChildren();
 });

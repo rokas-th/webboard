@@ -177,6 +177,7 @@ afterEach(async () => {
   cleanup();
   clearToasts();
   vi.useRealTimers();
+  vi.resetAllMocks();
   vi.restoreAllMocks();
   await Promise.all(registries.splice(0).map((r) => r.close()));
   window.localStorage.clear();

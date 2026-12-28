@@ -26,6 +26,7 @@ describe("TextField when the app goes to the background", () => {
   };
 
   afterEach(() => {
+    vi.resetAllMocks();
     vi.restoreAllMocks();
   });
 

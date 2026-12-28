@@ -41,6 +41,7 @@ afterEach(async () => {
   cleanup();
   clearToasts();
   unstub();
+  vi.resetAllMocks();
   vi.restoreAllMocks();
   vi.mocked(Element.prototype.scrollTo).mockReset();
   await Promise.all(sessions.splice(0).map((s) => s.close()));

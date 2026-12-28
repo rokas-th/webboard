@@ -29,6 +29,7 @@ beforeEach(() => {
 afterEach(async () => {
   cleanup();
   vi.mocked(toast).mockClear();
+  vi.resetAllMocks();
   vi.restoreAllMocks();
   await Promise.all(sessions.splice(0).map((s) => s.close()));
   setPlatform(MAC);

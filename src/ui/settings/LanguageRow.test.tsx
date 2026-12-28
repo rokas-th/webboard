@@ -55,6 +55,7 @@ afterEach(() => {
   cleanup();
   unstub();
   clearToasts();
+  vi.resetAllMocks();
   vi.restoreAllMocks();
   window.localStorage.clear();
   setPlatform(MAC);

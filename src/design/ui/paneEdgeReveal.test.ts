@@ -72,6 +72,7 @@ const move = (target: Element, x: number, y: number, pointerType = "mouse"): voi
 
 afterEach(() => {
   document.body.replaceChildren();
+  vi.resetAllMocks();
   vi.restoreAllMocks();
 });
 

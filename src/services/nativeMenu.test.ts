@@ -152,6 +152,7 @@ describe("showNativeMenu", () => {
       ["bad", "ipc.shape"],
     ]);
     expect(toasts[0].text).toBe(`menu-chosen carried {"token":"${token}","id":7} instead of { token: string, id: string }`);
+    vi.resetAllMocks();
     vi.restoreAllMocks();
   });
 
@@ -170,6 +171,7 @@ describe("showNativeMenu", () => {
     expect(toasts.map((t) => [t.tone, t.details?.split("\n")[0], t.text])).toEqual([
       ["bad", "menu.dropped", `The row "task" was chosen in the menu "${token}", which failed to show, so it was not run`],
     ]);
+    vi.resetAllMocks();
     vi.restoreAllMocks();
   });
 
@@ -190,6 +192,7 @@ describe("showNativeMenu", () => {
       ["bad", "menu.host", "the host broke"],
     ]);
     expect(errors).toHaveBeenCalledTimes(2);
+    vi.resetAllMocks();
     vi.restoreAllMocks();
   });
 
@@ -221,6 +224,7 @@ describe("showNativeMenu", () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     emitFromRust("menu-ended", { token: "nobody" });
     expect(toasts.map((t) => [t.tone, t.details?.split("\n")[0], t.text])).toEqual([["bad", "ipc.shape", 'menu-ended named the menu "nobody", which this page did not show']]);
+    vi.resetAllMocks();
     vi.restoreAllMocks();
   });
 });

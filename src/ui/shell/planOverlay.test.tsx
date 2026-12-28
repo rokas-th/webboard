@@ -37,6 +37,7 @@ afterEach(async () => {
   cleanup();
   unstub();
   clearToasts();
+  vi.resetAllMocks();
   vi.restoreAllMocks();
   await Promise.all(sessions.splice(0).map((s) => s.close()));
   window.localStorage.clear();

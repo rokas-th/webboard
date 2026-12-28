@@ -63,6 +63,7 @@ beforeEach(() => {
 afterEach(async () => {
   cleanup();
   clearToasts();
+  vi.resetAllMocks();
   vi.restoreAllMocks();
   await Promise.all(registries.splice(0).map((r) => r.close()));
   vi.useRealTimers();

@@ -14,6 +14,7 @@ vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
 const sessions: PlanSession[] = [];
 
 afterEach(async () => {
+  vi.resetAllMocks();
   vi.restoreAllMocks();
   await Promise.all(sessions.splice(0).map((s) => s.close()));
 });

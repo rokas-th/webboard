@@ -43,6 +43,7 @@ beforeEach(() => {
 afterEach(async () => {
   cleanup();
   clearToasts();
+  vi.resetAllMocks();
   vi.restoreAllMocks();
   unstub.run();
   unstub.run = () => undefined;

@@ -58,6 +58,7 @@ afterEach(async () => {
   runs.splice(0).forEach((run) => run.stop());
   await settle();
   vi.useRealTimers();
+  vi.resetAllMocks();
   vi.restoreAllMocks();
 });
 

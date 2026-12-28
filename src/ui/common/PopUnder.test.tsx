@@ -5,6 +5,7 @@ import { PopUnder } from "./PopUnder";
 
 afterEach(() => {
   cleanup();
+  vi.resetAllMocks();
   vi.restoreAllMocks();
 });
 

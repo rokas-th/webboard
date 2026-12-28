@@ -39,6 +39,7 @@ afterEach(async () => {
   vi.useRealTimers();
   cleanup();
   clearToasts();
+  vi.resetAllMocks();
   vi.restoreAllMocks();
   vi.mocked(useUi).mockClear();
   if (clientHeight === undefined) Reflect.deleteProperty(HTMLElement.prototype, "clientHeight");

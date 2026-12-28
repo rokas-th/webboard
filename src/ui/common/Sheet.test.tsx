@@ -14,6 +14,7 @@ vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
 
 afterEach(() => {
   cleanup();
+  vi.resetAllMocks();
   vi.restoreAllMocks();
 });
 

@@ -112,6 +112,7 @@ afterEach(() => {
 });
 
 afterEach(() => {
+  vi.resetAllMocks();
   vi.restoreAllMocks();
 });
 

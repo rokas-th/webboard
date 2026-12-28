@@ -76,6 +76,7 @@ afterEach(async () => {
   cleanup();
   clearToasts();
   if (shownConverted() !== null) closeConverted();
+  vi.resetAllMocks();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.mocked(useUi).mockClear();

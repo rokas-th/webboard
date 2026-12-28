@@ -166,6 +166,7 @@ afterEach(async () => {
   await settle();
   await Promise.all(registries.splice(0).map((r) => r.close()));
   vi.useRealTimers();
+  vi.resetAllMocks();
   vi.restoreAllMocks();
 });
 

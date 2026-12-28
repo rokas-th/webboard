@@ -76,6 +76,7 @@ beforeEach(() => {
 afterEach(async () => {
   cleanup();
   clearToasts();
+  vi.resetAllMocks();
   vi.restoreAllMocks();
   vi.mocked(useUi).mockClear();
   await Promise.all(opened.splice(0).map(async (p) => (await p).close()));

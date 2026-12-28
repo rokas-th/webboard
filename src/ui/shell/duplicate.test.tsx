@@ -32,6 +32,7 @@ beforeEach(() => {
 afterEach(async () => {
   cleanup();
   clearToasts();
+  vi.resetAllMocks();
   vi.restoreAllMocks();
   await Promise.all(registries.splice(0).map((r) => r.close()));
   await Promise.all(sessions.splice(0).map((s) => s.close()));

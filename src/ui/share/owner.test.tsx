@@ -109,6 +109,7 @@ afterEach(async () => {
   await Promise.all(registries.splice(0).map((r) => r.close()));
   clearToasts();
   vi.useRealTimers();
+  vi.resetAllMocks();
   vi.restoreAllMocks();
 });
 

@@ -107,6 +107,7 @@ afterEach(async () => {
   cleanup();
   clearToasts();
   if (shownConverted() !== null) closeConverted();
+  vi.resetAllMocks();
   vi.restoreAllMocks();
   vi.mocked(useUi).mockClear();
   vi.mocked(newId).mockReset();
@@ -2365,6 +2366,7 @@ describe("PhoneShell sync (Task 6.7 Step 2)", () => {
   const fresh = async (): Promise<void> => {
     cleanup();
     clearToasts();
+    vi.resetAllMocks();
     vi.restoreAllMocks();
     vi.mocked(exportFlow).mockReset();
     await Promise.all(registries.splice(0).map((r) => r.close()));

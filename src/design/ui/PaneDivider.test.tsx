@@ -76,6 +76,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.resetAllMocks();
   vi.restoreAllMocks();
   setPlatform(MAC);
   document.documentElement.classList.remove("sidebar-dragging");

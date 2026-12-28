@@ -65,6 +65,7 @@ afterEach(async () => {
   unstub();
   cleanup();
   clearToasts();
+  vi.resetAllMocks();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   await Promise.all(held.sessions.splice(0).map((s) => s.close()));

@@ -68,6 +68,7 @@ describe("startLanguage", () => {
 
 describe("tellLanguage", () => {
   afterEach(() => {
+    vi.resetAllMocks();
     vi.restoreAllMocks();
   });
 

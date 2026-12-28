@@ -7,6 +7,7 @@ vi.unmock("@tauri-apps/api/app");
 
 afterEach(() => {
   clearMocks();
+  vi.resetAllMocks();
   vi.restoreAllMocks();
 });
 

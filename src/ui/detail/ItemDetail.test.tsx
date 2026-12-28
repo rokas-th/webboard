@@ -23,6 +23,7 @@ const sessions: PlanSession[] = [];
 afterEach(async () => {
   cleanup();
   clearToasts();
+  vi.resetAllMocks();
   vi.restoreAllMocks();
   await Promise.all(sessions.splice(0).map((s) => s.close()));
 });
@@ -709,6 +710,7 @@ describe("ItemDetail's body, from the phone's item sheet", () => {
     expect(inDetail().getByText("Starts on a day off — shown from Mon 16 Nov")).toBeTruthy();
     fireEvent.click(button("Snap to next working day"));
     expect(intents(sat.apply)).toEqual([{ t: "snap", item: "Sat" }]);
+    sat.apply.mockClear();
     cleanup();
     const ship = shown(t, "Ship");
     fireEvent.click(button("Push “Ship” to Wed 18 Nov"));

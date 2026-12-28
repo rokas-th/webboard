@@ -40,6 +40,7 @@ const opened: Promise<Registry>[] = [];
 afterEach(async () => {
   cleanup();
   clearToasts();
+  vi.resetAllMocks();
   vi.restoreAllMocks();
   await Promise.all(opened.splice(0).map(async (p) => (await p).close()));
   window.localStorage.clear();

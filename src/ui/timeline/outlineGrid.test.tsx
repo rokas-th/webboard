@@ -16,6 +16,7 @@ const sessions: PlanSession[] = [];
 
 afterEach(async () => {
   cleanup();
+  vi.resetAllMocks();
   vi.restoreAllMocks();
   await Promise.all(sessions.splice(0).map((s) => s.close()));
 });

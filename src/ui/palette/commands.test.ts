@@ -32,6 +32,7 @@ afterEach(async () => {
   clearToasts();
   vi.mocked(exportFlow).mockClear();
   vi.mocked(importFlow).mockClear();
+  vi.resetAllMocks();
   vi.restoreAllMocks();
   await Promise.all(sessions.splice(0).map((s) => s.close()));
 });

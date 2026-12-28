@@ -6,6 +6,7 @@ import { printNow } from "./print";
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
 
 afterEach(() => {
+  vi.resetAllMocks();
   vi.restoreAllMocks();
 });
 

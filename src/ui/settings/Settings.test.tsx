@@ -1935,6 +1935,7 @@ describe("Settings in the sheet frame", () => {
 
     afterEach(() => {
       resetTauri({});
+      vi.resetAllMocks();
       vi.restoreAllMocks();
     });
 

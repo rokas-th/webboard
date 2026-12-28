@@ -147,6 +147,7 @@ afterEach(async () => {
   cleanup();
   clearToasts();
   vi.useRealTimers();
+  vi.resetAllMocks();
   vi.restoreAllMocks();
   vi.mocked(exportFlow).mockClear();
   await Promise.all(registries.splice(0).map((r) => r.close()));

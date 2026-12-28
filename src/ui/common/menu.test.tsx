@@ -6,6 +6,7 @@ import { NewItemMenu } from "./NewItemMenu";
 
 afterEach(() => {
   cleanup();
+  vi.resetAllMocks();
   vi.restoreAllMocks();
 });
 

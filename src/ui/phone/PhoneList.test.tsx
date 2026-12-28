@@ -499,6 +499,7 @@ describe("dragging a row on the phone", () => {
 
   afterEach(() => {
     clearToasts();
+    vi.resetAllMocks();
     vi.restoreAllMocks();
     setPlatform(MAC);
   });
@@ -665,6 +666,7 @@ describe("adding tasks on the phone", () => {
     cleanup();
     unstub();
     clearToasts();
+    vi.resetAllMocks();
     vi.restoreAllMocks();
     setPlatform(MAC);
   });
