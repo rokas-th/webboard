@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "test": "vitest run",
+    "deploy": "node ../scripts/deploy.mjs",
     "types": "wrangler types --env-file .dev.vars.example"
   },
   "dependencies": {

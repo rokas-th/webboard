@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { execFile, spawnSync } from "node:child_process";
 import { createServer } from "node:http";
 import { createHash, generateKeyPairSync, sign as signWith, X509Certificate } from "node:crypto";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { crc32, deflateRawSync, gzipSync } from "node:zlib";
 
 import { commitIn, unpackInstaller } from "./built-from.mjs";
@@ -1570,6 +1570,78 @@ test("check and verify-live accept a release whose files carry no commit", async
     await server.close();
   }
   succeeds((await deployed(p)).r);
+});
+
+const DEPLOY = join(REPO, "scripts", "deploy.mjs");
+
+async function withWrangler(p, code = 0) {
+  const bin = join(p.root, "server", "node_modules", ".bin");
+  await mkdir(bin, { recursive: true });
+  await writeFile(join(bin, "wrangler"), `#!/bin/sh\nprintf '%s in %s\\n' "$*" "$(pwd -P)" >> "${join(p.root, "wrangler.log")}"\n${code === null ? "kill -9 $$" : `exit ${code}`}\n`, { mode: 0o755 });
+  return p;
+}
+
+const wranglerRuns = (p) => (existsSync(join(p.root, "wrangler.log")) ? readFileSync(join(p.root, "wrangler.log"), "utf8").split("\n").filter(Boolean) : []);
+
+function deployAsync(root, ...args) {
+  return new Promise((resolve, reject) => {
+    execFile(process.execPath, [DEPLOY, ...args, "--root", root], { encoding: "utf8" }, (error, stdout, stderr) => {
+      if (error !== null && typeof error.code !== "number") reject(error);
+      else resolve({ status: error === null ? 0 : error.code, stdout, stderr });
+    });
+  });
+}
+
+test("deploy runs wrangler deploy in server/ once, after the check of the live version has passed", async () => {
+  const p = await withWrangler(await published());
+  const place = realpathSync(join(p.root, "server"));
+  const server = await live(200, JSON.stringify({ version: CURRENT }));
+  try {
+    const said = succeeds(await deployAsync(p.root, "--live", server.url));
+    assert.deepEqual(server.requests, ["/releases/latest.json", "/releases/android.json"]);
+    assert.ok(said.includes(`offers ${CURRENT}, the same as ${server.url}`), said);
+    assert.ok(said.endsWith("deploy: done; now run node scripts/release.mjs verify-live\n"), said);
+    succeeds(await deployAsync(p.root, CURRENT, "--live", server.url));
+    assert.deepEqual(wranglerRuns(p), [`deploy in ${place}`, `deploy in ${place}`]);
+  } finally {
+    await server.close();
+  }
+});
+
+test("deploy never reaches wrangler when the check fails, cannot read the live version or is given something else", async () => {
+  const p = await withWrangler(await published());
+  const server = await live(200, JSON.stringify({ version: NEXT }));
+  try {
+    failsWith(await deployAsync(p.root, "--live", server.url), `offers ${NEXT}`, "deploy: the release check ended with exit code 1; nothing was deployed");
+  } finally {
+    await server.close();
+  }
+  failsWith(await deployAsync(p.root, "--live", NOWHERE), "could not read", "nothing was deployed");
+  failsWith(await deployAsync(p.root, NEXT, "--live", NOWHERE), `not ${NEXT}`, "nothing was deployed");
+  failsWith(await deployAsync(p.root, "--dry-run"), "unexpected argument --dry-run");
+  failsWith(await deployAsync(p.root, CURRENT, NEXT), `unexpected argument ${NEXT}`);
+  const bare = await withWrangler(await project());
+  failsWith(await deployAsync(bare.root, "--live", NOWHERE), "this checkout holds no release", "nothing was deployed");
+  assert.deepEqual([...wranglerRuns(p), ...wranglerRuns(bare)], []);
+});
+
+test("deploy fails when wrangler fails, is stopped or is missing", async () => {
+  const server = await live(200, JSON.stringify({ version: CURRENT }));
+  try {
+    const p = await withWrangler(await published(), 3);
+    failsWith(await deployAsync(p.root, "--live", server.url), "wrangler deploy ended with exit code 3");
+    await withWrangler(p, null);
+    failsWith(await deployAsync(p.root, "--live", server.url), "wrangler deploy ended with the signal SIGKILL");
+    await rm(join(p.root, "server", "node_modules"), { recursive: true });
+    failsWith(await deployAsync(p.root, "--live", server.url), "wrangler deploy did not run");
+  } finally {
+    await server.close();
+  }
+});
+
+test("npm run deploy in server/ is that command", async () => {
+  const { scripts } = JSON.parse(await readFile(join(REPO, "server", "package.json"), "utf8"));
+  assert.equal(scripts.deploy, "node ../scripts/deploy.mjs");
 });
 
 test("runs through a symlinked path", async () => {
