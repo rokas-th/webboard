@@ -124,6 +124,60 @@ const holdAndDrag = (el: Element, from: number, to: number, y: number, upY = y):
   touch(el, "up", to, upY);
 };
 
+describe("a held bar at the edge of the chart", () => {
+  const box = (left: number): DOMRect => ({ left, top: 0, right: left + 4000, bottom: 700, width: 4000, height: 700, x: left, y: 0, toJSON: () => ({}) });
+
+  beforeEach(() => {
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.classList.contains("tl-scroll") ? 1000 : 0;
+      },
+    });
+  });
+
+  afterEach(() => {
+    Reflect.deleteProperty(HTMLElement.prototype, "clientWidth");
+  });
+
+  it.each<[string, Kind | "escape", boolean]>([
+    ["lands where the finger is", "up", true],
+    ["Escape lands nothing", "escape", false],
+    ["a lost pointer lands nothing", "lost", false],
+  ])("scrolls under a still finger; %s", async (_name, end, lands) => {
+    const t = await shown();
+    const apply = vi.spyOn(t.session, "apply");
+    const scroll = one(".tl-scroll");
+    act(() => void (scroll.scrollLeft = 0));
+    let queued: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((f) => queued.push(f));
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => void (queued = []));
+    vi.spyOn(chart(), "getBoundingClientRect").mockImplementation(() => box(-scroll.scrollLeft));
+    const from = x0(t) + 60;
+    const y = rowY("Review");
+    touch(barOf("Review"), "down", from, y);
+    wait(500);
+    touch(barOf("Review"), "move", 990, y);
+    Array.from({ length: 11 }, (_, i) => i * 50).forEach((now) => {
+      const due = queued;
+      queued = [];
+      act(() => due.forEach((f) => f(now)));
+    });
+    const gone = scroll.scrollLeft;
+    expect(gone).toBeGreaterThanOrEqual(300);
+    expect(document.querySelectorAll(".drop-ghost")).toHaveLength(1);
+    if (end === "escape") act(() => void fireEvent.keyDown(window, { key: "Escape" }));
+    else touch(barOf("Review"), end, 990, y);
+    expect([queued.length, document.querySelectorAll(".drop-ghost").length]).toEqual([0, 0]);
+    expect(apply).toHaveBeenCalledTimes(lands ? 1 : 0);
+    if (!lands) return;
+    const start = t.session.view().derived.start.get("Review");
+    if (start === undefined) throw new Error("Review has no start");
+    const raw = toDay("2026-11-09") + Math.round((990 + gone - from) / 40);
+    expect([start >= raw, start - raw < 3]).toEqual([true, true]);
+  });
+});
+
 describe("touch on the timeline bars", () => {
   it.each<[string, (t: TestSession) => number, number, Intent]>([
     ["body held, moved 80 px", (t) => x0(t) + 60, 80, { t: "move", items: ["Review"], days: 2 }],

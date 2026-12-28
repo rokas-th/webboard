@@ -28,6 +28,8 @@ export interface TouchHost {
   drag(item: ItemId, handle: Handle, dx: number, from: Point, at: Point): void;
   drop(item: ItemId, handle: Handle, dx: number, target: ItemId | null): void;
   clear(): void;
+  edgeStart(from: Point, handle: Handle, moved: () => void): void;
+  edgeMove(at: Point): void;
 }
 
 const TEXT = T.timeline;
@@ -44,6 +46,7 @@ export interface DropGhost {
 }
 
 export interface TempLink {
+  item: ItemId;
   x0: number;
   y0: number;
   x1: number;
@@ -179,6 +182,7 @@ function useTouch(p: ChartProps): {
   const picked = useRef<ItemId | null>(null);
   const downs = useRef(new Map<number, Point>());
   const last = useRef<{ from: Point; at: Point } | null>(null);
+  const finger = useRef<{ pointer: number; at: Point; t: number } | null>(null);
   const gesture = useRef<TouchGesture | null>(null);
   const handle = useRef<(events: readonly GestureEvent[]) => void>(() => {
     throw new Error("Timeline: a touch gesture before the chart mounted");
@@ -203,6 +207,25 @@ function useTouch(p: ChartProps): {
     const g = gesture.current;
     if (g === null) throw new Error("Timeline: no touch recogniser");
     return g;
+  };
+
+  const pointOf = (at: Point): Point => {
+    const el = root.current;
+    if (el === null) throw new Error("Timeline: no chart to place a touch on");
+    const r = el.getBoundingClientRect();
+    return { x: at.x - r.left, y: at.y - r.top };
+  };
+  const dragged = (pointer: number): void => {
+    const f = finger.current;
+    const from = downs.current.get(pointer);
+    if (f === null || from === undefined) throw new Error(`Timeline: no finger ${pointer} on the chart`);
+    const at = pointOf(f.at);
+    last.current = { from, at };
+    handle.current(live().move({ pointer, x: at.x, y: at.y, t: f.t }));
+  };
+  const follow = (pointer: number): void => {
+    if (finger.current?.pointer !== pointer) throw new Error(`Timeline: an edge scroll without finger ${pointer}`);
+    dragged(pointer);
   };
 
   useLayoutEffect(() => {
@@ -237,6 +260,9 @@ function useTouch(p: ChartProps): {
           haptic("medium");
           picked.current = ev.item;
           touch.pick(ev.item, ev.handle);
+          const f = finger.current;
+          if (f === null) throw new Error("Timeline: a pickup with no finger down");
+          touch.edgeStart(f.at, ev.handle, () => follow(f.pointer));
         } else if (ev.k === "drag") {
           const l = last.current;
           if (l === null) throw new Error("Timeline: a touch drag with no position");
@@ -284,10 +310,6 @@ function useTouch(p: ChartProps): {
     return () => el.removeEventListener("touchmove", onTouchMove);
   }, []);
 
-  const pointOf = (e: ReactPointerEvent<HTMLDivElement>): Point => {
-    const r = e.currentTarget.getBoundingClientRect();
-    return { x: e.clientX - r.left, y: e.clientY - r.top };
-  };
   const sample = (e: ReactPointerEvent<HTMLDivElement>, at: Point): Sample => ({ pointer: e.pointerId, x: at.x, y: at.y, t: e.timeStamp });
   const ended = (pointer: number): void => {
     downs.current.delete(pointer);
@@ -307,22 +329,24 @@ function useTouch(p: ChartProps): {
         if (e.pointerType !== "touch") return;
         const g = live();
         if (e.isPrimary && downs.current.size > 0) reset.current(g);
-        const at = pointOf(e);
+        const client = { x: e.clientX, y: e.clientY };
+        const at = pointOf(client);
+        finger.current = { pointer: e.pointerId, at: client, t: e.timeStamp };
         downs.current.set(e.pointerId, at);
         swallowed.current = onAside(p.mounted, p.geo, e.target, at);
         group.current = groupAt(p.mounted, p.geo, at);
         handle.current(g.down(sample(e, at), touchHit(p.mounted, p.geo, e.target, at)));
       },
       onPointerMove: (e) => {
-        const from = downs.current.get(e.pointerId);
-        if (e.pointerType !== "touch" || from === undefined) return;
-        const at = pointOf(e);
-        last.current = { from, at };
-        handle.current(live().move(sample(e, at)));
+        if (e.pointerType !== "touch" || !downs.current.has(e.pointerId)) return;
+        const client = { x: e.clientX, y: e.clientY };
+        finger.current = { pointer: e.pointerId, at: client, t: e.timeStamp };
+        dragged(e.pointerId);
+        if (picked.current !== null) touch.edgeMove(client);
       },
       onPointerUp: (e) => {
         if (e.pointerType !== "touch") return;
-        const at = pointOf(e);
+        const at = pointOf({ x: e.clientX, y: e.clientY });
         lifted.current = { x: e.clientX, y: e.clientY, keys: keysOf(e) };
         const events = live().up(sample(e, at), rowAt(p.mounted, at.y)?.row.id ?? null);
         ended(e.pointerId);

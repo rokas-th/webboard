@@ -983,6 +983,127 @@ describe("gestures", () => {
   });
 });
 
+describe("a drag at the edge of the chart", () => {
+  const SEED: SeedItem[] = [
+    { id: "a", name: "A", start: "2026-11-09", dur: 2 },
+    ...Array.from({ length: 60 }, (_, i): SeedItem => ({ id: `r${i}`, name: `R${i}`, start: "2026-11-16", dur: 1 })),
+    { id: "far", name: "Far", kind: "milestone", start: "2027-11-08" },
+  ];
+  const frames: Map<number, FrameRequestCallback> = new Map();
+  let clock = 0;
+  const frame = (ms = 50): void => {
+    clock += ms;
+    const due = [...frames.values()];
+    frames.clear();
+    act(() => due.forEach((f) => f(clock)));
+  };
+  const rig = async (): Promise<{ t: TestSession; scroll: HTMLElement }> => {
+    const t = await shown(SEED);
+    const scroll = one(".tl-scroll");
+    frames.clear();
+    clock = 0;
+    let next = 0;
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((f) => {
+      next += 1;
+      frames.set(next, f);
+      return next;
+    });
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => void frames.delete(id));
+    vi.spyOn(one(".tl-chart"), "getBoundingClientRect").mockImplementation(() => ({ ...rect(300 - scroll.scrollLeft), top: -scroll.scrollTop }));
+    return { t, scroll };
+  };
+  const send = (kind: "down" | "move" | "up", el: Element, x: number, y: number, pointerType: string): void => pointer(el, kind, x, { y, pointerType });
+
+  it("scrolls on towards the right edge, carries the bar along and lands on the day under the pointer", async () => {
+    const { t, scroll } = await rig();
+    const apply = vi.spyOn(t.session, "apply");
+    const was = scroll.scrollLeft;
+    send("down", barOf("a"), 700, 17, "mouse");
+    send("move", barOf("a"), 1000, 17, "mouse");
+    expect(frames.size).toBe(0);
+    send("move", barOf("a"), 1430, 17, "mouse");
+    const before = parseFloat(one(".drop-ghost").style.left);
+    frame();
+    expect(scroll.scrollLeft).toBe(was);
+    Array.from({ length: 10 }).forEach(() => frame());
+    const gone = scroll.scrollLeft - was;
+    expect(gone).toBeGreaterThanOrEqual(300);
+    expect(parseFloat(one(".drop-ghost").style.left) - before).toBeGreaterThanOrEqual(gone - 3 * 40);
+    send("up", barOf("a"), 1430, 17, "mouse");
+    expect(frames.size).toBe(0);
+    const start = t.session.view().derived.start.get("a");
+    if (start === undefined) throw new Error("a has no start");
+    const raw = toDay("2026-11-09") + Math.round((730 + gone) / 40);
+    expect(apply).toHaveBeenCalledTimes(1);
+    expect([start >= raw, start - raw < 3]).toEqual([true, true]);
+  });
+
+  it("scrolls back to the left, and stops when the chart does not move any further", async () => {
+    const { scroll } = await rig();
+    act(() => {
+      scroll.scrollLeft = 60;
+      fireEvent.scroll(scroll);
+    });
+    Object.defineProperty(scroll, "scrollLeft", { configurable: true, get: () => kept, set: (v: number) => void (kept = Math.max(0, v)) });
+    let kept = 60;
+    send("down", barOf("a"), 700, 17, "mouse");
+    send("move", barOf("a"), 302, 17, "mouse");
+    Array.from({ length: 8 }).forEach(() => frame());
+    expect(scroll.scrollLeft).toBe(0);
+    expect(frames.size).toBe(0);
+  });
+
+  it("does not scroll for a bar taken near the edge and moved away from it", async () => {
+    const { scroll } = await rig();
+    const was = scroll.scrollLeft;
+    send("down", barOf("a"), 1425, 17, "mouse");
+    send("move", barOf("a"), 1400, 17, "mouse");
+    expect(frames.size).toBe(0);
+    expect(scroll.scrollLeft).toBe(was);
+  });
+
+  it("scrolls a link to a row and a day out of view, and keeps its own row drawn", async () => {
+    const { t, scroll } = await rig();
+    const apply = vi.spyOn(t.session, "apply");
+    send("down", one(".nub", barOf("a")), 700, 17, "mouse");
+    send("move", one(".nub", barOf("a")), 720, 690, "mouse");
+    Array.from({ length: 40 }).forEach(() => {
+      frame();
+      act(() => void fireEvent.scroll(scroll));
+    });
+    expect(scroll.scrollTop).toBeGreaterThan(1000);
+    expect(document.querySelector('[data-bar="a"]')).not.toBeNull();
+    expect(document.querySelector('[data-row="a"]')).toBeNull();
+    const target = all("[data-bar]").find((b) => b.dataset.bar === "r50");
+    if (target === undefined) throw new Error("r50 is not drawn");
+    vi.spyOn(document, "elementFromPoint").mockReturnValue(target);
+    send("up", scroll, 720, 690, "mouse");
+    expect(apply.mock.calls).toEqual([[{ t: "link", from: "a", to: "r50", type: "FS", lag: 0 }]]);
+    expect(document.querySelector('[data-bar="a"]')).toBeNull();
+  });
+
+  it.each<[string, () => void]>([
+    ["Escape", () => void fireEvent.keyDown(window, { key: "Escape" })],
+    ["a lost pointer", () => void fireEvent.lostPointerCapture(one(".tl-scroll"), { pointerId: 1, pointerType: "mouse" })],
+  ])("%s ends the drag and the scrolling, and nothing lands", async (_name, end) => {
+    const { t, scroll } = await rig();
+    const apply = vi.spyOn(t.session, "apply");
+    send("down", barOf("a"), 700, 17, "mouse");
+    send("move", barOf("a"), 1430, 17, "mouse");
+    frame();
+    frame();
+    act(end);
+    const at = scroll.scrollLeft;
+    expect([frames.size, all(".drop-ghost").length]).toEqual([0, 0]);
+    frame();
+    send("move", scroll, 1435, 17, "mouse");
+    frame();
+    send("up", scroll, 1435, 17, "mouse");
+    expect(scroll.scrollLeft).toBe(at);
+    expect(apply).not.toHaveBeenCalled();
+  });
+});
+
 describe("a group's bar", () => {
   const SEED: SeedItem[] = [
     { id: "g", name: "Site works", kind: "group" },

@@ -21,6 +21,7 @@ import { PaneDivider } from "../../design/ui/PaneDivider";
 import { PHONE_OUTLINE } from "../../design/ui/paneLayout";
 import type { PaneState } from "../../design/ui/panes";
 import { Chart, itemOf, rowAt, type DropGhost, type Point, type TempLink, type TouchHost } from "./Chart";
+import { EdgeScroll, type EdgeBox } from "./edgeScroll";
 import { drawnDays, fitSpan, geometry, leadFor, pinched, PPD, ROW, scrollStep, type Geometry } from "./geometry";
 import { clearBelow } from "../common/scrollClear";
 import { gestureIntent, isClick, startIntent } from "./gesture";
@@ -40,8 +41,10 @@ type Mode = "move" | "resize" | "start" | "link" | "select" | "blank";
 interface Drag {
   mode: Mode;
   item: ItemId | null;
-  down: { x: number; y: number };
-  from: { x: number; y: number };
+  down: Point;
+  at: Point;
+  from: Point;
+  scrolled: number;
 }
 
 const marksOf = (view: PlanView): Marks => {
@@ -97,6 +100,12 @@ export const chartWidth = (scroller: HTMLElement): number => {
   const grid = scroller.querySelector(".tl-grid");
   if (!(grid instanceof HTMLElement)) throw new Error("Timeline: no task column to lead past");
   return scroller.clientWidth - grid.offsetWidth;
+};
+
+const edgeBox = (scroller: HTMLElement): EdgeBox => {
+  const r = scroller.getBoundingClientRect();
+  const right = r.left + scroller.clientWidth;
+  return { left: right - chartWidth(scroller), right, top: r.top + headHeight(scroller), bottom: r.top + scroller.clientHeight - clearBelow(scroller) };
 };
 
 const leadIn = (scroller: HTMLElement): number => leadFor(chartWidth(scroller));
@@ -198,6 +207,9 @@ export function Timeline(p: { session: PlanSession; filtered: Filtered; outline:
   const match = useMemo(() => planMatcher(view, (id) => session.note(id).toString(), query), [view, session, query, notesSeen]);
   const scroller = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
+  const onEdge = useRef<(dx: number) => void>(() => {
+    throw new Error("Timeline: an edge scroll before the chart mounted");
+  });
   const place = useRef<Place | null>(null);
   const anchor = useRef<number | null>(null);
   const ppdNow = useRef(geo.ppd);
@@ -401,7 +413,17 @@ export function Timeline(p: { session: PlanSession; filtered: Filtered; outline:
     setUi({ follow: null });
   }, [follow, index, geo, setUi]);
 
+  const [edge] = useState(() => {
+    const el = (): HTMLElement => {
+      if (scroller.current === null) throw new Error("Timeline: no scroller to scroll at its edge");
+      return scroller.current;
+    };
+    return new EdgeScroll({ scroller: el, box: () => edgeBox(el()) });
+  });
+  useEffect(() => () => edge.stop(), [edge]);
+
   const cancel = (): void => {
+    edge.stop();
     drag.current = null;
     previewed.current = null;
     setGhost(null);
@@ -422,13 +444,16 @@ export function Timeline(p: { session: PlanSession; filtered: Filtered; outline:
   const [first, last] = visibleRange(Math.min(scrollTop, Math.max(0, rows.length * ROW - height)), height, rows.length);
   const days = drawnDays(geo, step, width);
   const mounted: Placed[] = rows.slice(first, last).map((row, i) => ({ row, index: first + i }));
+  const source = temp === null ? undefined : index.get(temp.item);
+  const linked: Placed[] = source === undefined || (source >= first && source < last) ? [] : [{ row: rows[source], index: source }];
+  const drawn = source !== undefined && source < first ? [...linked, ...mounted] : [...mounted, ...linked];
   const indexOf = (id: ItemId): number => (aside.has(id) ? -1 : (index.get(id) ?? -1));
 
-  const chartPoint = (e: ReactPointerEvent): { x: number; y: number } => {
-    const chart = e.currentTarget.querySelector(".tl-chart");
+  const chartPoint = (at: Point): Point => {
+    const chart = scroller.current?.querySelector(".tl-chart") ?? null;
     if (chart === null) throw new Error("Timeline: no chart");
     const r = chart.getBoundingClientRect();
-    return { x: e.clientX - r.left, y: e.clientY - r.top };
+    return { x: at.x - r.left, y: at.y - r.top };
   };
 
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>): void => {
@@ -444,11 +469,11 @@ export function Timeline(p: { session: PlanSession; filtered: Filtered; outline:
     if (group instanceof HTMLElement && group.dataset.gbar !== undefined) {
       e.preventDefault();
       e.currentTarget.setPointerCapture(e.pointerId);
-      drag.current = { mode: "select", item: group.dataset.gbar, down, from: down };
+      drag.current = { mode: "select", item: group.dataset.gbar, down, at: down, from: down, scrolled: 0 };
       return;
     }
     if (nub === null && bar === null) {
-      drag.current = e.target.closest(".tl-chart") === null ? null : { mode: "blank", item: null, down, from: down };
+      drag.current = e.target.closest(".tl-chart") === null ? null : { mode: "blank", item: null, down, at: down, from: down, scrolled: 0 };
       return;
     }
     const id = nub instanceof HTMLElement ? nub.dataset.nub : bar instanceof HTMLElement ? bar.dataset.bar : undefined;
@@ -458,7 +483,8 @@ export function Timeline(p: { session: PlanSession; filtered: Filtered; outline:
     const handle = e.target.closest("[data-h]");
     const side = handle instanceof HTMLElement ? handle.dataset.h : undefined;
     const mode: Mode = readOnly ? "select" : nub !== null ? "link" : side === "l" ? "start" : side === "r" ? "resize" : "move";
-    drag.current = { mode, item: id, down, from: chartPoint(e) };
+    drag.current = { mode, item: id, down, at: down, from: chartPoint(down), scrolled: 0 };
+    if (mode !== "select") edge.start(down, mode === "link" ? ["x", "y"] : ["x"], (dx) => onEdge.current(dx));
   };
 
   const previewLabel = (intent: Intent): string => {
@@ -501,7 +527,7 @@ export function Timeline(p: { session: PlanSession; filtered: Filtered; outline:
       return;
     }
     if (mode === "link") {
-      setTemp({ x0: from.x, y0: from.y, x1: at.x, y1: at.y });
+      setTemp({ item, x0: from.x, y0: from.y, x1: at.x, y1: at.y });
       return;
     }
     setDragging(lifted || Math.abs(dx) >= 4 ? item : null);
@@ -517,10 +543,26 @@ export function Timeline(p: { session: PlanSession; filtered: Filtered; outline:
     setGhost({ item, left, width, top: index * ROW + 8, label: previewLabel(withPicks(item, intent)) });
   };
 
+  const follows = (d: Drag): void => {
+    if (d.item === null || d.mode === "select" || d.mode === "blank") return;
+    show(d.item, d.mode, d.at.x - d.down.x + d.scrolled, d.from, chartPoint(d.at), false);
+  };
+
+  useLayoutEffect(() => {
+    onEdge.current = (dx) => {
+      const d = drag.current;
+      if (d === null) throw new Error("Timeline: an edge scroll without a drag");
+      d.scrolled += dx;
+      follows(d);
+    };
+  });
+
   const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>): void => {
     const d = drag.current;
-    if (d === null || d.item === null || d.mode === "select" || d.mode === "blank") return;
-    show(d.item, d.mode, e.clientX - d.down.x, d.from, chartPoint(e), false);
+    if (d === null) return;
+    d.at = { x: e.clientX, y: e.clientY };
+    follows(d);
+    edge.move(d.at);
   };
 
   const touch: TouchHost = {
@@ -536,6 +578,8 @@ export function Timeline(p: { session: PlanSession; filtered: Filtered; outline:
       if (intent !== null && land(item, intent) !== null) haptic("light");
     },
     clear: cancel,
+    edgeStart: (from, handle, moved) => edge.start(from, handle === "link" ? ["x", "y"] : ["x"], moved),
+    edgeMove: (at) => edge.move(at),
   };
 
   const onPointerUp = (e: ReactPointerEvent<HTMLDivElement>): void => {
@@ -544,7 +588,7 @@ export function Timeline(p: { session: PlanSession; filtered: Filtered; outline:
     cancel();
     if (d === null) return;
     const up = { x: e.clientX, y: e.clientY };
-    const click = isClick(d.down, up);
+    const click = d.scrolled === 0 && isClick(d.down, up);
     if (d.mode === "blank") {
       if (click && !ui.selecting) setUi({ selected: null });
       return;
@@ -553,7 +597,7 @@ export function Timeline(p: { session: PlanSession; filtered: Filtered; outline:
     if (d.mode === "link") {
       const hit = document.elementFromPoint(up.x, up.y);
       const target = hit === null ? null : hit.closest("[data-bar],[data-row]");
-      const under = hit === null || hit.closest(".tl-chart") === null ? null : rowAt(mounted, chartPoint(e).y);
+      const under = hit === null || hit.closest(".tl-chart") === null ? null : rowAt(mounted, chartPoint(up).y);
       const to = target instanceof HTMLElement ? (target.dataset.bar ?? target.dataset.row) : under === null ? undefined : under.row.id;
       const intent = gestureIntent(geo, { kind: "link", item: d.item, dxPx: up.x - d.down.x, target: to });
       if (intent !== null) run(intent);
@@ -564,7 +608,7 @@ export function Timeline(p: { session: PlanSession; filtered: Filtered; outline:
       press({ item: d.item, x: up.x, y: up.y, at: performance.now() }, keysOf(e));
       return;
     }
-    const intent = intentOf(geo, d.mode, d.item, up.x - d.down.x);
+    const intent = intentOf(geo, d.mode, d.item, up.x - d.down.x + d.scrolled);
     if (intent !== null) land(d.item, intent);
   };
 
@@ -602,6 +646,9 @@ export function Timeline(p: { session: PlanSession; filtered: Filtered; outline:
         onPointerCancel={(e) => {
           if (e.pointerType !== "touch") cancel();
         }}
+        onLostPointerCapture={(e) => {
+          if (e.pointerType !== "touch" && drag.current !== null) cancel();
+        }}
       >
         {emptyPlan ? (
           <p className="tl-empty">{EMPTY_PLAN}</p>
@@ -623,7 +670,7 @@ export function Timeline(p: { session: PlanSession; filtered: Filtered; outline:
                 ui={ui}
                 setUi={setUi}
                 zoomAt={zoomAt}
-                mounted={mounted}
+                mounted={drawn}
                 index={index}
                 aside={aside}
                 range={[first, last]}
