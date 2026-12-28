@@ -1,0 +1,75 @@
+name: Advisories
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  push:
+    branches: [main]
+    paths:
+      - Cargo.lock
+      - package-lock.json
+      - server/package-lock.json
+      - .github/workflows/advisories.yml
+  pull_request:
+    paths:
+      - Cargo.lock
+      - package-lock.json
+      - server/package-lock.json
+      - .github/workflows/advisories.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: advisories-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  npm:
+    name: npm in ${{ matrix.folder }}
+    strategy:
+      fail-fast: false
+      matrix:
+        folder: [".", server]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ matrix.folder }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: What ships
+        run: npm audit --omit=dev
+      - name: The build and test tools
+        if: ${{ !cancelled() }}
+        run: |
+          npm audit --json > "$RUNNER_TEMP/audit.json" || true
+          node -e '
+            const report = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+            if (report.vulnerabilities === undefined) throw new Error(`npm audit gave no report: ${JSON.stringify(report)}`);
+            const hits = Object.values(report.vulnerabilities).flatMap((v) => v.via.filter((x) => typeof x === "object").map((x) => `${v.name} (${x.severity}): ${x.title} ${x.url}`));
+            hits.forEach((hit) => console.log(`::warning::${hit}`));
+            console.log(`${hits.length} advisories in the build and test tools`);
+          ' "$RUNNER_TEMP/audit.json"
+
+  cargo:
+    name: cargo
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install
+      - run: cargo install cargo-audit --version 0.23.0 --locked
+      - run: cargo audit --ignore RUSTSEC-2026-0724
+      - name: Known, waiting for Tauri's plugins to take zbus 6.9
+        run: |
+          if cargo audit --quiet --json > "$RUNNER_TEMP/audit.json"; then
+            echo "::warning::RUSTSEC-2026-0724 no longer applies: remove its exception from this workflow"
+          else
+            jq -er '.vulnerabilities.list[] | "::warning::\(.advisory.id) \(.package.name) \(.package.version): \(.advisory.title)"' "$RUNNER_TEMP/audit.json"
+          fi
