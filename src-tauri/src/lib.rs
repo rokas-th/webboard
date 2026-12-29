@@ -1246,7 +1246,7 @@ mod tests {
     }
 
     #[test]
-    fn every_capability_opens_the_privacy_page_and_apple_its_subscriptions_and_nothing_else() {
+    fn every_capability_opens_only_the_privacy_page_and_apple_its_subscriptions_and_terms() {
         let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/capabilities"));
         let mut files: Vec<String> = std::fs::read_dir(dir)
             .expect("capabilities/ can be listed")
@@ -1280,6 +1280,9 @@ mod tests {
             if file != "android.json" {
                 allowed.push(serde_json::json!({
                     "url": "https://apps.apple.com/account/subscriptions"
+                }));
+                allowed.push(serde_json::json!({
+                    "url": "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/"
                 }));
             }
             let opener: Vec<serde_json::Value> = caps["permissions"]

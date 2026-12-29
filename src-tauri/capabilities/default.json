@@ -17,7 +17,8 @@
       "identifier": "opener:allow-open-url",
       "allow": [
         { "url": "https://rokass.org/en/webboard/privacy/" },
-        { "url": "https://apps.apple.com/account/subscriptions" }
+        { "url": "https://apps.apple.com/account/subscriptions" },
+        { "url": "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/" }
       ]
     }
   ]

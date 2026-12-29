@@ -2565,6 +2565,8 @@ function states() {
     expect(`${scope} .sync-store[data-store-pane="offer"] .sync-store-title`, "WebBoard Sync"),
     count(`${scope} button.sync-product`, 4),
     expect(`${scope} button.sync-product[data-product="org.rokass.webboard.sync.year"].button-primary .sync-product-price`, "CHF 11.11 per year"),
+    expect(`${scope} .sync-legal .out-link:last-child`, "Terms of use"),
+    unclipped(`${scope} .sync-legal .out-link:last-child`),
     expect(`${scope} .sync-store button`, "Restore purchases"),
     expect(`${scope} .sync-store button.sync-have-code`, "Already syncing on another device? Enter its code"),
   ];

@@ -1114,11 +1114,12 @@ describe("a subscribed account", () => {
 });
 
 describe("the legal links", () => {
-  it("show the privacy policy beside the offer and open it, with no terms until they have an address", async () => {
+  it("show the privacy policy and the terms of use beside the offer and open them", async () => {
     await mount();
-    expect(within(store()).getAllByRole("link").map((a) => a.textContent)).toEqual(["Privacy policy"]);
+    expect(within(store()).getAllByRole("link").map((a) => a.textContent)).toEqual(["Privacy policy", "Terms of use"]);
     await click(within(store()).getByRole("link", { name: "Privacy policy" }));
-    expect(opener.openUrl.mock.calls).toEqual([["https://rokass.org/en/webboard/privacy/"]]);
+    await click(within(store()).getByRole("link", { name: "Terms of use" }));
+    expect(opener.openUrl.mock.calls).toEqual([["https://rokass.org/en/webboard/privacy/"], ["https://www.apple.com/legal/internet-services/itunes/dev/stdeula/"]]);
   });
 
   it("show each address that is set", () => {
