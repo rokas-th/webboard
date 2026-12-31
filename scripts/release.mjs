@@ -10,7 +10,7 @@ import { arMember, commitIn, unpackInstaller } from "./built-from.mjs";
 
 const SEMVER = /^\d+\.\d+\.\d+$/;
 const LIMIT = 25 * 1024 * 1024;
-const BASE_URL = "https://webboard.rokass.org/releases";
+export const BASE_URL = "https://webboard.rokass.org/releases";
 const LIVE = `${BASE_URL}/latest.json`;
 const FIRST_INSTALL = "WebBoard_amd64.deb";
 const APP = "WebBoard.app";
@@ -19,7 +19,7 @@ const DEB_DIR = join("target", "release", "bundle", "deb");
 const WINDOWS_DIR = join("target", "release", "bundle", "nsis");
 const WINDOWS = "windows-x86_64";
 /** @type {ReadonlyMap<string, (version: string) => string>} */
-const ARTIFACTS = new Map([
+export const ARTIFACTS = new Map([
   ["darwin-aarch64", (version) => `WebBoard_${version}_aarch64.app.tar.gz`],
   ["linux-x86_64-deb", (version) => `WebBoard_${version}_amd64.deb`],
   [WINDOWS, (version) => `WebBoard_${version}_x64-setup.exe`],
@@ -54,7 +54,7 @@ function fail(message) {
 }
 
 /** @param {string} a @param {string} b */
-function compareVersions(a, b) {
+export function compareVersions(a, b) {
   const pa = a.split(".").map(Number);
   const pb = b.split(".").map(Number);
   const i = pa.findIndex((n, k) => n !== pb[k]);
@@ -145,7 +145,7 @@ function minisignLines(text, what) {
 const keyIdOf = (raw) => raw.subarray(2, 10).toString("hex").toUpperCase();
 
 /** @param {string} root */
-async function pubkeyOf(root) {
+export async function pubkeyOf(root) {
   const conf = JSON.parse(await readFile(join(root, CONF), "utf8"));
   const pubkey = conf?.plugins?.updater?.pubkey;
   if (typeof pubkey !== "string" || pubkey.trim() === "") {
@@ -272,7 +272,7 @@ async function signatureOf(file, pubkey) {
 }
 
 /** @param {string} text @param {string} sig @param {string} file @param {Pubkey} pubkey @param {string} fix */
-async function checkSignature(text, sig, file, pubkey, fix) {
+export async function checkSignature(text, sig, file, pubkey, fix) {
   const lines = minisignLines(text, sig);
   const raw = Buffer.from(lines[1].trim(), "base64");
   if (raw.length !== 74) fail(`${sig} holds a ${raw.length}-byte signature, not minisign's 74 bytes: ${fix}`);
@@ -737,7 +737,7 @@ function parseJson(text, where) {
 }
 
 /** @param {string} text @param {string} where */
-function offered(text, where) {
+export function offered(text, where) {
   const data = parseJson(text, where);
   const version = data?.version;
   if (typeof version !== "string" || !SEMVER.test(version)) fail(`${where} carries no major.minor.patch version: ${JSON.stringify(version) ?? "none"}`);
@@ -761,7 +761,7 @@ function reason(e) {
 }
 
 /** @param {string} url @param {string} hint */
-async function get(url, hint, ms = 20_000) {
+export async function get(url, hint, ms = 20_000) {
   return fetch(url, { signal: AbortSignal.timeout(ms) }).catch((e) => fail(`could not read ${url}: ${reason(e)}; ${hint}`));
 }
 
