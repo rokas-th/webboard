@@ -18,7 +18,7 @@ const REPO = fileURLToPath(new URL("..", import.meta.url));
 const TAURI = join(REPO, "node_modules", ".bin", "tauri");
 const PLAN = "planMesa001";
 const ITEM = "Pour the pier and the dome footings";
-const WAITS = { page: 0.1, install: 0.3, restart: 0.1, stays: 0 };
+const WAITS = { page: 0.6, install: 0.3, restart: 0.1, stays: 0 };
 const SCRATCH = await mkdtemp(join(tmpdir(), "webboard-update-test-"));
 after(() => rm(SCRATCH, { recursive: true, force: true }));
 
@@ -130,7 +130,7 @@ test("the candidate is served under the real address, whole or damaged in one by
 });
 
 function fakeSystem(o = {}) {
-  const s = { version: "1.1.1", running: [], next: 100, asked: { list: 0, package: 0 }, status: null, clicked: 0, shots: [], ...o };
+  const s = { version: "1.1.1", running: [], next: 100, asked: { list: 0, package: 0 }, status: null, clicked: 0, looks: 0, shots: [], ...o };
   const start = () => {
     s.next += 1;
     s.running = [s.next];
@@ -162,7 +162,11 @@ function fakeSystem(o = {}) {
       };
     },
     processes: async () => s.running,
-    titleOf: async () => (o.noWindow ? "" : "WebBoard"),
+    titleOf: async () => {
+      s.looks += 1;
+      if (o.dies) s.running = [];
+      return o.noWindow || s.looks <= (o.slow ?? 0) ? "" : "WebBoard";
+    },
     installed: async () => s.version,
     stop: (pid) => {
       s.running = s.running.filter((p) => p !== pid);
@@ -180,9 +184,16 @@ test("an update passes when the new version starts by itself and shows the plan"
   assert.deepEqual(s.running, []);
 });
 
+test("an update passes when the window of the new version comes late", async () => {
+  const { s, go } = fakeSystem({ slow: 1 });
+  await go();
+  assert.equal(s.looks, 3);
+});
+
 [
   ["the new version does not start", { staysDown: true }, /starts again by itself: not within/],
   ["the new version has no window", { noWindow: true }, /its window is missing/],
+  ["the new version ends before it has a window", { noWindow: true, dies: true }, /ended before it had a window/],
   ["the old version is still installed", { leaves: "1.1.1" }, /1\.1\.1 is installed after the update/],
   ["the plan is gone", { loses: true }, /lists the plan MESA 1\.0: not within/],
   ["the package came from somewhere else", { elsewhere: true }, /the package 0 times/],

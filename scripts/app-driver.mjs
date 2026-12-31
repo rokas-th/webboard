@@ -234,7 +234,7 @@ function windows(program) {
         );
         if (answers) throw new NotYet(`port ${DEBUG_PORT} still answers`);
       });
-      const child = spawn(program, [], { stdio: "inherit", env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${DEBUG_PORT}` } });
+      const child = spawn(program, [], { stdio: "inherit" });
       await started(child, program);
       child.unref();
       const page = await DevTools.open(`http://127.0.0.1:${DEBUG_PORT}`);

@@ -160,7 +160,7 @@ jobs:
       - name: Prepare a user session, a display and the answer to the password prompt
         run: |
           set -x
-          sudo apt-get install -y dbus-user-session pkexec polkitd webkit2gtk-driver xauth xdotool xvfb
+          sudo apt-get install -y dbus-user-session dbus-x11 pkexec polkitd webkit2gtk-driver xauth xdg-desktop-portal-gtk xdotool xvfb
           sudo tee /etc/polkit-1/rules.d/10-update-test.rules <<'RULE'
           polkit.addRule(function (action, subject) {
             if (action.id === "org.freedesktop.policykit.exec" && action.lookup("program") === "/usr/bin/dpkg" && subject.user === "runner") return polkit.Result.YES;
@@ -176,10 +176,17 @@ jobs:
           cat > "$RUNNER_TEMP/in-session" <<'SESSION'
           #!/usr/bin/env bash
           export XDG_RUNTIME_DIR=/run/user/$UID
-          exec systemd-run --user --wait --pipe --collect --working-directory="$PWD" --setenv=PATH="$PATH" \
-            xvfb-run -a -s '-screen 0 1600x1000x24' "$@"
+          exec systemd-run --user --wait --pipe --collect --working-directory="$PWD" --setenv=PATH="$PATH" --setenv=RUNNER_TEMP="$RUNNER_TEMP" \
+            xvfb-run -a -s '-screen 0 1600x1000x24' "$RUNNER_TEMP/on-display" "$@"
           SESSION
-          chmod +x "$RUNNER_TEMP/in-session"
+          cat > "$RUNNER_TEMP/on-display" <<'DISPLAY'
+          #!/usr/bin/env bash
+          set -e
+          systemctl --user stop xdg-desktop-portal.service xdg-desktop-portal-gtk.service
+          dbus-update-activation-environment --systemd DISPLAY XAUTHORITY
+          exec "$@"
+          DISPLAY
+          chmod +x "$RUNNER_TEMP/in-session" "$RUNNER_TEMP/on-display"
 
       - name: Give this machine the address of the releases
         run: |
@@ -274,6 +281,11 @@ jobs:
           Import-Certificate -FilePath "$env:RUNNER_TEMP/tls/ca.crt" -CertStoreLocation Cert:\LocalMachine\Root
           Add-Content -Path "$env:SystemRoot\System32\drivers\etc\hosts" -Value "`r`n127.0.0.1 webboard.rokass.org"
           ipconfig /flushdns
+
+      - name: Let the test read WebBoard's page
+        run: |
+          $key = New-Item -Force -Path 'HKLM:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          Set-ItemProperty -LiteralPath $key.PSPath -Name (Split-Path -Leaf $env:APP_EXE) -Value '--remote-debugging-port=9222'
 
       - name: "Known positive: the released program refuses a package signed with another key"
         timeout-minutes: 10

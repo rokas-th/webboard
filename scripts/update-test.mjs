@@ -282,6 +282,10 @@ export async function update({ system, asked, from, to, shoot, waits = WAITS }) 
       if (pid === undefined) throw new NotYet(`no WebBoard is running; installed is ${await system.installed().catch((e) => e.message)}`);
       return pid;
     });
+    await until(`process ${fresh}, which started by itself, shows its window`, waits.page, async () => {
+      if (!(await system.processes()).includes(fresh)) throw new Error(`process ${fresh} started by itself, but ended before it had a window`);
+      if ((await system.titleOf(fresh)) === "") throw new NotYet("its window is missing");
+    });
     await sleep(waits.stays * 1000);
     const running = await system.processes();
     if (running.length !== 1 || running[0] !== fresh) throw new Error(`process ${fresh} started by itself, but ${waits.stays} s later the running ones are: ${running.join(", ") || "none"}`);
