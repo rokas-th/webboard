@@ -18,3 +18,16 @@ test("the snap build runs rustup-init only after its hash was checked", async ()
   assert.ok(check > text.indexOf("rustup/archive/") && check < text.indexOf('"$rustup_init" -y'), "the hash check is missing or in the wrong place");
   assert.doesNotMatch(text, /\|\s*(ba)?sh\b/);
 });
+
+test("the update test reads the repository only, holds no secret and proves on each system that it can fail", async () => {
+  const text = await readFile(`${WORKFLOWS}update-test.yml`, "utf8");
+  assert.deepEqual(text.match(/^on:\n(?: {2}.*\n)+/gm), ["on:\n  workflow_dispatch:\n"]);
+  assert.deepEqual(text.match(/permissions:\n(?: +.*\n)+/g), ["permissions:\n  contents: read\n"]);
+  assert.doesNotMatch(text, /secrets[.[]|github\.token|GITHUB_TOKEN|continue-on-error/);
+  const jobs = text.split(/^ {2}(?=\w+:$)/m).filter((job) => /update-test\.mjs update\s/.test(job));
+  assert.equal(jobs.length, 2);
+  jobs.forEach((job) => {
+    const commands = [...job.matchAll(/update-test\.mjs (refused --because|patch|refused --damaged|update\s)/g)].map((m) => m[1].trim());
+    assert.deepEqual(commands, ["refused --because", "patch", "refused --damaged", "update"]);
+  });
+});

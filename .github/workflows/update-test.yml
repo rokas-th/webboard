@@ -1,0 +1,308 @@
+name: Update test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  released:
+    name: The version online now
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    outputs:
+      released: ${{ steps.take.outputs.released }}
+      repository: ${{ steps.take.outputs.repository }}
+      candidate: ${{ steps.take.outputs.candidate }}
+      windows: ${{ steps.take.outputs.windows }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Download it and check the owner's signature
+        id: take
+        run: |
+          node scripts/update-test.mjs released released | tee -a "$GITHUB_OUTPUT"
+          sha256sum released/*
+
+      - name: Say what is tested
+        env:
+          RELEASED: ${{ steps.take.outputs.released }}
+          REPOSITORY: ${{ steps.take.outputs.repository }}
+          CANDIDATE: ${{ steps.take.outputs.candidate }}
+          WINDOWS: ${{ steps.take.outputs.windows }}
+        run: |
+          echo "Update from $RELEASED, which is online, to $CANDIDATE, built from \`$GITHUB_SHA\`." | tee -a "$GITHUB_STEP_SUMMARY"
+          if [[ $REPOSITORY != "$CANDIDATE" ]]; then
+            echo "::warning::this commit still says $REPOSITORY, which is online, so its build is numbered $CANDIDATE for this test only"
+          fi
+          if [[ $WINDOWS != true ]]; then
+            echo "::warning::$RELEASED was published without Windows, so nothing is tested there"
+          fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: update-test-released
+          path: released
+          if-no-files-found: error
+          retention-days: 7
+
+  candidate:
+    name: Build the candidate on ${{ matrix.os }}
+    needs: released
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.released.outputs.windows == 'true' && '["ubuntu-24.04", "windows-latest"]' || '["ubuntu-24.04"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      REPOSITORY: ${{ needs.released.outputs.repository }}
+      CANDIDATE: ${{ needs.released.outputs.candidate }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev pkg-config
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Number the build above the version online
+        if: needs.released.outputs.repository != needs.released.outputs.candidate
+        run: node scripts/version.mjs "$CANDIDATE" --no-lock
+      - name: Build the package
+        run: npx tauri build --ci
+
+      - name: Sign it with a key that exists only in this job
+        run: |
+          case "$RUNNER_OS" in
+            Linux) package=target/release/bundle/deb/WebBoard_${CANDIDATE}_amd64.deb ;;
+            Windows) package=target/release/bundle/nsis/WebBoard_${CANDIDATE}_x64-setup.exe ;;
+            *) echo "no package is known for $RUNNER_OS" >&2; exit 1 ;;
+          esac
+          mkdir candidate
+          cp "$package" candidate/
+          password=$(openssl rand -hex 16)
+          npx tauri signer generate --ci -p "$password" -w "$RUNNER_TEMP/test.key"
+          npx tauri signer sign -f "$RUNNER_TEMP/test.key" -p "$password" "candidate/$(basename "$package")"
+          cp "$RUNNER_TEMP/test.key.pub" candidate/test.pub
+          rm "$RUNNER_TEMP/test.key"
+          sha256sum candidate/*
+
+      - name: Make the store with an invented plan
+        run: node scripts/seed-store.mjs mesa candidate/store
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: update-test-candidate-${{ runner.os }}
+          path: candidate
+          if-no-files-found: error
+          retention-days: 7
+
+  linux:
+    name: Update on Linux
+    needs: [released, candidate]
+    if: ${{ !cancelled() && needs.released.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      RELEASED: ${{ needs.released.outputs.released }}
+      CANDIDATE: ${{ needs.released.outputs.candidate }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: update-test-released
+          path: released
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: update-test-candidate-Linux
+          path: candidate
+
+      - name: Compare what the two packages depend on
+        run: |
+          dpkg-deb -f "released/WebBoard_${RELEASED}_amd64.deb" Depends | tr ',' '\n' | sed 's/^ *//' | sort > "$RUNNER_TEMP/before"
+          dpkg-deb -f "candidate/WebBoard_${CANDIDATE}_amd64.deb" Depends | tr ',' '\n' | sed 's/^ *//' | sort > "$RUNNER_TEMP/after"
+          cat "$RUNNER_TEMP/after"
+          if ! diff "$RUNNER_TEMP/before" "$RUNNER_TEMP/after"; then
+            echo "::warning::the candidate does not depend on the same packages as $RELEASED; an update installs no new package, and this machine may happen to have it"
+          fi
+
+      - name: Install the released version and give it the plan
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y "$PWD/released/WebBoard_${RELEASED}_amd64.deb"
+          mkdir -p "$HOME/.local/share/org.rokass.webboard"
+          cp -r candidate/store/docs "$HOME/.local/share/org.rokass.webboard/"
+
+      - name: Prepare a user session, a display and the answer to the password prompt
+        run: |
+          set -x
+          sudo apt-get install -y dbus-user-session pkexec polkitd webkit2gtk-driver xauth xdotool xvfb
+          sudo tee /etc/polkit-1/rules.d/10-update-test.rules <<'RULE'
+          polkit.addRule(function (action, subject) {
+            if (action.id === "org.freedesktop.policykit.exec" && action.lookup("program") === "/usr/bin/dpkg" && subject.user === "runner") return polkit.Result.YES;
+          });
+          RULE
+          sudo systemctl restart polkit
+          sudo loginctl enable-linger "$USER"
+          for _ in {1..30}; do
+            [[ -S /run/user/$UID/bus ]] && break
+            sleep 1
+          done
+          XDG_RUNTIME_DIR=/run/user/$UID systemctl --user start dbus.socket
+          cat > "$RUNNER_TEMP/in-session" <<'SESSION'
+          #!/usr/bin/env bash
+          export XDG_RUNTIME_DIR=/run/user/$UID
+          exec systemd-run --user --wait --pipe --collect --working-directory="$PWD" --setenv=PATH="$PATH" \
+            xvfb-run -a -s '-screen 0 1600x1000x24' "$@"
+          SESSION
+          chmod +x "$RUNNER_TEMP/in-session"
+
+      - name: Give this machine the address of the releases
+        run: |
+          node scripts/update-test.mjs certificate "$RUNNER_TEMP/tls"
+          sudo cp "$RUNNER_TEMP/tls/ca.crt" /usr/local/share/ca-certificates/webboard-update-test.crt
+          sudo update-ca-certificates
+          echo '127.0.0.1 webboard.rokass.org' | sudo tee -a /etc/hosts
+          sudo sysctl -w net.ipv4.ip_unprivileged_port_start=443
+
+      - name: "Known positive: the released program refuses a package signed with another key"
+        timeout-minutes: 10
+        run: |
+          "$RUNNER_TEMP/in-session" node scripts/update-test.mjs refused --because 'different key' \
+            --program /usr/bin/webboard --candidate candidate --tls "$RUNNER_TEMP/tls" --screens screens/other-key --from "$RELEASED" --to "$CANDIDATE"
+
+      - name: Give the released program the public test key
+        run: |
+          node scripts/update-test.mjs patch /usr/bin/webboard "$RUNNER_TEMP/webboard" candidate/test.pub
+          sudo install -m 755 "$RUNNER_TEMP/webboard" /usr/bin/webboard
+
+      - name: "Known positive: it refuses a damaged package"
+        timeout-minutes: 10
+        run: |
+          "$RUNNER_TEMP/in-session" node scripts/update-test.mjs refused --damaged --because 'signature verification failed' \
+            --program /usr/bin/webboard --candidate candidate --tls "$RUNNER_TEMP/tls" --screens screens/damaged --from "$RELEASED" --to "$CANDIDATE"
+
+      - name: It finds, checks and installs the candidate, which starts and shows the plan
+        timeout-minutes: 15
+        run: |
+          started=$(date +%s)
+          "$RUNNER_TEMP/in-session" node scripts/update-test.mjs update \
+            --program /usr/bin/webboard --candidate candidate --tls "$RUNNER_TEMP/tls" --screens screens/update --from "$RELEASED" --to "$CANDIDATE"
+          dpkg-deb -x "candidate/WebBoard_${CANDIDATE}_amd64.deb" "$RUNNER_TEMP/unpacked"
+          cmp "$RUNNER_TEMP/unpacked/usr/bin/webboard" /usr/bin/webboard
+          sudo journalctl --no-pager --output=cat --since "@$started" > "$RUNNER_TEMP/journal"
+          if ! grep -F '[COMMAND=/usr/bin/dpkg -i' "$RUNNER_TEMP/journal"; then
+            grep -iE 'pkexec|polkit|sudo' "$RUNNER_TEMP/journal"
+            echo "the update was installed, but not through pkexec, which is what asks a user for the password" >&2
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && hashFiles('screens/**/*.png') != '' }}
+        with:
+          name: update-test-screens-Linux
+          path: screens
+          if-no-files-found: error
+          retention-days: 7
+
+  windows:
+    name: Update on Windows
+    needs: [released, candidate]
+    if: ${{ !cancelled() && needs.released.result == 'success' && needs.released.outputs.windows == 'true' }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      RELEASED: ${{ needs.released.outputs.released }}
+      CANDIDATE: ${{ needs.released.outputs.candidate }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: update-test-released
+          path: released
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: update-test-candidate-Windows
+          path: candidate
+
+      - name: Install the released version and give it the plan
+        timeout-minutes: 5
+        run: |
+          $setup = Start-Process -FilePath "released/WebBoard_$($env:RELEASED)_x64-setup.exe" -ArgumentList '/S' -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "the installer ended with exit code $($setup.ExitCode)" }
+          $entry = Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\WebBoard'
+          $exe = Join-Path $entry.InstallLocation.Trim('"') $entry.MainBinaryName
+          if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "$exe does not exist after the install" }
+          "APP_EXE=$exe" >> $env:GITHUB_ENV
+          $data = New-Item -ItemType Directory -Force -Path (Join-Path $env:APPDATA 'org.rokass.webboard')
+          Copy-Item -Recurse -Path candidate/store/docs -Destination $data
+
+      - name: Give this machine the address of the releases
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          node scripts/update-test.mjs certificate "$env:RUNNER_TEMP/tls"
+          Import-Certificate -FilePath "$env:RUNNER_TEMP/tls/ca.crt" -CertStoreLocation Cert:\LocalMachine\Root
+          Add-Content -Path "$env:SystemRoot\System32\drivers\etc\hosts" -Value "`r`n127.0.0.1 webboard.rokass.org"
+          ipconfig /flushdns
+
+      - name: "Known positive: the released program refuses a package signed with another key"
+        timeout-minutes: 10
+        run: >-
+          node scripts/update-test.mjs refused --because 'different key'
+          --program $env:APP_EXE --candidate candidate --tls "$env:RUNNER_TEMP/tls" --screens screens/other-key --from $env:RELEASED --to $env:CANDIDATE
+
+      - name: Give the released program the public test key
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          node scripts/update-test.mjs patch $env:APP_EXE "$env:RUNNER_TEMP/webboard.exe" candidate/test.pub
+          Copy-Item -Force -LiteralPath "$env:RUNNER_TEMP/webboard.exe" -Destination $env:APP_EXE
+
+      - name: "Known positive: it refuses a damaged package"
+        timeout-minutes: 10
+        run: >-
+          node scripts/update-test.mjs refused --damaged --because 'signature verification failed'
+          --program $env:APP_EXE --candidate candidate --tls "$env:RUNNER_TEMP/tls" --screens screens/damaged --from $env:RELEASED --to $env:CANDIDATE
+
+      - name: It finds, checks and installs the candidate, which starts and shows the plan
+        timeout-minutes: 15
+        run: >-
+          node scripts/update-test.mjs update
+          --program $env:APP_EXE --candidate candidate --tls "$env:RUNNER_TEMP/tls" --screens screens/update --from $env:RELEASED --to $env:CANDIDATE
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && hashFiles('screens/**/*.png') != '' }}
+        with:
+          name: update-test-screens-Windows
+          path: screens
+          if-no-files-found: error
+          retention-days: 7
