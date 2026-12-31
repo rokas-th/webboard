@@ -152,14 +152,14 @@ function newItem(ctx: CommandCtx, session: PlanSession, run: (i: Intent) => Buil
 
 const dated = (it: Item): boolean => it.schedule !== null && it.schedule.start !== null;
 
-function resize(session: PlanSession, run: (i: Intent) => Built | null, id: ItemId, n: number): void {
+function resize(session: PlanSession, run: Run["run"], id: ItemId, n: number): void {
   const it = itemOf(session, id);
   if (it.kind === "milestone") return;
   const sc = it.schedule;
   if (it.kind !== "task" || sc === null || sc.start === null) throw new Error(`Command: cannot resize ${it.kind} ${id}, which has no dated schedule`);
   const dur = Math.max(1, sc.dur + n);
   if (dur === sc.dur) return;
-  run({ t: "resize", item: id, dur });
+  run({ t: "resize", item: id, dur }, WITH_UNDO);
 }
 
 function pickCommands(ctx: CommandCtx): Command[] {

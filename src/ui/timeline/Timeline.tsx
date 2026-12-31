@@ -12,7 +12,7 @@ import { EMPTY_PLAN } from "../copy";
 import { NoneFits } from "../filter/NoneFits";
 import { ONLY_UNDATED_FIT } from "../filter/text";
 import type { Filtered } from "../filter/useFiltered";
-import { useRun } from "../run";
+import { useRun, WITH_UNDO } from "../run";
 import { planMatcher } from "../search/match";
 import { useUiValue, type Zoom } from "../state";
 import { readPlatform } from "../../platform";
@@ -517,7 +517,7 @@ export function Timeline(p: { session: PlanSession; filtered: Filtered; outline:
 
   const land = (item: ItemId, intent: Intent): Built | null => {
     const set = carriedBy(item, intent);
-    return set === null ? run(intent) : runBulk(p.session, run, set.ids, { t: "move", days: set.days });
+    return set === null ? run(intent, WITH_UNDO) : runBulk(p.session, run, set.ids, { t: "move", days: set.days });
   };
 
   const show = (item: ItemId, mode: Mode, dx: number, from: Point, at: Point, lifted: boolean): void => {
@@ -575,7 +575,7 @@ export function Timeline(p: { session: PlanSession; filtered: Filtered; outline:
       cancel();
       const intent =
         handle === "link" ? gestureIntent(geo, { kind: "link", item, dxPx: dx, target: target ?? undefined }) : intentOf(geo, MODE[handle], item, dx);
-      if (intent !== null && land(item, intent) !== null) haptic("light");
+      if (intent !== null && (handle === "link" ? run(intent) : land(item, intent)) !== null) haptic("light");
     },
     clear: cancel,
     edgeStart: (from, handle, moved) => edge.start(from, handle === "link" ? ["x", "y"] : ["x"], moved),

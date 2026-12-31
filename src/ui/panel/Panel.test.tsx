@@ -792,6 +792,17 @@ describe("groups and order", () => {
     expect(apply).toHaveBeenCalledTimes(4);
   });
 
+  it.each(["Move up", "Move down"])("offers Undo after %s, which puts the item back", async (name) => {
+    const t = await made(SEED.filter((s) => s.name !== "U"));
+    await shown(t);
+    const before = top(t);
+    select(before[1]);
+    click(button(name));
+    expect(top(t)).not.toEqual(before);
+    click(one(".toast-offer .button-small"));
+    expect(top(t)).toEqual(before);
+  });
+
   it("moves up to first place with after null", async () => {
     const t = await made(SEED.filter((s) => s.name !== "U"));
     await shown(t);
@@ -969,6 +980,30 @@ describe("PlanPanel", () => {
     click(within(one('[data-trashed="K"]', panel())).getByRole("button", { name: "Restore" }));
     const trashRow = one('button.summary-row[data-summary-row="trash"]', panel());
     expect([panel().querySelector(".summary-back"), one(".summary-row-count", trashRow).textContent, trashRow instanceof HTMLButtonElement && trashRow.disabled]).toEqual([null, "0", true]);
+  });
+
+  it("offers Undo for a restored item, which puts it back in the Trash, and withdraws it after another change", async () => {
+    const t = await made([
+      { id: "K", name: "K", start: "2026-11-10", dur: 1 },
+      { id: "L", name: "L", start: "2026-11-12", dur: 1 },
+    ]);
+    act(() => {
+      t.session.apply({ t: "trash", items: ["K"] });
+    });
+    await shown(t);
+    const trashed = (): boolean | undefined => t.session.view().plan.items.get("K")?.trashed;
+    click(one('button.summary-row[data-summary-row="trash"]', panel()));
+    const restore = (): void => click(within(one('[data-trashed="K"]', panel())).getByRole("button", { name: "Restore" }));
+    restore();
+    expect(trashed()).toBe(false);
+    click(one(".toast-offer .button-small"));
+    expect(trashed()).toBe(true);
+    if (panel().querySelector('[data-trashed="K"]') === null) click(one('button.summary-row[data-summary-row="trash"]', panel()));
+    restore();
+    act(() => {
+      t.session.apply({ t: "rename", item: "L", name: "Lift" });
+    });
+    expect([trashed(), all(".toast-offer .button-small")]).toEqual([false, []]);
   });
 
   it("hands focus to the History row when restoring the last Trash item empties the page", async () => {

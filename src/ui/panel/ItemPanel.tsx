@@ -349,10 +349,10 @@ export function PlaceFields(p: { plan: PlanState; item: Item; readOnly: boolean;
       </div>
       {!p.readOnly && (
         <div className="actions">
-          <button ref={upButton} type="button" className="button-small" disabled={up === null} onClick={up === null ? undefined : (e) => pressStep(e.currentTarget, () => p.run.run(up), downButton, "ItemPanel")}>
+          <button ref={upButton} type="button" className="button-small" disabled={up === null} onClick={up === null ? undefined : (e) => pressStep(e.currentTarget, () => p.run.run(up, WITH_UNDO), downButton, "ItemPanel")}>
             {TEXT.moveUp}
           </button>
-          <button ref={downButton} type="button" className="button-small" disabled={down === null} onClick={down === null ? undefined : (e) => pressStep(e.currentTarget, () => p.run.run(down), upButton, "ItemPanel")}>
+          <button ref={downButton} type="button" className="button-small" disabled={down === null} onClick={down === null ? undefined : (e) => pressStep(e.currentTarget, () => p.run.run(down, WITH_UNDO), upButton, "ItemPanel")}>
             {TEXT.moveDown}
           </button>
           {p.onDuplicate !== undefined && (

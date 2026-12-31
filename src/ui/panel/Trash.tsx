@@ -1,7 +1,7 @@
 import { trashRoots } from "../../plan/project";
 import type { PlanView } from "../../store/doc";
 import { T } from "../../text";
-import type { Run } from "../run";
+import { WITH_UNDO, type Run } from "../run";
 
 export function Trash(p: { view: PlanView; readOnly: boolean; run: Run }) {
   const plan = p.view.plan;
@@ -19,7 +19,7 @@ export function Trash(p: { view: PlanView; readOnly: boolean; run: Run }) {
           <div key={it.id} className="link-row" data-trashed={it.id}>
             <span className="t">{it.name}</span>
             {!p.readOnly && (
-              <button type="button" className="button-small" onClick={() => p.run.run({ t: "restore", items: [it.id] })}>
+              <button type="button" className="button-small" onClick={() => p.run.run({ t: "restore", items: [it.id] }, WITH_UNDO)}>
                 {T.panel.trash.restore}
               </button>
             )}

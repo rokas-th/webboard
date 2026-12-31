@@ -779,6 +779,32 @@ describe("gestures", () => {
     expect(starts()).toEqual(["2026-11-09", "2026-11-11"]);
   });
 
+  it.each<[string, () => HTMLElement, readonly number[]]>([
+    ["moved", () => barOf("c"), [0, 40, 80]],
+    ["resized", () => one(".h.r", barOf("c")), [0, 40, 80]],
+    ["given another start", () => one(".h.l", barOf("a")), [0, 20, 40]],
+  ])("offers Undo for one bar %s by dragging, which takes back just that", async (_how, grab, xs) => {
+    const t = await shown(SEED);
+    const seen = (): string => JSON.stringify([...t.session.view().plan.items.values()]);
+    const before = seen();
+    drag(grab(), xs);
+    expect(seen()).not.toBe(before);
+    expect(toastTexts()).toHaveLength(1);
+    fireEvent.click(within(one(".toasts")).getByRole("button", { name: "Undo" }));
+    expect(seen()).toBe(before);
+  });
+
+  it("takes the Undo of a dragged bar back once another change came after it, and keeps the text", async () => {
+    const t = await shown(SEED);
+    const offered = (): HTMLElement[] => within(one(".toasts")).queryAllByRole("button", { name: "Undo" });
+    drag(barOf("c"), [0, 40, 80]);
+    expect(offered()).toHaveLength(1);
+    act(() => {
+      t.session.apply({ t: "rename", item: "a", name: "Ada" });
+    });
+    expect([offered(), toastTexts().length]).toEqual([[], 1]);
+  });
+
   it("issues nothing for a drag that ends where it began (refinement 36)", async () => {
     const t = await shown(SEED);
     const apply = vi.spyOn(t.session, "apply");

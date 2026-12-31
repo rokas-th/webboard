@@ -188,9 +188,12 @@ describe("touch on the timeline bars", () => {
     const t = await shown();
     const apply = vi.spyOn(t.session, "apply");
     const from = at(t);
+    const before = JSON.stringify(t.session.view().plan.items.get("Review"));
     holdAndDrag(barOf("Review"), from, from + dx, rowY("Review"));
     expect(apply.mock.calls).toEqual([[intent]]);
     expect(document.querySelector(".drop-ghost")).toBeNull();
+    fireEvent.click(one(".toast-offer .button-small"));
+    expect(JSON.stringify(t.session.view().plan.items.get("Review"))).toBe(before);
   });
 
   it("previews while held, before anything applies", async () => {
@@ -221,6 +224,7 @@ describe("touch on the timeline bars", () => {
     touch(nub, "move", x0(t) + 300, rowY("Ship"));
     touch(nub, "up", x0(t) + 300, rowY("Ship"));
     expect(apply.mock.calls).toEqual([[{ t: "link", from: "Review", to: "Ship", type: "FS", lag: 0 }]]);
+    expect([toastTexts().length, document.querySelectorAll(".toast-offer").length]).toEqual([1, 0]);
     expect(document.querySelector(".tl-links .temp")).toBeNull();
   });
 

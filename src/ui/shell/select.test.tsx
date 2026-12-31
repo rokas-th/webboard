@@ -483,6 +483,7 @@ describe("keys with several tasks selected", () => {
 
   it.each([
     ["an arrow", "timeline", () => key("ArrowRight"), "Moved “Order glass” later by 1 working day."],
+    ["Shift and an arrow", "timeline", () => key("ArrowRight", { shiftKey: true }), "Resized “Order glass” to 2 working days."],
     ["Alt and an arrow", "timeline", () => key("ArrowUp", { altKey: true }), "Reordered “Order glass”."],
     ["Delete", "timeline", () => key("Delete"), "Moved “Order glass” to the Trash. Undo brings it back."],
     ["the inspector", "list", () => fireEvent.click(within(document.querySelector<HTMLElement>("#inspector .panel") ?? document.body).getByRole("button", { name: "Delete" })), "Moved “Order glass” to the Trash. Undo brings it back."],
@@ -514,6 +515,35 @@ describe("keys with several tasks selected", () => {
     expect(offeredUndo()).toHaveLength(1);
     fireEvent.click(offeredUndo()[0]);
     expect(startOf(t, "c")).toBe("2026-11-18");
+  });
+
+  it("keeps one Undo while Shift and an arrow repeats, with as many messages as an arrow", async () => {
+    const t = await shown({ view: "timeline" });
+    const durOf = (): number | undefined => t.session.view().plan.items.get("c")?.schedule?.dur;
+    setUiNow({ selected: "c" });
+    [1, 2, 3].forEach(() => key("ArrowRight"));
+    const moved = [toastTexts().length, offeredUndo().length];
+    act(clearToasts);
+    [1, 2, 3].forEach(() => key("ArrowRight", { shiftKey: true }));
+    expect([durOf(), [toastTexts().length, offeredUndo().length]]).toEqual([4, moved]);
+    expect(offeredUndo()).toHaveLength(1);
+    fireEvent.click(offeredUndo()[0]);
+    expect([durOf(), offeredUndo()]).toEqual([3, []]);
+  });
+
+  it("undoes only its own resize when another device changed something after it", async () => {
+    const t = await shown({ view: "timeline" });
+    setUiNow({ selected: "c" });
+    key("ArrowRight", { shiftKey: true });
+    const p = await t.peer("iphone");
+    sessions.push(p.session);
+    act(() => {
+      p.session.apply({ t: "rename", item: "a", name: "Dig footings" });
+      p.sync();
+    });
+    fireEvent.click(offeredUndo()[0]);
+    const { items } = t.session.view().plan;
+    expect([items.get("c")?.schedule?.dur, items.get("a")?.name]).toEqual([1, "Dig footings"]);
   });
 
   it("says why an arrow moved nothing when no picked task has dates", async () => {
