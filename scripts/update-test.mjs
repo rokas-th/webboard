@@ -44,7 +44,11 @@ function packageName(platform, version) {
 /** @param {string} url @param {number} ms */
 async function bytesOf(url, ms) {
   const res = await get(url, "the test starts from the version online now", ms);
-  if (res.status !== 200) throw new Error(`${url} answered ${res.status}, not 200`);
+  if (res.status !== 200) {
+    const said = ["server", "cf-mitigated", "cf-ray", "content-type"].map((name) => `${name}: ${res.headers.get(name) ?? "none"}`).join(", ");
+    const body = (await res.text()).replace(/<(style|script)[\s\S]*?<\/\1>/g, " ").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 400);
+    throw new Error(`${url} answered ${res.status}, not 200 (${said}): ${body}`);
+  }
   return Buffer.from(await res.arrayBuffer());
 }
 
