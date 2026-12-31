@@ -23,7 +23,17 @@ interface Basis {
   view: SchedView;
 }
 
+const goneOf = new WeakMap<PlanState["items"], ReadonlySet<ItemId>>();
+
 export const goneSet = (plan: PlanState): ReadonlySet<ItemId> => {
+  const known = goneOf.get(plan.items);
+  if (known !== undefined) return known;
+  const found = findGone(plan);
+  goneOf.set(plan.items, found);
+  return found;
+};
+
+const findGone = (plan: PlanState): ReadonlySet<ItemId> => {
   const gone = new Map<ItemId, boolean>();
   plan.items.forEach((_, id) => {
     const path: ItemId[] = [];

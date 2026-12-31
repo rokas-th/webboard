@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { derive, schedView } from "./derive";
+import { derive, goneSet, schedView } from "./derive";
 import type { Calendar } from "./calendar";
 import { toDay, type IsoDate } from "./dates";
 import { EMPTY_PEOPLE, EMPTY_WORKFLOW, linkKey, type Baseline, type Horizon, type Item, type ItemId, type ItemKind, type Link, type PlanState, type Status } from "./model";
@@ -355,5 +355,39 @@ describe("derive", () => {
       { kind: "early", link: "A>B", pred: "A", succ: "B", need: toDay("2026-11-09"), succLock: null },
       { kind: "dayoff", item: "S", shownFrom: toDay("2026-11-16") },
     ]);
+  });
+});
+
+describe("goneSet", () => {
+  const counted = (items: readonly Item[]): { plan: PlanState; walks: () => number } => {
+    const p = plan(items);
+    let n = 0;
+    const map = new Map(p.items);
+    const each = map.forEach.bind(map);
+    map.forEach = (cb, self) => {
+      n += 1;
+      each(cb, self);
+    };
+    return { plan: { ...p, items: map }, walks: () => n };
+  };
+
+  it("walks the items of one plan once, however often it is asked", () => {
+    const { plan: p, walks } = counted([group("g", { trashed: true }), item("a", { parent: "g" }), item("b")]);
+    const asked = Array.from({ length: 50 }, () => [...goneSet(p)].sort());
+    expect(new Set(asked.map((ids) => ids.join())).size).toBe(1);
+    expect([asked[0], walks()]).toEqual([["a", "g"], 1]);
+  });
+
+  it("answers anew for a plan with other items", () => {
+    const before = plan([group("g"), item("a", { parent: "g" })]);
+    expect([...goneSet(before)]).toEqual([]);
+    const after: PlanState = { ...before, items: new Map([...before.items, ["g", group("g", { trashed: true })]]) };
+    expect([...goneSet(after)].sort()).toEqual(["a", "g"]);
+    expect([...goneSet(before)]).toEqual([]);
+  });
+
+  it("refuses a broken plan every time it is asked", () => {
+    const broken = plan([item("a", { parent: "nowhere" })]);
+    [1, 2].forEach(() => expect(() => goneSet(broken)).toThrow("unknown parent nowhere of a"));
   });
 });
