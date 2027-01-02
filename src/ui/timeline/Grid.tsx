@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type MouseEvent } from "react";
+import { useLayoutEffect, useRef, type KeyboardEvent, type MouseEvent } from "react";
 import { useDetail } from "../detail/DetailContext";
 import type { ItemId, LinkType } from "../../domain/model";
 import { isTouchOs, readPlatform } from "../../platform";
@@ -7,6 +7,7 @@ import { T } from "../../text";
 import { keysOf, OptionMark } from "../pick/PickBox";
 import type { PickApi } from "../pick/usePicks";
 import type { Matcher } from "../search/match";
+import type { RowMenu } from "../itemMenu/useRowMenu";
 import type { SetUi, UiState } from "../state";
 import type { Geometry } from "./geometry";
 import { ROW } from "./geometry";
@@ -35,7 +36,7 @@ const dotOf = (view: PlanView, marks: Marks, id: ItemId): string => {
   return status === "done" ? "dot dot-done" : status === "doing" ? "dot dot-doing" : "dot";
 };
 
-function GridRow(p: { placed: Placed; view: PlanView; geo: Geometry; marks: Marks; ui: UiState; setUi: SetUi; picks: PickApi | null; pad: number; tabStop: boolean; dimmed: boolean }) {
+function GridRow(p: { placed: Placed; view: PlanView; geo: Geometry; marks: Marks; ui: UiState; setUi: SetUi; picks: PickApi | null; pad: number; tabStop: boolean; dimmed: boolean; menu: RowMenu }) {
   const { row, index } = p.placed;
   const item = p.view.plan.items.get(row.id);
   if (item === undefined) throw new Error(`Timeline row ${row.id} is not in the plan`);
@@ -56,6 +57,10 @@ function GridRow(p: { placed: Placed; view: PlanView; geo: Geometry; marks: Mark
     ...place,
     "data-row": row.id,
     tabIndex: p.tabStop ? 0 : -1,
+    ...p.menu.handlers(row.id),
+    onKeyDown: (e: KeyboardEvent<HTMLDivElement>) => {
+      if (e.target === e.currentTarget) p.menu.onKey(e, row.id);
+    },
     onMouseDown: (e: MouseEvent<HTMLDivElement>) => {
       if (pick === null || !e.shiftKey) return;
       e.preventDefault();
@@ -113,7 +118,7 @@ function GridRow(p: { placed: Placed; view: PlanView; geo: Geometry; marks: Mark
   );
 }
 
-export function Grid(p: { id: string; mounted: readonly Placed[]; count: number; view: PlanView; geo: Geometry; marks: Marks; ui: UiState; setUi: SetUi; match: Matcher | null; phone: boolean }) {
+export function Grid(p: { id: string; mounted: readonly Placed[]; count: number; view: PlanView; geo: Geometry; marks: Marks; ui: UiState; setUi: SetUi; match: Matcher | null; phone: boolean; menu: RowMenu }) {
   const { pick } = useDetail();
   const pad = pick === null ? PAD : isTouchOs(readPlatform(window).os) && !p.phone ? PICK_PAD.touch : PICK_PAD.desk;
   const live = p.mounted.filter((m) => !m.row.aside);
@@ -131,7 +136,7 @@ export function Grid(p: { id: string; mounted: readonly Placed[]; count: number;
     <div id={p.id} className="tl-grid">
       <div className="tl-rows" ref={list} role="tree" aria-label={TEXT.rows} aria-multiselectable={pick === null ? undefined : true} style={{ height: p.count * ROW }}>
         {p.mounted.map((placed) => (
-          <GridRow key={placed.row.id} placed={placed} view={p.view} geo={p.geo} marks={p.marks} ui={p.ui} setUi={p.setUi} picks={pick} pad={pad} tabStop={placed.row.id === stop} dimmed={p.match !== null && !p.match(placed.row.id)} />
+          <GridRow key={placed.row.id} placed={placed} view={p.view} geo={p.geo} marks={p.marks} ui={p.ui} setUi={p.setUi} picks={pick} pad={pad} tabStop={placed.row.id === stop} dimmed={p.match !== null && !p.match(placed.row.id)} menu={p.menu} />
         ))}
       </div>
     </div>

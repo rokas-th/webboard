@@ -707,6 +707,14 @@ function WideShell(p: WideProps) {
     setUi({ selected: item });
     return true;
   };
+  const choose = (item: ItemId): boolean => {
+    if (!commitDetail()) return false;
+    pair.current.reset();
+    if (picking.state.picked.has(item)) return true;
+    if (item !== ui.selected) setQuiet(item);
+    picking.only(item);
+    return true;
+  };
   const scrimPress = (x: number, y: number, at: number): boolean => {
     const item = ui.selected;
     if (item === null || pair.current.press({ item, x, y, at }) === "single") {
@@ -1099,6 +1107,8 @@ function WideShell(p: WideProps) {
     order,
     press,
     promote,
+    open: promote,
+    choose,
     rename,
     edit: editRow,
     pick: picking.api,

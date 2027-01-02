@@ -54,7 +54,7 @@ const trashKeys = async (command: boolean, picked: readonly string[]): Promise<s
     detail: null,
     me: null,
     week: 1,
-    pick: picked.length === 0 ? null : { state: { picked: new Set(picked), pickAnchor: null, selecting: false, selected: null }, pickable: picked, api: null, press: () => false, all: nothing, toggleMode: nothing, clear: nothing, extend: nothing },
+    pick: picked.length === 0 ? null : { state: { picked: new Set(picked), pickAnchor: null, selecting: false, selected: null }, pickable: picked, api: null, press: () => false, only: () => undefined, all: nothing, toggleMode: nothing, clear: nothing, extend: nothing },
   };
   return commands(ctx).find((c) => c.id === "trash")?.keys;
 };

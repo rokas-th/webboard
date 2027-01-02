@@ -767,3 +767,10 @@ html:is([data-os="ios"], [data-os="android"]) .plans-new {
     display: none;
   }
 }
+
+html:is([data-os="ios"], [data-os="android"]) .prow {
+  touch-action: pan-x pan-y;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}

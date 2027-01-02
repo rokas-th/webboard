@@ -492,7 +492,7 @@ describe('PhoneShell, data-form="phone"', () => {
     });
   });
 
-  it("the read-only Timeline zooms by pinch, and a hold opens the item's sheet", async () => {
+  it("the read-only Timeline zooms by pinch, and a hold opens the item's menu", async () => {
     const t = await made();
     const apply = vi.spyOn(t.session, "apply");
     await shown(t);
@@ -532,7 +532,10 @@ describe('PhoneShell, data-form="phone"', () => {
     });
     expect(document.querySelector(".drop-ghost")).toBeNull();
     fire(bar, "up", x + 1, y, 1);
-    expect(screen.getByRole("dialog", { name: "Review" })).toBeTruthy();
+    await act(async () => {
+      for (let i = 0; i < 10; i += 1) await Promise.resolve();
+    });
+    expect([screen.queryByRole("dialog"), tauri.calls.filter((c) => c.cmd === "menu_show").length]).toEqual([null, 1]);
     expect(apply).toHaveBeenCalledTimes(0);
   });
 

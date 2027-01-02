@@ -1,0 +1,75 @@
+import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
+import type { ItemId } from "../../domain/model";
+import type { PlanSession } from "../../store/session";
+import { T } from "../../text";
+import type { Point } from "../common/ContextMenu";
+import { pointBelow } from "../common/pickMenu";
+import { useReadOnly } from "../common/readOnly";
+import { useDetail } from "../detail/DetailContext";
+import { useItemMenu, type ItemMoves } from "./itemMenu";
+import { inField, useRowHold, type RowHold } from "./useRowHold";
+
+export interface RowHandlers {
+  onPointerDown(e: ReactPointerEvent<HTMLElement>): void;
+  onPointerMove(e: ReactPointerEvent<HTMLElement>): void;
+  onPointerUp(e: ReactPointerEvent<HTMLElement>): void;
+  onPointerCancel(e: ReactPointerEvent<HTMLElement>): void;
+  onClickCapture(e: ReactMouseEvent<HTMLElement>): void;
+  onContextMenu(e: ReactMouseEvent<HTMLElement>): void;
+}
+
+export interface RowMenu {
+  open(item: ItemId, anchor: HTMLElement, at: Point): void;
+  handlers(item: ItemId): RowHandlers;
+  onKey(e: ReactKeyboardEvent<HTMLElement>, item: ItemId): boolean;
+  hold: RowHold;
+  node: ReactNode;
+}
+
+const asksForMenu = (e: ReactKeyboardEvent<HTMLElement>): boolean => e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey);
+
+export function useRowMenu(session: PlanSession, movesOf: (item: ItemId) => ItemMoves, onChoosing: (item: ItemId) => void = () => undefined): RowMenu {
+  const detail = useDetail();
+  const readOnly = useReadOnly(session);
+  const one = useItemMenu(session, T.menu.item, readOnly, detail.open, movesOf);
+
+  const open = (item: ItemId, anchor: HTMLElement, at: Point): void => {
+    const it = session.view().plan.items.get(item);
+    if (it === undefined) throw new Error(`Row menu: no item ${item}`);
+    const group = it.kind === "group";
+    if (group) return;
+    onChoosing(item);
+    if (!detail.choose(item)) return;
+    one.open(item, anchor, at);
+  };
+
+  const hold = useRowHold((item, row) => open(item, row, pointBelow(row)));
+
+  return {
+    open,
+    hold,
+    handlers: (item) => ({
+      onPointerDown: (e) => hold.down(e, item),
+      onPointerMove: hold.move,
+      onPointerUp: hold.up,
+      onPointerCancel: hold.cancel,
+      onClickCapture: hold.click,
+      onContextMenu: (e) => {
+        if (inField(e.target)) return;
+        e.preventDefault();
+        if (!hold.touching()) open(item, e.currentTarget, { x: e.clientX, y: e.clientY });
+      },
+    }),
+    onKey: (e, item) => {
+      if (!asksForMenu(e)) return false;
+      e.preventDefault();
+      open(item, e.currentTarget, pointBelow(e.currentTarget));
+      return true;
+    },
+    node: (
+      <>
+        {one.node}
+      </>
+    ),
+  };
+}

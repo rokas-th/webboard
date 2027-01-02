@@ -7,6 +7,8 @@ import type { PickApi } from "../pick/usePicks";
 export interface DetailApi {
   press(m: ClickMark, keys?: PressKeys): void;
   promote(id: ItemId): void;
+  open(id: ItemId): void;
+  choose(id: ItemId): boolean;
   rename(item?: ItemId): void;
   edit(item: ItemId): boolean;
   step(by: 1 | -1): void;

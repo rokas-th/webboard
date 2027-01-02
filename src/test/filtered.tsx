@@ -1,3 +1,4 @@
+import { BareDetail } from "./detail";
 import type { ItemId } from "../domain/model";
 import { usePlanView, type PlanSession } from "../store/session";
 import { useFiltered } from "../ui/filter/useFiltered";
@@ -12,7 +13,9 @@ export function FilteredList(p: { session: PlanSession; onOpen: (item: ItemId) =
   return (
     <>
       <PhoneFilter filtered={filtered} select={null} />
-      <PhoneList session={p.session} filtered={filtered} pick={null} onOpen={p.onOpen} />
+      <BareDetail>
+        <PhoneList session={p.session} filtered={filtered} pick={null} onOpen={p.onOpen} />
+      </BareDetail>
     </>
   );
 }

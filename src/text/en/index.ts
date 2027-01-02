@@ -11,6 +11,7 @@ import { filter } from "./filter";
 import { importing } from "./import";
 import { language } from "./language";
 import { list } from "./list";
+import { menu } from "./menu";
 import { names } from "./names";
 import { palette } from "./palette";
 import { panel } from "./panel";
@@ -26,6 +27,6 @@ import { shell } from "./shell";
 import { sync } from "./sync";
 import { timeline } from "./timeline";
 
-export const en = { actions, board, calendar, choices, common, dates, errors, files, filter, import: importing, language, list, names, palette, panel, people, phone, pick, plans, print, search, settings, share, shell, sync, timeline };
+export const en = { actions, board, calendar, choices, common, dates, errors, files, filter, import: importing, language, list, menu, names, palette, panel, people, phone, pick, plans, print, search, settings, share, shell, sync, timeline };
 
 export type Text = Widen<typeof en>;

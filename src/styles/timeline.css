@@ -13,6 +13,10 @@ html:is([data-os="ios"], [data-os="android"]) .tl-frame {
   isolation: auto;
 }
 
+.tl-frame:has(> .context-menu) {
+  isolation: auto;
+}
+
 .tl-frame > [data-pane-divider="outline"] {
   position: absolute;
   top: 0;
@@ -916,4 +920,11 @@ html:is([data-os="ios"], [data-os="android"]) .tl-frame {
   color: var(--cyan);
   font-size: var(--fs-small);
   box-shadow: 0 0 calc(12px * var(--glow)) calc(1px - 1px * var(--glow)) rgba(var(--cyan-rgb), 0.35);
+}
+
+html:is([data-os="ios"], [data-os="android"]) .tl-row {
+  touch-action: pan-x pan-y;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }

@@ -275,6 +275,15 @@ describe("the Cyberdeck look", () => {
     expect(decls(`${TOUCH} .col-head .col-rename`)).toEqual(expect.objectContaining({ "-webkit-user-select": "text", "user-select": "text" }));
   });
 
+  it("keeps the rows that open a menu on a hold free of text selection, the callout and browser pans", () => {
+    const decls = (sel: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 0).map((r) => r.decls));
+    const hold = { "touch-action": "pan-x pan-y", "-webkit-touch-callout": "none", "-webkit-user-select": "none", "user-select": "none" };
+    [`${TOUCH} table.list tbody tr[data-lrow]`, `${TOUCH} .tl-row`, `${TOUCH} .prow`].forEach((sel) => {
+      expect([sel, decls(sel)]).toEqual([sel, expect.objectContaining(hold)]);
+    });
+    expect(decls(`${TOUCH} table.list tbody tr[data-lrow] :is(input, textarea)`)).toEqual(expect.objectContaining({ "-webkit-user-select": "text", "user-select": "text" }));
+  });
+
   it("gives the List's row handle no browser pan but on iOS, where a swipe from it scrolls until it is held, and 44 pt of width there", () => {
     const decls = (sel: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 0).map((r) => r.decls));
     expect(decls(".row-grip")).toEqual(expect.objectContaining({ "touch-action": "none", "-webkit-touch-callout": "none", "-webkit-user-select": "none", "user-select": "none" }));
@@ -925,6 +934,7 @@ describe("the Cyberdeck look", () => {
     expect(sheet.rules.filter((r) => r.decls["isolation"] !== undefined && r.selector.includes(".tl-frame")).map((r) => [r.selector, r.decls["isolation"], r.conditions])).toEqual([
       [".tl-frame", "isolate", []],
       [`${TOUCH} .tl-frame`, "auto", []],
+      [".tl-frame:has(> .context-menu)", "auto", []],
     ]);
     expect([plain(".outline-strip")["z-index"], plain('.pane-edge-host[data-state="column"]')["z-index"], plain('.pane-edge-host[data-state="rail"]')["z-index"]]).toEqual(["21", "11", "11"]);
   });

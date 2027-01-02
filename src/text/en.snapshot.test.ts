@@ -10,6 +10,7 @@ import files from "../test/frozen/files.json";
 import filter from "../test/frozen/filter.json";
 import importing from "../test/frozen/import.json";
 import list from "../test/frozen/list.json";
+import menu from "../test/frozen/menu.json";
 import names from "../test/frozen/names.json";
 import palette from "../test/frozen/palette.json";
 import panel from "../test/frozen/panel.json";
@@ -26,7 +27,7 @@ import timeline from "../test/frozen/timeline.json";
 import { spoken } from "../test/textSamples";
 import { en } from "./en";
 
-const FROZEN: Readonly<Partial<Record<keyof typeof en, Readonly<Record<string, string>>>>> = { actions, board, calendar, choices, common, dates, errors, files, filter, import: importing, list, names, palette, panel, people, phone, pick, plans, print, settings, share, shell, sync, timeline };
+const FROZEN: Readonly<Partial<Record<keyof typeof en, Readonly<Record<string, string>>>>> = { actions, board, calendar, choices, common, dates, errors, files, filter, import: importing, list, menu, names, palette, panel, people, phone, pick, plans, print, settings, share, shell, sync, timeline };
 
 const HERE: readonly (keyof typeof en)[] = ["language", "search"];
 

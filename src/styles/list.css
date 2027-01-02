@@ -1140,3 +1140,16 @@ html:is([data-os="ios"], [data-os="android"]) .filter-chip .chip-x {
   padding: 8px 8px 0 0;
   border-top: 1px solid var(--line);
 }
+
+html:is([data-os="ios"], [data-os="android"]) table.list tbody tr[data-lrow] {
+  touch-action: pan-x pan-y;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+html:is([data-os="ios"], [data-os="android"]) table.list tbody tr[data-lrow] :is(input, textarea) {
+  -webkit-touch-callout: default;
+  -webkit-user-select: text;
+  user-select: text;
+}

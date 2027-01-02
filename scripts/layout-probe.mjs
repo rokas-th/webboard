@@ -871,6 +871,22 @@ function states() {
       inWindow(".context-menu"),
     ],
   });
+  const TASK_ROWS = ["Open", "group Move to", "Now ✓", "Next", "Later", "Done", "Move up", "Move down", "group Assign", "Mira Okafor ✓", "Ole Berg", "Ana Ruiz ✓", "Duplicate", "Delete"];
+  const MENU_ENTRY = '.context-menu [role^="menuitem"]';
+  const taskMenu = (view, on, rows = TASK_ROWS) => [viewExpect(view), context(on), htmlMenu(rows), inWindow(".context-menu"), uncovered(MENU_ENTRY)];
+  const TASK_IN = [["list", '[data-lrow="t2"] .list-name'], ["timeline", '.tl-row[data-row="t2"] .name']];
+  TASK_IN.forEach(([view, on]) => {
+    const place = { view, zoom: "W" };
+    add(`${view}/task-menu`, "mesa-people", { place, sizes: "standard-and-smallest", actions: taskMenu(view, on) });
+    add(`${view}/task-menu/light`, "mesa-people", { place, sizes: "standard", theme: { v: 1, mode: "fixed", active: "paper", dark: "cyberdeck", light: "daylight", mine: [] }, actions: [count('html[data-scheme="light"]', 1), ...taskMenu(view, on)] });
+    add(`${view}/task-menu/ipad`, "mesa-people-ios-pad", { place, sizes: "ipad-11-portrait", actions: [viewExpect(view), context(on), count(".context-menu", 0), askedExactly([[0, TASK_ROWS]])] });
+    add(`${view}/task-menu/android`, "mesa-people-android-pad", { place, sizes: "android-tablets", actions: [...taskMenu(view, on), { hit44: [MENU_ENTRY] }] });
+    add(`${view}/task-menu/read-only`, "share-viewer", { place, sizes: "smallest", net: { ws: "silent" }, actions: taskMenu(view, view === "list" ? "table.list tbody tr[data-lrow] .list-name" : ".tl-row[data-row]:not(.group) .name", ["Open"]) });
+  });
+  add("timeline/bar-menu", "mesa-people", { place: { view: "timeline", zoom: "W" }, sizes: "standard", actions: [viewExpect("timeline"), click('.tl-row[data-row="m1"] .name'), context('.tl-chart .ms[data-bar="m1"]'), expect(MENU_ENTRY, "Duplicate"), inWindow(".context-menu"), uncovered(MENU_ENTRY)] });
+  [["list", '[data-lrow="t2"] .prow-name'], ["timeline", '.tl-row[data-row="t2"] .name']].forEach(([view, on]) =>
+    add(`${view}/task-menu/android-phone`, "mesa-people-android-phone", { place: { view, zoom: "W" }, sizes: "android-phones", actions: [context(on), htmlMenu(TASK_ROWS), inWindow(".context-menu"), uncovered(MENU_ENTRY), { hit44: [MENU_ENTRY] }] }),
+  );
   const columnsPopover = [
     viewExpect("list"),
     click(".list-body .cols-gutter .cols-btn"),
@@ -6274,6 +6290,9 @@ function states() {
   addDe("phone/plan-sheet", "mesa-ios-phone", { sizes: "phones", dialog: true, actions: [click(".phone-head button.phone-more"), still(), expect(".plan-sheet button", "Plan exportieren…"), ...german(".sheet")] });
   addDe("phone/empty", "mesa-android-phone", { sizes: "android-phones-and-small", actions: [...dePhone, ...german(".phone-head, .phone-filter, .phone-views")] });
 
+  [["list", '[data-lrow="t2"] .list-name'], ["timeline", '.tl-row[data-row="t2"] .name']].forEach(([view, on]) =>
+    addDe(`${view}/task-menu`, "mesa-people", { place: { view, zoom: "W" }, sizes: "standard", actions: [viewExpect(view), context(on), expect('.context-menu [role^="menuitem"]', "Duplizieren"), inWindow(".context-menu"), ...german(".context-menu", ["[role=menuitemcheckbox]", ".context-menu-heading"])] }),
+  );
   addDe("list/add", "mesa-people", {
     place: listPlace,
     sizes: "standard-and-smallest",

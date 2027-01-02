@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
 import { haptic } from "../../services/haptics";
 import { fmtShort, toDay, toIso, type DateStyle, type Day } from "../../domain/dates";
 import { linkKey, type Item, type ItemId } from "../../domain/model";
@@ -15,7 +15,8 @@ import { pinched, PPD, ROW, WEEK_TICKS_PPD, type DaySpan, type Geometry } from "
 import type { Marks, Placed } from "./Grid";
 import { linkPath, type End } from "./linkPath";
 import { dayLabel } from "./dayText";
-import { TouchGesture, type GestureEvent, type Handle, type Sample } from "./touch";
+import { HoldGesture, type HoldEvent } from "../board/hold";
+import { SLOP_PX, TouchGesture, type GestureEvent, type Handle, type Sample } from "./touch";
 
 export interface Point {
   x: number;
@@ -26,7 +27,8 @@ export interface TouchHost {
   has(item: ItemId): boolean;
   pick(item: ItemId, handle: Handle): void;
   drag(item: ItemId, handle: Handle, dx: number, from: Point, at: Point): void;
-  drop(item: ItemId, handle: Handle, dx: number, target: ItemId | null): void;
+  drop(item: ItemId, handle: Handle, dx: number, target: ItemId | null, rest: { bar: HTMLElement; at: Point } | null): void;
+  menu(item: ItemId, bar: HTMLElement, at: Point): void;
   clear(): void;
   edgeStart(from: Point, handle: Handle, moved: () => void): void;
   edgeMove(at: Point): void;
@@ -163,6 +165,14 @@ function groupAt(mounted: readonly Placed[], geo: Geometry, at: Point): ItemId |
   return span !== null && at.x >= geo.x(span.start) && at.x < geo.x(span.end) + geo.ppd ? m.row.id : null;
 }
 
+const BARS = "[data-bar], [data-gbar]";
+
+const barId = (bar: HTMLElement): ItemId => {
+  const id = bar.dataset.bar ?? bar.dataset.gbar;
+  if (id === undefined) throw new Error("Timeline: a bar without an item id");
+  return id;
+};
+
 const timer = (ms: number, fn: () => void): (() => void) => {
   const id = setTimeout(fn, ms);
   return () => clearTimeout(id);
@@ -176,6 +186,7 @@ function useTouch(p: ChartProps): {
     onPointerUp(e: ReactPointerEvent<HTMLDivElement>): void;
     onPointerCancel(e: ReactPointerEvent<HTMLDivElement>): void;
     onLostPointerCapture(e: ReactPointerEvent<HTMLDivElement>): void;
+    onContextMenu(e: ReactMouseEvent<HTMLDivElement>): void;
   };
 } {
   const root = useRef<HTMLDivElement>(null);
@@ -193,6 +204,9 @@ function useTouch(p: ChartProps): {
   const allowPickup = !p.readOnly;
   const { setUi, touch, zoomAt } = p;
   const { press } = useDetail();
+  const strayed = useRef(false);
+  const still = useRef<{ gesture: HoldGesture; item: ItemId } | null>(null);
+  const resting = useRef(false);
   const swallowed = useRef(false);
   const group = useRef<ItemId | null>(null);
   const lifted = useRef<{ x: number; y: number; keys: PressKeys } | null>(null);
@@ -228,8 +242,41 @@ function useTouch(p: ChartProps): {
     dragged(pointer);
   };
 
+  const barOf = (item: ItemId): HTMLElement => {
+    const bar = [...(root.current?.querySelectorAll<HTMLElement>(BARS) ?? [])].find((b) => barId(b) === item);
+    if (bar === undefined) throw new Error(`Timeline: no bar of ${item} to open a menu at`);
+    return bar;
+  };
+  const onStill = (events: readonly HoldEvent[]): void =>
+    events.forEach((ev) => {
+      if (ev.k !== "held") return;
+      resting.current = true;
+      haptic("medium");
+    });
+  const holdStill = (item: ItemId | null, s: Sample): void => {
+    if (downs.current.size === 1) {
+      resting.current = false;
+      still.current = item === null ? null : { gesture: new HoldGesture({ schedule: timer, emit: onStill }), item };
+    }
+    still.current?.gesture.down(s);
+  };
+  const letStill = (): void => {
+    still.current?.gesture.cancelAll();
+    still.current = null;
+    resting.current = false;
+  };
+
+  useEffect(
+    () => () => {
+      still.current?.gesture.cancelAll();
+      still.current = null;
+    },
+    [],
+  );
+
   useLayoutEffect(() => {
     reset.current = (g) => {
+      letStill();
       [...downs.current.keys()].forEach((id) => g.cancel(id));
       downs.current.clear();
       last.current = null;
@@ -258,6 +305,7 @@ function useTouch(p: ChartProps): {
           reset.current(live());
         } else if (ev.k === "pickup") {
           haptic("medium");
+          strayed.current = false;
           picked.current = ev.item;
           touch.pick(ev.item, ev.handle);
           const f = finger.current;
@@ -266,10 +314,12 @@ function useTouch(p: ChartProps): {
         } else if (ev.k === "drag") {
           const l = last.current;
           if (l === null) throw new Error("Timeline: a touch drag with no position");
+          if (Math.hypot(l.at.x - l.from.x, l.at.y - l.from.y) > SLOP_PX) strayed.current = true;
           touch.drag(ev.item, ev.handle, ev.dx, l.from, l.at);
         } else {
           picked.current = null;
-          touch.drop(ev.item, ev.handle, ev.dx, ev.target);
+          const up = lifted.current;
+          touch.drop(ev.item, ev.handle, ev.dx, ev.target, strayed.current || up === null ? null : { bar: barOf(ev.item), at: { x: up.x, y: up.y } });
         }
       });
   });
@@ -304,7 +354,7 @@ function useTouch(p: ChartProps): {
     const el = root.current;
     if (el === null) throw new Error("Timeline: no chart");
     const onTouchMove = (e: TouchEvent): void => {
-      if (picked.current !== null) e.preventDefault();
+      if (picked.current !== null || resting.current) e.preventDefault();
     };
     el.addEventListener("touchmove", onTouchMove, { passive: false });
     return () => el.removeEventListener("touchmove", onTouchMove);
@@ -317,6 +367,7 @@ function useTouch(p: ChartProps): {
   };
   const lost = (e: ReactPointerEvent<HTMLDivElement>): void => {
     if (e.pointerType !== "touch") return;
+    letStill();
     const events = live().cancel(e.pointerId);
     ended(e.pointerId);
     handle.current(events);
@@ -335,12 +386,15 @@ function useTouch(p: ChartProps): {
         downs.current.set(e.pointerId, at);
         swallowed.current = onAside(p.mounted, p.geo, e.target, at);
         group.current = groupAt(p.mounted, p.geo, at);
-        handle.current(g.down(sample(e, at), touchHit(p.mounted, p.geo, e.target, at)));
+        const hit = touchHit(p.mounted, p.geo, e.target, at);
+        holdStill(hit === null ? group.current : allowPickup ? null : hit.item, sample(e, at));
+        handle.current(g.down(sample(e, at), hit));
       },
       onPointerMove: (e) => {
         if (e.pointerType !== "touch" || !downs.current.has(e.pointerId)) return;
         const client = { x: e.clientX, y: e.clientY };
         finger.current = { pointer: e.pointerId, at: client, t: e.timeStamp };
+        still.current?.gesture.move(sample(e, pointOf(client)));
         dragged(e.pointerId);
         if (picked.current !== null) touch.edgeMove(client);
       },
@@ -348,12 +402,28 @@ function useTouch(p: ChartProps): {
         if (e.pointerType !== "touch") return;
         const at = pointOf({ x: e.clientX, y: e.clientY });
         lifted.current = { x: e.clientX, y: e.clientY, keys: keysOf(e) };
+        const rest = still.current;
+        const rested = resting.current;
+        const asked = rest !== null && rest.gesture.up(sample(e, at)).some((ev) => ev.k === "menu");
+        letStill();
+        if (rest !== null && rested) {
+          live().cancel(e.pointerId);
+          ended(e.pointerId);
+          if (asked && touch.has(rest.item)) touch.menu(rest.item, barOf(rest.item), { x: e.clientX, y: e.clientY });
+          return;
+        }
         const events = live().up(sample(e, at), rowAt(p.mounted, at.y)?.row.id ?? null);
         ended(e.pointerId);
         handle.current(events);
       },
       onPointerCancel: lost,
       onLostPointerCapture: lost,
+      onContextMenu: (e) => {
+        const bar = e.target instanceof Element ? e.target.closest<HTMLElement>(BARS) : null;
+        if (bar === null) return;
+        e.preventDefault();
+        if (downs.current.size === 0) touch.menu(barId(bar), bar, { x: e.clientX, y: e.clientY });
+      },
     },
   };
 }

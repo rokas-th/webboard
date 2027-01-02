@@ -27,6 +27,7 @@ import { useDetail } from "../detail/DetailContext";
 import { useDateStyle, useLook, useMe } from "../DeviceProvider";
 import { keysOf, PickBox } from "../pick/PickBox";
 import { howOf, type PickHow, type PressKeys } from "../pick/picks";
+import { useRowMenu } from "../itemMenu/useRowMenu";
 import { useUiValue } from "../state";
 import { isClick } from "../timeline/gesture";
 import { dropIndex, fitWidth, minWidthOn, moveColumn, resizeColumn, TOUCH_BOX, TOUCH_EDGE_OVERHANG } from "./columnOps";
@@ -561,6 +562,11 @@ function ListTable(p: ListTableProps) {
     settle,
   });
 
+  const rowMenu = useRowMenu(session, moves.menuMoves, (item) => {
+    edit.leave();
+    scrolledFor.current = item;
+  });
+
   const landing = useRef<(Landing & { scroll: boolean }) | null>(null);
   const landed = useRef(edit.land);
 
@@ -885,12 +891,14 @@ function ListTable(p: ListTableProps) {
   const onUp = (e: ReactPointerEvent<HTMLTableRowElement>, id: ItemId): void => {
     const d = down.current;
     down.current = null;
-    if (d === null || d.id !== id || !isClick(d, { x: e.clientX, y: e.clientY })) return;
+    rowMenu.hold.up(e);
+    if (rowMenu.hold.spent() || d === null || d.id !== id || !isClick(d, { x: e.clientX, y: e.clientY })) return;
     pressRow(id, colOf(e.target), keysOf(e), { x: e.clientX, y: e.clientY });
   };
 
   const onKey = (e: ReactKeyboardEvent<HTMLTableRowElement>, id: ItemId): void => {
     if (e.target !== e.currentTarget) return;
+    if (rowMenu.onKey(e, id)) return;
     if (picks !== null && picks.picks.size > 0) {
       if (e.key === "Enter" || e.key === " ") e.preventDefault();
       return;
@@ -926,14 +934,19 @@ function ListTable(p: ListTableProps) {
         aria-selected={ui.selected === id || pick?.has(id) === true}
         data-flash={flash.of(id)}
         tabIndex={0}
-        onPointerDown={(e) => onDown(e, id)}
+        {...rowMenu.handlers(id)}
+        onPointerDown={(e) => {
+          rowMenu.hold.down(e, id);
+          onDown(e, id);
+        }}
         onMouseDown={(e) => {
           if (pick === null || notPrimary(e) || (!e.shiftKey && howRow(keysOf(e)) === "only")) return;
           e.preventDefault();
           e.currentTarget.focus({ preventScroll: true });
         }}
         onPointerUp={(e) => onUp(e, id)}
-        onPointerCancel={() => {
+        onPointerCancel={(e) => {
+          rowMenu.hold.cancel(e);
           down.current = null;
         }}
         onKeyDown={(e) => onKey(e, id)}
@@ -1042,6 +1055,7 @@ function ListTable(p: ListTableProps) {
       {colsAt !== null && <ColumnsPopover prefs={prefs} anchor={colsAt} onPrefs={setPrefs} onClose={() => setColsAt(null)} />}
       {moves.label}
       {menu.node}
+      {rowMenu.node}
     </>
   );
 }

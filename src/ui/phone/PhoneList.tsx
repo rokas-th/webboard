@@ -26,6 +26,7 @@ import { SearchBox } from "../search/SearchField";
 import { countText } from "../search/text";
 import { emptyListText, type Filtered } from "../filter/useFiltered";
 import { useDateStyle, useMe } from "../DeviceProvider";
+import { useRowMenu } from "../itemMenu/useRowMenu";
 import { useUiValue } from "../state";
 import { PhoneNoneFits } from "./PhoneFilter";
 
@@ -214,6 +215,8 @@ export function PhoneList(p: PhoneListProps) {
     },
   });
 
+  const rowMenu = useRowMenu(session, moves.menuMoves);
+
   const openSort = (e: ReactMouseEvent<HTMLButtonElement>): void => {
     const anchor = e.currentTarget;
     menu.open("sort", anchor, pointBelow(anchor), [sortSection(prefs), groupSection(prefs)], (row) =>
@@ -225,9 +228,9 @@ export function PhoneList(p: PhoneListProps) {
 
   const pressOf = (id: ItemId): ButtonHTMLAttributes<HTMLButtonElement> => {
     const { pick } = p;
-    if (pick === null) return { onClick: () => p.onOpen(id), onKeyDown: (e) => moves.onKey(e, id) };
+    if (pick === null) return { onClick: () => p.onOpen(id), onKeyDown: (e) => void (rowMenu.onKey(e, id) || moves.onKey(e, id)) };
     if (!pick.can(id)) return { "aria-disabled": true };
-    return { role: "checkbox", "aria-checked": pick.has(id), onClick: (e) => pick.box(id, keysOf(e)) };
+    return { onKeyDown: (e) => void rowMenu.onKey(e, id), role: "checkbox", "aria-checked": pick.has(id), onClick: (e) => pick.box(id, keysOf(e)) };
   };
 
   const row = (id: ItemId) => {
@@ -243,7 +246,7 @@ export function PhoneList(p: PhoneListProps) {
     return (
       <li key={id} data-lrow={id} data-insert={line !== null && line.row === id ? line.side : undefined} data-flash={flash.of(id)}>
         {moves.grip(id)}
-        <button type="button" className={classes} aria-labelledby={nameId} aria-describedby={metaId} {...pressOf(id)}>
+        <button type="button" className={classes} aria-labelledby={nameId} aria-describedby={metaId} {...rowMenu.handlers(id)} {...pressOf(id)}>
           {p.pick?.can(id) === true && <DrawnMark on={on} />}
           <span id={nameId} className="prow-name">
             {item.kind === "milestone" ? "◆ " : null}
@@ -334,6 +337,7 @@ export function PhoneList(p: PhoneListProps) {
       {edit.notice}
       {moves.label}
       {menu.node}
+      {rowMenu.node}
     </div>
   );
 }

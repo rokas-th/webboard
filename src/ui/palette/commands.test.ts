@@ -1127,7 +1127,7 @@ describe("commands for several items", () => {
     const toggleMode = vi.fn<() => void>();
     const clear = vi.fn<() => void>();
     const extend = vi.fn<(by: 1 | -1) => void>();
-    const pick: Picking = { state: { picked: new Set(picked), pickAnchor: null, selecting, selected: null }, pickable, api: null, press: () => false, all, toggleMode, clear, extend };
+    const pick: Picking = { state: { picked: new Set(picked), pickAnchor: null, selecting, selected: null }, pickable, api: null, press: () => false, only: vi.fn(), all, toggleMode, clear, extend };
     return { pick, all, toggleMode, clear, extend };
   };
 

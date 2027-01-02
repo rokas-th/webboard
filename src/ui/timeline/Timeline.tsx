@@ -12,6 +12,11 @@ import { EMPTY_PLAN } from "../copy";
 import { NoneFits } from "../filter/NoneFits";
 import { ONLY_UNDATED_FIT } from "../filter/text";
 import type { Filtered } from "../filter/useFiltered";
+import { toast } from "../../design/ui/Toast";
+import { STALE_CONFIRM } from "../common/NativeConfirm";
+import type { ItemMoves } from "../itemMenu/itemMenu";
+import { useRowMenu } from "../itemMenu/useRowMenu";
+import { placeStep } from "../panel/placeStep";
 import { useRun, WITH_UNDO } from "../run";
 import { planMatcher } from "../search/match";
 import { useUiValue, type Zoom } from "../state";
@@ -369,6 +374,27 @@ export function Timeline(p: { session: PlanSession; filtered: Filtered; outline:
 
   const index = useMemo(() => new Map(rows.map((r, i) => [r.id, i] as const)), [rows]);
 
+  const stepBy = (item: ItemId, by: 1 | -1): Intent | null => {
+    const it = session.view().plan.items.get(item);
+    return it === undefined || it.trashed ? null : placeStep(session.view().plan, it, by, (id) => index.has(id));
+  };
+  const stepNow = useRef(stepBy);
+  useLayoutEffect(() => {
+    stepNow.current = stepBy;
+  });
+  const movesOf = (item: ItemId): ItemMoves => {
+    const step = (by: 1 | -1) =>
+      stepBy(item, by) === null
+        ? null
+        : () => {
+            const now = stepNow.current(item, by);
+            if (now === null) toast(STALE_CONFIRM, "bad");
+            else run(now, WITH_UNDO);
+          };
+    return { up: step(-1), down: step(1) };
+  };
+  const rowMenu = useRowMenu(session, movesOf);
+
   useLayoutEffect(() => {
     if (reveal === null) return;
     const el = scroller.current;
@@ -571,10 +597,15 @@ export function Timeline(p: { session: PlanSession; filtered: Filtered; outline:
       if (handle !== "link") setDragging(item);
     },
     drag: (item, handle, dx, from, at) => show(item, MODE[handle], dx, from, at, true),
-    drop: (item, handle, dx, target) => {
+    menu: (item, bar, at) => rowMenu.open(item, bar, at),
+    drop: (item, handle, dx, target, rest) => {
       cancel();
       const intent =
         handle === "link" ? gestureIntent(geo, { kind: "link", item, dxPx: dx, target: target ?? undefined }) : intentOf(geo, MODE[handle], item, dx);
+      if (intent === null && rest !== null && handle !== "link") {
+        rowMenu.open(item, rest.bar, rest.at);
+        return;
+      }
       if (intent !== null && (handle === "link" ? run(intent) : land(item, intent)) !== null) haptic("light");
     },
     clear: cancel,
@@ -660,7 +691,7 @@ export function Timeline(p: { session: PlanSession; filtered: Filtered; outline:
           <div className="tl-canvas" style={{ width: shut ? `${geo.width}px` : `calc(var(--grid-w) + ${geo.width}px)` }}>
             <Scale geo={geo} from={days.from} to={days.to} today={today} missing={view.derived.missingYears} onHide={hideOutline} />
             <div className="tl-body">
-              <Grid id={OUTLINE_ID} mounted={mounted} count={rows.length} view={view} geo={geo} marks={marks} ui={ui} setUi={setUi} match={match} phone={outline.phone} />
+              <Grid id={OUTLINE_ID} mounted={mounted} count={rows.length} view={view} geo={geo} marks={marks} ui={ui} setUi={setUi} match={match} phone={outline.phone} menu={rowMenu} />
               <Chart
                 view={view}
                 geo={geo}
@@ -724,6 +755,7 @@ export function Timeline(p: { session: PlanSession; filtered: Filtered; outline:
           ›
         </button>
       )}
+      {rowMenu.node}
     </div>
   );
 }

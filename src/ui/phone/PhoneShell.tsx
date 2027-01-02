@@ -233,6 +233,11 @@ function OpenPlan(p: { session: PlanSession; registry: Registry; clock: Clock; t
     promote: (id) => {
       throw new Error(`PhoneShell: the phone has no item modal to open ${id} in`);
     },
+    open: (id) => setUi({ selected: id }),
+    choose: (id) => {
+      if (selecting && !picked.has(id)) picking.only(id);
+      return true;
+    },
     rename: (item) => {
       throw new Error(`PhoneShell: the phone renames in the item sheet, not from a row, so ${item ?? "the selection"} has no rename here`);
     },

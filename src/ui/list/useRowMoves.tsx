@@ -9,6 +9,8 @@ import { hasGroup, runBulk } from "../pick/bulkRun";
 import { carriedWith } from "../pick/picks";
 import { PICK_TEXT } from "../pick/text";
 import type { PickApi } from "../pick/usePicks";
+import { STALE_CONFIRM } from "../common/NativeConfirm";
+import { NO_MOVES, type ItemMoves } from "../itemMenu/itemMenu";
 import { useRun } from "../run";
 import { useUiValue } from "../state";
 import { columnById, type RowContext } from "./columns";
@@ -43,6 +45,7 @@ export interface RowMoves {
   canMove(item: ItemId): boolean;
   grip(item: ItemId): ReactNode;
   onKey(e: ReactKeyboardEvent<HTMLElement>, item: ItemId): boolean;
+  menuMoves(item: ItemId): ItemMoves;
   isLifted(item: ItemId): boolean;
   aim: Pick<RowMove, "line" | "lit" | "into"> | null;
   note: ReactNode;
@@ -137,6 +140,25 @@ export function useRowMoves(p: RowMovesInput): RowMoves {
     if (canMove(ask.item)) act(ask.item, nudgeRow(ctx, prefs, model, ask.item, ask.by), { focus: false, scroll: true });
   });
 
+  const nudged = (item: ItemId, by: 1 | -1): RowMove | null => {
+    const aim = canMove(item) ? nudgeRow(ctx, prefs, model, item, by) : null;
+    return aim !== null && aim.k === "move" && aim.intent.t === "place" ? aim : null;
+  };
+  const nudge = (item: ItemId, by: 1 | -1): void => {
+    const aim = nudged(item, by);
+    if (aim === null) toast(STALE_CONFIRM, "bad");
+    else act(item, aim, { focus: true, scroll: true });
+  };
+  const nudgeNow = useRef(nudge);
+  useLayoutEffect(() => {
+    nudgeNow.current = nudge;
+  });
+  const menuMoves = (item: ItemId): ItemMoves => {
+    if (!canMove(item)) return NO_MOVES;
+    const step = (by: 1 | -1) => (nudged(item, by) === null ? null : () => nudgeNow.current(item, by));
+    return { up: step(-1), down: step(1) };
+  };
+
   const set = drag === null ? null : carriedBy(drag.item);
   const inHand: ReadonlySet<ItemId> = new Set(drag === null ? [] : (set ?? [drag.item]));
 
@@ -181,6 +203,7 @@ export function useRowMoves(p: RowMovesInput): RowMoves {
       act(item, nudgeRow(ctx, prefs, model, item, e.key === "ArrowUp" ? -1 : 1), { focus: true, scroll: true });
       return true;
     },
+    menuMoves,
     isLifted: (item) => inHand.has(item),
     aim,
     note:

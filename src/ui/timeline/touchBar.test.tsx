@@ -4,7 +4,7 @@ import { Refused, type Intent } from "../../actions/intents";
 import { toDay, type IsoDate } from "../../domain/dates";
 import { liveLinks } from "../../plan/project";
 import { READ_ONLY, type PlanSession } from "../../store/session";
-import { IPAD, MAC, setPlatform } from "../../test/platform";
+import { IPAD, MAC, setPlatform, stubVisualViewport } from "../../test/platform";
 import { setScreen } from "../../test/setup";
 import { tauri } from "../../test/tauriMock";
 import { fs, TEST_PLAN, testSession, type SeedItem, type TestSession } from "../../test/session";
@@ -513,7 +513,7 @@ describe("touch on the timeline bars", () => {
     expect(touchMove(bar).defaultPrevented).toBe(false);
   });
 
-  it("offers taps and pinch but no pickup while read-only", async () => {
+  it("offers taps, pinch and the menu of a hold but no pickup while read-only", async () => {
     const t = await testSession(SEED);
     sessions.push(t.session);
     act(() => t.session.setReadOnly(READ_ONLY));
@@ -524,10 +524,10 @@ describe("touch on the timeline bars", () => {
     const y = rowY("Review");
     touch(barOf("Review"), "down", x0(t) + 60, y);
     wait(800);
-    expect(touchMove(barOf("Review")).defaultPrevented).toBe(false);
+    expect(touchMove(barOf("Review")).defaultPrevented).toBe(true);
     touch(barOf("Review"), "up", x0(t) + 61, y);
-    expect(uiNow()[0].selected).toBe("Review");
-    expect(document.querySelector(".drop-ghost")).toBeNull();
+    expect([uiNow()[0].selected, [...document.querySelectorAll(".context-menu-row")].map((r) => r.textContent)]).toEqual(["Review", ["Open"]]);
+    expect([document.querySelector(".drop-ghost"), touchMove(barOf("Review")).defaultPrevented]).toEqual([null, false]);
     touch(chart(), "down", 100, y, 1);
     touch(chart(), "down", 200, y, 2);
     touch(chart(), "move", 160, y, 2);
@@ -729,8 +729,9 @@ describe("haptics on the timeline", () => {
     expect(haptics(from)).toEqual([{ kind: "medium" }, { kind: "light" }]);
   });
 
-  it("on iOS a drop with no intent and a cancelled hold play only the pickup", async () => {
+  it("on iOS a hold that opens the menu and a cancelled one play only the pickup", async () => {
     setPlatform(IPAD);
+    const unstub = stubVisualViewport();
     const t = await shown();
     const apply = vi.spyOn(t.session, "apply");
     const from = tauri.calls.length;
@@ -738,12 +739,17 @@ describe("haptics on the timeline", () => {
     touch(barOf("Review"), "down", x0(t) + 60, y);
     wait(500);
     touch(barOf("Review"), "up", x0(t) + 60, y);
+    await act(async () => {
+      for (let i = 0; i < 10; i += 1) await Promise.resolve();
+    });
+    expect(tauri.calls.filter((c) => c.cmd === "menu_show")).toHaveLength(1);
     touch(barOf("Review"), "down", x0(t) + 60, y);
     wait(500);
     touch(barOf("Review"), "move", x0(t) + 140, y);
     touch(barOf("Review"), "cancel", x0(t) + 140, y);
     expect(apply).not.toHaveBeenCalled();
     expect(haptics(from)).toEqual([{ kind: "medium" }, { kind: "medium" }]);
+    unstub();
   });
 
   it("on iOS a refused drop plays the pickup and the error toast's haptic, and no light", async () => {

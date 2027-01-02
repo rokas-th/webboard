@@ -11,6 +11,11 @@ export function BareDetail(p: { children: ReactNode }) {
     promote: (id) => {
       throw new Error(`BareDetail: no item modal to open ${id} in`);
     },
+    open: (id) => setUi({ selected: id }),
+    choose: (id) => {
+      setUi({ selected: id });
+      return true;
+    },
     rename: (item) => {
       throw new Error(`BareDetail: no rename for ${item ?? "the selection"}`);
     },

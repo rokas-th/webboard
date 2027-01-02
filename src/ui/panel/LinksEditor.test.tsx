@@ -186,7 +186,7 @@ describe("the picker over an open item", () => {
     const step = vi.fn<(by: 1 | -1) => void>();
     const onRename = vi.fn<() => void>();
     const onClose = vi.fn<() => void>();
-    const api: DetailApi = { press: vi.fn(), step, promote: vi.fn(), rename: vi.fn(), edit: vi.fn(), order: ["turn", "sand"], pick: null };
+    const api: DetailApi = { press: vi.fn(), step, promote: vi.fn(), open: vi.fn(), choose: vi.fn(), rename: vi.fn(), edit: vi.fn(), order: ["turn", "sand"], pick: null };
     const common = { session: t.session, item: "turn", local: "Mac", naming: false, onNamed: vi.fn(), onClose };
     render(
       themed(
