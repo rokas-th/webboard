@@ -46,6 +46,12 @@ export function Baselines(p: { view: PlanView; readOnly: boolean; run: Run; titl
           })}
         </div>
       )}
+      {list.length === 0 && (
+        <div className="baselines-none">
+          <h3>{T.panel.baselinesNone.title}</h3>
+          <p>{T.panel.baselinesNone.what}</p>
+        </div>
+      )}
       {!p.readOnly && (
         <div className="actions">
           <button type="button" className="button-small" onClick={() => p.run.run({ t: "baseline", op: "save", name: baselineDefault(p.view.today) })}>

@@ -912,6 +912,22 @@ describe("the plan group: Overview, Baselines, Danger zone", () => {
     await t.session.close();
   });
 
+  it.each([false, true])("Baselines says what a baseline is for while there is none, read-only %s", async (readOnly) => {
+    const t = await testSession(MESA_SEED);
+    const m = mount({ session: t.session, section: "baselines", readOnly });
+    const section = sectionEl(m.root(), "baselines");
+    const none = section.querySelector(".baselines-none");
+    expect([none?.querySelector("h3")?.textContent, none?.querySelector("p")?.textContent]).toEqual([
+      "No baseline yet",
+      "A baseline keeps today's dates. Later the Timeline shows how far each task has moved since then.",
+    ]);
+    act(() => {
+      t.session.apply({ t: "baseline", op: "save", name: "Before" });
+    });
+    expect(section.querySelector(".baselines-none")).toBeNull();
+    await t.session.close();
+  });
+
   it("Baselines keeps Show and Hide and drops every writing control when read-only", async () => {
     const t = await testSession(MESA_SEED);
     act(() => {

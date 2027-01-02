@@ -640,6 +640,19 @@ html:is([data-os="ios"], [data-os="android"]) .link-wait .step {
   gap: 6px;
 }
 
+.baselines-none h3 {
+  margin: 0 0 4px;
+  font-size: var(--fs-base);
+}
+
+.baselines-none p {
+  margin: 0 0 10px;
+  font-family: var(--prose);
+  font-size: var(--fs-body);
+  line-height: 1.5;
+  color: var(--dim);
+}
+
 .baseline-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto auto;

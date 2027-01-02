@@ -165,6 +165,10 @@ export const panel: PanelText = {
     remove: "Entfernen",
     save: "Basisplan speichern",
   },
+  baselinesNone: {
+    title: "Noch kein Basisplan",
+    what: "Ein Basisplan hält die heutigen Daten fest. Später zeigt die Timeline, wie weit sich jede Aufgabe seither verschoben hat.",
+  },
   plan: {
     title: "Plan",
     back: "‹ Plan",

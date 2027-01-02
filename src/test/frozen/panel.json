@@ -172,6 +172,8 @@
   "panel.baselines.show": "Show",
   "panel.baselines.remove": "Remove",
   "panel.baselines.save": "Save baseline",
+  "panel.baselinesNone.title": "No baseline yet",
+  "panel.baselinesNone.what": "A baseline keeps today's dates. Later the Timeline shows how far each task has moved since then.",
   "panel.plan.title": "Plan",
   "panel.plan.back": "‹ Plan",
   "panel.plan.progress(40)": "Progress 40 %",

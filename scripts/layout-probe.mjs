@@ -1653,7 +1653,7 @@ function states() {
         expect(`${scope} [data-settings-row="defaults.step"] .workflow-new`, "New undated items go to “Later” until this plan uses steps."),
       ],
     ],
-    ["baselines", "Baselines", [expect(`${scope} [data-settings-row="baselines.baselines"] .actions button`, "Save baseline"), count(`${scope} [data-settings-row="baselines.baselines"] h2`, 0)]],
+    ["baselines", "Baselines", [expect(`${scope} [data-settings-row="baselines.baselines"] .actions button`, "Save baseline"), expect(`${scope} .baselines-none h3`, "No baseline yet"), unclipped(`${scope} .baselines-none p`), count(`${scope} [data-settings-row="baselines.baselines"] h2`, 0)]],
     [
       "danger",
       "Danger zone",
@@ -6149,6 +6149,7 @@ function states() {
       askedExactly([[0, ["English", "Deutsch ✓"]]]),
     ],
   });
+  addDe("settings/baselines/none", "mesa", { sizes: "display-desk", dialog: true, actions: [...deSettings("baselines"), expect(`${SETTINGS_SHOWN} .baselines-none h3`, "Noch kein Basisplan"), unclipped(`${SETTINGS_SHOWN} .baselines-none p`), ...german(`${SETTINGS_SHOWN} .baselines-none`)] });
   addDe("settings/defaults/gone", "mesa-defaults", { sizes: "smallest", dialog: true, actions: [...deSettings("defaults"), expect(`${SETTINGS_SHOWN} p.defaults-line`), ...german(SETTINGS_MODAL)] });
   addDe("settings/people/filled", "mesa-people", { sizes: "smallest", dialog: true, actions: [...deSettings("people"), count(`${SETTINGS_SHOWN} li.people-row`, 3), ...german(SETTINGS_MODAL)] });
   addDe("settings/store/desk", "store-offer", { sizes: "smallest", dialog: true, actions: [...deSettings("sync"), count(`${SETTINGS_SHOWN} button.sync-product`, 4), inWindow(SETTINGS_MODAL), ...german(SETTINGS_MODAL)] });

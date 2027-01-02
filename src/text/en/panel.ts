@@ -167,6 +167,10 @@ export const panel = {
     remove: "Remove",
     save: "Save baseline",
   },
+  baselinesNone: {
+    title: "No baseline yet",
+    what: "A baseline keeps today's dates. Later the Timeline shows how far each task has moved since then.",
+  },
   plan: {
     title: "Plan",
     back: "‹ Plan",
