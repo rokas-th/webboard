@@ -239,6 +239,24 @@ describe("derive", () => {
     expect(d.progress.size).toBe(2);
   });
 
+  it("weighs the plan's progress like a group's, over every task outside the Trash", () => {
+    const tasks = (parent: ItemId | null): Item[] => [
+      item("A", { parent, dur: 2, progress: 50 }),
+      item("B", { parent, dur: 6, status: "done", progress: 30 }),
+      item("C", { parent, dur: 10, progress: 100, trashed: true }),
+      mile("M", { parent, status: "done" }),
+    ];
+    const inGroup = derive(plan([group("G"), ...tasks("G")]), NONE, TODAY);
+    expect([inGroup.planProgress, inGroup.progress.get("G")]).toEqual([88, 88]);
+    expect(derive(plan(tasks(null)), NONE, TODAY).planProgress).toBe(88);
+    const mixed = derive(plan([group("G"), ...tasks("G"), item("T", { dur: 8, progress: 0 }), group("X", { trashed: true }), item("Y", { parent: "X", dur: 9, status: "done" })]), NONE, TODAY);
+    expect(mixed.planProgress).toBe(44);
+  });
+
+  it("has no plan progress without a task outside the Trash", () => {
+    expect([[], [group("G"), mile("M", { parent: "G" })], [item("A", { trashed: true })]].map((items) => derive(plan(items), NONE, TODAY).planProgress)).toEqual([null, null, null]);
+  });
+
   it("group progress throws when its tasks have no duration", () => {
     const p = plan([group("G"), item("A", { parent: "G", dur: 0 }), item("B", { parent: "G", dur: 0, trashed: true })]);
     expect(() => derive(p, NONE, TODAY)).toThrow(new Error("group G has tasks but no duration"));

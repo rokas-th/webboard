@@ -13,6 +13,7 @@ export interface Derived {
   conflicts: readonly Conflict[];
   missingYears: readonly number[];
   progress: ReadonlyMap<ItemId, number>;
+  planProgress: number | null;
   slip(baseline: BaselineId): ReadonlyMap<ItemId, number>;
 }
 
@@ -164,10 +165,8 @@ export function derive(plan: PlanState, held: ReadonlySet<ItemId>, today: IsoDat
   });
 
   const weights = new Map<ItemId, readonly [number, number]>();
-  const weightOf = (g: ItemId): readonly [number, number] => {
-    const known = weights.get(g);
-    if (known !== undefined) return known;
-    const w = (children.get(g) ?? []).reduce<readonly [number, number]>((acc, c) => {
+  const weightIn = (parts: readonly Item[]): readonly [number, number] =>
+    parts.reduce<readonly [number, number]>((acc, c) => {
       if (c.kind === "group") {
         const [sum, dur] = weightOf(c.id);
         return [acc[0] + sum, acc[1] + dur];
@@ -177,19 +176,29 @@ export function derive(plan: PlanState, held: ReadonlySet<ItemId>, today: IsoDat
       const p = need(status, c.id, "status") === "done" ? 100 : sc.progress;
       return [acc[0] + sc.dur * p, acc[1] + sc.dur];
     }, [0, 0]);
+  const weightOf = (g: ItemId): readonly [number, number] => {
+    const known = weights.get(g);
+    if (known !== undefined) return known;
+    const w = weightIn(children.get(g) ?? []);
     weights.set(g, w);
     return w;
   };
-  const hasTask = (g: ItemId): boolean =>
-    (children.get(g) ?? []).some((c) => c.kind === "task" || (c.kind === "group" && hasTask(c.id)));
+  const holdsTask = (parts: readonly Item[]): boolean => parts.some((c) => c.kind === "task" || (c.kind === "group" && holdsTask(children.get(c.id) ?? [])));
+  const progressIn = (what: string, parts: readonly Item[]): number | null => {
+    if (!holdsTask(parts)) return null;
+    const [sum, dur] = weightIn(parts);
+    if (dur === 0) throw new Error(`${what} has tasks but no duration`);
+    return Math.round(sum / dur);
+  };
   const progress = new Map(
-    groups
-      .filter((g) => hasTask(g.id))
-      .map((g) => {
-        const [sum, dur] = weightOf(g.id);
-        if (dur === 0) throw new Error(`group ${g.id} has tasks but no duration`);
-        return [g.id, Math.round(sum / dur)] as const;
-      }),
+    groups.flatMap((g) => {
+      const p = progressIn(`group ${g.id}`, children.get(g.id) ?? []);
+      return p === null ? [] : [[g.id, p] as const];
+    }),
+  );
+  const planProgress = progressIn(
+    "the plan",
+    [...plan.items.values()].filter((i) => i.place.parent === null && !gone.has(i.id)),
   );
 
   const horizon = new Map(
@@ -232,6 +241,7 @@ export function derive(plan: PlanState, held: ReadonlySet<ItemId>, today: IsoDat
     conflicts: conflicts(view, stored),
     missingYears: cal.missingYears(lo, hi),
     progress,
+    planProgress,
     slip,
   };
 }

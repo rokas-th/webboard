@@ -1,8 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { fmtShort, toIso, type DateStyle } from "../../domain/dates";
 import { goneSet } from "../../domain/derive";
-import type { Item, ItemId } from "../../domain/model";
-import { childrenOf, trashRoots } from "../../plan/project";
+import { trashRoots } from "../../plan/project";
 import type { PlanView } from "../../store/doc";
 import { usePlanView, type PlanSession } from "../../store/session";
 import { T } from "../../text";
@@ -44,23 +43,6 @@ function spanText(view: PlanView, style: DateStyle): string | null {
   const ends = [...view.derived.end.values()];
   if (starts.length === 0 || ends.length === 0) return null;
   return `${fmtShort(toIso(Math.min(...starts)), style)} – ${fmtShort(toIso(Math.max(...ends)), style)}`;
-}
-
-function topProgress(view: PlanView, gone: ReadonlySet<ItemId>): number | null {
-  const of = (it: Item): number[] => {
-    if (it.kind === "group") {
-      const p = view.derived.progress.get(it.id);
-      return p === undefined ? [] : [p];
-    }
-    if (it.kind !== "task") return [];
-    if (it.schedule === null) throw new Error(`PlanPanel: task ${it.id} has no schedule`);
-    return [derivedStatus(view, it.id, "PlanPanel") === "done" ? 100 : it.schedule.progress];
-  };
-  const values = childrenOf(view.plan, null)
-    .filter((it) => !gone.has(it.id))
-    .flatMap(of);
-  if (values.length === 0) return null;
-  return Math.round(values.reduce((a, b) => a + b, 0) / values.length);
 }
 
 function SummaryRow(p: { page: SubPage; count: number; button: RefObject<HTMLButtonElement | null>; onOpen(): void }) {
@@ -143,7 +125,7 @@ export function PlanPanel(p: { session: PlanSession; readOnly: boolean }) {
   const late = items.filter((i) => view.derived.late.has(i.id)).length;
   const conflicts = view.derived.conflicts.filter((c) => c.kind !== "dayoff").length;
   const span = spanText(view, style);
-  const progress = topProgress(view, gone);
+  const progress = view.derived.planProgress;
   const calendarText = calendarSummary(plan.calendar, week);
   return (
     <div ref={panel} className="panel plan-summary" data-summary-page="summary">

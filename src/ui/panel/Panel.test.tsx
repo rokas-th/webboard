@@ -948,7 +948,7 @@ describe("PlanPanel", () => {
       "10 Nov – 1 Dec",
       true,
     ]);
-    expect([one(".summary-progress", summary).textContent, one(".summary-bar > span", summary).style.width]).toEqual(["Progress 40 %", "40%"]);
+    expect([one(".summary-progress", summary).textContent, one(".summary-bar > span", summary).style.width]).toEqual(["Progress 44 %", "44%"]);
     expect(all("[data-stat]", summary).map((x) => [x.dataset.stat, x.previousElementSibling?.textContent, x.textContent])).toEqual([
       ["items", "Items", "5"],
       ["done", "Done", "1"],
