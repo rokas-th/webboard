@@ -52,5 +52,7 @@
   "common.start.platform(\"Disk full.\")": "WebBoard could not start: it could not tell which platform it runs on (Disk full.).",
   "common.start.theme(\"Disk full.\")": "WebBoard could not start: its theme settings could not be loaded (Disk full.).",
   "common.start.glass(\"Disk full.\")": "WebBoard could not start: it could not confirm which window glass attached (Disk full.).",
-  "common.start.device(\"Disk full.\")": "WebBoard could not start: its device settings could not be loaded (Disk full.)."
+  "common.start.device(\"Disk full.\")": "WebBoard could not start: its device settings could not be loaded (Disk full.).",
+  "common.key.backspace": "Backspace",
+  "common.key.menu": "Menu key"
 }

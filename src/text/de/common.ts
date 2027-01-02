@@ -9,7 +9,7 @@ export const common: CommonText = {
   tryAgain: "Erneut versuchen",
   newItem: "Neuer Eintrag",
   views: "Ansichten",
-  key: { ctrl: "Strg", shift: "Umschalt", alt: "Alt", space: "Leertaste", enter: "Eingabe", delete: "Entf", deleteMac: "Löschtaste", escape: "Esc" },
+  key: { ctrl: "Strg", shift: "Umschalt", alt: "Alt", space: "Leertaste", enter: "Eingabe", delete: "Entf", deleteMac: "Löschtaste", escape: "Esc", backspace: "Rücktaste", menu: "Menütaste" },
   view: { timeline: "Timeline", board: "Board", list: "Liste" },
   discard: { ask: "Nicht gespeicherte Änderungen verwerfen?", unsaved: "Es wurde noch nichts gespeichert.", keep: "Weiter bearbeiten", discard: "Verwerfen" },
   staleConfirm: "Nichts wurde geändert: Diese Bestätigung war nicht mehr aktuell.",

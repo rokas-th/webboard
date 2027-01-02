@@ -52,12 +52,13 @@ describe("the list of shortcuts", () => {
       Today: "T",
       Find: "/ | ⌘F",
       "All commands": "⌘K",
-      "Zoom in, out": "⌘= | ⌘− | ⌘+",
+      "Zoom in, out": "⌘+ | ⌘−",
       "Fit the whole plan": "⌘0",
       "Plan list": "⌘B",
       Outline: "⌥⌘L",
       Inspector: "⌥⌘I",
       Open: "Space | ⌘↓",
+      "Open the right-click menu": "⇧F10",
       Rename: "Return",
       "Earlier, later by a day": "← | →",
       "Earlier, later by 5 days": "⌥← | ⌥→",
@@ -81,14 +82,34 @@ describe("the list of shortcuts", () => {
 
   it("names them with Ctrl elsewhere", () => {
     const keys = keysOf(false);
-    expect(["Find", "Undo, redo", "Move to step 1 to 9", "Shorter, longer by 5 days", "Open"].map((row) => keys[row])).toEqual([
+    expect(["Find", "Undo, redo", "Move to step 1 to 9", "Shorter, longer by 5 days", "Open", "Zoom in, out", "Delete", "Open the right-click menu"].map((row) => keys[row])).toEqual([
       "/ | Ctrl F",
       "Ctrl Z | Ctrl Y | Ctrl Shift Z",
       "Ctrl Alt 1 … Ctrl Alt 9",
       "Shift Alt ← | Shift Alt →",
       "Space | Ctrl ↓",
+      "Ctrl + | Ctrl −",
+      "Delete | Backspace",
+      "Shift F10 | Menu key",
     ]);
     expect(JSON.stringify(keys)).not.toMatch(/[⌘⌥⇧]/);
+  });
+
+  it.each(BOTH.flatMap((command) => (["column", "overlay", "sheet"] as const).map((mode) => [mode, command] as const)))("leaves out in the %s layout, command %s, exactly the rows that are marked for it", (listMode, command) => {
+    const shown = Object.keys(keysOf(command, { listMode }));
+    const all = SECTIONS.flatMap((s) => s.rows);
+    expect(all.filter((r) => !shown.includes(r.label))).toEqual(all.filter((r) => r.noKeyIn?.includes(listMode) === true));
+  });
+
+  it("does not hide a row that has lost its key", () => {
+    const lost = SECTIONS[0].rows[0];
+    const ids = lost.ids;
+    Object.assign(lost, { ids: ["no-such-command"] });
+    try {
+      expect(() => keysOf(true)).toThrow("Shortcuts: “Timeline, Board, List” has no key in the column layout");
+    } finally {
+      Object.assign(lost, { ids });
+    }
   });
 
   it("leaves out what has no key in a small window, and Print where WebBoard cannot print", () => {

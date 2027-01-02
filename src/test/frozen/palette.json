@@ -87,5 +87,6 @@
   "palette.shortcuts.row.extend": "Select the next, previous task too",
   "palette.shortcuts.row.settings": "Settings",
   "palette.shortcuts.row.close": "Close, clear the selection",
-  "palette.shortcuts.row.list": "This list"
+  "palette.shortcuts.row.list": "This list",
+  "palette.shortcuts.row.menu": "Open the right-click menu"
 }

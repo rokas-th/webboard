@@ -82,6 +82,7 @@ export const palette = {
       settings: "Settings",
       close: "Close, clear the selection",
       list: "This list",
+      menu: "Open the right-click menu",
     },
   },
 } as const;

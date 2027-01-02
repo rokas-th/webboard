@@ -12,6 +12,8 @@ interface Row {
   label: string;
   ids: readonly string[];
   range?: true;
+  noKeyIn?: readonly PlanListMode[];
+  menu?: true;
 }
 
 interface Section {
@@ -32,9 +34,9 @@ export const SECTIONS: readonly Section[] = [
       { label: ROW.commands, ids: ["palette"] },
       { label: ROW.zoom, ids: ["zoom-in", "zoom-out"] },
       { label: ROW.fit, ids: ["zoom-F"] },
-      { label: ROW.planList, ids: ["sidebar"] },
-      { label: ROW.outline, ids: ["outline"] },
-      { label: ROW.inspector, ids: ["inspector"] },
+      { label: ROW.planList, ids: ["sidebar"], noKeyIn: ["sheet", "phone"] },
+      { label: ROW.outline, ids: ["outline"], noKeyIn: ["phone"] },
+      { label: ROW.inspector, ids: ["inspector"], noKeyIn: ["sheet", "phone"] },
     ],
   },
   {
@@ -48,6 +50,7 @@ export const SECTIONS: readonly Section[] = [
     title: TEXT.section.change,
     rows: [
       { label: ROW.open, ids: ["detail-modal", "detail-open"] },
+      { label: ROW.menu, ids: [], menu: true },
       { label: ROW.rename, ids: ["rename"] },
       { label: ROW.move, ids: ["nudge-1", "nudge+1"] },
       { label: ROW.moveFar, ids: ["nudge-5", "nudge+5"] },
@@ -81,7 +84,7 @@ const codeOf = (key: string): string => (/^[a-z]$/.test(key) ? `Key${key.toUpper
 
 const PRINTED = Array.from({ length: 126 - 32 }, (_, i) => String.fromCharCode(33 + i)).filter((c) => !/[A-Z]/.test(c));
 
-const KEYS: readonly string[] = [...Object.keys(ARROWS), " ", "Enter", "Escape", "Backspace", "Delete", "=", ...PRINTED.filter((c) => c !== "=")];
+const KEYS: readonly string[] = [...Object.keys(ARROWS), " ", "Enter", "Escape", "Delete", "Backspace", ...PRINTED.filter((c) => c !== "=")];
 
 interface Mods {
   shift: boolean;
@@ -122,7 +125,7 @@ function keyName(key: string, command: boolean): string {
   if (key === " ") return KEY.space;
   if (key === "Enter") return KEY.enter;
   if (key === "Escape") return KEY.escape;
-  if (key === "Backspace" || key === "Delete") return command ? KEY.deleteMac : KEY.delete;
+  if (key === "Backspace" || key === "Delete") return command ? KEY.deleteMac : key === "Delete" ? KEY.delete : KEY.backspace;
   if (key === "-") return "−";
   return ARROWS[key] ?? key.toUpperCase();
 }
@@ -131,6 +134,8 @@ const spelled = (p: Press, command: boolean): string =>
   command
     ? [p.shift ? "⇧" : "", p.alt ? "⌥" : "", p.mod ? "⌘" : "", keyName(p.key, command)].join("")
     : [...(p.mod ? [KEY.ctrl] : []), ...(p.shift ? [KEY.shift] : []), ...(p.alt ? [KEY.alt] : []), keyName(p.key, command)].join(" ");
+
+const menuKeys = (command: boolean): string[] => [spelled({ key: "F10", shift: true, alt: false, mod: false }, command), ...(command ? [] : [KEY.menu])];
 
 export interface ShortcutRow {
   label: string;
@@ -148,16 +153,20 @@ export const listedIds = (): ReadonlySet<string> => new Set(SECTIONS.flatMap((s)
 export function shortcutSections(o: { command: boolean; listMode: PlanListMode; prints: boolean }): ShortcutSection[] {
   const presses = pressesOf(o.command, o.listMode);
   const keysOf = (row: Row): string[] => {
+    if (row.menu === true) return menuKeys(o.command);
     const each = row.ids.map((id) => (presses.get(id) ?? []).map((p) => spelled(p, o.command)));
     if (row.range === true) return each.flatMap((keys, i) => (i === 0 || i === each.length - 1 ? keys : []));
     const most = Math.max(...each.map((keys) => keys.length));
     return [...new Set(Array.from({ length: most }, (_, n) => each.flatMap((keys) => keys.slice(n, n + 1))).flat())];
   };
+  const listed = (row: Row): ShortcutRow[] => {
+    const keys = keysOf(row);
+    if (keys.length > 0) return [{ label: row.label, keys, range: row.range === true }];
+    if (row.noKeyIn?.includes(o.listMode) === true) return [];
+    throw new Error(`Shortcuts: “${row.label}” has no key in the ${o.listMode} layout`);
+  };
   return SECTIONS.map((s) => ({
     title: s.title,
-    rows: s.rows
-      .filter((r) => o.prints || !r.ids.includes("print"))
-      .map((r) => ({ label: r.label, keys: keysOf(r), range: r.range === true }))
-      .filter((r) => r.keys.length > 0),
+    rows: s.rows.filter((r) => o.prints || !r.ids.includes("print")).flatMap(listed),
   }));
 }

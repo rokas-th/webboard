@@ -82,6 +82,7 @@ export const palette: PaletteText = {
       settings: "Einstellungen",
       close: "Schliessen, Auswahl aufheben",
       list: "Diese Liste",
+      menu: "Kontextmenü öffnen",
     },
   },
 };

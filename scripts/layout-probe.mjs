@@ -5394,7 +5394,7 @@ function states() {
     ],
   });
   const shortcutList = (title, first) => [key("?", "Slash", 8), expect('.modal[role="dialog"] h3', title), count(".shortcuts section", 4), expect(".shortcuts h4", first), scrollsX(".modal", false)];
-  add("shortcuts/desk", "mesa", { sizes: "standard-and-smallest", dialog: true, actions: [...shortcutList("Shortcuts", "Move around"), corner(".modal-close", ".modal", "top-leading", 20), inWindow(".modal"), count(".shortcuts dl > div", 29)] });
+  add("shortcuts/desk", "mesa", { sizes: "standard-and-smallest", dialog: true, actions: [...shortcutList("Shortcuts", "Move around"), corner(".modal-close", ".modal", "top-leading", 20), inWindow(".modal"), count(".shortcuts dl > div", 30)] });
   add("shortcuts/ipad", "mesa-ios-pad", { sizes: "ipad-11-portrait", dialog: true, actions: [...shortcutList("Shortcuts", "Move around"), inWindow(".modal"), hitChrome("dialogHead")] });
   add("shortcuts/narrow", "mesa", { sizes: "mac-compact", dialog: true, actions: shortcutList("Shortcuts", "Move around") });
   add("close/palette", "mesa", {
