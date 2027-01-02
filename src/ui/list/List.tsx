@@ -628,7 +628,7 @@ function ListTable(p: ListTableProps) {
   };
 
   const openMenu = (id: ColumnId, anchor: HTMLElement, at: Point): void => {
-    menu.open(`head:${id}`, anchor, at, headMenu(prefs, id), (row) => {
+    menu.openOver(`head:${id}`, anchor, at, headMenu(prefs, id), (row) => {
       const r = runHeadRow(prefs, id, row);
       if ("prefs" in r) setPrefs(r.prefs);
       else if ("fit" in r) onFit(id);

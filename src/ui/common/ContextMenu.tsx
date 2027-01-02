@@ -4,6 +4,7 @@ import type { NativeMenuRow, NativeMenuSection } from "../../services/nativeMenu
 import { useBackLayer } from "./dismiss";
 import { moved } from "./menu";
 import { openingFocus } from "./openingFocus";
+import { swallowPress } from "./swallowPress";
 import { systemBars } from "./systemBars";
 
 export interface Point {
@@ -49,6 +50,7 @@ export function ContextMenu(p: {
   heading?: string;
   at: Point;
   anchor: HTMLElement;
+  over?: boolean;
   sections: readonly PickSection[];
   onChosen(id: string): void;
   onClose(): void;
@@ -56,6 +58,7 @@ export function ContextMenu(p: {
   const box = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const headed = p.heading !== undefined;
+  const over = p.over === true;
   const [placed, setPlaced] = useState<Point>(() => ({ x: p.at.edge === "end" ? 0 : p.at.x, y: p.at.above === true ? 0 : p.at.y }));
   const [drift, setDrift] = useState<{ at: Point; y: number } | null>(null);
   const [opener] = useState(() => document.activeElement);
@@ -98,6 +101,11 @@ export function ContextMenu(p: {
     const inMenu = (t: EventTarget | null): boolean => t instanceof Node && box.current !== null && box.current.contains(t);
     const away = (e: PointerEvent): void => {
       if (inMenu(e.target)) return;
+      if (over) {
+        onClose.current();
+        if (e.button === 0 && !(e.ctrlKey && readPlatform(window).os === "macos")) swallowPress(e);
+        return;
+      }
       if (e.target instanceof Node && anchor.current.contains(e.target)) return;
       onClose.current();
     };
@@ -124,7 +132,7 @@ export function ContextMenu(p: {
       document.removeEventListener("scroll", scrolled, true);
       window.removeEventListener("resize", resized);
     };
-  }, []);
+  }, [over]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
     if (e.key === "Escape") {

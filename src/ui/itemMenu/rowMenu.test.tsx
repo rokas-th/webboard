@@ -117,6 +117,52 @@ describe("the menu of a List row", () => {
   });
 });
 
+describe("a press while the menu is open", () => {
+  const at = (el: HTMLElement, x: number, button = 0): void => {
+    act(() => {
+      const o = { clientX: x, clientY: 90, button, pointerType: "mouse" };
+      fireEvent.pointerDown(el, o);
+      fireEvent.mouseDown(el, { ...o, detail: 1 });
+      if (button === 2) fireEvent.contextMenu(el, o);
+      fireEvent.pointerUp(el, o);
+      fireEvent.mouseUp(el, { ...o, detail: 1 });
+      if (button === 0) fireEvent.click(el, { ...o, detail: 1 });
+    });
+  };
+  const PLACES: readonly (readonly [string, ViewKind, string, string])[] = [
+    ["its own row", "list", 'tr[data-lrow="b"]', 'tr[data-lrow="b"] [data-cell="name"]'],
+    ["another row", "list", 'tr[data-lrow="b"]', 'tr[data-lrow="c"] [data-cell="name"]'],
+    ["its own bar", "timeline", '[data-bar="b"]', '[data-bar="b"]'],
+    ["another row of the outline", "timeline", '[data-bar="b"]', '.tl-row[data-row="c"]'],
+    ["its own card", "board", '[data-card="b"]', '[data-card="b"]'],
+    ["another card", "board", '[data-card="b"]', '[data-card="c"]'],
+  ];
+
+  it.each(PLACES)("on %s in the %s only closes it", async (_, view, from, to) => {
+    const t = await wide(view);
+    const before = t.session.view().plan;
+    ask(one(from));
+    const was = uiNow();
+    expect(rows()[0]).toBe("Open");
+    at(one(to), 80);
+    expect([rows(), t.session.view().plan === before, uiNow().selected, uiNow().dialog, document.querySelector("input.cell-input, .cell-edit")]).toEqual([[], true, was.selected, was.dialog, null]);
+  });
+
+  it.each(PLACES)("with the right button on %s in the %s opens the menu at the new point", async (_, view, from, to) => {
+    await wide(view);
+    ask(one(from));
+    at(one(to), 333, 2);
+    expect([rows()[0], document.querySelectorAll(".context-menu").length, one(".context-menu").style.left]).toEqual(["Open", 1, "333px"]);
+  });
+
+  it("stays open when the system asks for the menu once more as the finger lifts", async () => {
+    await wide("list");
+    ask(ROW.list("b"));
+    ask(ROW.list("b"));
+    expect(rows()[0]).toBe("Open");
+  });
+});
+
 describe("a long press on a row's marks", () => {
   const MARKS: readonly (readonly [ViewKind, string])[] = [
     ["list", 'tr[data-lrow="b"] .row-grip'],

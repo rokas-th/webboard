@@ -57,7 +57,7 @@ export const filled = (sections: readonly (PickSection | null)[]): readonly Pick
 export const openOn = (menu: PickMenu, view: PlanView, item: ItemId, anchor: HTMLElement, at: Point, sections: readonly PickSection[], onChosen: (row: string) => void): void => {
   const it = view.plan.items.get(item);
   if (it === undefined) throw new Error(`Menu: asked for item ${item}, which is not in the plan`);
-  menu.open(item, anchor, at, sections, onChosen);
+  menu.openOver(item, anchor, at, sections, onChosen);
 };
 
 const stepsFor = (view: PlanView, item: ItemId): readonly Step[] => {

@@ -506,6 +506,7 @@ describe("touch on the timeline bars", () => {
     expect(touchMove(bar).defaultPrevented).toBe(true);
     touch(bar, "up", x0(t) + 60, y);
     expect(touchMove(bar).defaultPrevented).toBe(false);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     touch(bar, "down", x0(t) + 60, y);
     wait(500);
     expect(touchMove(bar).defaultPrevented).toBe(true);
@@ -528,6 +529,7 @@ describe("touch on the timeline bars", () => {
     touch(barOf("Review"), "up", x0(t) + 61, y);
     expect([uiNow()[0].selected, [...document.querySelectorAll(".context-menu-row")].map((r) => r.textContent)]).toEqual(["Review", ["Open"]]);
     expect([document.querySelector(".drop-ghost"), touchMove(barOf("Review")).defaultPrevented]).toEqual([null, false]);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     touch(chart(), "down", 100, y, 1);
     touch(chart(), "down", 200, y, 2);
     touch(chart(), "move", 160, y, 2);

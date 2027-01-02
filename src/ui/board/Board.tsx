@@ -9,7 +9,7 @@ import { useNotes, type PlanSession } from "../../store/session";
 import type { PickSection, Point } from "../common/ContextMenu";
 import { useBackFromEdit, useBackLayer } from "../common/dismiss";
 import { STALE_CONFIRM } from "../common/NativeConfirm";
-import { pointBelow, usePickMenu } from "../common/pickMenu";
+import { pointBelow, usePickMenu, type OpenMenu } from "../common/pickMenu";
 import { toast } from "../../design/ui/Toast";
 import { createdItem } from "../palette/commands";
 import { useRun } from "../run";
@@ -369,17 +369,17 @@ export function Board(p: { session: PlanSession; readOnly: boolean; filtered: Fi
     }
   };
 
-  const openHead = (step: Step, anchor: HTMLElement, at: Point): void => {
+  const openHead = (step: Step, anchor: HTMLElement, at: Point, open: OpenMenu): void => {
     const below = pointBelow(anchor);
     const back = returnFocusOf(anchor);
     const fold = menuFoldOf(step.id);
-    menu.open(step.id, anchor, at, headSections(step, prefs.hidden.includes(step.id), p.readOnly, fold !== null), (row) => onHeadChosen(step.id, headRowOf(row), below, back, fold));
+    open(step.id, anchor, at, headSections(step, prefs.hidden.includes(step.id), p.readOnly, fold !== null), (row) => onHeadChosen(step.id, headRowOf(row), below, back, fold));
   };
 
   const onHeadContext = (e: ReactMouseEvent<HTMLElement>, step: Step): void => {
     e.preventDefault();
     if (touchOs && holding.current !== null) return;
-    openHead(step, e.currentTarget, { x: e.clientX, y: e.clientY });
+    openHead(step, e.currentTarget, { x: e.clientX, y: e.clientY }, menu.openOver);
   };
 
   const onCardContext = (e: ReactMouseEvent<HTMLElement>, item: ItemId): void => {
@@ -448,7 +448,7 @@ export function Board(p: { session: PlanSession; readOnly: boolean; filtered: Fi
       toast(STALE_CONFIRM, "bad");
       return;
     }
-    openHead(step, anchor, pointBelow(anchor));
+    openHead(step, anchor, pointBelow(anchor), menu.openOver);
   };
 
   const onHold = (events: readonly HoldEvent[], h: Holding | null): void => {
@@ -840,7 +840,7 @@ export function Board(p: { session: PlanSession; readOnly: boolean; filtered: Fi
             title={moreLabel(stepLabel(step))}
             aria-haspopup="menu"
             aria-expanded={menu.openFor === step.id}
-            onClick={(e) => openHead(step, e.currentTarget, pointBelow(e.currentTarget))}
+            onClick={(e) => openHead(step, e.currentTarget, pointBelow(e.currentTarget), menu.open)}
           >
             <svg viewBox="0 0 16 16" aria-hidden="true" fill="currentColor">
               <circle cx="3.5" cy="8" r="1.3" />

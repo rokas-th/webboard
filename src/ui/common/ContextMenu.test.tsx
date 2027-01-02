@@ -27,7 +27,7 @@ const SECTIONS: readonly PickSection[] = [
 
 const rows = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('.context-menu [role^="menuitem"]')];
 
-function shown(at: Point = { x: 40, y: 50 }, sections: readonly PickSection[] = SECTIONS, heading?: string) {
+function shown(at: Point = { x: 40, y: 50 }, sections: readonly PickSection[] = SECTIONS, heading?: string, over?: boolean) {
   const chosen = vi.fn<(id: string) => void>();
   const closed = vi.fn<() => void>();
   const anchor = document.createElement("button");
@@ -36,7 +36,7 @@ function shown(at: Point = { x: 40, y: 50 }, sections: readonly PickSection[] = 
   render(
     <>
       <button type="button">outside</button>
-      <ContextMenu label="Now options" heading={heading} at={at} anchor={anchor} sections={sections} onChosen={chosen} onClose={closed} />
+      <ContextMenu label="Now options" heading={heading} at={at} anchor={anchor} over={over} sections={sections} onChosen={chosen} onClose={closed} />
     </>,
   );
   return { chosen, closed, anchor };
@@ -114,6 +114,50 @@ describe("ContextMenu", () => {
     const { closed, anchor } = shown();
     fireEvent.pointerDown(anchor);
     expect(closed).not.toHaveBeenCalled();
+  });
+
+  describe("over a row, bar, card or heading", () => {
+    const over = () => shown({ x: 40, y: 50 }, SECTIONS, undefined, true);
+    const heard = (el: Element): string[] => {
+      const got: string[] = [];
+      ["pointerdown", "mousedown", "pointerup", "mouseup", "click", "contextmenu"].forEach((type) => el.addEventListener(type, () => got.push(type)));
+      return got;
+    };
+    const press = (el: Element, o: { pointerType: string; button?: number; ctrlKey?: boolean }): boolean[] => [
+      fireEvent.pointerDown(el, o),
+      fireEvent.mouseDown(el, { detail: 1, ...o }),
+      fireEvent.pointerUp(el, o),
+      fireEvent.mouseUp(el, { detail: 1, ...o }),
+      fireEvent.click(el, { detail: 1 }),
+    ];
+
+    it.each(["mouse", "touch"])("closes on a press by %s on its anchor or elsewhere, which reaches nothing under it, and lets the next press through", (pointerType) => {
+      const { closed, anchor } = over();
+      closed.mockImplementation(cleanup);
+      const got = heard(anchor);
+      expect(press(anchor, { pointerType })[1]).toBe(false);
+      expect([closed.mock.calls.length, got]).toEqual([1, []]);
+      press(anchor, { pointerType });
+      expect(got).toEqual(["pointerdown", "mousedown", "pointerup", "mouseup", "click"]);
+    });
+
+    it("lets a click from the keyboard through after such a press", () => {
+      const { closed, anchor } = over();
+      closed.mockImplementation(cleanup);
+      const got = heard(anchor);
+      fireEvent.pointerDown(anchor);
+      fireEvent.click(anchor, { detail: 0 });
+      expect(got).toEqual(["click"]);
+    });
+
+    it("lets a right-click through, which opens the next menu", () => {
+      const { closed, anchor } = over();
+      closed.mockImplementation(cleanup);
+      const got = heard(anchor);
+      fireEvent.pointerDown(anchor, { button: 2, pointerType: "mouse" });
+      fireEvent.contextMenu(anchor);
+      expect([closed.mock.calls.length, got]).toEqual([1, ["pointerdown", "contextmenu"]]);
+    });
   });
 
   it("closes when the page scrolls or the window resizes, and not when the menu itself scrolls", () => {

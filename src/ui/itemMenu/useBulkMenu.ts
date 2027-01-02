@@ -55,7 +55,7 @@ export function useBulkMenu(session: PlanSession): BulkMenu {
       assignSection(view.people.people, [...held]),
       { title: null, rows: [actionRow(DELETE_ID, DELETE)] },
     ]);
-    menu.open(key, anchor, at, sections, onChosen, heading, heading);
+    menu.openOver(key, anchor, at, sections, onChosen, heading, heading);
   };
 
   return { open, node: menu.node };

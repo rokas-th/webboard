@@ -3,8 +3,11 @@ import { usesNativeMenu } from "../../services/nativeMenu";
 import { ContextMenu, nativeSections, type PickSection, type Point } from "./ContextMenu";
 import { useNativeMenu } from "./menu";
 
+export type OpenMenu = (key: string, anchor: HTMLElement, at: Point, sections: readonly PickSection[], onChosen: (id: string) => void, heading?: string, label?: string) => void;
+
 export interface PickMenu {
-  open(key: string, anchor: HTMLElement, at: Point, sections: readonly PickSection[], onChosen: (id: string) => void, heading?: string, label?: string): void;
+  open: OpenMenu;
+  openOver: OpenMenu;
   openFor: string | null;
   node: ReactNode;
   close(): void;
@@ -14,6 +17,7 @@ interface Shown {
   key: string;
   anchor: HTMLElement;
   at: Point;
+  over: boolean;
   sections: readonly PickSection[];
   heading: string | undefined;
   label: string | undefined;
@@ -41,25 +45,27 @@ export function usePickMenu(name: string): PickMenu {
   useLayoutEffect(() => {
     current.current = shown;
   });
-  const open = useCallback(
-    (key: string, anchor: HTMLElement, at: Point, sections: readonly PickSection[], onChosen: (id: string) => void, heading?: string, label?: string): void => {
+  const openAs = useCallback(
+    (over: boolean, ...[key, anchor, at, sections, onChosen, heading, label]: Parameters<OpenMenu>): void => {
       if (usesNativeMenu()) {
         setNativeKey(key);
         show(anchor, nativeSections(sections), onChosen);
         return;
       }
       const was = current.current;
-      if (was !== null && was.key === key && was.anchor === anchor) {
+      if (!over && was !== null && was.key === key && was.anchor === anchor) {
         current.current = null;
         setShown(null);
         return;
       }
-      const next = { key, anchor, at, sections, heading, label, onChosen };
+      const next = { key, anchor, at, over, sections, heading, label, onChosen };
       current.current = next;
       setShown(next);
     },
     [show],
   );
+  const open = useCallback<OpenMenu>((...args) => openAs(false, ...args), [openAs]);
+  const openOver = useCallback<OpenMenu>((...args) => openAs(true, ...args), [openAs]);
   const close = useCallback(() => {
     current.current = null;
     setShown(null);
@@ -69,7 +75,7 @@ export function usePickMenu(name: string): PickMenu {
     dismiss();
   }, [close, dismiss]);
   const node =
-    shown === null ? null : <ContextMenu label={shown.label ?? name} heading={shown.heading} at={shown.at} anchor={shown.anchor} sections={shown.sections} onChosen={shown.onChosen} onClose={close} />;
+    shown === null ? null : <ContextMenu label={shown.label ?? name} heading={shown.heading} at={shown.at} anchor={shown.anchor} over={shown.over} sections={shown.sections} onChosen={shown.onChosen} onClose={close} />;
   const openFor = usesNativeMenu() ? (native.open ? nativeKey : null) : shown === null ? null : shown.key;
-  return { open, openFor, node, close: closeAny };
+  return { open, openOver, openFor, node, close: closeAny };
 }
