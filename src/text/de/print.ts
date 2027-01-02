@@ -1,5 +1,5 @@
 import type { PrintText } from "../en/print";
-import { amount, conflicts } from "./words";
+import { amount, conflicts, ended } from "./words";
 
 export const print: PrintText = {
   item: "Eintrag",
@@ -22,9 +22,10 @@ export const print: PrintText = {
     wrap: "Lange Namen ganz zeigen",
     folded: "Eingeklapptes weglassen",
     preview: "Vorschau der ersten Seite",
-    onePage: "Alles passt auf eine Seite.",
-    firstPage: (rows) => `Die Vorschau zeigt nur die erste Seite. Gedruckt werden alle ${amount(rows)} Zeilen.`,
+    onePage: "Alles passt auf eine A4-Seite.",
+    firstPage: (rows) => `Die Vorschau zeigt nur die erste A4-Seite. Gedruckt werden alle ${amount(rows)} Zeilen.`,
   },
   unreadable: "Die gespeicherte Druckauswahl konnte nicht gelesen werden; sie wurde zurückgesetzt.",
+  notKept: (why) => `Die Druckauswahl konnte nicht für den nächsten Druck gespeichert werden: ${ended(why)}`,
   foldedLeftOut: (groups) => (groups === 1 ? "Ohne den Inhalt von 1 eingeklappten Gruppe" : `Ohne den Inhalt von ${amount(groups)} eingeklappten Gruppen`),
 };

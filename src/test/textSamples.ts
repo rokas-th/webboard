@@ -578,6 +578,7 @@ export const SAMPLES: Samples<typeof en> = {
     quarter: [[1], [4]],
     withYear: [["Jan", 2027]],
     dialog: { firstPage: [[1234]] },
+    notKept: WHY,
     foldedLeftOut: [[1], [3]],
     printed: [
       [{ range: null, on: "23 Nov", conflicts: 0 }],

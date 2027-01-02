@@ -31,6 +31,7 @@ import { exportFlow, importFlow, updateFlow } from "./fileFlows";
 import { BLANK_FILTER } from "../filter/filter";
 import { BLANK_RECORD, writeFilter } from "../filter/store";
 import { printNow } from "../print/print";
+import { givePageHeight } from "../../test/printPage";
 import { OpenChoice } from "../run";
 import { deviced } from "../../test/theme";
 import { PlanHead } from "./PlanHead";
@@ -2453,6 +2454,8 @@ describe("working time in Settings from the shell", () => {
 });
 
 describe("Shell: print (product-8)", () => {
+  beforeEach(givePageHeight);
+
   const printSheet = (): Element | null => document.body.querySelector(":scope > .print-sheet");
   const pressPrint = (): void => {
     act(() => {
@@ -2518,6 +2521,23 @@ describe("Shell: print (product-8)", () => {
     fireEvent.click(within(second).getByRole("checkbox", { name: "Step" }));
     fireEvent.click(within(second).getByRole("button", { name: "Cancel" }));
     expect(ticked(await ask())).toEqual([true, true]);
+  });
+
+  it("prints, and says what was not saved when the choices cannot be kept", async () => {
+    const t = await made(MESA_SEED);
+    render(withSync(shellFor(t).ui));
+    await settle();
+    pressPrint();
+    await settle();
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const real = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key: string, value: string) {
+      if (key === "webboard.print") throw new Error("The quota has been exceeded.");
+      real.call(this, key, value);
+    });
+    goPrint();
+    await settle();
+    expect([vi.mocked(printNow).mock.calls, toastTexts(), logged.mock.calls.length]).toEqual([[["macos", "landscape"]], ["The print choices could not be saved for the next print: The quota has been exceeded."], 1]);
   });
 
   it("says when the remembered print choices cannot be read", async () => {

@@ -32,10 +32,11 @@ export const print = {
     wrap: "Show long names in full",
     folded: "Leave out what is folded",
     preview: "Preview of the first page",
-    onePage: "Everything fits on one page.",
-    firstPage: (rows: number): string => `The preview shows only the first page. All ${num("en", rows)} rows are printed.`,
+    onePage: "Everything fits on one A4 page.",
+    firstPage: (rows: number): string => `The preview shows only the first A4 page. All ${num("en", rows)} rows are printed.`,
   },
   unreadable: "Saved print choices could not be read; they were reset.",
+  notKept: (why: string): string => `The print choices could not be saved for the next print: ${why}`,
   foldedLeftOut: (groups: number): string => `Without the contents of ${num("en", groups)} folded ${groups === 1 ? "group" : "groups"}`,
 } as const;
 

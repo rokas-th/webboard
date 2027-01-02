@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { usePlanView, type PlanSession } from "../../store/session";
+import { givePageHeight } from "../../test/printPage";
 import { testSession, type SeedItem } from "../../test/session";
 import { deviced } from "../../test/theme";
 import { useFiltered } from "../filter/useFiltered";
@@ -10,6 +11,8 @@ import { PrintDialog } from "./PrintDialog";
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
 
 const sessions: PlanSession[] = [];
+
+beforeEach(givePageHeight);
 
 afterEach(async () => {
   cleanup();
@@ -84,13 +87,19 @@ describe("the print dialog", () => {
   it("draws no more rows than a page can hold, and says that all are printed", async () => {
     await opened(MANY);
     expect(rows()).toHaveLength(33);
-    expect(within(box()).getByRole("status").textContent).toBe("The preview shows only the first page. All 120 rows are printed.");
+    expect(within(box()).getByRole("status").textContent).toBe("The preview shows only the first A4 page. All 120 rows are printed.");
     press("radio", "Portrait");
     expect(rows()).toHaveLength(48);
   });
 
+  it("does not guess when the page has no height", async () => {
+    vi.restoreAllMocks();
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await expect(opened(FEW)).rejects.toThrow("PrintDialog: the page of the preview has no height");
+  });
+
   it("says when everything is on the page shown", async () => {
     await opened(FEW);
-    expect(within(box()).getByRole("status").textContent).toBe("Everything fits on one page.");
+    expect(within(box()).getByRole("status").textContent).toBe("Everything fits on one A4 page.");
   });
 });

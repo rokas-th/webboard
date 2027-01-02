@@ -1428,7 +1428,7 @@ function states() {
   ];
   add("print/dialog", "mesa", { sizes: "desktop-and-compact", dialog: true, actions: [...printAsked("Print plan", 16), inWindow(".modal-print"), corner(".modal-close", ".modal", "top-leading", 20)] });
   add("print/dialog-compact", "mesa", { sizes: "mac-compact", dialog: true, actions: printAsked("Print plan", 16) });
-  add("print/dialog-portrait", "scale-print", { sizes: "standard-and-smallest", dialog: true, actions: [...printAsked("Print plan", 18), click(".print-options label", "Portrait"), count(".print-desk tbody tr", 12), expect(".print-preview .note", "The preview shows only the first page. All 1,000 rows are printed.")] });
+  add("print/dialog-portrait", "scale-print", { sizes: "standard-and-smallest", dialog: true, actions: [...printAsked("Print plan", 18), click(".print-options label", "Portrait"), count(".print-desk tbody tr", 12), expect(".print-preview .note", "The preview shows only the first A4 page. All 1,000 rows are printed.")] });
   add("print/dialog-long", "long-names", { sizes: "standard-and-smallest", dialog: true, actions: [key("p", "KeyP", 4), expect('.modal-print[role="dialog"] h3', "Print plan"), within_(".print-paper", ".print-desk", 1)] });
   add("print/filtered", "mesa-print", {
     sizes: "standard",

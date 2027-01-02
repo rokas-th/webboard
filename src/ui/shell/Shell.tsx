@@ -118,6 +118,7 @@ import { INSPECTOR_ID, PLAN_LIST_ID } from "../../design/host";
 import { useNativeBackground, useNativeScheme, useTheme } from "../../design/theme/ThemeContext";
 import { errorSaid, errorWhole } from "../../services/errorSaid";
 import { toastError } from "../common/toastError";
+import { wordedAround } from "../../services/errorSaid";
 
 export interface ShellProps {
   registry: Registry;
@@ -601,7 +602,12 @@ function WideShell(p: WideProps) {
   const printWith = (options: PrintOptions): void => {
     flushSync(closeDialog);
     void startPrint(platform, options, setPrinting);
-    savePrint(window.localStorage, options);
+    try {
+      savePrint(window.localStorage, options);
+    } catch (e) {
+      console.error(e);
+      toastError(wordedAround("print.kept", T.print.notKept, e));
+    }
   };
 
   useEffect(() => withdrawPlanActions, [session]);

@@ -43,7 +43,8 @@ function rowsThatFit(page: HTMLElement): number {
   const body = page.querySelector(".print-body");
   if (!(body instanceof HTMLElement)) throw new Error("PrintDialog: the preview has no sheet");
   const top = body.getBoundingClientRect().top;
-  const scale = page.offsetHeight === 0 ? 1 : page.getBoundingClientRect().height / page.offsetHeight;
+  if (page.offsetHeight === 0) throw new Error("PrintDialog: the page of the preview has no height");
+  const scale = page.getBoundingClientRect().height / page.offsetHeight;
   const rows = [...body.querySelectorAll<HTMLElement>("tbody tr")];
   const over = rows.findIndex((el) => (el.getBoundingClientRect().bottom - top) / scale > page.clientHeight);
   if (over === -1) return rows.length;
