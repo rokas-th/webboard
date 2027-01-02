@@ -26,6 +26,7 @@ import { isClick } from "../timeline/gesture";
 import { BoardLine } from "./BoardLine";
 import { CardBody } from "./Card";
 import { actionRow, liveStep } from "../itemMenu/itemMenu";
+import { menuByKey } from "../itemMenu/useRowMenu";
 import { useCardMenu } from "./cardMenu";
 import { useDeleteStep } from "./DeleteStep";
 import { dragPicture } from "./dragPicture";
@@ -596,7 +597,7 @@ export function Board(p: { session: PlanSession; readOnly: boolean; filtered: Fi
   };
 
   const onKey = (e: ReactKeyboardEvent<HTMLDivElement>, id: ItemId): void => {
-    if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+    if (e.target !== e.currentTarget || menuByKey(e, (anchor, at) => cards.open(id, anchor, at)) || (e.key !== "Enter" && e.key !== " ")) return;
     const several = picks !== null && picks.picks.size > 0;
     if (!several && (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey)) return;
     e.preventDefault();

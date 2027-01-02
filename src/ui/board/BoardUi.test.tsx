@@ -947,6 +947,15 @@ describe("Board card menu", () => {
     });
   };
 
+  it.each([{ key: "ContextMenu" }, { key: "F10", shiftKey: true }])("opens from the focused card with $key", async (init) => {
+    await board(await made(SEED));
+    act(() => card("u").focus());
+    expect(fireEvent.keyDown(card("u"), init)).toBe(false);
+    expect(screen.getByRole("menu", { name: "Card options" }).contains(document.activeElement)).toBe(true);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    expect([screen.queryByRole("menu"), document.activeElement === card("u")]).toEqual([null, true]);
+  });
+
   it("offers Open, Move to with the live steps and the current one checked, Duplicate and Delete on a right-click", async () => {
     const t = await made(SEED);
     act(() => {

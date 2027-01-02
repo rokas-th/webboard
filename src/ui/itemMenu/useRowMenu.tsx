@@ -31,6 +31,13 @@ export interface RowMenu {
 
 const asksForMenu = (e: ReactKeyboardEvent<HTMLElement>): boolean => e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey);
 
+export function menuByKey(e: ReactKeyboardEvent<HTMLElement>, open: (anchor: HTMLElement, at: Point) => void): boolean {
+  if (!asksForMenu(e)) return false;
+  e.preventDefault();
+  open(e.currentTarget, pointBelow(e.currentTarget));
+  return true;
+}
+
 export function useRowMenu(session: PlanSession, groupRows: boolean, movesOf: (item: ItemId) => ItemMoves, onChoosing: (item: ItemId) => void = () => undefined): RowMenu {
   const detail = useDetail();
   const readOnly = useReadOnly(session);
@@ -73,12 +80,7 @@ export function useRowMenu(session: PlanSession, groupRows: boolean, movesOf: (i
         if (!hold.touching()) open(item, e.currentTarget, { x: e.clientX, y: e.clientY });
       },
     }),
-    onKey: (e, item) => {
-      if (!asksForMenu(e)) return false;
-      e.preventDefault();
-      open(item, e.currentTarget, pointBelow(e.currentTarget));
-      return true;
-    },
+    onKey: (e, item) => menuByKey(e, (anchor, at) => open(item, anchor, at)),
     node: (
       <>
         {groups.node}
