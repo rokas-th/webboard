@@ -1292,8 +1292,8 @@ describe("selecting several tasks", () => {
     expect([at(".toasts") >= 0, at(".toasts") < at(phone), at(phone) < at('html[data-tabbar="bar"] .toasts')]).toEqual([true, true, true]);
   });
 
-  it("puts an open menu of the bar over the toasts", () => {
-    expect([of("html[data-selbar]:has(.selbar-host > .context-menu) .toasts")["z-index"], of(".toasts")["z-index"]]).toEqual(["20", "300"]);
+  it("puts every open menu over the toasts", () => {
+    expect([of("html:has(.context-menu) .toasts")["z-index"], of(".context-menu")["z-index"], of(".toasts")["z-index"]]).toEqual(["20", "40", "300"]);
   });
 
   it("puts the mark of a phone row left of its grip and its name", () => {

@@ -228,6 +228,10 @@ button.chip {
   pointer-events: none;
 }
 
+html:has(.context-menu) .toasts {
+  z-index: var(--z-float);
+}
+
 .toast {
   max-width: 640px;
   padding: var(--pad-toast);

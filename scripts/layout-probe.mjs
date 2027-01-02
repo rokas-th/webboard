@@ -888,6 +888,13 @@ function states() {
   [["list", '[data-lrow="t2"] .prow-name'], ["timeline", '.tl-row[data-row="t2"] .name']].forEach(([view, on]) =>
     add(`${view}/task-menu/android-phone`, "mesa-people-android-phone", { place: { view, zoom: "W" }, sizes: "android-phones", actions: [context(on), htmlMenu(TASK_ROWS), inWindow(".context-menu"), uncovered(MENU_ENTRY), { hit44: [MENU_ENTRY] }] }),
   );
+  const OFFER_UNDO = ".toast-offer .toast-actions button";
+  const undoUnderMenu = (on, next = on.replace("t2", "t3")) => [context(on), click(MENU_ENTRY, "Delete"), expect(OFFER_UNDO, "Undo"), context(next), expect(MENU_ENTRY, "Delete"), expect(OFFER_UNDO, "Undo"), inWindow(".context-menu"), uncovered(MENU_ENTRY)];
+  [["list", '[data-lrow="t2"] .prow-name'], ["timeline", '.tl-row[data-row="t2"] .name'], ["board", '[data-card="t2"] .card-name']].forEach(([view, on]) =>
+    add(`${view}/menu-over-undo/android-phone`, "mesa-people-android-phone", { place: { view, zoom: "W" }, sizes: "android-phones", actions: undoUnderMenu(on) }),
+  );
+  TASK_IN.forEach(([view, on]) => add(`${view}/menu-over-undo`, "mesa-people", { place: { view, zoom: "W" }, sizes: "smallest", actions: [viewExpect(view), ...undoUnderMenu(on, on.replace("t2", "t8"))] }));
+  add("board/menu-over-undo", "mesa-people", { place: { view: "board", zoom: "W" }, sizes: "smallest", actions: [viewExpect("board"), ...undoUnderMenu('[data-card="t2"]')] });
   const columnsPopover = [
     viewExpect("list"),
     click(".list-body .cols-gutter .cols-btn"),
@@ -6987,7 +6994,7 @@ export const MEASURE = String.raw`
   function lastRendered(el) {
     for (var i = el.children.length - 1; i >= 0; i--) {
       var kid = el.children[i];
-      if (!rendered(kid)) continue;
+      if (!rendered(kid) || getComputedStyle(kid).position === "fixed") continue;
       return lastRendered(kid) || kid;
     }
     return null;
