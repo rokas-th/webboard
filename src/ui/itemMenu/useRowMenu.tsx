@@ -9,6 +9,7 @@ import { useDetail } from "../detail/DetailContext";
 import { carriedWith } from "../pick/picks";
 import { useBulkMenu } from "./useBulkMenu";
 import { useItemMenu, type ItemMoves } from "./itemMenu";
+import { useGroupMenu } from "./useGroupMenu";
 import { inField, useRowHold, type RowHold } from "./useRowHold";
 
 export interface RowHandlers {
@@ -30,9 +31,10 @@ export interface RowMenu {
 
 const asksForMenu = (e: ReactKeyboardEvent<HTMLElement>): boolean => e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey);
 
-export function useRowMenu(session: PlanSession, movesOf: (item: ItemId) => ItemMoves, onChoosing: (item: ItemId) => void = () => undefined): RowMenu {
+export function useRowMenu(session: PlanSession, groupRows: boolean, movesOf: (item: ItemId) => ItemMoves, onChoosing: (item: ItemId) => void = () => undefined): RowMenu {
   const detail = useDetail();
   const readOnly = useReadOnly(session);
+  const groups = useGroupMenu(session, readOnly, groupRows, detail.open);
   const one = useItemMenu(session, T.menu.item, readOnly, detail.open, movesOf);
   const many = useBulkMenu(session);
 
@@ -45,10 +47,13 @@ export function useRowMenu(session: PlanSession, movesOf: (item: ItemId) => Item
       return;
     }
     const group = it.kind === "group";
-    if (group) return;
+    if (group && !groupRows) {
+      groups.open(item, anchor, at);
+      return;
+    }
     onChoosing(item);
     if (!detail.choose(item)) return;
-    one.open(item, anchor, at);
+    (group ? groups : one).open(item, anchor, at);
   };
 
   const hold = useRowHold((item, row) => open(item, row, pointBelow(row)));
@@ -76,6 +81,7 @@ export function useRowMenu(session: PlanSession, movesOf: (item: ItemId) => Item
     },
     node: (
       <>
+        {groups.node}
         {one.node}
         {many.node}
       </>

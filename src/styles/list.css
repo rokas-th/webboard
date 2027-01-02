@@ -1153,3 +1153,10 @@ html:is([data-os="ios"], [data-os="android"]) table.list tbody tr[data-lrow] :is
   -webkit-user-select: text;
   user-select: text;
 }
+
+html:is([data-os="ios"], [data-os="android"]) table.list tr.grp {
+  touch-action: pan-x pan-y;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}

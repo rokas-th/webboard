@@ -215,7 +215,7 @@ export function PhoneList(p: PhoneListProps) {
     },
   });
 
-  const rowMenu = useRowMenu(session, moves.menuMoves);
+  const rowMenu = useRowMenu(session, false, moves.menuMoves);
 
   const openSort = (e: ReactMouseEvent<HTMLButtonElement>): void => {
     const anchor = e.currentTarget;
@@ -274,7 +274,7 @@ export function PhoneList(p: PhoneListProps) {
     const classes = moves.aim !== null && moves.aim.lit === s.key ? "psec-title lit" : "psec-title";
     if (group !== null && p.pick === null) {
       return (
-        <button type="button" className={classes} data-psec-head={s.key} onClick={() => p.onOpen(group)}>
+        <button type="button" className={classes} data-psec-head={s.key} {...rowMenu.handlers(group)} onKeyDown={(e) => void rowMenu.onKey(e, group)} onClick={() => p.onOpen(group)}>
           {s.title}
         </button>
       );

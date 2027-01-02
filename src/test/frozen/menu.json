@@ -1,3 +1,7 @@
 {
-  "menu.item": "Item options"
+  "menu.item": "Item options",
+  "menu.group": "Group options",
+  "menu.newTask": "New task in this group",
+  "menu.collapse": "Collapse",
+  "menu.expand": "Expand"
 }

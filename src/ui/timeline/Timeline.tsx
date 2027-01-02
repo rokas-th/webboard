@@ -393,7 +393,7 @@ export function Timeline(p: { session: PlanSession; filtered: Filtered; outline:
           };
     return { up: step(-1), down: step(1) };
   };
-  const rowMenu = useRowMenu(session, movesOf);
+  const rowMenu = useRowMenu(session, true, movesOf);
 
   useLayoutEffect(() => {
     if (reveal === null) return;

@@ -1183,6 +1183,16 @@ function states() {
   const quietEdit = [viewExpect("list"), clickWith(ROW_NAME("t2"), 0), count(EDITOR, 1), count("table.list tr.selected", 1), count(".inspector-overlay-layer", 0), count(".sheet", 0), inWindow(EDITOR), uncovered(EDITOR)];
   add("list/edit/narrow", "mesa-people", { place: listPlace, sizes: "smallest", list: byHand, actions: quietEdit });
   add("list/edit/narrow/sheet", "mesa-people", { place: listPlace, sizes: "narrow", list: byHand, actions: quietEdit });
+  const GROUP_ROWS = { list: ["Open", "New task in this group", "Delete"], timeline: ["Open", "New task in this group", "Collapse", "Delete"] };
+  const groupMenu = (on, rows) => [context(on), htmlMenu(rows), inWindow(".context-menu"), uncovered('.context-menu [role="menuitem"]')];
+  const GROUP_IN = { list: 'tr.grp[data-group-row^="outline:"] .grp-name', timeline: ".tl-row.group .name" };
+  ["list", "timeline"].forEach((view) => {
+    const place = { view, zoom: "W" };
+    add(`${view}/group-menu`, "mesa-people", { place, sizes: "standard-and-smallest", actions: [viewExpect(view), ...groupMenu(GROUP_IN[view], GROUP_ROWS[view])] });
+    add(`${view}/group-menu/android`, "mesa-people-android-pad", { place, sizes: "android-tablets", actions: [viewExpect(view), ...groupMenu(GROUP_IN[view], GROUP_ROWS[view]), { hit44: ['.context-menu [role="menuitem"]'] }] });
+  });
+  add("timeline/group-menu/collapsed", "mesa-people", { place: { view: "timeline", zoom: "W" }, sizes: "smallest", actions: [viewExpect("timeline"), context(GROUP_IN.timeline), click('.context-menu [role="menuitem"]', "Collapse"), count(".context-menu", 0), ...groupMenu(GROUP_IN.timeline, GROUP_ROWS.timeline.map((r) => (r === "Collapse" ? "Expand" : r)))] });
+  add("list/group-menu/android-phone", "mesa-people-android-phone", { place: listPlace, sizes: "android-phones", actions: [...groupMenu("button.psec-title", GROUP_ROWS.list), { hit44: ['.context-menu [role="menuitem"]'] }] });
   add("list/edit/read-only", "share-viewer", { place: listPlace, sizes: "smallest", net: { ws: "silent" }, actions: [viewExpect("list"), atMost("table.list tbody tr[data-lrow]", 60), expect("table.list tr[data-lrow] .list-name"), count(".cell-open", 0), count("td[data-cell]", 0), count(".add-row", 0)] });
   const PADD_IN = '.padd[data-add="outline:g1"] input';
   const PHONE_NOTICE = ".phone-list > .list-notice";
@@ -6329,6 +6339,9 @@ function states() {
       ...german(".phone-list, .phone-filter", [".prow-lead"]),
     ],
   });
+  [["list", 'tr.grp[data-group-row^="outline:"] .grp-name'], ["timeline", ".tl-row.group .name"]].forEach(([view, on]) =>
+    addDe(`${view}/group-menu`, "mesa-people", { place: { view, zoom: "W" }, sizes: "smallest", actions: [viewExpect(view), context(on), expect('.context-menu [role="menuitem"]', "Neue Aufgabe in dieser Gruppe"), inWindow(".context-menu"), ...german(".context-menu", [".context-menu-heading"])] }),
+  );
   addDe("list/head-menu", "mesa", { place: listPlace, sizes: "smallest", actions: [viewExpect("list"), context(TH("start")), expect('.context-menu [role^="menuitem"]', "Aufsteigend sortieren"), inWindow(".context-menu"), ...german(".context-menu")] });
   addDe("list/columns", "mesa", { place: listPlace, sizes: "smallest", dialog: true, actions: [viewExpect("list"), click(".list-body .cols-gutter .cols-btn"), expect(".cols-pop .cols-reset", "Spalten zurücksetzen"), inWindow(".popover.cols-pop"), ...german(".cols-pop")] });
   addDe("list/sorted-refusal", "mesa", {

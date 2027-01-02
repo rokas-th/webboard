@@ -278,7 +278,7 @@ describe("the Cyberdeck look", () => {
   it("keeps the rows that open a menu on a hold free of text selection, the callout and browser pans", () => {
     const decls = (sel: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 0).map((r) => r.decls));
     const hold = { "touch-action": "pan-x pan-y", "-webkit-touch-callout": "none", "-webkit-user-select": "none", "user-select": "none" };
-    [`${TOUCH} table.list tbody tr[data-lrow]`, `${TOUCH} .tl-row`, `${TOUCH} .prow`].forEach((sel) => {
+    [`${TOUCH} table.list tbody tr[data-lrow]`, `${TOUCH} .tl-row`, `${TOUCH} .prow`, `${TOUCH} table.list tr.grp`, `${TOUCH} .psec-title`].forEach((sel) => {
       expect([sel, decls(sel)]).toEqual([sel, expect.objectContaining(hold)]);
     });
     expect(decls(`${TOUCH} table.list tbody tr[data-lrow] :is(input, textarea)`)).toEqual(expect.objectContaining({ "-webkit-user-select": "text", "user-select": "text" }));

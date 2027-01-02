@@ -562,7 +562,7 @@ function ListTable(p: ListTableProps) {
     settle,
   });
 
-  const rowMenu = useRowMenu(session, moves.menuMoves, (item) => {
+  const rowMenu = useRowMenu(session, false, moves.menuMoves, (item) => {
     edit.leave();
     scrolledFor.current = item;
   });
@@ -912,8 +912,18 @@ function ListTable(p: ListTableProps) {
     else detail.rename(id);
   };
 
+  const headOf = (group: ItemId) => ({
+    ...rowMenu.handlers(group),
+    tabIndex: 0,
+    onKeyDown: (e: ReactKeyboardEvent<HTMLTableRowElement>) => {
+      if (rowMenu.onKey(e, group) || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || (e.key !== "Enter" && e.key !== " ")) return;
+      e.preventDefault();
+      detail.open(group);
+    },
+  });
+
   const groupRow = (s: ListSection, count: number) => (
-    <tr key={`grp:${s.key}`} className={moves.aim !== null && moves.aim.lit === s.key ? "grp lit" : "grp"} data-group-row={s.key}>
+    <tr key={`grp:${s.key}`} className={moves.aim !== null && moves.aim.lit === s.key ? "grp lit" : "grp"} data-group-row={s.key} {...(s.group === null ? {} : headOf(s.group))}>
       <td colSpan={cols.length}>
         {s.swatch !== null && <span className="swatch" style={{ "--step": `var(--s-${s.swatch})` }} />}
         <span className="grp-name">{s.title}</span>
