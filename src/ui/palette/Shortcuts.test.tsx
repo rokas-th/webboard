@@ -8,7 +8,7 @@ import { emitFromRust, failNextListen, listenerCount, resetTauri } from "../../t
 import { clearToasts } from "../../design/ui/Toast";
 import { keyToCommand, type KeyInput, type KeyState } from "./keymap";
 import { listedIds, SECTIONS, shortcutSections } from "./shortcutList";
-import { SHORTCUTS_ASKED } from "./Shortcuts";
+import { SHORTCUTS_ASKED, ShortcutsHost } from "./Shortcuts";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
 
@@ -123,7 +123,7 @@ describe("where the list opens", () => {
     const t = await testSession(MESA_SEED);
     before();
     open.push(t.session);
-    render(withSync(shellFor(t).ui));
+    render(<ShortcutsHost>{withSync(shellFor(t).ui)}</ShortcutsHost>);
     await settle();
   };
 

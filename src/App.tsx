@@ -9,6 +9,7 @@ import { createUpdates, type Updates } from "./store/updates";
 import { checkShares } from "./sync/shares";
 import { stopSync, syncPending, SyncProvider } from "./sync/SyncProvider";
 import { followSystemBack } from "./ui/common/systemBack";
+import { ShortcutsHost } from "./ui/palette/Shortcuts";
 import { dropPlanPrefs } from "./ui/shell/planPrefs";
 import { Shell } from "./ui/shell/Shell";
 import { UpdatesContext } from "./ui/shell/UpdateLine";
@@ -53,6 +54,14 @@ const startSaid = (e: unknown): Said => {
 const recoveryOf = (e: unknown): Recovery | null => (e instanceof AppError ? (RECOVERY_OF.get(e.code) ?? null) : null);
 
 export default function App() {
+  return (
+    <ShortcutsHost>
+      <Started />
+    </ShortcutsHost>
+  );
+}
+
+function Started() {
   const [start, setStart] = useState<Start>({ k: "opening" });
   const started = useRef(false);
   const warmed = useRef<Registry | null>(null);

@@ -5,7 +5,7 @@ use tauri::menu::{
 use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime};
 
 pub use crate::commands::device::Language;
-use crate::{close_every_window, exit_request, Quit};
+use crate::{bring_back, close_every_window, exit_request, Quit};
 
 pub const QUIT_MENU_ID: &str = "webboard-quit";
 pub const SHORTCUTS_MENU_ID: &str = "webboard-shortcuts";
@@ -208,6 +208,9 @@ pub fn app_menu<R: Runtime>(app: &AppHandle<R>, lang: Language) -> tauri::Result
 
 fn ask_for_shortcuts<R: Runtime>(app: &AppHandle<R>) {
     app.webview_windows().values().for_each(|window| {
+        if let Err(e) = bring_back(window) {
+            eprintln!("webboard: could not bring {} back: {e}", window.label());
+        }
         let target = EventTarget::webview_window(window.label());
         if let Err(e) = window.emit_to(target, SHORTCUTS_ASKED, ()) {
             eprintln!(
@@ -264,6 +267,21 @@ mod tests {
             },
         );
         assert_eq!(heard.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn the_shortcuts_item_brings_the_window_back_before_it_asks() {
+        let source = include_str!("menu.rs");
+        let body = &source[source
+            .find("fn ask_for_shortcuts")
+            .expect("menu.rs does not define ask_for_shortcuts")..];
+        let back = body
+            .find("bring_back(window)")
+            .expect("ask_for_shortcuts does not bring the window back");
+        let ask = body
+            .find("window.emit_to(")
+            .expect("ask_for_shortcuts does not ask the page");
+        assert!(back < ask);
     }
 
     #[test]

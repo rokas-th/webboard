@@ -22,7 +22,7 @@ import { toast, Toasts, toastWithoutHaptic } from "../../design/ui/Toast";
 import { commands, type CommandCtx } from "../palette/commands";
 import { isControl, isTyping, keyToCommand } from "../palette/keymap";
 import { Palette } from "../palette/Palette";
-import { Shortcuts, useMenuShortcuts } from "../palette/Shortcuts";
+import { useShowShortcuts } from "../palette/Shortcuts";
 import { PhoneShell } from "../phone/PhoneShell";
 import { withdrawPlanActions } from "../planOffers";
 import { OpenChoice, runWith } from "../run";
@@ -552,9 +552,7 @@ function WideShell(p: WideProps) {
   );
 
   const closeDialog = useCallback(() => setUi({ dialog: null }), [setUi]);
-  const [shortcuts, setShortcuts] = useState(false);
-  const showShortcuts = useCallback(() => setShortcuts(true), []);
-  useMenuShortcuts(showShortcuts);
+  const showShortcuts = useShowShortcuts();
   const joinShare = (): void => {
     setSheet(null);
     setUi({ dialog: { t: "share-join" } });
@@ -1339,7 +1337,6 @@ function WideShell(p: WideProps) {
         {copying !== null && (
           <CopyPlanDialog ask={copying} session={session} registry={registry} clock={p.clock} files={files} onMade={copyMade} onClose={() => setCopying((cur) => (cur === copying ? null : cur))} />
         )}
-        {shortcuts && createPortal(<Shortcuts listMode={listMode} onClose={() => setShortcuts(false)} />, document.body)}
         <Toasts />
       </div>
     </OpenChoice.Provider>

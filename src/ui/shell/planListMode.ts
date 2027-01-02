@@ -57,6 +57,10 @@ const readShape = (): Shape => {
   };
 };
 
+const readMode = (): PlanListMode => planListMode({ form: measuredForm(), width: window.innerWidth, platform: readPlatform(window) });
+
+export const useListMode = (): PlanListMode => useWindowValue<PlanListMode>(readMode, Object.is, () => undefined);
+
 const sameShape = (a: Shape, b: Shape): boolean =>
   a.platform.idiom === b.platform.idiom && a.form === b.form && a.width === b.width && a.mode === b.mode && a.tier === b.tier && a.window.w === b.window.w && a.window.h === b.window.h;
 

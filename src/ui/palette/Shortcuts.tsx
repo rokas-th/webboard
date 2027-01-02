@@ -1,15 +1,16 @@
-import { Fragment, useEffect } from "react";
+import { createContext, Fragment, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { isTouchOs, readPlatform, shortcutsUseCommand } from "../../platform";
 import { listened } from "../../services/tabBar";
 import { T } from "../../text";
 import { Dialog } from "../common/Dialog";
 import { toastError } from "../common/toastError";
-import type { PlanListMode } from "../shell/planListMode";
+import { useListMode } from "../shell/planListMode";
 import { shortcutSections } from "./shortcutList";
 
 export const SHORTCUTS_ASKED = "shortcuts-asked";
 
-export function useMenuShortcuts(show: () => void): void {
+function useMenuShortcuts(show: () => void): void {
   useEffect(() => {
     if (readPlatform(window).os !== "macos") return;
     const listening = listened(SHORTCUTS_ASKED, show);
@@ -20,9 +21,28 @@ export function useMenuShortcuts(show: () => void): void {
   }, [show]);
 }
 
-export function Shortcuts(p: { listMode: PlanListMode; onClose(): void }) {
+const ShowShortcuts = createContext<() => void>(() => {
+  throw new Error("Shortcuts: there is no ShortcutsHost to show the list");
+});
+
+export const useShowShortcuts = (): (() => void) => useContext(ShowShortcuts);
+
+export function ShortcutsHost(p: { children?: ReactNode }) {
+  const [shown, setShown] = useState(false);
+  const show = useCallback(() => setShown(true), []);
+  useMenuShortcuts(show);
+  return (
+    <ShowShortcuts.Provider value={show}>
+      {p.children}
+      {shown && createPortal(<Shortcuts onClose={() => setShown(false)} />, document.body)}
+    </ShowShortcuts.Provider>
+  );
+}
+
+function Shortcuts(p: { onClose(): void }) {
+  const listMode = useListMode();
   const { os } = readPlatform(window);
-  const sections = shortcutSections({ command: shortcutsUseCommand(os), listMode: p.listMode, prints: !isTouchOs(os) });
+  const sections = shortcutSections({ command: shortcutsUseCommand(os), listMode, prints: !isTouchOs(os) });
   return (
     <Dialog label={T.palette.shortcuts.title} wide onClose={p.onClose}>
       <div className="shortcuts">

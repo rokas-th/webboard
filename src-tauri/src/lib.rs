@@ -54,6 +54,18 @@ fn raise_running_window(app: &tauri::AppHandle) -> tauri::Result<()> {
     let window = app
         .get_webview_window("main")
         .ok_or(tauri::Error::WindowNotFound)?;
+    bring_back(&window)
+}
+
+#[cfg(any(
+    target_os = "macos",
+    all(
+        not(debug_assertions),
+        any(target_os = "linux", target_os = "windows"),
+        not(feature = "store")
+    )
+))]
+fn bring_back<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) -> tauri::Result<()> {
     window.unminimize()?;
     window.show()?;
     window.set_focus()

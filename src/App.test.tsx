@@ -9,9 +9,10 @@ import { SyncManager } from "./sync/manager";
 import { Registry } from "./store/registry";
 import { seededStore } from "./test/shell";
 import { themed } from "./test/theme";
-import { backListenerCount, closeListenerCount, commandsSince, hold, pressBack, requestWindowClose, resetTauri, tauri, windowState } from "./test/tauriMock";
+import { backListenerCount, closeListenerCount, commandsSince, emitFromRust, hold, pressBack, requestWindowClose, resetTauri, tauri, windowState } from "./test/tauriMock";
 import { Dialog } from "./ui/common/Dialog";
 import { clearToasts, Toasts } from "./design/ui/Toast";
+import { SHORTCUTS_ASKED } from "./ui/palette/Shortcuts";
 import { PLACE_KEY } from "./ui/state";
 import { ANDROID_PHONE, IPAD, IPHONE, LINUX, MAC, MAC_DEV_COPY, MAC_STORE, MICROSOFT_STORE, SNAP, WINDOWS, setPlatform } from "./test/platform";
 import { setScreen } from "./test/setup";
@@ -76,6 +77,35 @@ it("the toolbar is the window's drag region and carries the wordmark", async () 
 });
 
 describe("start failure", () => {
+  it("shows the shortcuts the Mac's Help menu asks for while nothing is open yet, and keeps them as the plan opens", async () => {
+    const s = await seededStore(["Alpha"]);
+    resetTauri({ ...s.answers });
+    setPlatform(MAC);
+    spyOpen();
+    const reading = hold("settings_read");
+    render(themed(<App />));
+    await settle();
+    const list = (): number => screen.queryAllByRole("dialog", { name: "Shortcuts" }).length;
+    act(() => emitFromRust(SHORTCUTS_ASKED, null));
+    expect([list(), document.querySelector(".toolbar")]).toEqual([1, null]);
+    await act(async () => reading.resolve({ v: 1, lastRegion: null, names: {}, exampleOffered: true }));
+    await settle();
+    expect([list(), document.querySelector(".toolbar") !== null]).toEqual([1, true]);
+    fireEvent.keyDown(screen.getByRole("dialog", { name: "Shortcuts" }), { key: "Escape" });
+    expect(list()).toBe(0);
+  });
+
+  it("shows the shortcuts the Mac's Help menu asks for beside a failed start", async () => {
+    setPlatform(MAC);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    spyOpen().mockRejectedValueOnce(new AppError("device.io", "Could not read the device id: permission denied."));
+    render(themed(<App />));
+    await settle();
+    expect(document.querySelector(".start-failed")).not.toBeNull();
+    act(() => emitFromRust(SHORTCUTS_ASKED, null));
+    expect(screen.queryAllByRole("dialog", { name: "Shortcuts" })).toHaveLength(1);
+  });
+
   it("device.io offers Try again only", async () => {
     await seededStore(["Alpha"]);
     const failure = new AppError("device.io", "Could not read the device id: permission denied.");
