@@ -26,6 +26,7 @@ import { isClick } from "../timeline/gesture";
 import { BoardLine } from "./BoardLine";
 import { CardBody } from "./Card";
 import { actionRow, liveStep } from "../itemMenu/itemMenu";
+import { useMarkTouch } from "../itemMenu/useMarkTouch";
 import { menuByKey } from "../itemMenu/useRowMenu";
 import { useCardMenu } from "./cardMenu";
 import { useDeleteStep } from "./DeleteStep";
@@ -236,6 +237,7 @@ export function Board(p: { session: PlanSession; readOnly: boolean; filtered: Fi
   const live: ReadonlySet<StepId> = new Set(steps.map((s) => s.id));
   const os = readPlatform(window).os;
 
+  const onMark = useMarkTouch();
   const cards = useCardMenu(p.session, p.readOnly, detail.promote, (item) => movesOf(view, layout, item));
   const touchOs = isTouchOs(os);
 
@@ -382,7 +384,7 @@ export function Board(p: { session: PlanSession; readOnly: boolean; filtered: Fi
 
   const onCardContext = (e: ReactMouseEvent<HTMLElement>, item: ItemId): void => {
     e.preventDefault();
-    if (touchOs && holding.current !== null) return;
+    if ((touchOs && holding.current !== null) || onMark(e.target)) return;
     cards.open(item, e.currentTarget, { x: e.clientX, y: e.clientY });
   };
 

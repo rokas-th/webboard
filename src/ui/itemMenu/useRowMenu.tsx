@@ -9,6 +9,7 @@ import { useDetail } from "../detail/DetailContext";
 import { carriedWith } from "../pick/picks";
 import { useBulkMenu } from "./useBulkMenu";
 import { useItemMenu, type ItemMoves } from "./itemMenu";
+import { useMarkTouch } from "./useMarkTouch";
 import { useGroupMenu } from "./useGroupMenu";
 import { inField, useRowHold, type RowHold } from "./useRowHold";
 
@@ -44,6 +45,7 @@ export function useRowMenu(session: PlanSession, groupRows: boolean, movesOf: (i
   const groups = useGroupMenu(session, readOnly, groupRows, detail.open);
   const one = useItemMenu(session, T.menu.item, readOnly, detail.open, movesOf);
   const many = useBulkMenu(session);
+  const onMark = useMarkTouch();
 
   const open = (item: ItemId, anchor: HTMLElement, at: Point): void => {
     const it = session.view().plan.items.get(item);
@@ -77,7 +79,7 @@ export function useRowMenu(session: PlanSession, groupRows: boolean, movesOf: (i
       onContextMenu: (e) => {
         if (inField(e.target)) return;
         e.preventDefault();
-        if (!hold.touching()) open(item, e.currentTarget, { x: e.clientX, y: e.clientY });
+        if (!hold.touching() && !onMark(e.target)) open(item, e.currentTarget, { x: e.clientX, y: e.clientY });
       },
     }),
     onKey: (e, item) => menuByKey(e, (anchor, at) => open(item, anchor, at)),

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { ItemId } from "../../domain/model";
 import { READ_ONLY } from "../../store/session";
 import { seedPanesClosed } from "../../test/panes";
-import { ANDROID_PHONE, IPAD, setPlatform } from "../../test/platform";
+import { ANDROID_PHONE, ANDROID_TABLET, IPAD, setPlatform } from "../../test/platform";
 import { arrange, ask, childrenOf, choose, eachRowTest, finger, hold, one, phone, planned, prow, ROW, rows, SEED, settle, uiNow, undo, undoInPlan, wide } from "../../test/rowMenus";
 import { setScreen } from "../../test/setup";
 import { shellFor } from "../../test/shell";
@@ -114,6 +114,29 @@ describe("the menu of a List row", () => {
     fireEvent.keyDown(ROW.list("b"), { key: "Enter" });
     const field = one('tr[data-lrow="b"] input[type="text"], tr[data-lrow="b"] input:not([type])');
     expect([ask(field), rows()]).toEqual([true, []]);
+  });
+});
+
+describe("a long press on a row's marks", () => {
+  const MARKS: readonly (readonly [ViewKind, string])[] = [
+    ["list", 'tr[data-lrow="b"] .row-grip'],
+    ["list", 'tr[data-lrow="b"] .pick-box'],
+    ["timeline", '.tl-row[data-row="b"] .pick-box'],
+    ["board", '[data-card="b"] .pick-box'],
+  ];
+
+  it.each(MARKS)("opens no menu in the wide %s by touch on %s, and one with the mouse", async (view, mark) => {
+    setPlatform(ANDROID_TABLET);
+    const t = await planned(view, SEED);
+    act(() => setScreen(1812, 2176));
+    render(withSync(shellFor(t).ui));
+    await settle();
+    const el = one(mark);
+    finger(el, "down");
+    expect([ask(el), rows(), uiNow().selected]).toEqual([false, [], null]);
+    finger(el, "up");
+    act(() => void fireEvent.pointerDown(el, { button: 2, pointerType: "mouse" }));
+    expect([ask(el), rows()[0]]).toEqual([false, "Open"]);
   });
 });
 
