@@ -737,6 +737,20 @@ describe("PhoneShell plans (Step 1)", () => {
     listShows("Beta");
   });
 
+  it("a plan switch takes the Undo of the plan before away", async () => {
+    await seededStore(["Alpha", "Beta"]);
+    const r = await indexOpen();
+    await showIndex(r);
+    fireEvent.click(screen.getByRole("tab", { name: "Board" }));
+    fireEvent.click(screen.getAllByRole("button", { name: /^Add a task to/ })[0]);
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    const undos = (): number => document.querySelectorAll(".toast-offer .button-small").length;
+    expect(undos()).toBeGreaterThan(0);
+    fireEvent.click(within(openPlans()).getByRole("button", { name: "Beta" }));
+    await settle();
+    expect(undos()).toBe(0);
+  });
+
   it("a plan switch clears the List's search", async () => {
     await seededStore(["Alpha", "Beta"]);
     const r = await indexOpen();

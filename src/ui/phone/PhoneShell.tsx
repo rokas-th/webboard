@@ -52,6 +52,7 @@ import { Settings, type SettingsCloser } from "../settings/Settings";
 import { Timeline, usePhoneOutline } from "../timeline/Timeline";
 import { barShown, NO_KEYS } from "../pick/picks";
 import { SelectionBar } from "../pick/SelectionBar";
+import { withdrawPlanActions } from "../planOffers";
 import { usePicks, usePicksLetGo, type PickApi } from "../pick/usePicks";
 import { FirstPlan } from "../shell/FirstPlan";
 import { toastRemoteTrash } from "../trashed";
@@ -444,6 +445,7 @@ export function PhoneShell(p: { registry: Registry; clock: Clock; selection: Pla
   const trash = (id: PlanId): void => void trashOwn(id);
   const moveAll = (ids: readonly PlanId[]): void => moveAllToSpace(p.registry, ids);
   const session = main.k === "open" ? main.session : null;
+  useEffect(() => withdrawPlanActions, [session]);
   const announceMade = useMadeToast(p.registry, p.selection, ui.plan);
   const copyPlan = (): void => {
     if (session === null) throw new Error("PhoneShell: no open plan to duplicate");
