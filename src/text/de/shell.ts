@@ -131,4 +131,8 @@ export const shell: ShellText = {
     installFailed: (version, why) => `WebBoard ${version} konnte nicht installiert werden: ${ended(why)}`,
   },
   app: (version) => `WebBoard ${version}`,
+  firstPlan: {
+    title: "Noch kein Plan",
+    what: "Ein Plan enthält Ihre Aufgaben, Gruppen und Meilensteine. Sie sehen ihn als Timeline, Board oder Liste.",
+  },
 };

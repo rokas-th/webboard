@@ -66,6 +66,7 @@ import { runBulk } from "../pick/bulkRun";
 import { barShown, NO_KEYS, type PressKeys } from "../pick/picks";
 import { usePicks, usePicksLetGo, type Picking } from "../pick/usePicks";
 import { SelectionBar } from "../pick/SelectionBar";
+import { FirstPlan } from "./FirstPlan";
 import { toastRemoteTrash } from "../trashed";
 import { HolidayState } from "./HolidayState";
 import { ListEdge } from "./ListEdge";
@@ -849,6 +850,7 @@ function WideShell(p: WideProps) {
     if (sel === null) {
       return (
         <div className="empty-state">
+          <FirstPlan registry={registry} />
           <div className="empty-actions">
             <NewPlanButton creating={creating} onNew={() => newPlan()} />
             <ExampleButton creating={creating} onExample={newExample} />

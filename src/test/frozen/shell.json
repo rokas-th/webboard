@@ -119,5 +119,7 @@
   "shell.version.installing(\"0.2.0\")": "Installing 0.2.0…",
   "shell.version.checkFailed(\"Disk full.\")": "Could not check for updates: Disk full.",
   "shell.version.installFailed(\"0.2.0\", \"Disk full.\")": "Could not install 0.2.0: Disk full.",
-  "shell.app(\"0.2.0\")": "WebBoard 0.2.0"
+  "shell.app(\"0.2.0\")": "WebBoard 0.2.0",
+  "shell.firstPlan.title": "No plan yet",
+  "shell.firstPlan.what": "A plan holds your tasks, groups and milestones. You see it as a Timeline, a Board or a List."
 }

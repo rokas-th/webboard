@@ -53,6 +53,7 @@ import { Timeline, usePhoneOutline } from "../timeline/Timeline";
 import { barShown, NO_KEYS } from "../pick/picks";
 import { SelectionBar } from "../pick/SelectionBar";
 import { usePicks, usePicksLetGo, type PickApi } from "../pick/usePicks";
+import { FirstPlan } from "../shell/FirstPlan";
 import { toastRemoteTrash } from "../trashed";
 import { ChoiceSheet } from "./ChoiceSheet";
 import { RevertDialog } from "../panel/History";
@@ -322,6 +323,7 @@ function Main(p: {
   if (m.k === "empty") {
     return (
       <div className="empty-state">
+        <FirstPlan registry={p.registry} />
         <div className="empty-actions">
           <NewPlanButton creating={p.files.creating} onNew={() => p.onNew(NEW_PLAN)} />
           <ExampleButton creating={p.files.creating} onExample={p.onExample} />

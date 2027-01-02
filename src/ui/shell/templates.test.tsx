@@ -564,6 +564,10 @@ describe("New plan…", () => {
     await settle();
     const state = document.querySelector<HTMLElement>(".empty-state");
     if (state === null) throw new Error("no empty state");
+    expect([state.firstElementChild?.querySelector("h2")?.textContent, state.firstElementChild?.querySelector("p")?.textContent]).toEqual([
+      "No plan yet",
+      "A plan holds your tasks, groups and milestones. You see it as a Timeline, a Board or a List.",
+    ]);
     openPop();
     expect(popRows()).toEqual(["Empty plan", "From template: Mirror run"]);
     key("Escape");

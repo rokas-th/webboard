@@ -121,6 +121,10 @@ export const shell = {
     installFailed: (version: string, why: string): string => `Could not install ${version}: ${why}`,
   },
   app: (version: string): string => `WebBoard ${version}`,
+  firstPlan: {
+    title: "No plan yet",
+    what: "A plan holds your tasks, groups and milestones. You see it as a Timeline, a Board or a List.",
+  },
 } as const;
 
 export type ShellText = Widen<typeof shell>;

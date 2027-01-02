@@ -24,7 +24,7 @@ import { exportFlow, importFlow } from "../shell/fileFlows";
 import { DEFAULT_LIST_PREFS, writeListPrefs } from "../list/prefs";
 import { BLANK_FILTER } from "../filter/filter";
 import { BLANK_RECORD, readFilter, readSavedViews, updateViews, viewsKey, writeFilter, type SavedView } from "../filter/store";
-import { PLACE_KEY, useUi, type UiState, type ViewKind } from "../state";
+import { forgetLastPlan, PLACE_KEY, useUi, type UiState, type ViewKind } from "../state";
 import { DEFAULT_DEVICE, saveDevice } from "../device";
 import { orderedSides } from "../choices/order";
 import { sideText } from "../choices/describe";
@@ -790,6 +790,23 @@ describe("PhoneShell plans (Step 1)", () => {
     expect(toastTexts()).toEqual(["Restored “Alpha” from the Trash."]);
     expect(within(plansSheet()).queryByRole("region", { name: "Trash" })).toBeNull();
     listShows("Beta");
+  });
+
+  it("says what a plan is while there is none", async () => {
+    await showIndex(await emptyIndex());
+    const first = emptyState()?.firstElementChild;
+    expect([first?.querySelector("h2")?.textContent, first?.querySelector("p")?.textContent]).toEqual([
+      "No plan yet",
+      "A plan holds your tasks, groups and milestones. You see it as a Timeline, a Board or a List.",
+    ]);
+  });
+
+  it("does not say there is no plan when plans are only not open", async () => {
+    await seededStore(["Alpha"]);
+    const r = await indexOpen();
+    forgetLastPlan();
+    await showIndex(r);
+    expect([emptyState() !== null, screen.queryByText("No plan yet")]).toEqual([true, null]);
   });
 
   it("trashing the last open plan reaches the empty state", async () => {

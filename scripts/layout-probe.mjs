@@ -343,6 +343,8 @@ function states() {
   add("empty", "empty", {
     place: null,
     actions: [
+      expect(".empty-state .first-plan h2", "No plan yet"),
+      unclipped(".empty-state .first-plan p"),
       expect(".empty-state button", "New plan"),
       expect(".empty-state button", "Show an example plan"),
       expect(".empty-state button", "Import plan…"),
@@ -5802,7 +5804,7 @@ function states() {
     place: null,
     sizes: "android-phones",
     dialog: true,
-    actions: [expect(".phone-head > button:first-child", "Plans"), count(".phone-plan-name", 0), ...NEVER_SYNCED, count(".empty-actions button", 3), height(".empty-actions button", 44, 44), within_(".empty-actions button", ".empty-state", 3), hitChrome("phoneBars"), click(".phone-head button", "Plans"), still(), hitChrome("sheetHead", "planList")],
+    actions: [expect(".empty-state .first-plan h2", "No plan yet"), inWindow(".empty-state .first-plan"), expect(".phone-head > button:first-child", "Plans"), count(".phone-plan-name", 0), ...NEVER_SYNCED, count(".empty-actions button", 3), height(".empty-actions button", 44, 44), within_(".empty-actions button", ".empty-state", 3), hitChrome("phoneBars"), click(".phone-head button", "Plans"), still(), hitChrome("sheetHead", "planList")],
   });
   add("android/phone/assignees", "mesa-people-android-phone", {
     place: listPlace,
@@ -6464,7 +6466,8 @@ function states() {
   });
   addDe("palette", "mesa", { sizes: "standard-and-smallest", dialog: true, actions: [key("k", "KeyK", 4), expect('.palette[role="dialog"]'), expect(".palette-item .grp", "Bearbeiten"), inWindow(".palette"), wholeWords(".palette", null), ...german(".palette")] });
   addDe("palette/item", "mesa", { sizes: "standard-and-smallest", dialog: true, actions: [key("k", "KeyK", 4), fill(".palette input", "Dome set"), expect(".palette-item .grp", "Wechseln zu"), expect(".palette-item .palette-label", "Dome set"), wholeWords(".palette", null), ...german(".palette", [".palette-label"])] });
-  addDe("empty", "empty", { place: null, sizes: "both", actions: [expect(".empty-state button", "Neuer Plan"), inWindow(".empty-state button"), ...german()] });
+  addDe("phone/first-plan", "empty-ios-phone", { place: null, sizes: "phone-tabbar", actions: [expect(".empty-state .first-plan h2", "Noch kein Plan"), unclipped(".empty-state .first-plan p"), ...german(".first-plan"), reveal(".empty-state button", "Synchronisierung einrichten"), inWindow(".empty-state .empty-actions button:last-child")] });
+  addDe("empty", "empty", { place: null, sizes: "both", actions: [expect(".empty-state .first-plan h2", "Noch kein Plan"), expect(".empty-state button", "Neuer Plan"), inWindow(".empty-state button"), ...german()] });
 
 
   const names = new Set();
