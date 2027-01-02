@@ -496,6 +496,27 @@ describe("touch on the timeline bars", () => {
     expect(uiNow()[0].zoom).toBe("Y");
   });
 
+  it.each(["Y", "M"] as const)("opens the menu of a bar held and lifted inside the slop at zoom %s, and moves it once the finger went further", async (zoom) => {
+    const t = await shown();
+    act(() => uiNow()[1]({ zoom }));
+    const bar = barOf("Review");
+    const x = parseFloat(bar.style.left) + parseFloat(bar.style.width) / 2;
+    const y = rowY("Review");
+    const before = t.session.view().plan;
+    touch(bar, "down", x, y);
+    wait(500);
+    touch(bar, "move", x + 8, y);
+    expect(document.querySelector(".drop-ghost")).toBeNull();
+    touch(bar, "up", x + 9, y);
+    expect([document.querySelector(".context-menu-row")?.textContent, t.session.view().plan === before]).toEqual(["Open", true]);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    touch(bar, "down", x, y);
+    wait(500);
+    touch(bar, "move", x + 60, y);
+    touch(bar, "up", x + 60, y);
+    expect([document.querySelector(".context-menu-row"), t.session.view().plan === before]).toEqual([null, false]);
+  });
+
   it("touchmove is prevented only during a pickup", async () => {
     const t = await shown();
     const y = rowY("Review");

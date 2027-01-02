@@ -242,6 +242,9 @@ function useTouch(p: ChartProps): {
     dragged(pointer);
   };
 
+  const stray = (from: Point, at: Point): void => {
+    if (Math.hypot(at.x - from.x, at.y - from.y) > SLOP_PX) strayed.current = true;
+  };
   const barOf = (item: ItemId): HTMLElement => {
     const bar = [...(root.current?.querySelectorAll<HTMLElement>(BARS) ?? [])].find((b) => barId(b) === item);
     if (bar === undefined) throw new Error(`Timeline: no bar of ${item} to open a menu at`);
@@ -314,8 +317,8 @@ function useTouch(p: ChartProps): {
         } else if (ev.k === "drag") {
           const l = last.current;
           if (l === null) throw new Error("Timeline: a touch drag with no position");
-          if (Math.hypot(l.at.x - l.from.x, l.at.y - l.from.y) > SLOP_PX) strayed.current = true;
-          touch.drag(ev.item, ev.handle, ev.dx, l.from, l.at);
+          stray(l.from, l.at);
+          if (strayed.current || ev.handle === "link") touch.drag(ev.item, ev.handle, ev.dx, l.from, l.at);
         } else {
           picked.current = null;
           const up = lifted.current;
@@ -412,6 +415,8 @@ function useTouch(p: ChartProps): {
           if (asked && touch.has(rest.item)) touch.menu(rest.item, barOf(rest.item), { x: e.clientX, y: e.clientY });
           return;
         }
+        const from = downs.current.get(e.pointerId);
+        if (from !== undefined) stray(from, at);
         const events = live().up(sample(e, at), rowAt(p.mounted, at.y)?.row.id ?? null);
         ended(e.pointerId);
         handle.current(events);

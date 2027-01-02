@@ -600,12 +600,12 @@ export function Timeline(p: { session: PlanSession; filtered: Filtered; outline:
     menu: (item, bar, at) => rowMenu.open(item, bar, at),
     drop: (item, handle, dx, target, rest) => {
       cancel();
-      const intent =
-        handle === "link" ? gestureIntent(geo, { kind: "link", item, dxPx: dx, target: target ?? undefined }) : intentOf(geo, MODE[handle], item, dx);
-      if (intent === null && rest !== null && handle !== "link") {
+      if (rest !== null && handle !== "link") {
         rowMenu.open(item, rest.bar, rest.at);
         return;
       }
+      const intent =
+        handle === "link" ? gestureIntent(geo, { kind: "link", item, dxPx: dx, target: target ?? undefined }) : intentOf(geo, MODE[handle], item, dx);
       if (intent !== null && (handle === "link" ? run(intent) : land(item, intent)) !== null) haptic("light");
     },
     clear: cancel,
