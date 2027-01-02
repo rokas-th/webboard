@@ -1016,6 +1016,7 @@ export const SAMPLES: Samples<typeof en> = {
     ungrouped: PICKED,
     trashed: PICKED,
     leftOut: [[[], "step"], ...LEFT_OUT],
+    gone: [[1], [2]],
     nothingChanged: LEFT_OUT,
     moveCommand: [
       [{ n: 1, groups: false }, 1],

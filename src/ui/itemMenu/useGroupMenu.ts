@@ -2,12 +2,10 @@ import type { ReactNode } from "react";
 import { newItemIntent } from "../../actions/newItem";
 import { goneSet } from "../../domain/derive";
 import type { ItemId } from "../../domain/model";
-import { toast } from "../../design/ui/Toast";
 import { usePlanView, type PlanSession } from "../../store/session";
 import { T } from "../../text";
 import { DELETE } from "../board/text";
 import type { PickSection, Point } from "../common/ContextMenu";
-import { STALE_CONFIRM } from "../common/NativeConfirm";
 import { usePickMenu } from "../common/pickMenu";
 import { showItem } from "../filter/show";
 import { useViewer } from "../filter/useFiltered";
@@ -35,10 +33,6 @@ export function useGroupMenu(session: PlanSession, readOnly: boolean, folds: boo
 
   const newTask = (group: ItemId): void => {
     const now = session.view();
-    if (goneSet(now.plan).has(group)) {
-      toast(STALE_CONFIRM, "bad");
-      return;
-    }
     const built = run(newItemIntent(now, now.today, "task", NEW_NAME.task, { parent: group, after: null }));
     if (built === null) return;
     const id = createdItem(built);
@@ -73,5 +67,5 @@ export function useGroupMenu(session: PlanSession, readOnly: boolean, folds: boo
     }
   };
 
-  return { open: (group, anchor, at) => openOn(menu, view, group, anchor, at, sectionsOf(group), (row) => onChosen(group, row)), node: menu.node };
+  return { open: (group, anchor, at) => openOn(menu, session, view, group, anchor, at, sectionsOf(group), (row) => onChosen(group, row)), node: menu.node };
 }

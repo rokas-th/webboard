@@ -88,6 +88,7 @@ export const pick = {
     if (skipped.length === 0) return "";
     return skipped.length === 1 ? `. ${q(skipped[0].name)} was left out: ${why(skipped, by)}` : `. ${skipped.length} were left out: ${why(skipped, by)}`;
   },
+  gone: (n: number): string => `${items(n)} ${n === 1 ? "was left out because it is" : "were left out because they are"} no longer in the plan`,
   nothingChanged: (skipped: readonly LeftOut[], by: SkippedBy): string => `Nothing was changed: ${why(skipped, by)}.`,
   selectAll: "Select all shown",
   selectSeveral: "Select several",

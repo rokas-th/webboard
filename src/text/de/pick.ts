@@ -84,6 +84,7 @@ export const pick: PickText = {
     if (skipped.length === 0) return "";
     return skipped.length === 1 ? `. ${q(skipped[0].name)} wurde ausgelassen: ${why(skipped, by)}` : `. ${items(skipped.length)} wurden ausgelassen: ${why(skipped, by)}`;
   },
+  gone: (n) => `${items(n)} ${n === 1 ? "wurde ausgelassen, weil er nicht mehr im Plan ist" : "wurden ausgelassen, weil sie nicht mehr im Plan sind"}`,
   nothingChanged: (skipped, by) => `Nichts wurde geändert: ${why(skipped, by)}.`,
   selectAll: "Alle angezeigten auswählen",
   selectSeveral: "Mehrere auswählen",

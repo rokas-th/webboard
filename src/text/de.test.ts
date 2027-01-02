@@ -186,6 +186,8 @@ describe("German sentences about several tasks", () => {
       pick.moved(three, -3, 5),
       pick.assigned(three, "Mira"),
       pick.nothingChanged([group], "assignees"),
+      pick.gone(1),
+      pick.gone(2),
       pick.trashedElsewhere(2),
     ]).toEqual([
       "3 Aufgaben in den Schritt «Später» verschoben; 2 Einträge verschoben, Halt bei «Mast» (erledigt). «Dome» wurde ausgelassen: Der Eintrag hat keine Termine",
@@ -195,6 +197,8 @@ describe("German sentences about several tasks", () => {
       "3 Aufgaben um 3 Arbeitstage nach vorne verschoben",
       "3 Aufgaben «Mira» zugewiesen",
       "Nichts wurde geändert: Gruppen haben keine zuständigen Personen.",
+      "1 Eintrag wurde ausgelassen, weil er nicht mehr im Plan ist",
+      "2 Einträge wurden ausgelassen, weil sie nicht mehr im Plan sind",
       "2 ausgewählte Aufgaben wurden auf einem anderen Gerät in den Papierkorb verschoben. Dort können Sie sie wiederherstellen.",
     ]);
   });

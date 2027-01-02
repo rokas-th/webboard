@@ -77,7 +77,7 @@ function planned(view: PlanView, ids: Ids, edit: BulkEdit): Planned | null {
   }
 }
 
-export function runBulk(session: PlanSession, run: Run["run"], ids: Ids, edit: BulkEdit): Built | null {
+export function runBulk(session: PlanSession, run: Run["run"], ids: Ids, edit: BulkEdit, gone = 0): Built | null {
   const view = session.view();
   const plan = planned(view, ids, edit);
   if (plan === null) {
@@ -88,12 +88,12 @@ export function runBulk(session: PlanSession, run: Run["run"], ids: Ids, edit: B
   const by: SkippedBy = edit.t === "step" ? "step" : "assignees";
   const left = skipped.map((s): LeftOut => ({ name: nameOf(view, s.id), reason: s.reason }));
   if (intent === null) {
-    toast(left.length === 0 ? refusal.nothing : PICK_TEXT.nothingChanged(left, by), "bad");
+    toast([left.length === 0 ? refusal.nothing : PICK_TEXT.nothingChanged(left, by), ...(gone === 0 ? [] : [`${PICK_TEXT.gone(gone)}.`])].join(" "), "bad");
     return null;
   }
   const groups = "items" in intent && edit.t !== "move" && hasGroup(view, intent.items);
   return run(intent, (built) => {
     const pushed = edit.t === "move" ? T.actions.label.pushed(built.preview.movedLater, built.preview.stopped.map((s) => ({ reason: s.reason, name: nameOf(view, s.id) }))) : "";
-    return plan.said({ n: count, groups }) + pushed + PICK_TEXT.leftOut(left, by);
+    return plan.said({ n: count, groups }) + pushed + PICK_TEXT.leftOut(left, by) + (gone === 0 ? "" : `. ${PICK_TEXT.gone(gone)}`);
   });
 }

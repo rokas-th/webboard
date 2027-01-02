@@ -1,14 +1,16 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { clearToasts } from "../../design/ui/Toast";
 import type { ItemId } from "../../domain/model";
 import { READ_ONLY } from "../../store/session";
 import { seedPanesClosed } from "../../test/panes";
 import { ANDROID_PHONE, ANDROID_TABLET, IPAD, setPlatform } from "../../test/platform";
-import { arrange, ask, childrenOf, choose, eachRowTest, finger, hold, one, phone, planned, prow, ROW, rows, SEED, settle, uiNow, undo, undoInPlan, wide } from "../../test/rowMenus";
+import { arrange, ask, childrenOf, choose, eachRowTest, finger, hold, made, one, phone, planned, prow, ROW, rows, SEED, settle, toasts, uiNow, undo, undoInPlan, wide } from "../../test/rowMenus";
 import { setScreen } from "../../test/setup";
 import { shellFor } from "../../test/shell";
 import { tauri } from "../../test/tauriMock";
 import { withSync } from "../../test/withSync";
+import { STALE_CONFIRM } from "../common/NativeConfirm";
 import type { ViewKind } from "../state";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
@@ -83,6 +85,32 @@ describe.each(["list", "timeline"] as const)("the menu of a row in the %s", (vie
     const refused = task.filter((r) => !milestone.includes(r));
     const steps = [...t.session.view().plan.items.keys()];
     expect([steps.length > 0, refused.every((r) => r !== null && !["Open", "Duplicate", "Delete"].includes(r)), refused.length > 0]).toEqual([true, true, true]);
+  });
+
+  it.each(["task", "group"] as const)("says so, whatever is chosen, when the %s has left the plan meanwhile", async (kind) => {
+    const t = await wide(view);
+    const rowOf = (id: ItemId): HTMLElement => (kind === "group" && view === "list" ? one(`tr[data-group-row="outline:${id}"]`) : ROW[view](id));
+    const offered = (): (string | null)[] => {
+      const id = made(t, kind);
+      if (kind === "group" && view === "list") act(() => void t.session.apply({ t: "place", item: "c", parent: id, after: null }));
+      ask(rowOf(id));
+      const all = rows();
+      if (kind === "group" && view === "list") act(() => void t.session.undo());
+      undoInPlan(t);
+      expect(t.session.view().plan.items.has(id)).toBe(false);
+      return all;
+    };
+    const names = offered();
+    const tried = names.map((name, i) => {
+      if (i > 0) offered();
+      const before = t.session.view().plan;
+      if (name === null) throw new Error("a row without a name");
+      choose(name);
+      const got = [rows().length, t.session.view().plan === before, toasts()];
+      act(() => clearToasts());
+      return got;
+    });
+    expect(tried).toEqual(names.map(() => [0, true, [STALE_CONFIRM]]));
   });
 
   it.each([{ key: "ContextMenu" }, { key: "F10", shiftKey: true }])("opens from the focused row with $key", async (init) => {
@@ -214,6 +242,28 @@ describe("the menu in the Timeline", () => {
     finger(bar, "move", x + 300, y);
     finger(bar, "up", x + 300, y);
     expect([rows(), t.session.view().plan.items.get("b")?.schedule?.start === "2026-11-12"]).toEqual([[], false]);
+  });
+});
+
+describe("a held bar", () => {
+  it("says so when its group has left the plan by the time the finger lifts", async () => {
+    setPlatform(ANDROID_PHONE);
+    const t = await planned("timeline", SEED);
+    act(() => setScreen(1812, 2176));
+    render(withSync(shellFor(t).ui));
+    await settle();
+    const id = made(t, "group");
+    act(() => void t.session.apply({ t: "place", item: "c", parent: id, after: null }));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const bar = one(`[data-gbar="${id}"]`);
+    const chart = one(".tl-chart");
+    const at = [parseFloat(bar.style.left) + 10, parseFloat(bar.style.top) + 3] as const;
+    finger(bar, "down", ...at);
+    hold();
+    act(() => void t.session.undo());
+    undoInPlan(t);
+    finger(chart, "up", ...at);
+    expect([t.session.view().plan.items.has(id), rows(), toasts()]).toEqual([false, [], [STALE_CONFIRM]]);
   });
 });
 

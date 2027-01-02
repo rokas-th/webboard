@@ -82,5 +82,7 @@
   "pick.assignCommand({\"n\":1,\"groups\":false}, \"Mira\")": "Assign 1 task to Mira",
   "pick.assignCommand({\"n\":3,\"groups\":false}, \"Mira\")": "Assign 3 tasks to Mira",
   "pick.unassignCommand({\"n\":1,\"groups\":false}, \"Mira\")": "Unassign 1 task from Mira",
-  "pick.unassignCommand({\"n\":3,\"groups\":false}, \"Mira\")": "Unassign 3 tasks from Mira"
+  "pick.unassignCommand({\"n\":3,\"groups\":false}, \"Mira\")": "Unassign 3 tasks from Mira",
+  "pick.gone(1)": "1 item was left out because it is no longer in the plan",
+  "pick.gone(2)": "2 items were left out because they are no longer in the plan"
 }

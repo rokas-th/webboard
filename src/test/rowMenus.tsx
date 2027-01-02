@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
+import { newItemIntent } from "../actions/newItem";
 import { clearToasts } from "../design/ui/Toast";
 import type { ItemId } from "../domain/model";
 import { childrenOf as projected } from "../plan/project";
@@ -136,6 +137,19 @@ export const finger = (el: Element, kind: "down" | "move" | "up", x = 60, y = 60
 };
 
 export const hold = (ms = 500): void => act(() => void vi.advanceTimersByTime(ms));
+
+export const made = (t: TestSession, kind: "task" | "group"): ItemId => {
+  const before = new Set(t.session.view().plan.items.keys());
+  act(() => {
+    const now = t.session.view();
+    t.session.apply(newItemIntent(now, now.today, kind, "Fresh", { parent: null, after: null }));
+  });
+  const id = [...t.session.view().plan.items.keys()].find((x) => !before.has(x));
+  if (id === undefined) throw new Error("nothing was made");
+  return id;
+};
+
+export const toasts = (): (string | null)[] => [...document.querySelectorAll(".toasts .toast")].map((e) => e.textContent);
 
 export const undoInPlan = (t: TestSession): void => {
   act(() => {

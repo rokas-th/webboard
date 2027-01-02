@@ -54,10 +54,14 @@ export function stepSection(steps: readonly Step[], current: StepId | null | und
 
 export const filled = (sections: readonly (PickSection | null)[]): readonly PickSection[] => sections.filter((s): s is PickSection => s !== null && s.rows.length > 0);
 
-export const openOn = (menu: PickMenu, view: PlanView, item: ItemId, anchor: HTMLElement, at: Point, sections: readonly PickSection[], onChosen: (row: string) => void): void => {
+export const openOn = (menu: PickMenu, session: PlanSession, view: PlanView, item: ItemId, anchor: HTMLElement, at: Point, sections: readonly PickSection[], onChosen: (row: string) => void): void => {
   const it = view.plan.items.get(item);
   if (it === undefined) throw new Error(`Menu: asked for item ${item}, which is not in the plan`);
-  menu.openOver(item, anchor, at, sections, onChosen);
+  menu.openOver(item, anchor, at, sections, (row) => {
+    const { plan } = session.view();
+    if (!plan.items.has(item) || (row !== OPEN && goneSet(plan).has(item))) toast(STALE_CONFIRM, "bad");
+    else onChosen(row);
+  });
 };
 
 const stepsFor = (view: PlanView, item: ItemId): readonly Step[] => {
@@ -142,7 +146,7 @@ export function useItemMenu(session: PlanSession, name: string, readOnly: boolea
   const open = (item: ItemId, anchor: HTMLElement, at: Point): void => {
     const held = heldOf(view, item);
     const moves = movesOf(item);
-    openOn(menu, view, item, anchor, at, sectionsOf(item, moves), (row) => onChosen(item, row, held, moves));
+    openOn(menu, session, view, item, anchor, at, sectionsOf(item, moves), (row) => onChosen(item, row, held, moves));
   };
 
   return { open, moveTo, openFor: menu.openFor, node: menu.node };

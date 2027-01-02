@@ -5,7 +5,9 @@ import { linkKey, type Item, type ItemId } from "../../domain/model";
 import { liveLinks } from "../../plan/project";
 import type { PlanView } from "../../store/doc";
 import { T } from "../../text";
+import { toast } from "../../design/ui/Toast";
 import { useBackLayer } from "../common/dismiss";
+import { STALE_CONFIRM } from "../common/NativeConfirm";
 import type { Matcher } from "../search/match";
 import type { SetUi, UiState, Zoom } from "../state";
 import { useDetail } from "../detail/DetailContext";
@@ -412,7 +414,8 @@ function useTouch(p: ChartProps): {
         if (rest !== null && rested) {
           live().cancel(e.pointerId);
           ended(e.pointerId);
-          if (asked && touch.has(rest.item)) touch.menu(rest.item, barOf(rest.item), { x: e.clientX, y: e.clientY });
+          if (asked && !touch.has(rest.item)) toast(STALE_CONFIRM, "bad");
+          else if (asked) touch.menu(rest.item, barOf(rest.item), { x: e.clientX, y: e.clientY });
           return;
         }
         const from = downs.current.get(e.pointerId);

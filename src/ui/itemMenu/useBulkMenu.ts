@@ -47,7 +47,7 @@ export function useBulkMenu(session: PlanSession): BulkMenu {
       const gone = goneSet(session.view().plan);
       const still = ids.filter((id) => session.view().plan.items.has(id) && !gone.has(id));
       if (still.length === 0) toast(STALE_CONFIRM, "bad");
-      else runBulk(session, run, still, editOf(row));
+      else runBulk(session, run, still, editOf(row), ids.length - still.length);
     };
     const heading = PICK_TEXT.what({ n: ids.length, groups: hasGroup(view, ids) });
     const sections = filled([

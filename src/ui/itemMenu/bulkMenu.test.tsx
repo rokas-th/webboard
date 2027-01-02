@@ -2,7 +2,7 @@ import { act, fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { ItemId } from "../../domain/model";
 import { projectBoard } from "../../domain/steps";
-import { ask, childrenOf, choose, eachRowTest, one, ROW, rows, uiNow, undo, wide } from "../../test/rowMenus";
+import { ask, childrenOf, choose, eachRowTest, made, one, ROW, rows, toasts, uiNow, undo, undoInPlan, wide } from "../../test/rowMenus";
 import type { TestSession } from "../../test/session";
 import { useUi } from "../state";
 
@@ -66,6 +66,16 @@ describe.each(["list", "timeline"] as const)("the menu of a selection in the %s"
     expect(childrenOf(t, "g")).toEqual(["m"]);
     undo();
     expect(childrenOf(t, "g")).toEqual(["a", "b", "m"]);
+  });
+
+  it("says how many left the plan meanwhile", async () => {
+    const t = await wide(view);
+    const fresh = made(t, "task");
+    pick("a", "b", fresh);
+    ask(ROW[view]("a"));
+    undoInPlan(t);
+    choose("Delete");
+    expect([childrenOf(t, "g"), toasts()]).toEqual([["m"], ["2 tasks moved to the Trash. 1 item was left out because it is no longer in the plan. Undo brings them back."]]);
   });
 
   it("selects the one task it is asked for outside the selection", async () => {
