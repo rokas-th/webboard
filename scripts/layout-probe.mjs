@@ -1368,6 +1368,10 @@ function states() {
   add("select/narrow", "mesa", { place: listPlace, sizes: "sheet-desk", actions: [...picks("t2"), ...pickedAre(1), click(BOX("t3")), ...pickedAre(2), count(".inspector-overlay-layer", 0), ...selbarPlaced] });
   const PAPER = { v: 1, mode: "fixed", active: "paper", dark: "cyberdeck", light: "daylight", mine: [] };
   const onPaper = count('html[data-scheme="light"]', 1);
+  const pickedRows = ["group Move to", "Now ✓", "Next", "Later", "Done", "group Assign", "Mira Okafor", "Ole Berg", "Ana Ruiz", "Delete"];
+  const pickedMenu = (on, rows = pickedRows) => [context(on), expect(".context-menu-heading", "3 tasks"), htmlMenu(rows), count(".menu-close", 1), inWindow(".context-menu"), uncovered(".menu-close"), uncovered(BULK_ROW), count(".selbar", 1)];
+  add("select/row-menu/list", "mesa-people", { place: listPlace, sizes: "standard-and-smallest", actions: [...threePicked, ...pickedMenu(ROW_NAME("t2"))] });
+  add("select/row-menu/list/android", "mesa-people-android-pad", { place: listPlace, sizes: "android-tablets", actions: [...threePicked, ...pickedMenu(ROW_NAME("t2")), { hit44: [BULK_ROW, ".menu-close"] }] });
   add("select/list/light", "mesa-people", { place: listPlace, sizes: "standard", theme: PAPER, actions: [onPaper, ...threePicked, click(BULK("assign")), ...bulkMenu("Assign to", null), uncovered(BULK_ROW)] });
   add("list/edit/light", "mesa-people", { place: listPlace, sizes: "smallest", theme: PAPER, list: byHand, actions: [onPaper, ...nameOpened, fill(EDITOR, ""), key("Enter", "Enter"), expect(`${NOTICE} [role="alert"]`), inWindow(NOTICE), uncovered(`${NOTICE} button`)] });
   add("select/read-only", "share-viewer", { place: listPlace, sizes: "smallest", net: { ws: "silent" }, actions: [viewExpect("list"), expect(".filter-bar"), count(".pick-box", 0), count("[data-select-mode]", 0), count("table.list.rows-pick", 0)] });
@@ -2866,6 +2870,8 @@ function states() {
     sizes: "standard",
     actions: [viewExpect("timeline"), clickWith(BAR("t3"), 0), clickWith(BAR("t5"), 4), ...linesPicked(2), still(), style(`${BAR("t3")} .nub`, "opacity", "0"), count(".tl-links path.hot", 0), ...onTray],
   });
+  add("select/row-menu/timeline", "mesa-people", { place: timelinePlace, sizes: "standard-and-smallest", actions: [...threeLines, ...pickedMenu('.tl-row[data-row="t2"] .name')] });
+  add("select/row-menu/timeline-over-bar", "mesa-people", { place: timelinePlace, sizes: "smallest", actions: [...threeLines, ...pickedMenu('.tl-row[data-row="t4"] .name')] });
   add("select/timeline/three/ipad", "mesa-ios-pad", { place: timelinePlace, sizes: "ipad-11-portrait", actions: [...threeLines, count(".inspector-overlay-layer", 0), ...outlineMarks(44), SELECT_HITS] });
   add("select/timeline/three/android", "mesa-android-pad", { place: timelinePlace, sizes: "android-tablet-portrait", actions: [...threeLines, count(".inspector-overlay-layer", 0), ...outlineMarks(44), SELECT_HITS] });
   const LAST_LINE = ".tl-rows > .tl-row:last-child";
@@ -6379,6 +6385,7 @@ function states() {
   addDe("select/bar/ipad-narrow", "mesa-ios-pad", { place: listPlace, sizes: "ipad-narrow-min", actions: [...picks("t2", "t3", "t4"), ...deSelPlaced, { hit44: [".selbar button"] }, ...deSelbar(3)] });
   addDe("select/bar/timeline", "mesa", { sizes: "smallest", actions: [viewExpect("timeline"), ...["t2", "t3"].map((id) => click(LINE_MARK(id))), endsAbove(".selbar", ".tray"), ...deSelPlaced, ...deSelbar(2)] });
   addDe("select/mode", "mesa", { place: listPlace, sizes: "smallest", actions: [viewExpect("list"), click(".filter-bar [data-select-mode]", "Auswählen"), expect(".filter-bar [data-select-mode]", "Auswahl beenden"), inWindow(".filter-bar button"), uncovered(".filter-bar button"), ...german(".filter-bar, .list-status")] });
+  addDe("select/row-menu", "mesa-people", { place: listPlace, sizes: "smallest", actions: [...picks("t2", "t3"), context(ROW_NAME("t2")), expect(".context-menu-heading", "2 Aufgaben"), inWindow(".context-menu"), ...german(".context-menu", ["[role=menuitemcheckbox]"])] });
   addDe("select/dates-menu", "mesa", { place: listPlace, sizes: "smallest", actions: [...picks("t2", "t3"), click(BULK("dates")), ...bulkMenu("Um Arbeitstage verschieben", ["1 Woche nach vorne", "1 Tag nach vorne", "1 Tag nach hinten", "1 Woche nach hinten", "2 Wochen nach hinten"]), uncovered(BULK_ROW), ...german(".context-menu")] });
   const dePhonePicked = [click(PHONE_SELECT, "Auswählen"), expect(PHONE_SELECT, "Auswahl beenden"), oneLine(".phone-filter"), click(PROW("t2")), click(PROW("t3"))];
   addDe("select/bar/phone", "mesa-ios-phone", { place: listPlace, sizes: "phones", list: byHand, actions: [...dePhonePicked, endsAbove(".phone-main", ".selbar"), { hit44: [".selbar button", ".phone-filter button"] }, wholeWords(".phone-filter", null), ...deSelbar(2)] });

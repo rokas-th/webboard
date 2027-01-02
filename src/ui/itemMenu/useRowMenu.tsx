@@ -6,6 +6,8 @@ import type { Point } from "../common/ContextMenu";
 import { pointBelow } from "../common/pickMenu";
 import { useReadOnly } from "../common/readOnly";
 import { useDetail } from "../detail/DetailContext";
+import { carriedWith } from "../pick/picks";
+import { useBulkMenu } from "./useBulkMenu";
 import { useItemMenu, type ItemMoves } from "./itemMenu";
 import { inField, useRowHold, type RowHold } from "./useRowHold";
 
@@ -32,10 +34,16 @@ export function useRowMenu(session: PlanSession, movesOf: (item: ItemId) => Item
   const detail = useDetail();
   const readOnly = useReadOnly(session);
   const one = useItemMenu(session, T.menu.item, readOnly, detail.open, movesOf);
+  const many = useBulkMenu(session);
 
   const open = (item: ItemId, anchor: HTMLElement, at: Point): void => {
     const it = session.view().plan.items.get(item);
     if (it === undefined) throw new Error(`Row menu: no item ${item}`);
+    const set = detail.pick === null ? null : carriedWith(detail.pick.picks, item);
+    if (set !== null) {
+      many.open(set, item, anchor, at);
+      return;
+    }
     const group = it.kind === "group";
     if (group) return;
     onChoosing(item);
@@ -69,6 +77,7 @@ export function useRowMenu(session: PlanSession, movesOf: (item: ItemId) => Item
     node: (
       <>
         {one.node}
+        {many.node}
       </>
     ),
   };
