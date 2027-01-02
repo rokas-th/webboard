@@ -1,3 +1,4 @@
+import { num } from "../plural";
 import type { Widen } from "../widen";
 
 export interface PrintedSay {
@@ -19,6 +20,22 @@ export const print = {
     const conflicts = p.conflicts === 0 ? "" : ` · ${p.conflicts} ${p.conflicts === 1 ? "conflict" : "conflicts"}`;
     return `${range}printed ${p.on}${conflicts}`;
   },
+  dialog: {
+    title: "Print plan",
+    page: "Page",
+    landscape: "Landscape",
+    portrait: "Portrait",
+    columns: "Columns",
+    dates: "Start and end",
+    content: "Content",
+    chart: "Timeline bars",
+    wrap: "Show long names in full",
+    folded: "Leave out what is folded",
+    preview: "Preview of the first page",
+    onePage: "Everything fits on one page.",
+    firstPage: (rows: number): string => `The preview shows only the first page. All ${num("en", rows)} rows are printed.`,
+  },
+  foldedLeftOut: (groups: number): string => `Without the contents of ${num("en", groups)} folded ${groups === 1 ? "group" : "groups"}`,
 } as const;
 
 export type PrintText = Widen<typeof print>;

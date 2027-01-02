@@ -577,6 +577,8 @@ export const SAMPLES: Samples<typeof en> = {
   print: {
     quarter: [[1], [4]],
     withYear: [["Jan", 2027]],
+    dialog: { firstPage: [[1234]] },
+    foldedLeftOut: [[1], [3]],
     printed: [
       [{ range: null, on: "23 Nov", conflicts: 0 }],
       [{ range: { from: "9 Nov", to: "4 Jan 2027" }, on: "23 Nov", conflicts: 1 }],

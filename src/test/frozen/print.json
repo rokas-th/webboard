@@ -9,5 +9,20 @@
   "print.withYear(\"Jan\", 2027)": "Jan 2027",
   "print.printed({\"range\":null,\"on\":\"23 Nov\",\"conflicts\":0})": "printed 23 Nov",
   "print.printed({\"range\":{\"from\":\"9 Nov\",\"to\":\"4 Jan 2027\"},\"on\":\"23 Nov\",\"conflicts\":1})": "9 Nov → 4 Jan 2027 · printed 23 Nov · 1 conflict",
-  "print.printed({\"range\":{\"from\":\"9 Nov\",\"to\":\"4 Jan 2027\"},\"on\":\"23 Nov\",\"conflicts\":2})": "9 Nov → 4 Jan 2027 · printed 23 Nov · 2 conflicts"
+  "print.printed({\"range\":{\"from\":\"9 Nov\",\"to\":\"4 Jan 2027\"},\"on\":\"23 Nov\",\"conflicts\":2})": "9 Nov → 4 Jan 2027 · printed 23 Nov · 2 conflicts",
+  "print.dialog.title": "Print plan",
+  "print.dialog.page": "Page",
+  "print.dialog.landscape": "Landscape",
+  "print.dialog.portrait": "Portrait",
+  "print.dialog.columns": "Columns",
+  "print.dialog.dates": "Start and end",
+  "print.dialog.content": "Content",
+  "print.dialog.chart": "Timeline bars",
+  "print.dialog.wrap": "Show long names in full",
+  "print.dialog.folded": "Leave out what is folded",
+  "print.dialog.preview": "Preview of the first page",
+  "print.dialog.onePage": "Everything fits on one page.",
+  "print.dialog.firstPage(1234)": "The preview shows only the first page. All 1,234 rows are printed.",
+  "print.foldedLeftOut(1)": "Without the contents of 1 folded group",
+  "print.foldedLeftOut(3)": "Without the contents of 3 folded groups"
 }

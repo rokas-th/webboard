@@ -2460,6 +2460,42 @@ describe("Shell: print (product-8)", () => {
     });
   };
 
+  const printDialog = (): HTMLElement | null => screen.queryByRole("dialog", { name: "Print plan" });
+  const goPrint = (): void => {
+    const box = printDialog();
+    if (box === null) throw new Error("no print dialog");
+    fireEvent.click(within(box).getByRole("button", { name: "Print…" }));
+  };
+
+  it("asks first: Print opens the dialog and nothing prints on Cancel", async () => {
+    const t = await made(MESA_SEED);
+    render(withSync(shellFor(t).ui));
+    await settle();
+    pressPrint();
+    await settle();
+    const box = printDialog();
+    if (box === null) throw new Error("no print dialog");
+    expect([printSheet(), vi.mocked(printNow).mock.calls]).toEqual([null, []]);
+    fireEvent.click(within(box).getByRole("button", { name: "Cancel" }));
+    expect([printDialog(), vi.mocked(printNow).mock.calls]).toEqual([null, []]);
+  });
+
+  it("prints with what the dialog shows, portrait and its columns too", async () => {
+    const t = await made(MESA_SEED);
+    render(withSync(shellFor(t).ui));
+    await settle();
+    pressPrint();
+    await settle();
+    const box = printDialog();
+    if (box === null) throw new Error("no print dialog");
+    fireEvent.click(within(box).getByRole("radio", { name: "Portrait" }));
+    fireEvent.click(within(box).getByRole("checkbox", { name: "Timeline bars" }));
+    goPrint();
+    await settle();
+    expect(vi.mocked(printNow).mock.calls).toEqual([["macos", "portrait"]]);
+    expect([printDialog(), printSheet()?.querySelector("style")?.textContent, printSheet()?.querySelector(".print-chart")]).toEqual([null, "@page { size: portrait; margin: 12mm; }", null]);
+  });
+
   it("mounts the sheet before printNow runs, keeps it while printing, and unmounts it on afterprint", async () => {
     const t = await made(MESA_SEED);
     const { ui } = shellFor(t);
@@ -2472,7 +2508,9 @@ describe("Shell: print (product-8)", () => {
     });
     pressPrint();
     await settle();
-    expect(vi.mocked(printNow).mock.calls).toEqual([["macos"]]);
+    goPrint();
+    await settle();
+    expect(vi.mocked(printNow).mock.calls).toEqual([["macos", "landscape"]]);
     expect(mountedAtCall).toEqual([true]);
     expect(printSheet()?.querySelector("h1")?.textContent).toBe(t.session.view().plan.name);
     act(() => {
@@ -2488,7 +2526,11 @@ describe("Shell: print (product-8)", () => {
     await settle();
     pressPrint();
     await settle();
+    goPrint();
+    await settle();
     pressPrint();
+    await settle();
+    goPrint();
     await settle();
     expect(vi.mocked(printNow)).toHaveBeenCalledTimes(2);
     expect(document.body.querySelectorAll(":scope > .print-sheet")).toHaveLength(1);
@@ -2503,9 +2545,11 @@ describe("Shell: print (product-8)", () => {
     await settle();
     pressPrint();
     await settle();
-    expect([vi.mocked(printNow).mock.calls.length, printSheet(), toastTexts()]).toEqual([0, null, ["No task fits the filter, so there is nothing to print."]]);
+    expect([vi.mocked(printNow).mock.calls.length, printDialog(), printSheet(), toastTexts()]).toEqual([0, null, null, ["No task fits the filter, so there is nothing to print."]]);
     act(() => writeFilter(window.localStorage, plan, { ...BLANK_RECORD, filter: { ...BLANK_FILTER, values: [{ f: "kind", v: "milestone" }] } }));
     pressPrint();
+    await settle();
+    goPrint();
     await settle();
     expect(vi.mocked(printNow)).toHaveBeenCalledTimes(1);
     const items = t.session.view().plan.items;
@@ -2521,6 +2565,8 @@ describe("Shell: print (product-8)", () => {
     vi.mocked(printNow).mockRejectedValueOnce(new AppError("print.failed", "Could not open the print dialog: the window did not answer."));
     pressPrint();
     await settle();
+    goPrint();
+    await settle();
     expect(printSheet()).toBeNull();
     expect(toastTexts()).toContain("Could not open the print dialog: the window did not answer.");
   });
@@ -2533,7 +2579,9 @@ describe("Shell: print (product-8)", () => {
     fireEvent.click(menuToggle());
     fireEvent.click(within(screen.getByRole("menu", { name: "Plan" })).getByRole("menuitem", { name: "Print…" }));
     await settle();
-    expect(vi.mocked(printNow).mock.calls).toEqual([[platform]]);
+    goPrint();
+    await settle();
+    expect(vi.mocked(printNow).mock.calls).toEqual([[platform, "landscape"]]);
     expect(screen.queryByRole("menu")).toBeNull();
   });
 
@@ -2556,7 +2604,7 @@ describe("Shell: print (product-8)", () => {
     pressPrint();
     await settle();
     expect(printNow).not.toHaveBeenCalled();
-    expect(printSheet()).toBeNull();
+    expect([printSheet(), printDialog()]).toEqual([null, null]);
   });
 });
 

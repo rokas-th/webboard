@@ -21,7 +21,8 @@ export type DialogState =
   | { t: "save-view" }
   | { t: "item" }
   | { t: "share-join" }
-  | { t: "share-people" };
+  | { t: "share-people" }
+  | { t: "print" };
 
 export type ShellKind = "phone" | "wide";
 
@@ -33,6 +34,7 @@ const DIALOG_SHELLS: Readonly<Record<DialogState["t"], readonly ShellKind[]>> = 
   item: ["wide"],
   "share-join": ["wide"],
   "share-people": ["wide"],
+  print: ["wide"],
 };
 
 export const dialogIn = (shell: ShellKind, dialog: DialogState | null): DialogState | null => (dialog !== null && DIALOG_SHELLS[dialog.t].includes(shell) ? dialog : null);

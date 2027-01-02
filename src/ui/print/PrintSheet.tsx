@@ -1,152 +1,119 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
-import { fmtNear, toDay, toIso, type DateStyle, type Day } from "../../domain/dates";
-import type { Item, ItemId } from "../../domain/model";
-import { liveLinks } from "../../plan/project";
-import type { PlanView } from "../../store/doc";
-import { T } from "../../text";
-import { conflictSuccessor, countedConflicts } from "../choices/HeadCounts";
+import type { ItemId } from "../../domain/model";
 import { useDateStyle, useDevice } from "../DeviceProvider";
-import { printedFilter } from "../filter/text";
 import type { Filtered } from "../filter/useFiltered";
-import { saidParts } from "../filter/values";
-import { statusLabel } from "../list/groups";
-import { STATUS_TEXT } from "../list/text";
-import { derivedStatus } from "../status";
-import { depsOf } from "../list/columns";
-import { HEADING } from "../panel/linkText";
-import { fitSpan } from "../timeline/geometry";
-import { pct, printRows, printScale, type PrintRow } from "./sheet";
+import { layoutOf, type ColumnId, type PrintLayout, type PrintLine } from "./layout";
+import { pageRule, type PrintOptions } from "./options";
+import { pct } from "./sheet";
 
-const HEADS: readonly (readonly [string, string])[] = [
-  [T.print.item, "print-item"],
-  [T.print.start, "print-date"],
-  [T.print.end, "print-date"],
-  [T.print.days, "print-days"],
-  [T.print.status, "print-status"],
-  [HEADING.waits, "print-deps"],
-];
+const WRAPS: ReadonlySet<ColumnId> = new Set(["item", "person", "step", "waits"]);
 
-const INDENT_MM = 4;
-
-const itemOf = (view: PlanView, id: ItemId): Item => {
-  const it = view.plan.items.get(id);
-  if (it === undefined) throw new Error(`Print: no item ${id}`);
-  return it;
-};
-
-const conflictsOn = (view: PlanView, rows: readonly PrintRow[]): number => {
-  const printed = new Set(rows.map((r) => r.id));
-  return countedConflicts(view).filter((c) => printed.has(conflictSuccessor(view, c))).length;
-};
-
-function subtitle({ ctx, match }: Filtered, rows: readonly PrintRow[], style: DateStyle): string {
-  const { view } = ctx;
-  const conflicts = match === null ? countedConflicts(view).length : conflictsOn(view, rows);
-  const spans = rows.flatMap((r) => (r.span === null || (match !== null && r.kind === "group") ? [] : [r.span]));
-  const near = (d: Day): string => fmtNear(toIso(d), view.today, style);
-  const range = spans.length === 0 ? null : { from: near(Math.min(...spans.map((s) => s.start))), to: near(Math.max(...spans.map((s) => s.end))) };
-  return T.print.printed({ range, on: fmtNear(view.today, view.today, style), conflicts });
+export function usePrintLayout(filtered: Filtered, options: PrintOptions, collapsed: ReadonlySet<ItemId>): PrintLayout {
+  const style = useDateStyle();
+  const week = useDevice().prefs.week;
+  return useMemo(() => layoutOf(filtered, options, collapsed, style, week), [filtered, options, collapsed, style, week]);
 }
 
-function Bar(p: { row: PrintRow; done: boolean; first: Day; days: number }) {
-  const span = p.row.span;
+function Bar({ line, first, days }: { line: PrintLine; first: number; days: number }) {
+  const { span, kind } = line;
   if (span === null) return null;
-  const done = p.done ? " done" : "";
-  if (p.row.kind === "milestone") {
+  const done = line.done ? " done" : "";
+  const left = `${pct(span.start, first, days)}%`;
+  if (kind === "milestone") {
     return (
-      <span className={`print-ms${done}`} style={{ left: `${pct(span.start, p.first, p.days)}%` }}>
+      <span className={`print-ms${done}`} style={{ left }}>
         ◆
       </span>
     );
   }
-  return (
-    <span
-      className={`print-bar${p.row.kind === "group" ? " group" : done}`}
-      style={{ left: `${pct(span.start, p.first, p.days)}%`, width: `${((span.end - span.start + 1) / p.days) * 100}%` }}
-    />
-  );
+  return <span className={`print-bar${kind === "group" ? " group" : done}`} style={{ left, width: `${((span.end - span.start + 1) / days) * 100}%` }} />;
 }
 
-function SheetBody({ filtered }: { filtered: Filtered }) {
-  const { ctx, record, match, count } = filtered;
-  const { view } = ctx;
-  const style = useDateStyle();
-  const week = useDevice().prefs.week;
-  const rows = printRows(view, match);
-  const links = liveLinks(view.plan);
-  const { first, last } = fitSpan(view);
-  const days = last - first + 1;
-  const today = toDay(view.today);
-  const todayLine = today >= first && today <= last ? <span className="print-today" style={{ left: `${pct(today, first, days)}%` }} /> : null;
-  const near = (d: Day): string => fmtNear(toIso(d), view.today, style);
-  const line = (r: PrintRow) => {
-    const it = itemOf(view, r.id);
-    const group = r.kind === "group";
-    const milestone = r.kind === "milestone";
-    const status = group ? null : statusLabel(view, r.id);
-    return (
-      <tr key={r.id} data-prow={r.id} className={group ? "print-group" : undefined}>
-        <td>
-          <span className="print-name" style={{ paddingLeft: `${r.depth * INDENT_MM}mm` }}>
-            {milestone ? `◆ ${it.name}` : it.name}
-          </span>
-        </td>
-        <td>{r.span === null ? "" : near(r.span.start)}</td>
-        <td>{r.span === null || milestone ? "" : near(r.span.end)}</td>
-        <td>{group || milestone || it.schedule === null ? "" : it.schedule.dur}</td>
-        <td>{status === null ? "" : STATUS_TEXT[status]}</td>
-        <td>{group ? "" : depsOf(view, links, r.id)}</td>
-        <td className="print-chart">
+export function SheetBody({ layout, wrap, limit }: { layout: PrintLayout; wrap: boolean; limit?: number }) {
+  const { columns, lines, first, days, today, ticks } = layout;
+  const total = columns.reduce((sum, c) => sum + c.mm, 0);
+  const cell = (line: PrintLine, id: ColumnId) => {
+    if (id === "chart") {
+      return (
+        <td key={id} className="print-chart">
+          {today !== null && <span className="print-today" style={{ left: `${pct(today, first, days)}%` }} />}
           <div className="print-track">
-            {todayLine}
-            <Bar row={r} done={!group && derivedStatus(view, r.id, "PrintSheet") === "done"} first={first} days={days} />
+            <Bar line={line} first={first} days={days} />
           </div>
         </td>
-      </tr>
+      );
+    }
+    if (id === "item") {
+      return (
+        <td key={id} className="print-text">
+          <span className="print-name" style={{ paddingLeft: `${line.indent}mm` }}>
+            {line.text.item}
+          </span>
+        </td>
+      );
+    }
+    return (
+      <td key={id} className={WRAPS.has(id) ? "print-text" : undefined}>
+        {line.text[id]}
+      </td>
     );
   };
   return (
-    <>
-      <h1>{view.plan.name}</h1>
-      <p className="print-sub">{subtitle(filtered, rows, style)}</p>
-      {match !== null && <p className="print-sub">{printedFilter(saidParts(ctx, record.filter), count.shown, count.total)}</p>}
+    <div className={wrap ? "print-body" : "print-body print-one-line"}>
+      <h1>{layout.title}</h1>
+      {layout.subtitles.map((text) => (
+        <p key={text} className="print-sub">
+          {text}
+        </p>
+      ))}
       <table className="print-table">
         <thead>
           <tr>
-            {HEADS.map(([h, cls], n) => (
-              <th key={n} className={cls}>
-                {h}
+            {columns.map((c) => (
+              <th key={c.id} className={c.id === "chart" ? "print-chart" : undefined} style={{ width: `${(c.mm / total) * 100}%` }}>
+                {c.id === "chart" ? (
+                  <div className="print-scale">
+                    {ticks.map((t) => (
+                      <span key={t.at} className="print-tick" style={{ left: `${pct(t.at, first, days)}%` }}>
+                        {t.label}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  c.head
+                )}
               </th>
             ))}
-            <th className="print-chart">
-              <div className="print-scale">
-                {printScale(first, last, week, style).map((t) => (
-                  <span key={t.at} className="print-tick" style={{ left: `${pct(t.at, first, days)}%` }}>
-                    {t.label}
-                  </span>
-                ))}
-              </div>
-            </th>
           </tr>
         </thead>
-        <tbody>{rows.map(line)}</tbody>
+        <tbody>
+          {lines.slice(0, limit ?? lines.length).map((line) => (
+            <tr key={line.id} data-prow={line.id} className={line.kind === "group" ? "print-group" : undefined}>
+              {columns.map((c) => cell(line, c.id))}
+            </tr>
+          ))}
+        </tbody>
       </table>
-    </>
+    </div>
   );
 }
 
-export function PrintSheet(p: { filtered: Filtered; onDone(): void }) {
+export function PrintSheet(p: { filtered: Filtered; options: PrintOptions; collapsed: ReadonlySet<ItemId>; onDone(): void }) {
   const done = useRef(p.onDone);
-  done.current = p.onDone;
+  const layout = usePrintLayout(p.filtered, p.options, p.collapsed);
   useEffect(() => {
-    const after = (): void => done.current();
-    window.addEventListener("afterprint", after);
-    return () => window.removeEventListener("afterprint", after);
+    done.current = p.onDone;
+  });
+  useEffect(() => {
+    const onAfter = (): void => done.current();
+    window.addEventListener("afterprint", onAfter);
+    return () => window.removeEventListener("afterprint", onAfter);
   }, []);
   return createPortal(
     <div className="print-sheet">
-      <SheetBody filtered={p.filtered} />
+      <style>{pageRule(p.options.orientation)}</style>
+      <SheetBody layout={layout} wrap={p.options.wrap} />
     </div>,
     document.body,
   );

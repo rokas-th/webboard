@@ -42,6 +42,7 @@ export const INTERNAL_CODES: ReadonlySet<string> = new Set([
   "menu.token",
   "menu.unreachable",
   "platform.mismatch",
+  "print.orientation",
   "probe.io",
   "probe.no_controller",
   "probe.off_main",

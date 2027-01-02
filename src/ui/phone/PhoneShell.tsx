@@ -91,6 +91,7 @@ function PlanDialog(p: { session: PlanSession; filtered: Filtered; dialog: Dialo
     case "item":
     case "share-join":
     case "share-people":
+    case "print":
       throw new Error(`PhoneShell cannot show dialog ${d.t}`);
   }
 }

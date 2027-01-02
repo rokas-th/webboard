@@ -1,10 +1,11 @@
 import { call } from "../../services/ipc";
 import type { DeviceInfo } from "../../store/registry";
+import type { Orientation } from "./options";
 
-export async function printNow(platform: DeviceInfo["platform"]): Promise<void> {
+export async function printNow(platform: DeviceInfo["platform"], orientation: Orientation): Promise<void> {
   switch (platform) {
     case "macos":
-      await call<null>("print_window");
+      await call<null>("print_window", { orientation });
       return;
     case "linux":
     case "windows":

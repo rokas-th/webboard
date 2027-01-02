@@ -181,7 +181,7 @@ const styled = new Set(sheet.rules.flatMap((r) => (r.selector.match(/\.[A-Za-z][
 
 describe("every class the stylesheets style", () => {
   it("reads the sources and sheets it is asserting against", () => {
-    expect(Object.keys(SHEETS).sort()).toEqual(["../design/base.css", "../design/controls.css", "../design/ios.css", "../design/settings.css", "../design/shell.css", "../design/theme.css", "../design/tokens.css", "./base.css", "./board.css", "./calendar.css", "./choices.css", "./detail.css", "./filter.css", "./list.css", "./palette.css", "./panel.css", "./people.css", "./phone.css", "./pick.css", "./print.css", "./settings.css", "./share.css", "./sheet.css", "./shell.css", "./sync.css", "./table.css", "./timeline.css"]);
+    expect(Object.keys(SHEETS).sort()).toEqual(["../design/base.css", "../design/controls.css", "../design/ios.css", "../design/settings.css", "../design/shell.css", "../design/theme.css", "../design/tokens.css", "./base.css", "./board.css", "./calendar.css", "./choices.css", "./detail.css", "./filter.css", "./list.css", "./palette.css", "./panel.css", "./people.css", "./phone.css", "./pick.css", "./print-dialog.css", "./print.css", "./settings.css", "./share.css", "./sheet.css", "./shell.css", "./sync.css", "./table.css", "./timeline.css"]);
     expect(Object.keys(SOURCES).length).toBeGreaterThan(40);
     expect(CODE.length).toBeGreaterThan(100000);
     expect(styled.size).toBeGreaterThan(60);
@@ -465,6 +465,11 @@ describe("the Cyberdeck look", () => {
       ".outline-strip": ".tl-frame",
       ".tl-over": ".tl-frame",
       ".outline-strip::before": ".outline-strip",
+      ".print-paper": ".print-desk",
+      ".print-bar": ".print-track",
+      ".print-ms": ".print-track",
+      ".print-today": ".print-table td.print-chart",
+      ".print-tick": ".print-scale",
     };
     const positioned = ["relative", "absolute", "sticky"];
     const absolute = sheet.rules.filter((r) => r.decls["position"] === "absolute" && r.conditions.length === 0).map((r) => r.selector);
@@ -1072,30 +1077,39 @@ describe("the Cyberdeck look", () => {
     expect(chip).toEqual([[0, "pan-x pan-y"]]);
   });
 
+  const onPaper = (sel: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 0).map((r) => r.decls));
+
   it("hides the print sheet on screen and only the app when printing, on a landscape page (product-8)", () => {
     const under = (sel: string, media: string): Decls =>
       Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 1 && r.conditions[0] === media).map((r) => r.decls));
     expect(under(".print-sheet", "@media screen")["display"]).toBe("none");
     expect(under("#root", "@media print")["display"]).toBe("none");
     expect(under(".print-sheet", "@media print")["display"]).toBe("block");
-    expect(under(".print-sheet", "@media print")["print-color-adjust"]).toBe("exact");
+    expect(under("body > :not(.print-sheet)", "@media print")["display"]).toBe("none");
+    expect(onPaper(".print-body")["print-color-adjust"]).toBe("exact");
     const page = under("html", "@media print");
     expect([page["height"], page["overflow"], page["background"]]).toEqual(["auto", "visible", "#FFFFFF"]);
     expect(under("body", "@media print")).toEqual(page);
-    expect(under(".print-table thead", "@media print")["display"]).toBe("table-header-group");
-    expect(under(".print-table tr", "@media print")["break-inside"]).toBe("avoid");
-    expect(under(".print-table tr.print-group", "@media print")["break-after"]).toBe("avoid");
+    expect(onPaper(".print-table thead")["display"]).toBe("table-header-group");
+    expect(onPaper(".print-table tr")["break-inside"]).toBe("avoid");
+    expect(onPaper(".print-table tr.print-group")["break-after"]).toBe("avoid");
     expect(SHEETS["./print.css"].replace(/\s+/g, " ")).toContain("@page { size: landscape; margin: 12mm; }");
-    expect(sheet.rules.filter((r) => r.selector.includes("print-") && !r.conditions.some((c) => c === "@media print" || c === "@media screen"))).toEqual([]);
+    expect(sheet.rules.filter((r) => r.selector.startsWith(".print-sheet") && !r.conditions.some((c) => c === "@media print" || c === "@media screen"))).toEqual([]);
+  });
+
+  it("wraps names on paper, and cuts them only when asked to, but never a date (round 4)", () => {
+    expect([onPaper(".print-table td.print-text")["white-space"], onPaper(".print-table td.print-text")["overflow-wrap"]]).toEqual(["normal", "anywhere"]);
+    expect([onPaper(".print-one-line td.print-text")["white-space"], onPaper(".print-one-line td.print-text")["text-overflow"]]).toEqual(["nowrap", "ellipsis"]);
+    expect([onPaper(".print-table td")["white-space"], onPaper(".print-table td")["overflow"]]).toEqual(["nowrap", undefined]);
   });
 
   it("draws print bars and the today line as borders, so they print with backgrounds off (product-8)", () => {
-    const under = (sel: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.includes("@media print")).map((r) => r.decls));
+    const under = onPaper;
     expect([under(".print-bar")["height"], under(".print-bar")["border-top"]]).toEqual(["0", "2.6mm solid #2B6E80"]);
     expect(under(".print-bar.done")["border-top-color"]).toBe("#9DBFC7");
     expect(under(".print-today")["width"]).toBe("0");
     expect(under(".print-today")["border-left"]).toMatch(/^0\.3mm solid #/);
-    expect(sheet.rules.filter((r) => r.selector.startsWith(".print-") && r.decls["background"] !== undefined && r.decls["background"] !== "#FFFFFF")).toEqual([]);
+    expect(sheet.rules.filter((r) => [".print-table", ".print-bar", ".print-ms", ".print-today", ".print-tick", ".print-track"].some((c) => r.selector.startsWith(c)) && r.decls["background"] !== undefined)).toEqual([]);
   });
 });
 

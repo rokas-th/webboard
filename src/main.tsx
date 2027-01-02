@@ -31,6 +31,7 @@ import "./styles/settings.css";
 import "./styles/table.css";
 import "./styles/phone.css";
 import "./styles/print.css";
+import "./styles/print-dialog.css";
 import App from "./App";
 import { RootBoundary } from "./ui/shell/RootBoundary";
 import { applyLook, applyTokens } from "./design/theme/apply";

@@ -8,6 +8,7 @@ import { deviced } from "../../test/theme";
 import { fitSpan } from "../timeline/geometry";
 import { BLANK_FILTER, type PlanFilter } from "../filter/filter";
 import { BLANK_RECORD, writeFilter } from "../filter/store";
+import { DEFAULT_PRINT, type PrintOptions } from "./options";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
 
@@ -190,6 +191,58 @@ describe("PrintSheet (product-8)", () => {
       cleanup();
       await printed({ only: "open" }, early);
       expect(subs()[0]).toBe("11 Nov → 20 Nov · printed 9 Nov · 1 conflict");
+    });
+  });
+
+  describe("with the choices of the print dialog (round 4)", () => {
+    const STEPS: readonly SeedItem[] = [
+      { id: "g1", name: "Kitchen", kind: "group" },
+      { id: "a", name: "Fit", parent: "g1", start: "2026-11-10", dur: 3 },
+      { id: "b", name: "Tile", parent: "g1", start: "2026-11-16", dur: 2, deps: [fs("a", 1)] },
+      { id: "m", name: "Gate", kind: "milestone", start: "2026-11-20" },
+    ];
+    const printed = async (o: Partial<PrintOptions> = {}, collapsed: readonly string[] = []) => {
+      const t = await testSession(STEPS, { today: "2026-11-09" });
+      sessions.push(t.session);
+      render(deviced(<FilteredPrint session={t.session} options={{ ...DEFAULT_PRINT, ...o }} collapsed={new Set(collapsed)} onDone={() => undefined} />));
+    };
+    const heads = (): string[] => [...sheet().querySelectorAll("thead th:not(.print-chart)")].map((th) => th.textContent ?? "");
+    const widths = (): number[] => [...sheet().querySelectorAll<HTMLElement>("thead th")].map((th) => Number.parseFloat(th.style.width));
+
+    it("prints what it printed before, plus the people and long names in full", async () => {
+      await printed();
+      expect([heads(), sheet().querySelector(".print-one-line"), sheet().querySelectorAll("thead .print-chart").length]).toEqual([["Item", "Assignees", "Start", "End", "Days", "Status", "Waits for"], null, 1]);
+    });
+
+    it("prints only the columns that are ticked, the step too, and fills the page with them", async () => {
+      await printed({ person: false, dates: false, status: false, waits: false, chart: false });
+      expect([heads(), sheet().querySelector(".print-chart"), widths()]).toEqual([["Item"], null, [100]]);
+      cleanup();
+      await printed({ step: true });
+      expect(heads()).toEqual(["Item", "Assignees", "Start", "End", "Days", "Status", "Step", "Waits for"]);
+      expect(Math.round(widths().reduce((a, b) => a + b, 0))).toBe(100);
+    });
+
+    it("cuts names to one line only when asked to", async () => {
+      await printed({ wrap: false });
+      expect(sheet().querySelector(".print-body")?.classList.contains("print-one-line")).toBe(true);
+    });
+
+    it("turns the page with the choice", async () => {
+      await printed({ orientation: "portrait" });
+      expect(sheet().querySelector("style")?.textContent).toBe("@page { size: portrait; margin: 12mm; }");
+      cleanup();
+      await printed();
+      expect(sheet().querySelector("style")?.textContent).toBe("@page { size: landscape; margin: 12mm; }");
+    });
+
+    it("leaves out what is folded only when asked to, and says so", async () => {
+      await printed({}, ["g1"]);
+      expect(sheet().querySelectorAll("tbody tr")).toHaveLength(4);
+      cleanup();
+      await printed({ folded: true }, ["g1"]);
+      expect([...sheet().querySelectorAll("tbody tr")].map((r) => r.getAttribute("data-prow"))).toEqual(["g1", "m"]);
+      expect([...sheet().querySelectorAll(".print-sub")].map((p) => p.textContent)).toEqual(["10 Nov → 20 Nov · printed 9 Nov", "Without the contents of 1 folded group"]);
     });
   });
 });

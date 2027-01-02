@@ -56,6 +56,8 @@ import type { SearchProps } from "../search/SearchField";
 import { countText, HIDDEN_MATCHES } from "../search/text";
 import { T } from "../../text";
 import { PrintSheet } from "../print/PrintSheet";
+import { PrintDialog } from "../print/PrintDialog";
+import type { PrintOptions } from "../print/options";
 import { startPrint } from "../print/start";
 import { useCanHover } from "../../design/ui/ThemePanel";
 import { settingsFrame } from "../settings/frame";
@@ -318,7 +320,7 @@ function WideShell(p: WideProps) {
   const newExample = (): void => files.newExample((message) => toast(message, "bad"));
   const [tick, bump] = useReducer((n: number) => n + 1, 0);
   const [sheet, setSheet] = useState<CompactSheet>(null);
-  const [printing, setPrinting] = useState(false);
+  const [printing, setPrinting] = useState<PrintOptions | null>(null);
   const [purging, setPurging] = useState<PlanId | null>(null);
   const [copying, setCopying] = p.copying;
   const root = useRef<HTMLDivElement>(null);
@@ -595,7 +597,11 @@ function WideShell(p: WideProps) {
       toast(PRINT_NONE_FITS);
       return;
     }
-    void startPrint(platform, setPrinting);
+    setUi({ dialog: { t: "print" } });
+  };
+  const printWith = (options: PrintOptions): void => {
+    flushSync(closeDialog);
+    void startPrint(platform, options, setPrinting);
   };
 
   useEffect(() => withdrawPlanActions, [session]);
@@ -1326,7 +1332,8 @@ function WideShell(p: WideProps) {
         <UpdatePreview session={session} />
         <ImportTable registry={registry} session={session} onOpen={openPlan} onMade={announceMade} />
         {purging !== null && <PurgeConfirm registry={registry} id={purging} onClose={() => setPurging((cur) => (cur === purging ? null : cur))} />}
-        {printing && filtered !== null && <PrintSheet filtered={filtered} onDone={() => setPrinting(false)} />}
+        {filtered !== null && ui.dialog !== null && ui.dialog.t === "print" && <PrintDialog filtered={filtered} collapsed={ui.collapsed} onPrint={printWith} onClose={closeDialog} />}
+        {printing !== null && filtered !== null && <PrintSheet filtered={filtered} options={printing} collapsed={ui.collapsed} onDone={() => setPrinting(null)} />}
         {copying !== null && (
           <CopyPlanDialog ask={copying} session={session} registry={registry} clock={p.clock} files={files} onMade={copyMade} onClose={() => setCopying((cur) => (cur === copying ? null : cur))} />
         )}

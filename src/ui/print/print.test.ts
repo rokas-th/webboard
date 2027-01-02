@@ -15,8 +15,8 @@ describe("printNow (product-8)", () => {
     resetTauri({ print_window: () => null });
     const print = vi.spyOn(window, "print").mockImplementation(() => undefined);
     const from = tauri.calls.length;
-    await printNow("macos");
-    expect(commandsSince(from)).toEqual(["print_window"]);
+    await printNow("macos", "portrait");
+    expect(tauri.calls.slice(from).map((c) => [c.cmd, c.args])).toEqual([["print_window", { orientation: "portrait" }]]);
     expect(print).not.toHaveBeenCalled();
   });
 
@@ -26,7 +26,7 @@ describe("printNow (product-8)", () => {
         throw { code: "print.failed", message: "Could not open the print dialog: the window did not answer." };
       },
     });
-    const failed = printNow("macos");
+    const failed = printNow("macos", "portrait");
     await expect(failed).rejects.toBeInstanceOf(AppError);
     await expect(failed).rejects.toThrow("Could not open the print dialog: the window did not answer.");
   });
@@ -35,7 +35,7 @@ describe("printNow (product-8)", () => {
     resetTauri({});
     const print = vi.spyOn(window, "print").mockImplementation(() => undefined);
     const from = tauri.calls.length;
-    await printNow(platform);
+    await printNow(platform, "portrait");
     expect(print).toHaveBeenCalledTimes(1);
     expect(commandsSince(from)).toEqual([]);
   });
@@ -43,14 +43,14 @@ describe("printNow (product-8)", () => {
   it("refuses iOS", async () => {
     resetTauri({});
     const print = vi.spyOn(window, "print").mockImplementation(() => undefined);
-    await expect(printNow("ios")).rejects.toThrow("Print is not offered on iOS");
+    await expect(printNow("ios", "landscape")).rejects.toThrow("Print is not offered on iOS");
     expect(print).not.toHaveBeenCalled();
   });
 
   it("refuses Android", async () => {
     resetTauri({});
     const print = vi.spyOn(window, "print").mockImplementation(() => undefined);
-    await expect(printNow("android")).rejects.toThrow("Print is not offered on Android");
+    await expect(printNow("android", "landscape")).rejects.toThrow("Print is not offered on Android");
     expect(print).not.toHaveBeenCalled();
   });
 });

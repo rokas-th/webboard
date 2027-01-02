@@ -1,0 +1,50 @@
+.modal.modal-print {
+  display: flex;
+  flex-direction: column;
+  width: 980px;
+}
+
+.print-dialog {
+  display: flex;
+  gap: 20px;
+}
+
+.print-options {
+  display: flex;
+  flex: 0 0 210px;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.print-preview {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.print-preview .note {
+  margin: 0;
+}
+
+.print-desk {
+  position: relative;
+  height: min(460px, 60vh);
+  overflow: hidden;
+  background: var(--void);
+  border: 1px solid var(--line);
+  border-radius: var(--r-group);
+}
+
+.print-paper {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  box-sizing: border-box;
+}
+
+.print-page {
+  height: 100%;
+  overflow: hidden;
+}

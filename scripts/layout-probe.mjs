@@ -1395,6 +1395,8 @@ function states() {
     actions: [
       expect(".tl-row .name", "WS01 task 01"),
       key("p", "KeyP", 4),
+      click(".modal-print .button-primary"),
+      count(".modal-print", 0),
       count("body > .print-sheet", 1),
       style("body > .print-sheet", "display", "none"),
       media("print"),
@@ -1409,6 +1411,20 @@ function states() {
       style("body > .print-sheet", "display", "none"),
     ],
   });
+  const printAsked = (title, rows) => [
+    key("p", "KeyP", 4),
+    expect('.modal-print[role="dialog"] h3', title),
+    count(".print-options fieldset", 3),
+    count(".print-desk .print-paper", 1),
+    count(".print-desk tbody tr", rows),
+    within_(".print-paper", ".print-desk", 1),
+    scrollsX(".modal-print", false),
+    inWindow(".modal-print .modal-actions button:last-child"),
+  ];
+  add("print/dialog", "mesa", { sizes: "desktop-and-compact", dialog: true, actions: [...printAsked("Print plan", 16), inWindow(".modal-print"), corner(".modal-close", ".modal", "top-leading", 20)] });
+  add("print/dialog-compact", "mesa", { sizes: "mac-compact", dialog: true, actions: printAsked("Print plan", 16) });
+  add("print/dialog-portrait", "scale-print", { sizes: "standard-and-smallest", dialog: true, actions: [...printAsked("Print plan", 18), click(".print-options label", "Portrait"), count(".print-desk tbody tr", 12), expect(".print-preview .note", "The preview shows only the first page. All 1,000 rows are printed.")] });
+  add("print/dialog-long", "long-names", { sizes: "standard-and-smallest", dialog: true, actions: [key("p", "KeyP", 4), expect('.modal-print[role="dialog"] h3', "Print plan"), within_(".print-paper", ".print-desk", 1)] });
   add("print/filtered", "mesa-print", {
     sizes: "standard",
     shotMedia: "print",
@@ -1416,6 +1432,8 @@ function states() {
     actions: [
       expect(".filter-bar .filter-count", "4 of 22 tasks"),
       key("p", "KeyP", 4),
+      click(".modal-print .button-primary"),
+      count(".modal-print", 0),
       count("body > .print-sheet", 1),
       media("print"),
       count(".print-sheet .print-sub", 2),
@@ -5993,7 +6011,7 @@ function states() {
     ".table-text",
     ".table-preview td",
     ".print-table tbody td:first-child",
-    ".print-table tbody td:nth-child(6)",
+    ".print-table tbody td:nth-child(7)",
     ".sync-product",
   ].join(", ");
   const german = (scope = "body", more = [], named = []) => [count('html[lang="de"]', 1), wholeWords(scope, [DE_DATA, ...more].join(", ")), noEnglish(scope, [DE_DATA, ".list tbody td.item", ...more, ...named].join(", "))];
@@ -6461,6 +6479,8 @@ function states() {
     actions: [
       viewExpect("timeline"),
       key("p", "KeyP", 4),
+      click(".modal-print .button-primary"),
+      count(".modal-print", 0),
       count("body > .print-sheet", 1),
       media("print"),
       expect(".print-sheet .print-sub", "Filter: Termine Läuft diese Woche · 4 von 22 Aufgaben"),
@@ -6470,6 +6490,7 @@ function states() {
       style("body > .print-sheet", "display", "none"),
     ],
   });
+  addDe("print/dialog", "mesa", { sizes: "desktop-and-compact", dialog: true, actions: [...printAsked("Plan drucken", 16), ...german(".modal-print", ["tbody td:first-child", "tr.print-group"])] });
   addDe("palette", "mesa", { sizes: "standard-and-smallest", dialog: true, actions: [key("k", "KeyK", 4), expect('.palette[role="dialog"]'), expect(".palette-item .grp", "Bearbeiten"), inWindow(".palette"), wholeWords(".palette", null), ...german(".palette")] });
   addDe("palette/item", "mesa", { sizes: "standard-and-smallest", dialog: true, actions: [key("k", "KeyK", 4), fill(".palette input", "Dome set"), expect(".palette-item .grp", "Wechseln zu"), expect(".palette-item .palette-label", "Dome set"), wholeWords(".palette", null), ...german(".palette", [".palette-label"])] });
   addDe("phone/first-plan", "empty-ios-phone", { place: null, sizes: "phone-tabbar", actions: [expect(".empty-state .first-plan h2", "Noch kein Plan"), unclipped(".empty-state .first-plan p"), ...german(".first-plan"), reveal(".empty-state button", "Synchronisierung einrichten"), inWindow(".empty-state .empty-actions button:last-child")] });
