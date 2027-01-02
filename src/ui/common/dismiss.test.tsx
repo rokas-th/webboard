@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useRef, useState, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IPAD, IPHONE, LINUX, MAC, WINDOWS, setPlatform } from "../../test/platform";
@@ -703,6 +703,7 @@ describe("the inline discard ask", () => {
       "true",
       "Discard calendar changes?Your calendar changes are not applied yet.Keep editingDiscard",
       [
+        ["", "modal-close"],
         ["Keep editing", ""],
         ["Discard", "button-danger"],
       ],
@@ -711,6 +712,19 @@ describe("the inline discard ask", () => {
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Keep editing" }));
     fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
     expect([onClose.mock.calls.length, ask(), tauri.calls]).toEqual([0, null, []]);
+  });
+
+  it("✕ means Keep editing: nothing closes, and the field gets its focus back", () => {
+    setPlatform(MAC);
+    const onClose = vi.fn();
+    render(<Host guard={GUARD} onClose={onClose} />);
+    const name = screen.getByRole("textbox", { name: "Name" });
+    act(() => name.focus());
+    shut();
+    const box = ask();
+    if (!(box instanceof HTMLElement)) throw new Error("no discard ask");
+    fireEvent.click(within(box).getByRole("button", { name: "Close" }));
+    expect([onClose.mock.calls.length, ask(), document.activeElement]).toEqual([0, null, name]);
   });
 
   it("Discard closes", () => {
@@ -784,14 +798,21 @@ describe("the inline discard ask", () => {
     expect(document.activeElement).toBe(discard);
   });
 
-  it("keeps Tab between its two buttons", () => {
+  it("keeps Tab between its three buttons", () => {
     render(<Host guard={GUARD} onClose={vi.fn()} />);
     shut();
     const keep = screen.getByRole("button", { name: "Keep editing" });
     const discard = screen.getByRole("button", { name: "Discard" });
+    const box = ask();
+    if (!(box instanceof HTMLElement)) throw new Error("no discard ask");
+    const close = within(box).getByRole("button", { name: "Close" });
     fireEvent.keyDown(keep, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(close);
+    fireEvent.keyDown(close, { key: "Tab", shiftKey: true });
     expect(document.activeElement).toBe(discard);
     fireEvent.keyDown(discard, { key: "Tab" });
+    expect(document.activeElement).toBe(close);
+    fireEvent.keyDown(close, { key: "Tab" });
     expect(document.activeElement).toBe(keep);
   });
 });

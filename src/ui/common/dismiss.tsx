@@ -304,7 +304,6 @@ function DiscardAsk(p: { guard: DraftGuard; onDismiss(): void; onKeep(): void; o
   const scrimRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const keepRef = useRef<HTMLButtonElement>(null);
-  const discardRef = useRef<HTMLButtonElement>(null);
   const titleId = useId();
   const messageId = useId();
   useOverlayEntry(scrimRef, () => {
@@ -334,10 +333,11 @@ function DiscardAsk(p: { guard: DraftGuard; onDismiss(): void; onKeep(): void; o
     if (e.key !== "Tab") return;
     e.preventDefault();
     e.stopPropagation();
-    const keep = keepRef.current;
-    const discard = discardRef.current;
-    if (keep === null || discard === null) throw new Error("The discard ask lost its buttons");
-    (document.activeElement === keep ? discard : keep).focus();
+    const box = boxRef.current;
+    if (box === null) throw new Error("The discard ask lost its box");
+    const buttons = [...box.querySelectorAll("button")];
+    const at = buttons.findIndex((b) => b === document.activeElement);
+    buttons[(at + (e.shiftKey ? buttons.length - 1 : 1)) % buttons.length].focus();
   };
   return (
     <div
@@ -348,13 +348,16 @@ function DiscardAsk(p: { guard: DraftGuard; onDismiss(): void; onKeep(): void; o
       }}
     >
       <div ref={boxRef} className="discard-ask" role="alertdialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={messageId} onKeyDown={onKeyDown}>
-        <h4 id={titleId}>{p.guard.title}</h4>
+        <div className="modal-head">
+          <CloseButton className="modal-close" onPress={() => p.onKeep()} />
+          <h4 id={titleId}>{p.guard.title}</h4>
+        </div>
         <p id={messageId}>{p.guard.message}</p>
         <div className="modal-actions">
           <button ref={keepRef} type="button" onClick={() => p.onKeep()}>
             {KEEP_EDITING}
           </button>
-          <button ref={discardRef} type="button" className="button-danger" onClick={() => p.onDiscard()}>
+          <button type="button" className="button-danger" onClick={() => p.onDiscard()}>
             {DISCARD}
           </button>
         </div>

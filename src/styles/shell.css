@@ -756,7 +756,9 @@ html:is([data-os="ios"], [data-os="android"]) .menu-close:focus-visible {
 }
 
 .discard-ask h4 {
-  margin: 0 0 10px;
+  flex: 1;
+  min-width: 0;
+  margin: 0;
   font-family: var(--display);
   font-size: var(--fs-base);
   font-weight: 600;
