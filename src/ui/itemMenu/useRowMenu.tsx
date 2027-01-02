@@ -55,14 +55,9 @@ export function useRowMenu(session: PlanSession, groupRows: boolean, movesOf: (i
       many.open(set, item, anchor, at);
       return;
     }
-    const group = it.kind === "group";
-    if (group && !groupRows) {
-      groups.open(item, anchor, at);
-      return;
-    }
     onChoosing(item);
     if (!detail.choose(item)) return;
-    (group ? groups : one).open(item, anchor, at);
+    (it.kind === "group" ? groups : one).open(item, anchor, at);
   };
 
   const hold = useRowHold((item, row) => open(item, row, pointBelow(row)));

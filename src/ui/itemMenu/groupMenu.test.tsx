@@ -1,7 +1,9 @@
 import { act, fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import type { ItemId } from "../../domain/model";
 import { READ_ONLY } from "../../store/session";
 import { ask, childrenOf, choose, eachRowTest, finger, hold, one, phone, ROW, rows, uiNow, undo, undoInPlan, wide } from "../../test/rowMenus";
+import { useUi } from "../state";
 
 vi.mock("@tauri-apps/api/core", () => import("../../test/tauriMock"));
 vi.mock("@tauri-apps/api/event", () => import("../../test/tauriMock"));
@@ -51,6 +53,37 @@ describe.each(["list", "timeline"] as const)("the menu of a group in the %s", (v
     expect(document.activeElement).toBe(GROUP[view]());
     fireEvent.keyDown(GROUP[view](), { key: "F10", shiftKey: true });
     expect(rows()[0]).toBe("Open");
+  });
+});
+
+describe("a group's heading in the List beside a selection", () => {
+  const pick = (selecting: boolean, ...ids: ItemId[]): void => {
+    const { results } = vi.mocked(useUi).mock;
+    const r = results[results.length - 1];
+    if (r === undefined || r.type !== "return") throw new Error("useUi has not returned");
+    const [, setUi] = r.value;
+    act(() => setUi({ picked: new Set(ids), pickAnchor: ids[0] ?? null, selecting, selected: null }));
+  };
+  const held = (): unknown[] => [[...uiNow().picked], uiNow().selected, uiNow().dialog];
+
+  it("does nothing on Enter and Space while tasks are selected, as a row does", async () => {
+    await wide("list");
+    pick(false, "a", "b");
+    act(() => GROUP.list().focus());
+    expect(["Enter", " "].map((key) => fireEvent.keyDown(GROUP.list(), { key }))).toEqual([false, false]);
+    expect(held()).toEqual([["a", "b"], null, null]);
+    pick(false);
+    fireEvent.keyDown(GROUP.list(), { key: "Enter" });
+    expect(held()).toEqual([[], "g", { t: "item" }]);
+  });
+
+  it.each([false, true])("lets go of the selected tasks when its menu opens, selecting by ticks %s", async (selecting) => {
+    await wide("list");
+    pick(selecting, "a", "b");
+    ask(GROUP.list());
+    expect([rows()[0], ...held(), uiNow().selecting]).toEqual(["Open", [], "g", null, false]);
+    choose("Open");
+    expect(held()).toEqual([[], "g", { t: "item" }]);
   });
 });
 

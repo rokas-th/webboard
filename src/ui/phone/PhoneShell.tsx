@@ -238,7 +238,7 @@ function OpenPlan(p: { session: PlanSession; registry: Registry; clock: Clock; t
     },
     open: (id) => setUi({ selected: id }),
     choose: (id) => {
-      if (selecting && !picked.has(id)) picking.only(id);
+      if (selecting && !picked.has(id) && !picking.only(id)) picking.clear();
       return true;
     },
     rename: (item) => {

@@ -918,6 +918,7 @@ function ListTable(p: ListTableProps) {
     onKeyDown: (e: ReactKeyboardEvent<HTMLTableRowElement>) => {
       if (rowMenu.onKey(e, group) || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || (e.key !== "Enter" && e.key !== " ")) return;
       e.preventDefault();
+      if (picks !== null && picks.picks.size > 0) return;
       detail.open(group);
     },
   });

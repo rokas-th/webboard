@@ -67,7 +67,7 @@ import { Settings, type SettingsCloser } from "../settings/Settings";
 import { followPatch, revealPatch } from "../timeline/open";
 import { Timeline, type OutlineControl } from "../timeline/Timeline";
 import { runBulk } from "../pick/bulkRun";
-import { barShown, NO_KEYS, type PressKeys } from "../pick/picks";
+import { barShown, clearPicks, NO_KEYS, type PressKeys } from "../pick/picks";
 import { usePicks, usePicksLetGo, type Picking } from "../pick/usePicks";
 import { SelectionBar } from "../pick/SelectionBar";
 import { FirstPlan } from "./FirstPlan";
@@ -725,7 +725,7 @@ function WideShell(p: WideProps) {
     pair.current.reset();
     if (picking.state.picked.has(item)) return true;
     if (item !== ui.selected) setQuiet(item);
-    picking.only(item);
+    if (!picking.only(item)) setUi({ ...clearPicks(picking.state), selected: item });
     return true;
   };
   const scrimPress = (x: number, y: number, at: number): boolean => {

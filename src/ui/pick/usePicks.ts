@@ -21,7 +21,7 @@ export interface Picking {
   pickable: readonly ItemId[];
   api: PickApi | null;
   press(id: ItemId, keys: PressKeys): boolean;
-  only(id: ItemId): void;
+  only(id: ItemId): boolean;
   all(): void;
   extend(by: 1 | -1): void;
   toggleMode(): void;
@@ -85,8 +85,13 @@ export function usePicks({ ui, setUi, pickable, view, opensColumn, onPruned }: P
           },
     press: (id, keys) => pick(id, keys, false),
     only: (id) => {
-      if (!state.selecting) setUi({ ...state, picked: NO_PICKS, pickAnchor: id, selected: id });
-      else if (ids?.has(id) === true) setUi({ ...pickPress({ ...state, picked: NO_PICKS, selected: null }, id, "toggle", live(), leaf) });
+      if (!state.selecting) {
+        setUi({ ...state, picked: NO_PICKS, pickAnchor: id, selected: id });
+        return true;
+      }
+      if (ids?.has(id) !== true) return false;
+      setUi({ ...pickPress({ ...state, picked: NO_PICKS, selected: null }, id, "toggle", live(), leaf) });
+      return true;
     },
     all: () => {
       if (live().some(leaf)) setUi({ ...pickAll(from(), live(), leaf) });
