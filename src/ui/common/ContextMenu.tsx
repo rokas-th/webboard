@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { keyboardShrinks, readPlatform } from "../../platform";
 import type { NativeMenuRow, NativeMenuSection } from "../../services/nativeMenu";
-import { CloseButton, useBackLayer } from "./dismiss";
+import { useBackLayer } from "./dismiss";
 import { moved } from "./menu";
 import { openingFocus } from "./openingFocus";
 import { systemBars } from "./systemBars";
@@ -127,8 +127,6 @@ export function ContextMenu(p: {
   }, []);
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
-    const close = e.currentTarget.querySelector<HTMLElement>(".menu-close");
-    const onClosing = close !== null && document.activeElement === close;
     if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
@@ -137,12 +135,7 @@ export function ContextMenu(p: {
     }
     if (e.key === "Tab") {
       e.preventDefault();
-      if (close === null) onClose.current();
-      else (onClosing ? e.currentTarget.querySelector<HTMLElement>(ROWS) : close)?.focus();
-      return;
-    }
-    if (onClosing) {
-      e.stopPropagation();
+      onClose.current();
       return;
     }
     const items = [...e.currentTarget.querySelectorAll<HTMLElement>(ROWS)];
@@ -156,10 +149,8 @@ export function ContextMenu(p: {
   if (loose !== undefined) throw new Error(`${p.label}: the row ${loose.id} is checked but cannot be`);
 
   // A hold opens the menu as the finger lifts; the tap Android may still send then lands on what came up under it.
-  const fromTheHold = (e: MouseEvent): boolean => e.detail > 0 && !pressed.current;
-
   const choose = (e: MouseEvent, id: string): void => {
-    if (fromTheHold(e)) return;
+    if (e.detail > 0 && !pressed.current) return;
     onClose.current();
     p.onChosen(id);
   };
@@ -210,15 +201,7 @@ export function ContextMenu(p: {
     >
       {headed ? (
         <>
-          <div
-            className="context-menu-head"
-            onClickCapture={(e) => {
-              if (fromTheHold(e)) e.stopPropagation();
-            }}
-          >
-            <span className="context-menu-heading">{p.heading}</span>
-            <CloseButton className="menu-close" onPress={() => onClose.current()} />
-          </div>
+          <div className="context-menu-heading">{p.heading}</div>
           <div ref={list} className="context-menu-list" role="menu" aria-label={p.label}>
             {rows}
           </div>

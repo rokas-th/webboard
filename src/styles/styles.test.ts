@@ -429,7 +429,6 @@ describe("the Cyberdeck look", () => {
       [`${TOUCH} .popover-close::after`]: `${TOUCH} .popover-close`,
       [`${TOUCH} .popover-close::before`]: `${TOUCH} .popover-close`,
       [`${TOUCH} .palette-close::before`]: `${TOUCH} .palette-close`,
-      [`${TOUCH} .menu-close::after`]: `${TOUCH} .menu-close`,
       [`${TOUCH} .panel .actions button::before`]: `${TOUCH} .panel .actions button`,
       [`${TOUCH} .sync-tabs button::before`]: `${TOUCH} .sync-tabs button`,
       [`${TOUCH} .sync-buttons button::before`]: `${TOUCH} .sync-buttons button`,
@@ -1138,7 +1137,6 @@ const BUTTON_HOVERS = [
   ".inspector-close:hover:not(:disabled)",
   ".popover-close:hover:not(:disabled)",
   ".palette-close:hover:not(:disabled)",
-  ".menu-close:hover:not(:disabled)",
   ".pick-box:hover:not(:disabled)",
   ".selbar-close:hover:not(:disabled)",
   ".view-btn:hover:not(:disabled)",
@@ -1192,20 +1190,13 @@ describe("iOS presses", () => {
 describe("a menu with a heading", () => {
   const of = (sel: string): Decls => Object.assign({}, ...sheet.rules.filter((r) => r.selector === sel && r.conditions.length === 0).map((r) => r.decls));
 
-  it("stays inside the window and scrolls its rows under the title and the close button", () => {
+  it("stays inside the window and scrolls its rows under the title", () => {
     expect([of(".context-menu.headed")["display"], of(".context-menu.headed")["flex-direction"], of(".context-menu.headed")["max-height"]]).toEqual([
       "flex",
       "column",
       "calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom))",
     ]);
-    expect([of(".context-menu-head")["flex"], of(".context-menu-list")["min-height"], of(".context-menu-list")["overflow-y"], of(".context-menu-heading")["overflow-wrap"]]).toEqual(["none", "0", "auto", "anywhere"]);
-  });
-
-  it("has a close button of 28 px, 44 px on touch", () => {
-    expect([".menu-close", `${TOUCH} .menu-close`].map((sel) => [of(sel)["width"], of(sel)["height"]])).toEqual([
-      ["28px", "28px"],
-      ["44px", "44px"],
-    ]);
+    expect([of(".context-menu-heading")["flex"], of(".context-menu-list")["min-height"], of(".context-menu-list")["overflow-y"], of(".context-menu-heading")["overflow-wrap"]]).toEqual(["none", "0", "auto", "anywhere"]);
   });
 });
 

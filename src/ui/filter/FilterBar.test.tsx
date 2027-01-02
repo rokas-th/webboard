@@ -555,7 +555,7 @@ describe("the saved views over the filter", () => {
     expect(all('.filter-bar [data-filter="save"]')).toEqual([]);
     fireEvent.click(more());
     expect([one(".context-menu-heading").textContent, screen.getByRole("menu").getAttribute("aria-label"), more().getAttribute("aria-expanded"), rowsOfMenu()]).toEqual(["Late", "View menu", "true", ["Delete this view"]]);
-    fireEvent.click(one(".context-menu .menu-close"));
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     expect(all(".context-menu")).toEqual([]);
     open("more");
     press("Open");

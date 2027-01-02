@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ANDROID_PHONE, setPlatform } from "../../test/platform";
 import { setScreen } from "../../test/setup";
 import { clampedAt, ContextMenu, nativeSections, type PickSection, type Point } from "./ContextMenu";
+import { closeTopLayer } from "./dismiss";
 import { pointAbove, pointBelowEnd } from "./pickMenu";
 
 afterEach(() => {
@@ -303,51 +304,58 @@ describe("ContextMenu", () => {
   describe("with a heading", () => {
     const HEADING = "Ada’s open work";
     const headed = () => shown({ x: 40, y: 50 }, SECTIONS, HEADING);
-    const close = (): HTMLElement => screen.getByRole("button", { name: "Close" });
+    const gone = (close: () => void): unknown[] => {
+      const opener = document.createElement("button");
+      document.body.append(opener);
+      opener.focus();
+      const { closed, chosen } = headed();
+      const page = vi.fn<(e: KeyboardEvent) => void>();
+      window.addEventListener("keydown", page);
+      close();
+      window.removeEventListener("keydown", page);
+      const calls = [closed.mock.calls.length, chosen.mock.calls.length];
+      cleanup();
+      return [...calls, page.mock.calls.length, document.activeElement === opener];
+    };
 
-    it("stands under its title and a close button, which are not rows of the menu", () => {
+    it("stands under its title, which is not part of the menu, and holds no button but its rows", () => {
       headed();
       const menu = screen.getByRole("menu", { name: "Now options" });
       const box = menu.parentElement;
       expect(box?.className).toBe("context-menu headed");
       expect([box?.style.left, box?.style.top]).toEqual(["40px", "50px"]);
-      expect(document.querySelector(".context-menu-heading")?.textContent).toBe(HEADING);
-      expect([close().className, menu.contains(close()), box?.contains(close())]).toEqual(["menu-close", false, true]);
+      const title = document.querySelector(".context-menu-heading");
+      expect([title?.textContent, menu.contains(title), box?.contains(title)]).toEqual([HEADING, false, true]);
+      expect([...(box?.querySelectorAll("button") ?? [])]).toEqual(rows());
       expect(document.activeElement).toBe(rows()[0]);
     });
 
-    it("closes with the button and gives the focus back to its opener", () => {
-      const opener = document.createElement("button");
-      document.body.append(opener);
-      opener.focus();
+    it.each(["Escape", "Tab"])("closes on %s from a row, keeps the key from the page's commands, and gives the focus back", (key) => {
+      let passed = true;
+      const result = gone(() => {
+        passed = fireEvent.keyDown(rows()[0], { key });
+      });
+      expect([passed, ...result]).toEqual([false, 1, 0, key === "Tab" ? 1 : 0, true]);
+    });
+
+    it.each(["mouse", "touch"])("closes on a press outside it by %s, and not on one on its title", (pointerType) => {
       const { closed, chosen } = headed();
-      fireEvent.pointerDown(close());
-      fireEvent.click(close(), { detail: 1 });
-      expect([closed.mock.calls.length, chosen.mock.calls.length]).toEqual([1, 0]);
-      close().focus();
-      cleanup();
-      expect(document.activeElement).toBe(opener);
-    });
-
-    it("keeps every key but Escape and Tab on the close button from the page", () => {
-      const { closed } = headed();
-      const page = vi.fn<(e: KeyboardEvent) => void>();
-      window.addEventListener("keydown", page);
-      close().focus();
-      ["Delete", "Backspace", "2", "ArrowDown", "Enter"].forEach((key) => fireEvent.keyDown(close(), { key }));
-      expect([page.mock.calls.length, closed.mock.calls.length, document.activeElement === close()]).toEqual([0, 0, true]);
-      fireEvent.keyDown(close(), { key: "Escape" });
-      window.removeEventListener("keydown", page);
-      expect([page.mock.calls.length, closed.mock.calls.length]).toEqual([0, 1]);
-    });
-
-    it("goes from the rows to the close button and back with Tab, and stays open", () => {
-      const { closed } = headed();
-      fireEvent.keyDown(rows()[0], { key: "Tab" });
-      expect(document.activeElement).toBe(close());
-      fireEvent.keyDown(close(), { key: "Tab" });
-      expect(document.activeElement).toBe(rows()[0]);
+      const title = document.querySelector(".context-menu-heading");
+      if (title === null) throw new Error("no title");
+      fireEvent.pointerDown(title, { pointerType });
       expect(closed).not.toHaveBeenCalled();
+      fireEvent.pointerDown(screen.getByRole("button", { name: "outside" }), { pointerType });
+      expect([closed.mock.calls.length, chosen.mock.calls.length]).toEqual([1, 0]);
+    });
+
+    it("closes on Android's Back", () => {
+      setPlatform(ANDROID_PHONE);
+      let taken = false;
+      const result = gone(() => {
+        taken = closeTopLayer();
+      });
+      expect([taken, ...result]).toEqual([true, 1, 0, 0, true]);
+      expect(closeTopLayer()).toBe(false);
     });
 
     it("moves through its rows with the arrow keys", () => {
@@ -356,23 +364,15 @@ describe("ContextMenu", () => {
       expect(document.activeElement).toBe(rows()[3]);
     });
 
-    it("does not close from the tap that ends the hold which opened it", () => {
-      const { closed } = headed();
-      fireEvent.click(close(), { detail: 1 });
-      expect(closed).not.toHaveBeenCalled();
-      fireEvent.click(close(), { detail: 0 });
-      expect(closed).toHaveBeenCalledTimes(1);
-    });
-
     it("keeps the focus in the menu on a press on its title, and turns the plan's keys off while it is open", () => {
       headed();
       const title = document.querySelector(".context-menu-heading");
-      if (!(title instanceof HTMLElement) || title.parentElement === null) throw new Error("no title");
+      if (title === null) throw new Error("no title");
       const pressed = (el: Element): boolean => {
         fireEvent.pointerDown(el);
         return fireEvent.mouseDown(el, { detail: 1 });
       };
-      expect([title, title.parentElement, close(), rows()[0]].map(pressed)).toEqual([false, false, true, true]);
+      expect([title, rows()[0]].map(pressed)).toEqual([false, true]);
       expect(screen.getByRole("menu").closest("[data-keys-off]")?.className).toBe("context-menu headed");
     });
 

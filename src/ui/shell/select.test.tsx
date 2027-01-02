@@ -648,13 +648,13 @@ describe("the selection bar", () => {
     expect(names).toEqual(["Set the step", "Assign to", "Move by working days", "Move to group"]);
   });
 
-  it("sets the step from a titled menu with a close button, keeps the set, and gives the focus back", async () => {
+  it("sets the step from a titled menu, keeps the set, and gives the focus back", async () => {
     const t = await shown();
     pick("a", "b");
     act(() => barButton("Step").focus());
     fireEvent.click(barButton("Step"));
     expect(barButton("Step").getAttribute("aria-expanded")).toBe("true");
-    expect([document.querySelector(".context-menu-heading")?.textContent, document.querySelector(".context-menu .menu-close") !== null]).toEqual(["Set the step", true]);
+    expect(document.querySelector(".context-menu-heading")?.textContent).toBe("Set the step");
     expect(menuRows().map(([title]) => title)).toEqual(["Now", "Next", "Later", "Done"]);
     const apply = vi.spyOn(t.session, "apply");
     fireEvent.click(screen.getByRole("menuitem", { name: "Later" }), { detail: 0 });

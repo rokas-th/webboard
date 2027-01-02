@@ -327,11 +327,10 @@ describe("the Templates in the plan list", () => {
 });
 
 describe("the menu of a template", () => {
-  it("names the template and offers Rename… and Delete template, with a close control", async () => {
+  it("names the template and offers Rename… and Delete template", async () => {
     await opened([await later("t1", "Mirror run")]);
     fireEvent.click(more("Mirror run"));
     expect(document.querySelector(".context-menu-heading")?.textContent).toBe("Mirror run");
-    expect(document.querySelectorAll(".context-menu .menu-close")).toHaveLength(1);
     expect(screen.getAllByRole("menuitem").map((b) => b.textContent)).toEqual(["Rename…", "Delete template"]);
   });
 

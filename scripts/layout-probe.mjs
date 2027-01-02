@@ -632,9 +632,8 @@ function states() {
   const viewMenuShown = (name, rows) => [
     expect(".context-menu.headed .context-menu-heading", name),
     htmlMenu(rows),
-    count(".context-menu.headed .menu-close", 1),
     inWindow(".context-menu.headed"),
-    uncovered(".context-menu.headed .menu-close"),
+    uncovered(".context-menu.headed .context-menu-heading"),
     uncovered(VIEW_MENU_ROW),
   ];
   const viewsBar = [
@@ -675,7 +674,7 @@ function states() {
     sizes: "android-tablet-portrait",
     views: TWO_VIEWS,
     filter: OPEN_CHANGED,
-    actions: [...viewsBar, hitChrome("viewsBar"), click(`.views-bar ${VIEW_MENU}`), ...viewMenuShown("Open work", CHANGED_ROWS), { hit44: [VIEW_MENU_ROW, ".context-menu.headed .menu-close"] }],
+    actions: [...viewsBar, hitChrome("viewsBar"), click(`.views-bar ${VIEW_MENU}`), ...viewMenuShown("Open work", CHANGED_ROWS), { hit44: [VIEW_MENU_ROW] }],
   });
   const LONG_VIEWS = Array.from({ length: 20 }, (_, i) => `${i + 1} of the views kept for the long night on the dome, the crane and the bolts`);
   const twentyViews = [
@@ -1268,10 +1267,9 @@ function states() {
   const bulkMenu = (heading, rows) => [
     expect(".context-menu.headed .context-menu-heading", heading),
     ...(rows === null ? [] : [htmlMenu(rows)]),
-    count(".context-menu.headed .menu-close", 1),
     inWindow(".context-menu.headed"),
     endsAbove(".context-menu.headed", ".selbar"),
-    uncovered(".context-menu.headed .menu-close"),
+    uncovered(".context-menu.headed .context-menu-heading"),
   ];
   const SELECT_HITS = { hit44: [".selbar button", ".filter-bar [data-select-mode]"] };
   const boxesOnTouch = [widths(".pick-box", 44, 44), widths(".pick-mark", 18, 18), meets(BOX("t2"), "right", `${ROW("t2")} .row-grip`, "left")];
@@ -1347,7 +1345,7 @@ function states() {
   add("select/step-menu/android", "mesa-android-pad", {
     place: listPlace,
     sizes: "android-tablet-portrait",
-    actions: [...threePicked, click(BULK("step")), ...bulkMenu("Set the step", BULK_STEPS), uncovered(BULK_ROW), { hit44: [BULK_ROW, ".context-menu.headed .menu-close"] }],
+    actions: [...threePicked, click(BULK("step")), ...bulkMenu("Set the step", BULK_STEPS), uncovered(BULK_ROW), { hit44: [BULK_ROW] }],
   });
   add("select/assign-menu", "mesa-people", {
     place: listPlace,
@@ -1381,9 +1379,9 @@ function states() {
   const PAPER = { v: 1, mode: "fixed", active: "paper", dark: "cyberdeck", light: "daylight", mine: [] };
   const onPaper = count('html[data-scheme="light"]', 1);
   const pickedRows = ["group Move to", "Now ✓", "Next", "Later", "Done", "group Assign", "Mira Okafor", "Ole Berg", "Ana Ruiz", "Delete"];
-  const pickedMenu = (on, rows = pickedRows) => [context(on), expect(".context-menu-heading", "3 tasks"), htmlMenu(rows), count(".menu-close", 1), inWindow(".context-menu"), uncovered(".menu-close"), uncovered(BULK_ROW), count(".selbar", 1)];
+  const pickedMenu = (on, rows = pickedRows) => [context(on), expect(".context-menu-heading", "3 tasks"), htmlMenu(rows), inWindow(".context-menu"), uncovered(".context-menu-heading"), uncovered(BULK_ROW), count(".selbar", 1)];
   add("select/row-menu/list", "mesa-people", { place: listPlace, sizes: "standard-and-smallest", actions: [...threePicked, ...pickedMenu(ROW_NAME("t2"))] });
-  add("select/row-menu/list/android", "mesa-people-android-pad", { place: listPlace, sizes: "android-tablets", actions: [...threePicked, ...pickedMenu(ROW_NAME("t2")), { hit44: [BULK_ROW, ".menu-close"] }] });
+  add("select/row-menu/list/android", "mesa-people-android-pad", { place: listPlace, sizes: "android-tablets", actions: [...threePicked, ...pickedMenu(ROW_NAME("t2")), { hit44: [BULK_ROW] }] });
   add("select/list/light", "mesa-people", { place: listPlace, sizes: "standard", theme: PAPER, actions: [onPaper, ...threePicked, click(BULK("assign")), ...bulkMenu("Assign to", null), uncovered(BULK_ROW)] });
   add("list/edit/light", "mesa-people", { place: listPlace, sizes: "smallest", theme: PAPER, list: byHand, actions: [onPaper, ...nameOpened, fill(EDITOR, ""), key("Enter", "Enter"), expect(`${NOTICE} [role="alert"]`), inWindow(NOTICE), uncovered(`${NOTICE} button`)] });
   add("select/read-only", "share-viewer", { place: listPlace, sizes: "smallest", net: { ws: "silent" }, actions: [viewExpect("list"), expect(".filter-bar"), count(".pick-box", 0), count("[data-select-mode]", 0), count("table.list.rows-pick", 0)] });
@@ -3409,7 +3407,7 @@ function states() {
       sizes,
       dialog: true,
       views: TWO_VIEWS,
-      actions: [...phoneViewsSheet, ...(suffix === "" ? [asked(["Delete this view"])] : [...viewMenuShown("Open work", ["Delete this view"]), { hit44: [VIEW_MENU_ROW, ".context-menu.headed .menu-close"] }])],
+      actions: [...phoneViewsSheet, ...(suffix === "" ? [asked(["Delete this view"])] : [...viewMenuShown("Open work", ["Delete this view"]), { hit44: [VIEW_MENU_ROW] }])],
     });
     add(`phone-views/save${suffix}`, fixture, { place: listPlace, sizes, views: TWO_VIEWS, filter: filterOf({ only: "open" }), actions: phoneViewSave });
     add(`phone-views/long-name${suffix}`, fixture, {
