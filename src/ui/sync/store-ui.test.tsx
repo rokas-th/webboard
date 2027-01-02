@@ -1076,12 +1076,18 @@ describe("a subscribed account", () => {
   });
 
   it("a listener that could not start is said after every read, and Retry starts it", async () => {
-    const listening = vi.spyOn(tauriEvent, "listen").mockRejectedValueOnce(new Error("no events"));
+    const listen = tauriEvent.listen;
+    const tries: string[] = [];
+    vi.spyOn(tauriEvent, "listen").mockImplementation((name, handler) => {
+      if (name !== "licence-changed") return listen(name, handler);
+      tries.push(name);
+      return tries.length === 1 ? Promise.reject(new Error("no events")) : listen(name, handler);
+    });
     await paid();
     expect([kind(), errors()]).toEqual(["subscribed", ["listen licence-changed: no events."]]);
     expect(listenerCount("licence-changed")).toBe(0);
     await press("Retry");
-    expect([errors(), listenerCount("licence-changed"), listening.mock.calls.length]).toEqual([[], 1, 2]);
+    expect([errors(), listenerCount("licence-changed"), tries.length]).toEqual([[], 1, 2]);
   });
 
   it("a subscription that ends while the pane is open leaves no renewal date, and is read once", async () => {

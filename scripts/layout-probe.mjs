@@ -5357,6 +5357,10 @@ function states() {
       hitChrome("sheetHead"),
     ],
   });
+  const shortcutList = (title, first) => [key("?", "Slash", 8), expect('.modal[role="dialog"] h3', title), count(".shortcuts section", 4), expect(".shortcuts h4", first), scrollsX(".modal", false)];
+  add("shortcuts/desk", "mesa", { sizes: "standard-and-smallest", dialog: true, actions: [...shortcutList("Shortcuts", "Move around"), corner(".modal-close", ".modal", "top-leading", 20), inWindow(".modal"), count(".shortcuts dl > div", 29)] });
+  add("shortcuts/ipad", "mesa-ios-pad", { sizes: "ipad-11-portrait", dialog: true, actions: [...shortcutList("Shortcuts", "Move around"), inWindow(".modal"), hitChrome("dialogHead")] });
+  add("shortcuts/narrow", "mesa", { sizes: "mac-compact", dialog: true, actions: shortcutList("Shortcuts", "Move around") });
   add("close/palette", "mesa", {
     dialog: true,
     actions: [key("k", "KeyK", 4), expect('.palette[role="dialog"] .palette-field input'), count(".palette-field > *", 2), count(".palette-field > .palette-close:last-child", 1), width(".palette-close", 28, 28), corner(".palette-close", ".palette-field", "top-trailing", 8)],
@@ -6153,6 +6157,7 @@ function states() {
   addDe("settings/defaults/gone", "mesa-defaults", { sizes: "smallest", dialog: true, actions: [...deSettings("defaults"), expect(`${SETTINGS_SHOWN} p.defaults-line`), ...german(SETTINGS_MODAL)] });
   addDe("settings/people/filled", "mesa-people", { sizes: "smallest", dialog: true, actions: [...deSettings("people"), count(`${SETTINGS_SHOWN} li.people-row`, 3), ...german(SETTINGS_MODAL)] });
   addDe("settings/store/desk", "store-offer", { sizes: "smallest", dialog: true, actions: [...deSettings("sync"), count(`${SETTINGS_SHOWN} button.sync-product`, 4), inWindow(SETTINGS_MODAL), ...german(SETTINGS_MODAL)] });
+  addDe("shortcuts", "mesa", { sizes: "desktop-and-compact", dialog: true, actions: [...shortcutList("Tastaturkurzbefehle", "Navigieren"), ...german(".modal")] });
   addDe("settings/claim/desk", "store-offer", {
     sizes: "smallest",
     dialog: true,

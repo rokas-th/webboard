@@ -49,6 +49,7 @@ const trashKeys = async (command: boolean, picked: readonly string[]): Promise<s
     useTemplate: nothing,
     reveal: nothing,
     print: nothing,
+    shortcuts: nothing,
     updates: null,
     theme: { useCyberdeck: nothing, preview: nothing } as unknown as ThemeApi,
     detail: null,

@@ -47,6 +47,7 @@ export const KEPT: Readonly<Record<string, number>> = {
   "src/ui/list/prefs.ts": 19,
   "src/ui/palette/keymap.ts": 3,
   "src/ui/palette/Palette.tsx": 1,
+  "src/ui/palette/shortcutList.ts": 7,
   "src/ui/shell/display.ts": 2,
   "src/ui/shell/PlanMenu.tsx": 9,
   "src/ui/shell/PlanOverlay.tsx": 9,

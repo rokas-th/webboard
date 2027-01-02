@@ -65,6 +65,7 @@ interface Harness {
   useTemplate: ReturnType<typeof vi.fn<(id: string) => void>>;
   reveal: ReturnType<typeof vi.fn<(target: string) => void>>;
   print: ReturnType<typeof vi.fn<() => void>>;
+  shortcuts: ReturnType<typeof vi.fn<() => void>>;
   open: ReturnType<typeof vi.fn<(choice: string, side?: string) => void>>;
   useCyberdeck: ReturnType<typeof vi.fn<() => void>>;
   preview: ReturnType<typeof vi.fn<(id: string | null) => void>>;
@@ -84,6 +85,7 @@ function harness(t: TestSession, ui: Partial<UiState> = {}, plans: readonly stri
   const useTemplate = vi.fn<(id: string) => void>();
   const reveal = vi.fn<(target: string) => void>();
   const print = vi.fn<() => void>();
+  const shortcuts = vi.fn<() => void>();
   const toggleList = vi.fn<() => void>();
   const open = vi.fn<(choice: string, side?: string) => void>();
   const useCyberdeck = vi.fn<() => void>();
@@ -125,6 +127,7 @@ function harness(t: TestSession, ui: Partial<UiState> = {}, plans: readonly stri
     useTemplate,
     reveal,
     print,
+    shortcuts,
     updates: null,
     theme,
     detail: { promote, toggleModal, rename },
@@ -132,7 +135,7 @@ function harness(t: TestSession, ui: Partial<UiState> = {}, plans: readonly stri
     week: 1,
     pick: null,
   };
-  return { ctx, setUi, select, newPlan, newExample, copyPlan, saveTemplate, useTemplate, reveal, print, open, useCyberdeck, preview, toggleList, promote, toggleModal, rename };
+  return { ctx, setUi, select, newPlan, newExample, copyPlan, saveTemplate, useTemplate, reveal, print, shortcuts, open, useCyberdeck, preview, toggleList, promote, toggleModal, rename };
 }
 
 const commands = (ctx: CommandCtx): (Omit<Command, "group"> & { group: string })[] => allCommands(ctx).map((c) => ({ ...c, group: GROUP_TEXT[c.group] }));
@@ -197,7 +200,7 @@ describe("commands()", () => {
     const t = await made(SMALL);
     const h = harness(t, { plan: null }, ["p2"]);
     const ctx: CommandCtx = { ...h.ctx, session: null, run: null, undo: null, redo: null };
-    expect(ids(ctx)).toEqual(["new-plan", "example-plan", "import", "import-table", "sync-setup", "sync-join", "sync-devices", "share-join", `open-plan:${t.session.view().plan.id}`, "open-plan:p2", "settings", "theme", "theme-cyberdeck", "palette", "about"]);
+    expect(ids(ctx)).toEqual(["new-plan", "example-plan", "import", "import-table", "sync-setup", "sync-join", "sync-devices", "share-join", `open-plan:${t.session.view().plan.id}`, "open-plan:p2", "settings", "theme", "theme-cyberdeck", "palette", "shortcuts", "about"]);
   });
 
   it("has no sync command where the build has no sync", async () => {
@@ -359,6 +362,14 @@ describe("commands()", () => {
     expect(h.setUi.mock.calls).toEqual([[{ dialog: { t: "palette" } }], [{ settings: "general" }], [{ settings: "working-time" }]]);
     expect(h.preview.mock.calls).toEqual([[null]]);
     expect([find(h.ctx, "about").label, find(h.ctx, "about").group]).toEqual(["About WebBoard", "Help"]);
+  });
+
+  it("opens the list of shortcuts, and names its key", async () => {
+    const t = await made(SMALL);
+    const h = harness(t);
+    const command = find(h.ctx, "shortcuts");
+    command.run();
+    expect([command.label, command.group, command.keys, h.shortcuts.mock.calls.length]).toEqual(["Shortcuts", "Help", "?", 1]);
   });
 
   it("offers Plan settings… with a plan only, opening Settings at Overview", async () => {

@@ -90,6 +90,7 @@ export interface CommandCtx {
   useTemplate(id: TemplateId): void;
   reveal(target: ItemId | "today"): void;
   print(): void;
+  shortcuts(): void;
   updates: Updates | null;
   theme: ThemeApi;
   detail: DetailCommands | null;
@@ -545,6 +546,7 @@ export function commands(ctx: CommandCtx): Command[] {
     { id: "theme", group: "view", ...named((text) => text.palette.theme), run: () => settingsAt(ctx, "theme") },
     { id: "theme-cyberdeck", group: "view", ...named((text) => text.palette.cyberdeck), run: () => ctx.theme.useCyberdeck() },
     { id: "palette", group: "help", ...named((text) => text.palette.title), keys: ctx.command ? "⌘K" : `${KEY.ctrl} K`, run: () => ctx.setUi({ dialog: { t: "palette" } }) },
+    { id: "shortcuts", group: "help", ...named((text) => text.palette.shortcuts.title), keys: "?", run: () => ctx.shortcuts() },
     { id: "about", group: "help", ...named((text) => text.palette.about), run: () => settingsAt(ctx, "general") },
     ...updateCommands(ctx.updates),
   ];

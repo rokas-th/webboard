@@ -93,6 +93,7 @@ export function keyToCommand(e: KeyInput, s: KeyState): string | null {
   }
   if (s.typing || s.dialog) return null;
   if (e.key === "/") return "find";
+  if (e.key === "?") return "shortcuts";
   const arrow = ARROWS[e.key];
   if (arrow !== undefined) {
     if (!(s.selected || (s.picked && !e.shiftKey))) return null;

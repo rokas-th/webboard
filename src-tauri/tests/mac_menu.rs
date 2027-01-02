@@ -195,6 +195,17 @@ mod mac {
             "WebBoard's Quit is not the custom ⌘Q item that closes the windows first"
         );
 
+        let shortcuts = Node {
+            id: webboard_lib::menu::SHORTCUTS_MENU_ID.to_string(),
+            kind: "item",
+            title: "Shortcuts".to_string(),
+            key: String::new(),
+            modifiers: 0,
+            enabled: true,
+            action: Some("customAction:".to_string()),
+            children: Vec::new(),
+        };
+        let last = default.len() - 1;
         let expected: Vec<Node> = default
             .iter()
             .enumerate()
@@ -207,6 +218,11 @@ mod mac {
                         children,
                         ..submenu.clone()
                     }
+                } else if index == last {
+                    Node {
+                        children: vec![shortcuts.clone()],
+                        ..submenu.clone()
+                    }
                 } else {
                     submenu.clone()
                 }
@@ -214,7 +230,7 @@ mod mac {
             .collect();
         assert_eq!(
             ours, expected,
-            "WebBoard's app menu differs from tauri's default menu in more than the Quit item"
+            "WebBoard's app menu differs from tauri's default menu in more than the Quit and Shortcuts items"
         );
 
         let app_name = ours[0].children[0]
@@ -250,7 +266,7 @@ mod mac {
                     .map(str::to_string)
                     .to_vec(),
             ),
-            ("Help", Vec::new()),
+            ("Help", vec!["Shortcuts".to_string()]),
         ];
         assert_eq!(
             titles(&ours),
@@ -302,7 +318,7 @@ mod mac {
                     "Fenster",
                     vec!["Im Dock ablegen", "Zoomen", "", "Fenster schliessen"]
                 ),
-                ("Hilfe", vec![]),
+                ("Hilfe", vec!["Tastaturkurzbefehle"]),
             ]
         );
         assert_eq!(
@@ -320,7 +336,7 @@ mod mac {
         assert_eq!(roles(), named(["Window", "Help"]));
 
         println!(
-            "mac_menu: {} submenus, {} items match tauri's default menu apart from Quit",
+            "mac_menu: {} submenus, {} items match tauri's default menu apart from Quit and Shortcuts",
             ours.len(),
             ours.iter()
                 .map(|submenu| submenu.children.len())

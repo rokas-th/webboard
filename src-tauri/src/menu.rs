@@ -2,12 +2,15 @@ use tauri::menu::{
     AboutMetadata, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu, HELP_SUBMENU_ID,
     WINDOW_SUBMENU_ID,
 };
-use tauri::{AppHandle, Manager, Runtime};
+use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime};
 
 pub use crate::commands::device::Language;
 use crate::{close_every_window, exit_request, Quit};
 
 pub const QUIT_MENU_ID: &str = "webboard-quit";
+pub const SHORTCUTS_MENU_ID: &str = "webboard-shortcuts";
+
+const SHORTCUTS_ASKED: &str = "shortcuts-asked";
 
 pub(crate) fn menu_quit(id: &str, open_windows: usize) -> Option<Quit> {
     (id == QUIT_MENU_ID).then(|| exit_request(open_windows))
@@ -48,6 +51,7 @@ struct Words {
     minimize: Option<&'static str>,
     maximize: Option<&'static str>,
     help: &'static str,
+    shortcuts: &'static str,
 }
 
 const ENGLISH: Words = Words {
@@ -71,6 +75,7 @@ const ENGLISH: Words = Words {
     minimize: None,
     maximize: None,
     help: "Help",
+    shortcuts: "Shortcuts",
 };
 
 const GERMAN: Words = Words {
@@ -94,6 +99,7 @@ const GERMAN: Words = Words {
     minimize: Some("Im Dock ablegen"),
     maximize: Some("Zoomen"),
     help: "Hilfe",
+    shortcuts: "Tastaturkurzbefehle",
 };
 
 fn words(lang: Language) -> &'static Words {
@@ -136,7 +142,19 @@ pub fn app_menu<R: Runtime>(app: &AppHandle<R>, lang: Language) -> tauri::Result
         ],
     )?;
 
-    let help_menu = Submenu::with_id_and_items(app, HELP_SUBMENU_ID, words.help, true, &[])?;
+    let help_menu = Submenu::with_id_and_items(
+        app,
+        HELP_SUBMENU_ID,
+        words.help,
+        true,
+        &[&MenuItem::with_id(
+            app,
+            SHORTCUTS_MENU_ID,
+            words.shortcuts,
+            true,
+            None::<&str>,
+        )?],
+    )?;
 
     Menu::with_items(
         app,
@@ -188,7 +206,23 @@ pub fn app_menu<R: Runtime>(app: &AppHandle<R>, lang: Language) -> tauri::Result
     )
 }
 
+fn ask_for_shortcuts<R: Runtime>(app: &AppHandle<R>) {
+    app.webview_windows().values().for_each(|window| {
+        let target = EventTarget::webview_window(window.label());
+        if let Err(e) = window.emit_to(target, SHORTCUTS_ASKED, ()) {
+            eprintln!(
+                "webboard: could not ask {} for the shortcuts: {e}",
+                window.label()
+            );
+        }
+    });
+}
+
 pub(crate) fn on_menu_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
+    if event.id().as_ref() == SHORTCUTS_MENU_ID {
+        ask_for_shortcuts(app);
+        return;
+    }
     let windows = app.webview_windows();
     match menu_quit(event.id().as_ref(), windows.len()) {
         Some(Quit::CloseEveryWindow) => close_every_window(&windows),
@@ -199,6 +233,39 @@ pub(crate) fn on_menu_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
 
 #[cfg(test)]
 mod tests {
+    use super::{on_menu_event, SHORTCUTS_ASKED, SHORTCUTS_MENU_ID};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    use tauri::menu::{MenuEvent, MenuId};
+    use tauri::Listener;
+
+    #[test]
+    fn the_shortcuts_item_asks_the_page_and_closes_nothing() {
+        let app = tauri::test::mock_app();
+        let window = tauri::WebviewWindowBuilder::new(&app, "main", tauri::WebviewUrl::default())
+            .build()
+            .expect("the mock app opens a window");
+        let heard = Arc::new(AtomicUsize::new(0));
+        let count = heard.clone();
+        window.listen(SHORTCUTS_ASKED, move |_| {
+            count.fetch_add(1, Ordering::SeqCst);
+        });
+        on_menu_event(
+            app.handle(),
+            MenuEvent {
+                id: MenuId::new("webboard-other"),
+            },
+        );
+        assert_eq!(heard.load(Ordering::SeqCst), 0);
+        on_menu_event(
+            app.handle(),
+            MenuEvent {
+                id: MenuId::new(SHORTCUTS_MENU_ID),
+            },
+        );
+        assert_eq!(heard.load(Ordering::SeqCst), 1);
+    }
+
     #[test]
     fn the_menu_names_the_app_as_its_configuration_does() {
         #[cfg(not(feature = "dev-copy"))]

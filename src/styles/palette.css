@@ -99,3 +99,49 @@ html[lang="de"] .palette-item .grp {
   color: var(--dim);
   font-size: var(--fs-body);
 }
+
+.shortcuts {
+  columns: 2 220px;
+  column-gap: 28px;
+}
+
+.shortcuts section {
+  break-inside: avoid;
+  padding-bottom: 14px;
+}
+
+.shortcuts h4 {
+  margin: 0 0 6px;
+  font-size: var(--fs-label);
+  font-weight: 600;
+  color: var(--amber);
+}
+
+.shortcuts dl {
+  margin: 0;
+}
+
+.shortcuts dl > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+  font-family: var(--prose);
+  font-size: var(--fs-body);
+}
+
+.shortcuts dd {
+  display: flex;
+  flex: none;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0;
+  color: var(--dim);
+}
+
+.shortcuts .kbd {
+  font-size: var(--fs-label);
+  color: var(--text);
+}
