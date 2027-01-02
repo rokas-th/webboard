@@ -2333,6 +2333,19 @@ function states() {
     sizes: "phone",
     actions: [...themeDrafted, count('[role="dialog"]', 0), count(".sheet", 0), expect(".phone-head button", "Plans"), count(".discard-ask", 0), count(".toasts .toast", 0)],
   });
+  const discardAsked = (title, keep, discard) => [
+    expect(".discard-ask h4", title),
+    count(".discard-ask button", 3),
+    count(".discard-ask .modal-head > .modal-close:first-child", 1),
+    expect(".discard-ask .modal-actions button:first-child", keep),
+    expect(".discard-ask .modal-actions button:last-child", discard),
+    corner(".discard-ask .modal-close", ".discard-ask", "top-leading", 20),
+    scrollsX(".discard-ask", false),
+    inWindow(".discard-ask"),
+    uncovered(".discard-ask button"),
+  ];
+  const ASK_EN = ["Discard theme changes?", "Keep editing", "Discard"];
+  add("discard/phone", "mesa-android-phone", { sizes: "android-phones", actions: [...themeDrafted.slice(0, -1), ...discardAsked(...ASK_EN), { hit44: [".discard-ask button"] }] });
   const PHONE_DEFAULTS = sheetPage("defaults");
   add("phone-settings/defaults-rows", "mesa-defaults-ios-phone", {
     sizes: "phone",
@@ -5590,6 +5603,7 @@ function states() {
   const TABLE_PASTED = [".table-text"];
   const TABLE_ACROSS = [".table-text", ".table-preview"];
   const tableOpened = [viewExpect("timeline"), click('.plan-head button[aria-label="Plan menu"]'), click('.plan-menu [role="menuitem"]', "Import CSV…"), count(TABLE_DIALOG, 1)];
+  add("discard/desk", "mesa-table", { sizes: "standard-and-smallest", across: TABLE_PASTED, actions: [...tableOpened, click(".modal-table .table-choose button"), expect(".modal-table .table-file", TABLE_FILE), click(".modal-table .modal-close"), ...discardAsked("Discard this import?", "Keep editing", "Discard")] });
   const tableFile = (scope) => [
     click(`${scope} .table-choose button`, "Choose a file…"),
     expect(`${scope} .table-file`, TABLE_FILE),
@@ -6431,7 +6445,12 @@ function states() {
   addDe("select/bar/phone/android", "mesa-android-phone", { place: listPlace, sizes: "phones", list: byHand, actions: [...dePhonePicked, endsAbove(".selbar", ".phone-views"), { hit44: [".selbar button", ".phone-filter button"] }, ...deSelbar(2)] });
   addDe("select/bar/phone/landscape", "mesa-ios-phone", { place: listPlace, sizes: "phone-landscape", list: byHand, actions: [...dePhonePicked.slice(0, 2), click(PROW("t2")), click(PROW("t3")), oneLine(".phone .selbar"), { hit44: [".selbar button"] }, ...deSelbar(2)] });
 
+  const ASK_DE = ["Änderungen am Farbschema verwerfen?", "Weiter bearbeiten", "Verwerfen"];
+  const DE_HEX = "input.theme-hex";
+  addDe("discard/phone", "mesa-android-phone", { sizes: "android-phones", actions: [...dePhoneRoot, click(`${DE_ROOT} button.settings-root-row .settings-root-name`, "Farbschema"), fill(DE_HEX, "#222222"), click(`${DE_SHEET} .sheet-head button.sheet-close`), ...discardAsked(...ASK_DE), { hit44: [".discard-ask button"] }, ...german(".discard-ask")] });
+
   const deTableOpened = [viewExpect("timeline"), click('.plan-head button[aria-label="Optionen des Plans"]'), click('.plan-menu [role="menuitem"]', "CSV importieren…"), count(".modal-table", 1), expect(".modal-table h3", "CSV-Tabelle importieren")];
+  addDe("discard/desk", "mesa-table", { sizes: "standard-and-smallest", across: TABLE_PASTED, actions: [...deTableOpened, click(".modal-table .table-choose button"), expect(".modal-table .table-file", TABLE_FILE), click(".modal-table .modal-close"), ...discardAsked("Diesen Import verwerfen?", "Weiter bearbeiten", "Verwerfen"), ...german(".discard-ask")] });
   const deTableFile = (scope) => [click(`${scope} .table-choose button`, "Datei wählen…"), expect(`${scope} .table-file`, TABLE_FILE), click(`${scope} .table-into .step-pick-row:has(input[value="this"])`, "Dieser Plan, «MESA 1.0»")];
   const deTableRead = (scope) => [expect(`${scope} .table-problems li`, "Zeile 6 hat keinen Namen für die Aufgabe und wird ausgelassen."), expect(`${scope} .table-summary`, "5 von 6 Zeilen können importiert werden."), expect(`${scope} button.button-primary`, "5 Aufgaben importieren")];
   const DE_TABLE_WORDS = [".table-problems li", ".table-columns select"];
