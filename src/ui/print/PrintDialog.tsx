@@ -6,7 +6,7 @@ import { Dialog } from "../common/Dialog";
 import type { Filtered } from "../filter/useFiltered";
 import { HEADING } from "../panel/linkText";
 import type { PrintLayout } from "./layout";
-import { DEFAULT_PRINT, MARGIN_MM, paperOf, printableOf, type Orientation, type PrintOptions } from "./options";
+import { MARGIN_MM, paperOf, printableOf, type Orientation, type PrintOptions } from "./options";
 import { SheetBody, usePrintLayout } from "./PrintSheet";
 
 const TEXT = T.print.dialog;
@@ -92,8 +92,8 @@ function Preview({ filtered, options, collapsed }: { filtered: Filtered; options
   );
 }
 
-export function PrintDialog(p: { filtered: Filtered; collapsed: ReadonlySet<ItemId>; onPrint(options: PrintOptions): void; onClose(): void }) {
-  const [options, setOptions] = useState<PrintOptions>(DEFAULT_PRINT);
+export function PrintDialog(p: { start: PrintOptions; filtered: Filtered; collapsed: ReadonlySet<ItemId>; onPrint(options: PrintOptions): void; onClose(): void }) {
+  const [options, setOptions] = useState(p.start);
   const name = useId();
   const tick = ([key, text]: readonly [Tick, string]) => (
     <label key={key}>

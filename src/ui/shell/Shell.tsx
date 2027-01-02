@@ -58,6 +58,7 @@ import { T } from "../../text";
 import { PrintSheet } from "../print/PrintSheet";
 import { PrintDialog } from "../print/PrintDialog";
 import type { PrintOptions } from "../print/options";
+import { loadPrint, savePrint } from "../print/remember";
 import { startPrint } from "../print/start";
 import { useCanHover } from "../../design/ui/ThemePanel";
 import { settingsFrame } from "../settings/frame";
@@ -597,11 +598,12 @@ function WideShell(p: WideProps) {
       toast(PRINT_NONE_FITS);
       return;
     }
-    setUi({ dialog: { t: "print" } });
+    setUi({ dialog: { t: "print", start: loadPrint(window.localStorage) } });
   };
   const printWith = (options: PrintOptions): void => {
     flushSync(closeDialog);
     void startPrint(platform, options, setPrinting);
+    savePrint(window.localStorage, options);
   };
 
   useEffect(() => withdrawPlanActions, [session]);
@@ -1332,7 +1334,7 @@ function WideShell(p: WideProps) {
         <UpdatePreview session={session} />
         <ImportTable registry={registry} session={session} onOpen={openPlan} onMade={announceMade} />
         {purging !== null && <PurgeConfirm registry={registry} id={purging} onClose={() => setPurging((cur) => (cur === purging ? null : cur))} />}
-        {filtered !== null && ui.dialog !== null && ui.dialog.t === "print" && <PrintDialog filtered={filtered} collapsed={ui.collapsed} onPrint={printWith} onClose={closeDialog} />}
+        {filtered !== null && ui.dialog !== null && ui.dialog.t === "print" && <PrintDialog start={ui.dialog.start} filtered={filtered} collapsed={ui.collapsed} onPrint={printWith} onClose={closeDialog} />}
         {printing !== null && filtered !== null && <PrintSheet filtered={filtered} options={printing} collapsed={ui.collapsed} onDone={() => setPrinting(null)} />}
         {copying !== null && (
           <CopyPlanDialog ask={copying} session={session} registry={registry} clock={p.clock} files={files} onMade={copyMade} onClose={() => setCopying((cur) => (cur === copying ? null : cur))} />

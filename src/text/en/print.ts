@@ -35,6 +35,7 @@ export const print = {
     onePage: "Everything fits on one page.",
     firstPage: (rows: number): string => `The preview shows only the first page. All ${num("en", rows)} rows are printed.`,
   },
+  unreadable: "Saved print choices could not be read; they were reset.",
   foldedLeftOut: (groups: number): string => `Without the contents of ${num("en", groups)} folded ${groups === 1 ? "group" : "groups"}`,
 } as const;
 

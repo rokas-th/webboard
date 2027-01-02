@@ -2496,6 +2496,40 @@ describe("Shell: print (product-8)", () => {
     expect([printDialog(), printSheet()?.querySelector("style")?.textContent, printSheet()?.querySelector(".print-chart")]).toEqual([null, "@page { size: portrait; margin: 12mm; }", null]);
   });
 
+  it("opens with the choices of the last print, and not with those that were cancelled", async () => {
+    const t = await made(MESA_SEED);
+    render(withSync(shellFor(t).ui));
+    await settle();
+    const ask = async (): Promise<HTMLElement> => {
+      pressPrint();
+      await settle();
+      const box = printDialog();
+      if (box === null) throw new Error("no print dialog");
+      return box;
+    };
+    const ticked = (box: HTMLElement): boolean[] => ["Portrait", "Step"].map((name) => within(box).getByLabelText<HTMLInputElement>(name).checked);
+    const first = await ask();
+    fireEvent.click(within(first).getByRole("radio", { name: "Portrait" }));
+    fireEvent.click(within(first).getByRole("checkbox", { name: "Step" }));
+    goPrint();
+    await settle();
+    const second = await ask();
+    expect(ticked(second)).toEqual([true, true]);
+    fireEvent.click(within(second).getByRole("checkbox", { name: "Step" }));
+    fireEvent.click(within(second).getByRole("button", { name: "Cancel" }));
+    expect(ticked(await ask())).toEqual([true, true]);
+  });
+
+  it("says when the remembered print choices cannot be read", async () => {
+    window.localStorage.setItem("webboard.print", "{");
+    const t = await made(MESA_SEED);
+    render(withSync(shellFor(t).ui));
+    await settle();
+    pressPrint();
+    await settle();
+    expect([printDialog() !== null, toastTexts().some((x) => x?.includes("Saved print choices could not be read; they were reset.") === true)]).toEqual([true, true]);
+  });
+
   it("mounts the sheet before printNow runs, keeps it while printing, and unmounts it on afterprint", async () => {
     const t = await made(MESA_SEED);
     const { ui } = shellFor(t);

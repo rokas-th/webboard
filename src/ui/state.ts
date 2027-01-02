@@ -4,6 +4,7 @@ import type { PlanListing } from "../store/registry";
 import { toast } from "../design/ui/Toast";
 import { T } from "../text";
 import type { CalendarReview } from "./calendar/CalendarDialog";
+import type { PrintOptions } from "./print/options";
 import { NO_PICKS } from "./pick/picks";
 
 export type ViewKind = "timeline" | "board" | "list";
@@ -22,7 +23,7 @@ export type DialogState =
   | { t: "item" }
   | { t: "share-join" }
   | { t: "share-people" }
-  | { t: "print" };
+  | { t: "print"; start: PrintOptions };
 
 export type ShellKind = "phone" | "wide";
 

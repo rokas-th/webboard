@@ -24,5 +24,6 @@
   "print.dialog.onePage": "Everything fits on one page.",
   "print.dialog.firstPage(1234)": "The preview shows only the first page. All 1,234 rows are printed.",
   "print.foldedLeftOut(1)": "Without the contents of 1 folded group",
-  "print.foldedLeftOut(3)": "Without the contents of 3 folded groups"
+  "print.foldedLeftOut(3)": "Without the contents of 3 folded groups",
+  "print.unreadable": "Saved print choices could not be read; they were reset."
 }

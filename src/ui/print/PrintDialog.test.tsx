@@ -27,7 +27,7 @@ const FEW: readonly SeedItem[] = [
 const MANY: readonly SeedItem[] = Array.from({ length: 120 }, (_, i) => ({ id: `t${i}`, name: `Task ${i}`, start: "2026-11-10", dur: 1 }));
 
 function Asked(p: { session: PlanSession; collapsed: ReadonlySet<string>; onPrint(o: PrintOptions): void; onClose(): void }) {
-  return <PrintDialog filtered={useFiltered(usePlanView(p.session))} collapsed={p.collapsed} onPrint={p.onPrint} onClose={p.onClose} />;
+  return <PrintDialog start={DEFAULT_PRINT} filtered={useFiltered(usePlanView(p.session))} collapsed={p.collapsed} onPrint={p.onPrint} onClose={p.onClose} />;
 }
 
 const opened = async (seed: readonly SeedItem[], collapsed: readonly string[] = []) => {

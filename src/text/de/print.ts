@@ -25,5 +25,6 @@ export const print: PrintText = {
     onePage: "Alles passt auf eine Seite.",
     firstPage: (rows) => `Die Vorschau zeigt nur die erste Seite. Gedruckt werden alle ${amount(rows)} Zeilen.`,
   },
+  unreadable: "Die gespeicherte Druckauswahl konnte nicht gelesen werden; sie wurde zurückgesetzt.",
   foldedLeftOut: (groups) => (groups === 1 ? "Ohne den Inhalt von 1 eingeklappten Gruppe" : `Ohne den Inhalt von ${amount(groups)} eingeklappten Gruppen`),
 };
